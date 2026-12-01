@@ -280,6 +280,16 @@ func makeBorderless(w objc.ID, panel bool) {
 	w.Send(sel("setFrame:display:"), frame, false)
 }
 
+// KeyOnlyIfNeeded：浮窗（NSPanel）只在点到需要键盘的视图时才成为键盘窗口（setBecomesKeyOnlyIfNeeded:）。
+// 剪贴页侧边速览用：点里面的按钮不抢面板的键盘焦点，面板不会因此失焦收起。主线程调用。
+func KeyOnlyIfNeeded(nsWindow uintptr) {
+	if nsWindow == 0 {
+		return
+	}
+	load()
+	withPool(func() { objc.ID(nsWindow).Send(sel("setBecomesKeyOnlyIfNeeded:"), true) })
+}
+
 // MakeSquare 把窗口改成无标题栏的直角窗，保留边缘缩放与最小化（Platinum 的设置窗 / 详情窗：
 // 标题栏、关闭 / 缩放 / 收起框都由视图自绘）。带标题栏的窗口在 macOS 上一定是圆角，会切掉自绘黑框的四角。
 // 关窗走 close（不经 performClose:），所以不需要 closable 位。主线程调用。

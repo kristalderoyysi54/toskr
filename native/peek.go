@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"image/png"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -56,7 +57,7 @@ func (a *app) compactHover(c *ui.Context, box ui.Element, n store.Note) bool {
 		}
 		a.releaseRow()
 		h.id, h.at, h.win = n.ID, c.Now(), nil
-		if files := n.MediaFiles(); len(files) > 0 && !n.Blur {
+		if files := n.MediaFiles(); len(files) > 0 && !n.Blur && a.page != pageClip && a.page != pageNotes { // 剪贴页、笔记页的行由侧边速览接管（clip_peek.go）
 			a.armPeek(files)
 		}
 	}
@@ -70,7 +71,10 @@ func (a *app) releaseRow() {
 	a.hidePeek()
 }
 
-func (a *app) armPeek(files []string) {
+func (a *app) armPeek(files []string) { a.armPeekAt(files, 0) }
+
+// armPeekAt：同 armPeek，从第 start 张开始（速览卡里悬停的是第几张就先放大第几张，← / → 换到同一条的其余几张）。
+func (a *app) armPeekAt(files []string, start int) {
 	gen := a.rowHov.gen
 	if a.panel == nil {
 		return
@@ -78,7 +82,7 @@ func (a *app) armPeek(files []string) {
 	time.AfterFunc(peekDelay, func() {
 		a.panel.Update(func() {
 			if a.rowHov.gen == gen && a.rowHov.id != "" && a.panel.IsVisible() {
-				a.showPeek(files, gen)
+				a.showPeek(files, start, gen)
 			}
 		})
 	})
@@ -109,6 +113,45 @@ func peekFrame(cx, cy float64, wa mygo.Rectangle, imgW, imgH float64) (x, y, w, 
 	return
 }
 
+// peekCard：触发窥视的是剪贴速览 / 分组速览卡里的图时，返回那张卡片的屏幕位置（去掉投影留白）。
+func (a *app) peekCard() (mygo.Rectangle, bool) {
+	w := a.rowHov.win
+	switch {
+	case w == nil:
+	case w == a.cp.win:
+		f := a.cp.frame
+		return mygo.Rectangle{X: f.X + cpPad, Y: f.Y + cpPad, Width: f.Width - 2*cpPad, Height: f.Height - 2*cpPad}, true
+	case w == a.gp.win:
+		f := a.gp.frame
+		return mygo.Rectangle{X: f.X + gpPad, Y: f.Y + gpPad, Width: f.Width - 2*gpPad, Height: f.Height - 2*gpPad}, true
+	}
+	return mygo.Rectangle{}, false
+}
+
+// peekBeside：放大图贴在卡片远离面板的一侧（卡片在面板左边就放卡片左边），竖直方向以光标为中心、收进工作区；
+// 图按原始像素、不放大，超出那一侧可用宽度或工作区 90% 高时等比缩小，最小 240×180。那一侧放不下最小尺寸返回 false（退回贴光标）。
+func peekBeside(card, panel mygo.Rectangle, cy float64, wa mygo.Rectangle, imgW, imgH float64) (x, y, w, h float64, ok bool) {
+	const gap, minW, minH = 10.0, 240.0, 180.0
+	wx, wy, ww, wh := float64(wa.X), float64(wa.Y), float64(wa.Width), float64(wa.Height)
+	left := card.X < panel.X
+	avail := float64(card.X) - gap - wx
+	if !left {
+		avail = wx + ww - float64(card.X+card.Width) - gap
+	}
+	if avail < minW {
+		return 0, 0, 0, 0, false
+	}
+	imgW, imgH = max(imgW, 1), max(imgH, 1)
+	r := min(avail/imgW, wh*0.9/imgH, 1)
+	w, h = max(imgW*r, minW), max(imgH*r, minH)
+	x = float64(card.X+card.Width) + gap
+	if left {
+		x = float64(card.X) - gap - w
+	}
+	y = max(min(cy-h/2, wy+wh-h), wy)
+	return x, y, w, h, true
+}
+
 // loadPeek：解码第 i 张作窥视图（最宽 2400），返回原始像素尺寸。
 func (a *app) loadPeek(file string) (ui.ImageSource, int, int, bool) {
 	raw, err := a.store.LoadImage(file)
@@ -134,22 +177,34 @@ func (a *app) peekStep(d int) {
 		if a.peekWin != nil {
 			a.peekWin.Invalidate()
 		}
+		if strings.HasPrefix(a.rowHov.id, cpHoverPrefix) { // 从速览卡放大的：卡上的大图 / 选中缩略跟着换
+			a.cp.imgIdx = i
+			if a.cp.win != nil {
+				a.cp.win.Invalidate()
+			}
+		}
 	}
 }
 
-func (a *app) showPeek(files []string, gen int) {
-	img, iw, ih, ok := a.loadPeek(files[0])
+func (a *app) showPeek(files []string, start, gen int) {
+	start = min(max(start, 0), len(files)-1)
+	img, iw, ih, ok := a.loadPeek(files[start])
 	if !ok {
 		return
 	}
-	a.peekImg, a.peekFiles, a.peekIdx = img, files, 0
+	a.peekImg, a.peekFiles, a.peekIdx = img, files, start
 	cx, cy := macos.CursorLocation()
 	d, ok := displayNear(mygo.Screen.Displays(), int(cx), int(cy))
 	if !ok {
 		return
 	}
 	x, y, w, h := peekFrame(cx, cy, d.WorkArea, float64(iw), float64(ih)) // 同 Tauri：原始像素当点数
-	x, y, w, h = x-peekPad, y-peekPad, w+2*peekPad, h+2*peekPad           // 外圈留给投影，图本身仍是原始尺寸
+	if card, ok := a.peekCard(); ok && a.panel != nil {                   // 速览卡里悬停的图：放大图摆在卡片外侧，不挡面板和卡片（用户 2026-12-01）
+		if bx, by, bw, bh, ok := peekBeside(card, a.panel.Bounds(), cy, d.WorkArea, float64(iw), float64(ih)); ok {
+			x, y, w, h = bx, by, bw, bh
+		}
+	}
+	x, y, w, h = x-peekPad, y-peekPad, w+2*peekPad, h+2*peekPad // 外圈留给投影，图本身仍是原始尺寸
 	if a.peekWin == nil {
 		a.peekWin = mygo.NewWindow(mygo.WindowOptions{
 			Title: "Toskr Peek", Panel: true, Hidden: true, Frameless: true, Transparent: true,

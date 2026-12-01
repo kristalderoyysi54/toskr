@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/shot"
 	"github.com/toskr/native/internal/store"
@@ -82,12 +83,52 @@ func (le *longEditor) close() {
 }
 
 // finish：出图（标注 + 裁剪 + 圆角阴影）后写回来源，或按动作存入 / 另存为，随后关窗。
+// longFinish：出图前，有打码就把成品重新 OCR 一遍（redactFailing）：打码处仍能认出字的不出图、标红那几处并提示；
+// 通过或复检 OCR 不可用时照常出图（longFinishNow）。
 func (a *app) longFinish(le *longEditor, act shotAction, section string) {
 	d, e := le.d, &le.d.ed
-	sel := shot.Rect{W: d.W, H: d.H}
-	if le.crop != nil {
-		sel = *le.crop
+	if e.verifying {
+		return
 	}
+	sel := le.cropRect()
+	shapes := e.allShapes()
+	if !hasRedact(shapes) {
+		a.longFinishNow(le, act, section)
+		return
+	}
+	out := renderShot(d, sel, shapes, shotFrame{}) // 无边框：与选区像素对齐
+	if out == nil {
+		return
+	}
+	e.verifying, e.redactBad = true, nil
+	onWin(le.win, func(update func(func())) {
+		lines, err := recheckOCR(out)
+		update(func() {
+			e.verifying = false
+			if le.closed {
+				return
+			}
+			if err != nil {
+				diag.Push("打码复检跳过：复检 OCR 不可用（%v）", err)
+				a.longFinishNow(le, act, section)
+				return
+			}
+			bad := redactFailing(d, sel, shapes, out, lines)
+			if len(bad) == 0 {
+				diag.Push("打码复检通过 识别行=%d", len(lines))
+				a.longFinishNow(le, act, section)
+				return
+			}
+			e.redactBad = bad
+			diag.Push("打码复检未通过：%d 处", len(bad))
+			a.showHUD("warn", fmt.Sprintf(tr("打码校验未通过：%d 处打码里仍能认出文字（已标红），请扩大范围或改用实色"), len(bad)))
+		})
+	})
+}
+
+func (a *app) longFinishNow(le *longEditor, act shotAction, section string) {
+	d, e := le.d, &le.d.ed
+	sel := le.cropRect()
 	shapes := e.allShapes()
 	out := renderShot(d, sel, shapes, a.shotFrame())
 	if out == nil {
@@ -300,6 +341,16 @@ func (a *app) longEditorView(c *ui.Context, le *longEditor) {
 					e.tool = ""
 					le.cropping = !le.cropping
 				}
+				// 图片打码并进这里（用户 2026-12-01：详情窗的「图片打码」整合进编辑图片）：识别敏感文字、命中处直接盖马赛克；
+				// 手动打码用马赛克工具
+				scanIcon := "shield"
+				if e.scanning {
+					scanIcon = "loader-circle"
+				}
+				if a.shotButton(c, d, pal, "redact-scan", scanIcon, tr("识别敏感文字并打码"), false, e.scanning, nil).Clicked() && !e.scanning {
+					e.commitEditing()
+					a.redactScan(d, shot.Rect{W: d.W, H: d.H}, le.win)
+				}
 				shotSep(c, pal)
 				if a.shotButton(c, d, pal, "undo", "undo-2", tr("撤销 ⌘Z"), false, len(e.hist.Undo) == 0, nil).Clicked() && len(e.hist.Undo) > 0 {
 					e.hist = shot.Undo(e.hist)
@@ -314,6 +365,10 @@ func (a *app) longEditorView(c *ui.Context, le *longEditor) {
 				if a.shotButton(c, d, pal, "saveas", "download", tr("另存为…"), false, false, nil).Clicked() {
 					a.longFinish(le, shotSaveAs, "")
 					return
+				}
+				if a.shotButton(c, d, pal, "section", "folder-input", tr("存入分组…"), e.sectionMenu, false, nil).Clicked() {
+					e.commitEditing()
+					e.sectionMenu = true
 				}
 				cancelTip := tr("取消 Esc")
 				doneTip := tr("完成 ⏎ · 长按选分组")
@@ -394,7 +449,14 @@ func (a *app) longPage(c *ui.Context, le *longEditor, pal shotPalette, fr shotFr
 		p.Clip(r, radius, func() {
 			p.ImageRegion(d.bm, ui.Rect{}, r, ui.ImageOptions{})
 			if len(all) > 0 {
-				p.Transform(at, 0, 0, func() { drawShapes(p, d, all, full) })
+				p.Transform(at, 0, 0, func() {
+					drawShapes(p, d, all, full)
+					for _, s := range e.redactBad { // 打码复检未通过：标红（图形已改动 / 删掉的不再标）
+						if slices.Contains(all, s) {
+							p.Stroke(uiRect(shot.Box(s)), ui.RGB(255, 59, 48), 0, f32(2/z))
+						}
+					}
+				})
 			}
 		})
 		p.Transform(ui.Translation(r.X, r.Y), 0, 0, func() {
@@ -510,6 +572,9 @@ func (a *app) replaceDraftImage(old string, raw []byte, w, h int) {
 func (a *app) annotateNote(n store.Note) { a.annotateFile(n, n.ImageFile) }
 
 // annotateFile：卡片里指定的那张图交给标注窗（多图 / 图文卡逐张编辑），✓ 原位替换。
+// annotateFileFn 可替换（测试里不开窗）。
+var annotateFileFn = (*app).annotateFile
+
 func (a *app) annotateFile(n store.Note, file string) {
 	raw, err := a.store.LoadImage(file)
 	if err != nil {

@@ -212,19 +212,6 @@ func (a *app) cardImages(c *ui.Context, k tokens, files []string, w, h float32) 
 	})
 }
 
-// cardImageCaption 同 Tauri：图片卡真实文字备注（占位标题不显示）卡面一行截断。
-func cardImageCaption(c *ui.Context, k tokens, n store.Note) bool {
-	cap := strings.TrimSpace(imageNoteText(n))
-	if cap == "" || store.IsImagePlaceholder(cap) {
-		return false
-	}
-	t := text(c, cap, 11, 16, 400, k.muted).SingleLine().Shrink(0)
-	if n.Done {
-		t.Opacity(0.6)
-	}
-	return true
-}
-
 // cardThumbStrip 同 Tauri 组合卡（图文）：正文下方一排最多 4 张 32pt 小缩略（等比），更多以「+N」标示。
 func (a *app) cardThumbStrip(c *ui.Context, k tokens, files []string) {
 	tipOf(c, ui.Row(c).Height(32).Gap(4).Shrink(0).AlignItems(ui.Center).Key("card-strip"), fmt.Sprintf(tr("%d 张图片"), len(files))).Children(func() {

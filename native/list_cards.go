@@ -184,11 +184,11 @@ func (a *app) noteRowH(c *ui.Context, n store.Note) float32 {
 	return a.cardHeight()
 }
 
-// cardRow：舒适密度一行的内容。头行左列是 18 小图标；正文、图片都在这一层直接看到，图片在正文下面。
+// cardRow：舒适密度一行的内容。头行左列是 listIcon（14）小图标；正文、图片都在这一层直接看到，图片在正文下面。
 func (a *app) cardRow(c *ui.Context, k tokens, n store.Note, l cardLayout, active bool) {
 	files := n.MediaFiles()
 	ui.Row(c).Fill().Padding(cardPadY, listPadX).Gap(listGap).AlignItems(ui.Start).Children(func() { // 图标贴头行，不随行高居中
-		lead := ui.Box(c).Size(listIcon, listIcon).Shrink(0).Key("row-lead")
+		lead := ui.Box(c).Size(listIcon, listIcon).Margin((cardHeadH-listIcon)/2, 0, 0, 0).Shrink(0).Key("row-lead") // 与头行文字竖直居中
 		lead.AnimatePose(ui.Pose{Scale: map[bool]float32{true: 1.1, false: 1}[active]}, springControl)
 		lead.Children(func() { a.listLead(c, k, n) })
 		ui.Column(c).Grow(1).Basis(0).Clip().Children(func() {

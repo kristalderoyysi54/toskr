@@ -218,7 +218,8 @@ func (a *app) edgeTickOnce() {
 		a.edgeAway = 0
 		return
 	}
-	if !a.edgeArmed || e.inside(cur.X, cur.Y) || a.menuOpen || a.gp.sec != "" { // 分组速览开着：光标在面板外的弹框里，不滑走 // 原生右键菜单是模态跟踪，期间主线程不跑这一拍
+	// 分组速览 / 剪贴速览开着：光标在面板外的弹框里（正在看内容、滚动），不滑走；速览收起后才重新开始计时（用户 2026-11-30）
+	if !a.edgeArmed || e.inside(cur.X, cur.Y) || a.menuOpen || a.gp.sec != "" || a.cp.id != "" { // 原生右键菜单是模态跟踪，期间主线程不跑这一拍
 		a.edgeAway = 0
 		return
 	}

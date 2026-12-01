@@ -271,42 +271,39 @@ func TestCardBandTint(t *testing.T) {
 	}
 }
 
-// 剪贴卡模板：浓缩只留票据头 + 首行摘要（无底栏字数），设置项仅舒适密度可见；Tauri 旧值 banner 并入浓缩。
-func TestClipCondensedTemplate(t *testing.T) {
+// 剪贴页：舒适密度只有物件行、紧凑密度是流水行；设置里没有剪贴卡模板选项（用户 2026-12-01 去掉标准 / 浓缩）。
+func TestClipLayoutObjectOnly(t *testing.T) {
 	a, tt := testApp(t)
 	a.store.Add(store.Note{Section: store.SectionClipboard, Text: "第一行\n第二行"})
 	a.switchPage(pageClip)
 	tt.Frame()
-	if !tt.HasText("第一行\n第二行") || !tt.HasText("2 行") {
-		t.Fatalf("标准卡 %v", tt.Texts())
+	if a.clipLayout() != clipObject || !tt.HasText("第一行\n第二行") {
+		t.Fatalf("默认物件行 %v", tt.Texts())
 	}
 	st := a.store.Settings()
-	st.ClipTemplate = "condensed"
+	st.ClipTemplate = "condensed" // 旧数据里的模板值不再生效
 	_ = a.store.SetSettings(st)
-	tt.Frame()
-	if !tt.HasText("第一行") || tt.HasText("第一行\n第二行") || tt.HasText("2 行") {
-		t.Fatalf("浓缩卡 %v", tt.Texts())
+	if a.clipLayout() != clipObject {
+		t.Fatal("旧模板值应被忽略")
 	}
 	st.CardDensity = "compact"
 	_ = a.store.SetSettings(st)
 	if a.clipLayout() != clipCompact {
-		t.Fatal("紧凑密度下模板不生效")
+		t.Fatal("紧凑密度")
 	}
 	tt.Frame()
-	if !tt.HasText("第一行") || tt.HasText("2 行") || !tt.HasText("刚刚") {
+	if !tt.HasText("第一行") || !tt.HasText("刚刚") {
 		t.Fatalf("紧凑流水行 %v", tt.Texts())
 	}
 	a.openSettingsState()
 	a.setPage = 0
-	sv := ui.NewTester(a.settingsView, 1040, 720)
-	sv.Frame()
-	if sv.HasText("剪贴卡模板") {
-		t.Fatal("紧凑密度应隐藏模板设置")
-	}
-	st.CardDensity = "comfortable"
-	_ = a.store.SetSettings(st)
-	sv.Frame()
-	if !sv.HasText("剪贴卡模板") {
-		t.Fatalf("舒适密度应显示 %v", sv.Texts())
+	sv := ui.NewTester(a.settingsView, 1040, 1600)
+	for _, d := range []string{"compact", "comfortable"} {
+		st.CardDensity = d
+		_ = a.store.SetSettings(st)
+		sv.Frame()
+		if sv.HasText("剪贴卡模板") {
+			t.Fatal("设置里不应再有剪贴卡模板")
+		}
 	}
 }

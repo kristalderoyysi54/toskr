@@ -2,10 +2,12 @@ package main
 
 import (
 	"image"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/shot"
 	"github.com/toskr/native/internal/store"
 )
@@ -101,5 +103,69 @@ func TestLongPreviewPanel(t *testing.T) {
 	a.longCap.Store(lc)
 	if !a.longEsc() || shot.Stop(lc.stop.Load()) != shot.StopCancelled {
 		t.Fatal("Esc 取消")
+	}
+}
+
+// 编辑图片里「识别敏感文字并打码」：OCR 命中的敏感文字各盖一块马赛克，一步进历史（⌘Z 撤销）；再点不重复加。
+func TestLongEditorRedactScan(t *testing.T) {
+	a, le, tt := longTest(t, nil)
+	orig := ocrImageCodes
+	t.Cleanup(func() { ocrImageCodes = orig })
+	key := strings.Join([]string{"sk-", "proj-", strings.Repeat("Ab3", 10)}, "")
+	ocrImageCodes = func(*image.RGBA, bool) ([]macos.OCRLine, []string, error) {
+		return []macos.OCRLine{{Text: "OPENAI_API_KEY=" + key, X: 40, Y: 100, W: 600, H: 30}, {Text: "普通的一行说明", X: 40, Y: 200, W: 300, H: 30}}, nil, nil
+	}
+	wait := func() { tt.Frame() } // 无窗口：识别同步完成
+	if err := tt.Click("识别敏感文字并打码"); err != nil {
+		t.Fatal(err)
+	}
+	wait()
+	sh := le.d.ed.hist.Shapes
+	if len(sh) != 1 || sh[0].Kind != shot.Mosaic || sh[0].X1 < 90 || sh[0].X1 > 120 || sh[0].Y1 > 50 || sh[0].X2 > 330 || len(le.d.ed.hist.Undo) != 1 {
+		t.Fatalf("命中处盖一块马赛克（pt 坐标）、一步进历史：%+v", sh)
+	}
+	_ = tt.Click("识别敏感文字并打码")
+	wait()
+	if len(le.d.ed.hist.Shapes) != 1 {
+		t.Fatal("已盖住的不重复加")
+	}
+	_ = a
+}
+
+// 打码遮法：黑色实色在成品里是纯色；完成时复检——打码处仍能认出字的不出图、标红，复检通过才出图。
+func TestLongEditorRedactFillAndVerify(t *testing.T) {
+	a, le, tt := longTest(t, nil)
+	n, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Kind: "image", Text: "图片"})
+	le.origin.note, le.origin.front = &n, ""
+	a.redactFill = redactBlack
+	_ = tt.Click("马赛克")
+	tt.Frame()
+	press(a, le, ui.InputPointerDown, 20, 20)
+	press(a, le, ui.InputPointerMove, 120, 60)
+	press(a, le, ui.InputPointerUp, 120, 60)
+	tt.Frame()
+	sh := le.d.ed.hist.Shapes
+	if len(sh) != 1 || sh[0].Color != redactBlack {
+		t.Fatalf("按当前遮法画：%+v", sh)
+	}
+	out := renderShot(le.d, le.cropRect(), sh, shotFrame{})
+	if o := 80*out.Stride + 100*4; out.Pix[o] != shot.RedactBlack[0] || out.Pix[o+2] != shot.RedactBlack[2] {
+		t.Fatalf("黑色遮挡出图为纯黑：%v", out.Pix[o:o+4])
+	}
+	orig := recheckOCR
+	t.Cleanup(func() { recheckOCR = orig })
+	recheckOCR = func(*image.RGBA) ([]macos.OCRLine, error) { // 识别框整个落在打码框里
+		return []macos.OCRLine{{Text: "残留", X: 60, Y: 50, W: 150, H: 50}}, nil
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if le.closed || len(le.d.ed.redactBad) != 1 || a.hudText == "" {
+		t.Fatalf("复检未通过：不出图、标红：closed=%v bad=%d hud=%q", le.closed, len(le.d.ed.redactBad), a.hudText)
+	}
+	recheckOCR = func(*image.RGBA) ([]macos.OCRLine, error) { return nil, nil }
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !le.closed {
+		t.Fatal("复检通过出图")
 	}
 }

@@ -71,7 +71,7 @@ func start() (*app, error) {
 	} else if dir != dataDir() {
 		diag.Push("数据目录: %s", dir)
 	}
-	_, err := lockDataDir(dir) // 两种身份可能指到同一份数据：同一时刻只让一个进程打开
+	_, err := lockDataDir(dir)              // 两种身份可能指到同一份数据：同一时刻只让一个进程打开
 	for i := 0; err != nil && i < 15; i++ { // 自己重启时上一个进程可能还没退干净：等最多 3 秒
 		time.Sleep(200 * time.Millisecond)
 		_, err = lockDataDir(dir)
@@ -155,11 +155,17 @@ func start() (*app, error) {
 	// 面板不激活应用：发送后以不取焦点的方式重新显示，之后点窗内输入框偶发没拿到键盘，键入进了目标应用（用户 2026-11-27）。
 	// 点击派发前补成键盘窗口，覆盖面板里所有输入框
 	macos.KeyOnClick(a.panel.NativeHandle(), func() { diag.Push("面板: 点击时不是键盘窗口，补取焦点") })
+	// 应用不在前台时也跟踪悬停：发送后焦点交回目标应用 / 点去别的应用后，钉住的面板上悬停照样出操作行与侧边速览
+	diag.Push("面板: 悬停跟踪改为始终 %d 处", macos.HoverAlways(a.panel.NativeHandle()))
 	a.panel.OnBlur(func() {
 		diag.Push("面板失焦 pinned=%v", a.pinned)
 		a.remaskAll()       // 秘文失焦即回遮罩（钉住时也一样，与 Tauri 一致）
 		if a.gp.sec != "" { // 分组速览开着（焦点可能是进了弹框）：收起裁决推迟到弹框关掉
 			a.gp.blurred = true
+			return
+		}
+		if a.cp.id != "" { // 剪贴速览开着：焦点可能进了速览窗，稍等看焦点去了哪
+			time.AfterFunc(120*time.Millisecond, func() { a.panel.Update(a.clipPeekBlur) })
 			return
 		}
 		if time.Now().Before(a.yieldUntil) || a.cmpWin != nil { // 发送时主动让出焦点 / 正在对比窗里核对预检：都不是用户点走
@@ -173,6 +179,9 @@ func start() (*app, error) {
 			a.reload()
 			a.refreshTray()
 			a.panel.SetOpacity(a.store.Settings().WindowAlpha()) // 窗口整体不透明度
+			if a.cp.id != "" && a.cp.win != nil {                // 剪贴速览开着：内容跟着改（置顶、改标题、收下等）
+				a.cp.win.Invalidate()
+			}
 		})
 	})
 	a.panel.SetOpacity(st.Settings().WindowAlpha())

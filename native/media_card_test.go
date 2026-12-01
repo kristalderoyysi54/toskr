@@ -171,7 +171,7 @@ func TestMixedCardTextToolsMatchPlainText(t *testing.T) {
 	}
 }
 
-// 卡片右键：多图 / 图文卡的「钉到屏幕 / 标注… / 图片打码…」按张选择。
+// 卡片右键：多图 / 图文卡的「钉到屏幕 / 编辑图片…」按张选择（打码并进编辑图片，没有单独的「图片打码…」）。
 func TestCardMenuImageToolsPerImage(t *testing.T) {
 	a, tt := testApp(t)
 	fs := addColorImages(t, a, 2)
@@ -179,17 +179,20 @@ func TestCardMenuImageToolsPerImage(t *testing.T) {
 	tt.Frame()
 	_ = tt.RightClick("两张图的说明")
 	menu := strings.Join(tt.Menu(), "|")
-	for _, s := range []string{"钉到屏幕", "标注…", "图片打码…"} {
+	for _, s := range []string{"钉到屏幕", "编辑图片…"} {
 		if !strings.Contains(menu, s) {
 			t.Fatalf("缺 %q %v", s, menu)
 		}
 	}
+	if strings.Contains(menu, "图片打码…") || strings.Contains(menu, "标注…") {
+		t.Fatalf("打码与标注已并成「编辑图片…」 %v", menu)
+	}
 	var got string
-	old := redactFileFn
-	redactFileFn = func(_ *app, _ store.Note, f string) { got = f }
-	t.Cleanup(func() { redactFileFn = old })
-	if err := tt.ChooseMenuItem("图片打码…", "图片 2"); err != nil || got != fs[1] {
-		t.Fatalf("应按张打码第 2 张 %v got=%q %v", err, got, tt.Menu())
+	old := annotateFileFn
+	annotateFileFn = func(_ *app, _ store.Note, f string) { got = f }
+	t.Cleanup(func() { annotateFileFn = old })
+	if err := tt.ChooseMenuItem("编辑图片…", "图片 2"); err != nil || got != fs[1] {
+		t.Fatalf("应按张编辑第 2 张 %v got=%q %v", err, got, tt.Menu())
 	}
 }
 

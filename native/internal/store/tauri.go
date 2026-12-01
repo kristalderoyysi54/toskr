@@ -201,7 +201,6 @@ type tauriSettings struct {
 	HUDDurationMs      int              `json:"hudDurationMs"`
 	CompanionGap       *int             `json:"companionGap"`
 	CardTint           *bool            `json:"cardTint"`
-	ClipCardTemplate   string           `json:"clipCardTemplate"`
 	ClipAppRetention   map[string]int   `json:"clipAppRetentionDays"`
 	ClipRetention      json.RawMessage  `json:"clipRetentionDays"` // 数字 = 天数；null = 永久保留；缺省 = 旧版默认 30 天
 	ScreenshotEnabled  *bool            `json:"screenshotEnabled"`
@@ -778,12 +777,6 @@ func applyTauriSettings(st Settings, t tauriSettings) Settings {
 	}
 	if t.ScreenshotHideSelf != nil {
 		st.ShotHideSelf = *t.ScreenshotHideSelf
-	}
-	switch t.ClipCardTemplate { // Tauri 旧值 banner 已并入浓缩
-	case "standard", "condensed":
-		st.ClipTemplate = t.ClipCardTemplate
-	case "banner":
-		st.ClipTemplate = "condensed"
 	}
 	if t.DoubleTapCapture != nil {
 		st.DoubleTapCaptureOnly = *t.DoubleTapCapture

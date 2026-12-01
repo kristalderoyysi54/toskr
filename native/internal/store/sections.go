@@ -326,6 +326,7 @@ func (s *Store) Merge(ids []string, sep string) (Note, []Note, bool) {
 		merged.Text, merged.Kind, merged.Blocks, merged.CodeLang, merged.Tags = c.Text, c.Kind, c.Blocks, c.CodeLang, c.Tags
 		merged.ImageFile, merged.ImageW, merged.ImageH, merged.Attachments, merged.ImageAlts = c.ImageFile, c.ImageW, c.ImageH, c.Attachments, c.ImageAlts
 		merged.URL, merged.LinkTitle, merged.LinkIcon = "", "", ""
+		merged.MergedFrom = len(src)
 		s.notes[first] = merged
 		drop := map[string]bool{}
 		for _, o := range originals[1:] {
@@ -373,7 +374,7 @@ func (s *Store) MergeClipsAsNew(ids []string, sep string) (Note, bool) {
 		slices.Reverse(src)
 		c := mergedContent(src, sep) // 图片一并带上；纯图片合成组合图卡（同 Tauri）
 		combo = Note{ID: newID(), Section: SectionClipboard, Text: c.Text, Kind: c.Kind, Blocks: c.Blocks, CodeLang: c.CodeLang, Tags: c.Tags,
-			ImageFile: c.ImageFile, ImageW: c.ImageW, ImageH: c.ImageH, Attachments: c.Attachments, ImageAlts: c.ImageAlts, CreatedAt: time.Now()}
+			ImageFile: c.ImageFile, ImageW: c.ImageW, ImageH: c.ImageH, Attachments: c.Attachments, ImageAlts: c.ImageAlts, CreatedAt: time.Now(), MergedFrom: len(src)}
 		s.notes = slices.Concat([]Note{combo}, s.notes)
 		ok = true
 		return true

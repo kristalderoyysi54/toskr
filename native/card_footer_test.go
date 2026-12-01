@@ -44,24 +44,6 @@ func TestCardFooterParity(t *testing.T) {
 	}
 }
 
-// 剪贴票据头：命名过显示标题、非纯文本显示类型徽标，点击就地重命名。
-func TestClipTicketTitle(t *testing.T) {
-	a, tt := testApp(t)
-	fs := addColorImages(t, a, 2)
-	c1, _, _ := a.store.Add(store.Note{Section: store.SectionClipboard, Text: "图文剪贴", ImageFile: fs[0], Attachments: fs[1:]})
-	a.page = pageClip
-	a.reload()
-	tt.Frame()
-	tt.Frame()
-	if !tt.HasText("图文 ×3") {
-		t.Fatalf("类型徽标 %v", tt.Texts())
-	}
-	mustClick(t, tt, "图文 ×3")
-	if a.titleEditID != c1.ID {
-		t.Fatal("点击应进入重命名")
-	}
-}
-
 // 紧凑行：命名卡「标题 — 摘要」；完成卡弱化不报错。
 func TestCompactRowTitle(t *testing.T) {
 	a, tt := testApp(t)

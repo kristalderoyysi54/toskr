@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/diag"
+	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -144,6 +145,7 @@ func (a *app) openGroupPeek(g noteGroup, rect ui.Rect) {
 	p.sec, p.rect, p.query, p.cursor, p.away = g.sec.ID, rect, "", 0, 0
 	p.viewSec, p.leaving = g.sec.ID, false // gen 已自增：挂着的「离场后藏窗」作废；离场中再弹出就从当前进度折返
 	diag.Push("分组速览: 打开「%s」%d 条", g.sec.Name, len(g.open))
+	a.closeClipPeek("分组速览", false) // 两张卡都贴在面板同一侧：只留一张
 	if a.panel == nil {
 		return
 	}
@@ -182,6 +184,8 @@ func (a *app) gpEnsureWin() {
 		Content: ui.View(a.groupPeekView),
 	})
 	p.win.SetVisibleOnAllWorkspaces(true)
+	// 面板不在前台时弹框里的行也有悬停态（同面板）
+	macos.HoverAlways(p.win.NativeHandle())
 	p.win.OnBlur(func() { // 弹框失焦：稍等再看——焦点回了面板就不动，去了别的应用按面板失焦处理
 		time.AfterFunc(120*time.Millisecond, func() {
 			a.panel.Update(func() {
@@ -367,8 +371,8 @@ func (a *app) groupPeekView(c *ui.Context) {
 					}
 					for i, n := range items {
 						title := gpTitle(n)
-						row := tipOf(c, ui.Row(c).Height(gpRowH).Padding(0, 6).Gap(7).Radius(rr(7)).AlignItems(ui.Center).Key("gp-"+n.ID).
-							Role(ui.RoleButton).Label(tr("发送：")+title), tr("点一下发送"))
+						row := ui.Row(c).Height(gpRowH).Padding(0, 6).Gap(7).Radius(rr(7)).AlignItems(ui.Center).Key("gp-" + n.ID).
+							Role(ui.RoleButton).Label(tr("发送：") + title) // 不挂悬停提示：底栏已写「↵ 发送」
 						if row.Hovered() {
 							p.cursor = i
 						}
@@ -415,8 +419,7 @@ func (a *app) groupPeekView(c *ui.Context) {
 // 减弱动效时只淡入淡出。
 // 透明度设在外壳 shell 上；缩放与合成层（Cache）设在卡片同一元素上，返回的函数给卡片套上。
 // 两者必须这样分：mygo 的 Opacity 逐层相乘，设在 Cache 元素自己身上会进位图内部，文字照样先淡没。
-// 卡片全程 Cache：淡入淡出开头不再临时把整张卡画进位图（那一帧最慢，正落在动画动得最多的起点上，看起来一顿），
-// 结束时也没有从位图切回逐层绘制的跳变；进场第 0 帧透明度取 0.002 而不是 0，让位图在看不见时就画好。
+// 进场第 0 帧透明度取 0.002 而不是 0，让位图在看不见时就画好。
 func (a *app) gpPresence(c *ui.Context, shell ui.Element) func(card ui.Element) {
 	p := &a.gp
 	target, sTarget := float32(1), float32(1)
@@ -448,8 +451,14 @@ func (a *app) gpPresence(c *ui.Context, shell ui.Element) func(card ui.Element) 
 		v = max(v, 0.002) // 透明度 ≤ 0.001 时不画：进场首帧也要把位图画出来
 	}
 	shell.Opacity(v)
+	// 位图缓存只在进出场（淡入淡出 / 缩放）期间开：停稳后换分组卡片高度会变，缓存着的卡片在真机上会在下方留一块旧尺寸的底
+	// （用户 2026-11-30 截图；无头渲染复现不出），与剪贴速览 cpPresence 同一处理。
+	moving := p.leaving || v < 0.999 || sc < 0.999
 	return func(card ui.Element) {
-		card.Scale(sc, sc).TransformOrigin(ox, oy).Cache()
+		card.Scale(sc, sc).TransformOrigin(ox, oy)
+		if moving {
+			card.Cache()
+		}
 	}
 }
 
@@ -502,31 +511,22 @@ func (a *app) gpImageHover(c *ui.Context, row ui.Element, n store.Note) {
 	h.px, h.py, h.rect, h.win = px, py, row.Bounds(), a.gp.win
 }
 
-// gpLead：行首 20pt 格——图片卡用小缩略图，其余用类型图标。
+// gpLead：行首格（宽 18，标题对齐）——图片卡用 18 的小缩略图；其余是与笔记 / 剪贴列表同一套、同尺寸的来源图标（listIcon，用户 2026-12-01 统一）。
 func (a *app) gpLead(c *ui.Context, k tokens, n store.Note) {
-	ui.Box(c).Size(20, 20).Radius(rr(5)).Clip().Center().Shrink(0).Children(func() {
+	ui.Box(c).Size(18, 18).Center().Shrink(0).Children(func() {
 		if files := n.MediaFiles(); len(files) > 0 && !n.Blur {
 			if img := a.thumb(files[0]); img != nil {
-				ui.Image(c, img).Fill().Fit(ui.Cover)
+				ui.Box(c).Size(18, 18).Radius(rr(4)).Clip().Children(func() { ui.Image(c, img).Fill().Fit(ui.Cover) })
 				return
 			}
 		}
-		icon := "file-text"
-		switch {
-		case n.Kind == "link":
-			icon = "link-2"
-		case isCode(n):
-			icon = "braces"
-		case n.Kind == "image":
-			icon = "image"
-		}
-		licon(c, icon, 13, k.muted)
+		a.listLeadAt(c, k, n, listIcon)
 	})
 }
 
 func init() {
 	for k, v := range map[string]string{
-		"搜索 %s…": "Search %s…", "「%s」里没有匹配的内容": "Nothing in “%s” matches", "点一下发送": "Click to send",
+		"搜索 %s…": "Search %s…", "「%s」里没有匹配的内容": "Nothing in “%s” matches",
 		"↵ 发送": "↵ Send", "↑↓ 选择": "↑↓ Select", "Esc 关闭": "Esc Close",
 	} {
 		if _, ok := en[k]; !ok {

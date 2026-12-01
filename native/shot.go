@@ -353,7 +353,6 @@ const (
 	shotSave    shotAction = "save"    // 复制并存入「剪贴」
 	shotSection shotAction = "section" // 复制并存入指定笔记分组
 	shotSend    shotAction = "send"    // 存入「剪贴」后发送到当前目标
-	shotEdit    shotAction = "edit"    // 存入「剪贴」后打开图片编辑器
 	shotPin     shotAction = "pin"     // 钉在屏幕上（不入库）
 	shotSaveAs  shotAction = "saveas"  // 另存为 PNG
 )
@@ -406,8 +405,6 @@ func (a *app) storeShot(raw []byte, w, h int, act shotAction, section, caption, 
 	switch act {
 	case shotSend:
 		a.send([]store.Note{n})
-	case shotEdit:
-		a.openRedactor(n)
 	case shotSection:
 		a.sys.Write([]macos.Item{{macos.TypePNG: raw}}, false)
 		a.showHUD("ok", fmt.Sprintf(tr("截图已复制，存入「%s」"), a.sectionName(sec)))

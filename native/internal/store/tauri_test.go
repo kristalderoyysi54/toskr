@@ -176,14 +176,6 @@ func TestImportTauri(t *testing.T) {
 	}
 }
 
-func TestTauriClipCardTemplate(t *testing.T) {
-	for in, want := range map[string]string{"standard": "standard", "condensed": "condensed", "banner": "condensed", "": "", "x": ""} {
-		if got := applyTauriSettings(Settings{}, tauriSettings{ClipCardTemplate: in}).ClipTemplate; got != want {
-			t.Errorf("%q → %q，应为 %q", in, got, want)
-		}
-	}
-}
-
 // 格式：袋子 toskr 优先、旧名 copper 兜底、直接 {state} 兼容；认不出 / 全空时报错，且导入不动本机数据（合成数据不清）。
 func TestParseTauriDocAndEmptyGuard(t *testing.T) {
 	inner := `{"state":{"notes":[{"id":"n1","text":"甲","sectionId":"inbox"}]},"version":27}`

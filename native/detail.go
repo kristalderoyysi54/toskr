@@ -1925,10 +1925,8 @@ func (a *app) detailImageView(c *ui.Context, k tokens, s settingsTokens, n store
 			if pin.Clicked() {
 				a.detail.pinned = !a.detail.pinned
 			}
-			if !ro && ghostIconButton(c, k, "img-redact", "shield", tr("图片打码"), 22, 14, false, true).Clicked() { // 作用于当前这张（多图逐张）
-				a.onMain(func() { a.openRedactorFile(n, cur) })
-			}
-			if !ro && ghostIconButton(c, k, "img-annotate", "pen-line", tr("标注 / 裁剪：加标注或裁剪，完成后替换卡片里的原图（可撤销）"), 22, 14, false, true).Clicked() {
+			// 图片打码并进编辑图片（用户 2026-12-01）：编辑窗里有马赛克工具与「识别敏感文字并打码」
+			if !ro && ghostIconButton(c, k, "img-annotate", "pen-line", tr("编辑图片：标注、裁剪、打码，完成后替换卡片里的原图（可撤销）"), 22, 14, false, true).Clicked() {
 				a.onMain(func() { a.annotateFile(n, cur) })
 			}
 			sendTip := tr("发送")

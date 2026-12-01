@@ -91,7 +91,7 @@ func (a *app) targetBar(c *ui.Context, k tokens) {
 				case switching:
 					a.targetSwitchWho(c, k, el)
 				default:
-					a.targetIcon(c, k, a.target) // 目标应用真实图标（同 Tauri TargetLensBar appIcon），没取到用通用图标
+					a.flyTargetIcon(c, a.targetIcon(c, k, a.target)) // 目标应用真实图标（同 Tauri TargetLensBar appIcon），没取到用通用图标
 				}
 				if a.target.PID == 0 {
 					if !switching {
@@ -357,6 +357,11 @@ func (a *app) notesList(c *ui.Context, k tokens) {
 		}
 		if a.dockWas { // 坞在列表之后建、绝对定位到让出的那一条里（构建顺序在后：同名文字先命中列表里的分组）
 			defer a.noteDock(c, k, 10, pad)
+		}
+		if a.cp.id != "" { // 侧边速览：滚动、这一条没了等立即收（同剪贴页）
+			if why := a.cpStale(); why != "" {
+				a.closeClipPeek(why, true)
+			}
 		}
 		sc := ui.Scroll(c).Grow(1).Basis(0).FillWidth().Scrollbars(false).TrackScroll(&a.noteScroll)
 		if a.dockWas {
@@ -922,6 +927,10 @@ func (a *app) noteCard(c *ui.Context, k tokens, n store.Note) {
 		a.rowDragOut(box, k, n)
 		box.Drag(noteDrag{id: n.ID})
 	}
+	if a.page == pageNotes && !dragging && a.titleEditID != n.ID && a.tagEditID != n.ID { // 停留 / 键盘选中弹侧边速览（同剪贴页，clip_peek.go）
+		a.clipPeekHover(c, box, n, hovered && a.gp.sec == "")
+		a.clipPeekFocus(c, box, n, focused)
+	}
 	dropOver := false
 	sortable := !a.autoSorted(n.Section)
 	if d, ok := ui.DragOver[noteDrag](box); ok && sortable && d.id != n.ID {
@@ -1026,7 +1035,7 @@ func (a *app) rowGlide(c *ui.Context, k tokens, sec string, tint ui.Color, tinte
 const (
 	listRowH = 52 // 竖版舒适密度行高：8 + 标题行 18 + 次行 18 + 8
 	listPadX = 12
-	listIcon = 18
+	listIcon = 14 // 行首来源图标，与剪贴物件行行底的图标同尺寸（用户 2026-12-01：两页统一，原 18 偏大）
 	listGap  = 10
 )
 
@@ -1158,7 +1167,7 @@ func (a *app) compactCard(c *ui.Context, k tokens, n store.Note, hovered, active
 	ui.Box(c).Size(18, 18).Margin(0, 0, 0, 4).Padding(2).Opacity(0.6).Children(func() { licon(c, "grip-vertical", 14, k.muted.Alpha(0.5)) })
 	ui.Row(c).Grow(1).Basis(0).Padding(0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
 		if !(n.Kind == "link" && a.favicon(n.LinkIcon) != nil) {
-			a.sourceIcon(c, n, 20)
+			a.sourceIcon(c, n, listIcon) // 来源图标与其他列表同尺寸（用户 2026-12-01 统一）
 		}
 		line := strings.Join(strings.Fields(previewCap(n.Text)), " ")
 		if n.Blur {
@@ -1460,6 +1469,9 @@ func (a *app) selectionBar(c *ui.Context, k tokens) {
 		bar.Key("selection-bar").Transition(ui.ElementTransition{Duration: 160 * time.Millisecond, Ease: easeStandard, Enter: &ui.Motion{Y: 8}})
 	}
 	bar.Children(func() {
+		if a.page == pageClip && a.clipLayout() == clipObject {
+			a.chosenStack(c, k)
+		}
 		text(c, fmt.Sprintf(tr("已选 %d"), n), 11, 16, 400, k.muted).FontFeatures("tnum").Padding(0, 4).SingleLine()
 		ui.Spacer(c)
 		act := func(icon, tip string, enabled bool) bool {
@@ -1628,7 +1640,7 @@ func blurOverlay(c *ui.Context, k tokens, icon float32) {
 }
 
 // cardInlineInput：卡片标题栏里的就地输入（右键「重命名…」/「新标签…」），返回是否占用了标题栏。
-// cardInlineInput 用通栏白字；剪贴票据头底色浅，用 cardInlineInputOn 传正文色。
+// cardInlineInput 用通栏白字；物件行没有通栏，用 cardInlineInputOn 传正文色。
 func (a *app) cardInlineInput(c *ui.Context, k tokens, n store.Note) bool {
 	return a.cardInlineInputOn(c, k, n, k.cardHeadText)
 }

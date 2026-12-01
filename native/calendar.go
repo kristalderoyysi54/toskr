@@ -120,7 +120,7 @@ func (a *app) eventRow(c *ui.Context, k tokens, e macos.CalendarEvent) {
 	if title == "" {
 		title = tr("（无标题）")
 	}
-	row := tipOf(c, ui.Row(c).Grow(1).Padding(4, 8).Gap(6).Radius(rr(8)).AlignItems(ui.Start).Key("ev-"+e.ID), tr("在「日历」中打开")).Role(ui.RoleButton).Label(title)
+	row := ui.Row(c).Grow(1).Padding(4, 8).Gap(6).Radius(rr(8)).AlignItems(ui.Start).Key("ev-" + e.ID).Role(ui.RoleButton).Label(title)
 	bg := k.fg.Alpha(0.04)
 	if row.Hovered() {
 		bg = k.fg.Alpha(0.07)

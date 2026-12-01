@@ -129,7 +129,11 @@ func drawShapes(p *ui.Painter, d *shotDisplay, shapes []*shot.Shape, clip shot.R
 		for _, s := range shapes {
 			if s.Kind == shot.Mosaic {
 				if b := shot.Box(s); b.W >= 1 && b.H >= 1 {
-					p.ImageRegion(mosaicTile(d, s), ui.Rect{}, uiRect(b), ui.ImageOptions{})
+					if col, ok := redactFillColor(d, s); ok { // 实色 / 取色遮法（redact_scan.go）
+						p.Fill(uiRect(b), col, 0)
+					} else {
+						p.ImageRegion(mosaicTile(d, s), ui.Rect{}, uiRect(b), ui.ImageOptions{})
+					}
 				}
 			}
 		}

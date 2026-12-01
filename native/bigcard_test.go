@@ -8,7 +8,7 @@ import (
 	"github.com/toskr/native/internal/store"
 )
 
-// 2MB 文字卡在列表里（笔记 / 剪贴页、标准 / 紧凑密度）：预览只排版前一截，单帧不能卡住面板（修复前每帧数秒到几分钟）。
+// 2MB 文字卡在列表里（笔记 / 剪贴页、舒适 / 紧凑密度）：预览只排版前一截，单帧不能卡住面板（修复前每帧数秒到几分钟）。
 func TestBigCardFrameStaysFast(t *testing.T) {
 	const size = 2*1024*1024 + 1
 	for _, sc := range []struct{ name, text, section, density string }{

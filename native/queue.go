@@ -90,13 +90,8 @@ func (a *app) queueKeys(c *ui.Context) {
 		return
 	}
 	if c.Shortcut(0, ui.KeySpace) {
-		if link := noteLink(cur); cur.Kind == "link" && link != "" {
-			_ = exec.Command("/usr/bin/open", link).Start()
-		} else if a.detailWin != nil && a.detailWin.IsVisible() && a.detail.id == cur.ID {
-			a.detailWin.Hide() // 同 Tauri toggleNoteDetail：同一张卡再按 Space 收起详情窗
-		} else {
-			a.openDetail(cur)
-		}
+		a.closeClipPeek("空格", false)
+		a.spaceOpen(cur)
 	}
 	if c.Shortcut(0, ui.KeyX) {
 		if a.chosen.Has(cur.ID) {
@@ -476,8 +471,7 @@ func (a *app) cardMenu(c *ui.Context, m *ui.Menu, i int, n store.Note) {
 			})
 		}
 		tool(tr("钉到屏幕"), a.pinImageFile)
-		tool(tr("标注…"), func(f string) { a.annotateFile(n, f) })
-		tool(tr("图片打码…"), func(f string) { redactFileFn(a, n, f) })
+		tool(tr("编辑图片…"), func(f string) { annotateFileFn(a, n, f) }) // 标注 / 裁剪 / 打码（打码窗已并进来）
 	}
 	m.Separator()
 	if len(parts["organize"]) > 0 {
@@ -690,6 +684,17 @@ func (a *app) menuEntry(c *ui.Context, m *ui.Menu, id string, n store.Note, mult
 				}
 			}
 		})
+	}
+}
+
+// spaceOpen 是 Space 的动作（物件行点物件同效）：链接卡打开网页；其余开关详情窗（同 Tauri toggleNoteDetail：同一张卡再按收起）。
+func (a *app) spaceOpen(n store.Note) {
+	if link := noteLink(n); n.Kind == "link" && link != "" {
+		_ = exec.Command("/usr/bin/open", link).Start()
+	} else if a.detailWin != nil && a.detailWin.IsVisible() && a.detail.id == n.ID {
+		a.detailWin.Hide()
+	} else {
+		a.openDetail(n)
 	}
 }
 

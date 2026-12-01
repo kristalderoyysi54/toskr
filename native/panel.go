@@ -584,6 +584,7 @@ func (a *app) panelKeys(c *ui.Context) {
 func (a *app) switchPage(p int) {
 	if a.page != p {
 		a.closeGroupPeek("换页", true)
+		a.closeClipPeek("换页", true)
 		a.prevPage, a.pageAt = a.page, time.Time{}
 		a.page, a.selected = p, 0
 		a.chosen.Clear()

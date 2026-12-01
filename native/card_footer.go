@@ -124,8 +124,8 @@ func doneText(e ui.Element, k tokens, n store.Note) ui.Element {
 		if e.Hovered() { // 拖出预览只在悬停时生成（按下前一定悬停过）
 			opts = append(opts, cardDragOptions(group, k.dark))
 		}
-		tipOf(buildCtx, e.DragDataFrom(func() transfer.Data { return transfer.TextData(cardDragText(group)) }, opts...).
-			Drag(cardTextDrag{noteIDs(group)}), tr("拖出原文（不脱敏，目标由拖放位置决定）；拖进详情窗插在落点"))
+		e.DragDataFrom(func() transfer.Data { return transfer.TextData(cardDragText(group)) }, opts...).
+			Drag(cardTextDrag{noteIDs(group)})
 		// 拖出源会接走按下：单击 / 双击转交给所在卡片（cardPressed）
 		if e.Clicked() || e.DoubleClicked() {
 			textHit = cardTextHit{id: n.ID, click: e.Clicked(), dbl: e.DoubleClicked(), mods: e.ClickModifiers()}

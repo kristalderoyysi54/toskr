@@ -40,6 +40,9 @@ func (a *app) beginBand(ids []string) {
 		gen = a.band.gen + 1
 	}
 	a.band = &deliveryBand{ids: slices.Clone(ids), phase: "sending", gen: gen}
+	// 点下发送就起飞，粘贴同时进行（用户 2026-12-01：此前等回执确认才飞，内容先出现在目标里、动画后到）。
+	// 发送失败时还在路上的物件折返回口袋（settleBand）
+	a.flyObjects(ids)
 }
 
 // settleBand：回执落定后按停留时长收起；期间又开始新发送（gen 变了）就不动它。
@@ -52,6 +55,9 @@ func (a *app) settleBand(failed, pasted, entered bool, undo []string) {
 	hold := bandHoldSent
 	if failed {
 		b.phase, hold = "failed", bandHoldFailed
+	}
+	if failed {
+		a.flyBack() // 还没落地的物件折返
 	}
 	gen := b.gen
 	var collapse func()

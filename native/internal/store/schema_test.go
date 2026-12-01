@@ -48,7 +48,7 @@ func schemaFields() []string {
 // 字段指纹：持久化结构体增删字段时这里会失败——把 SchemaVersion +1，再把下面的指纹换成报出来的新值。
 // 不改版本号的后果：旧版本应用读到带新字段的数据不会进只读，一保存就把新字段抹掉。
 func TestSchemaFingerprint(t *testing.T) {
-	const version, want = 3, "dd1651ba79a9a0ea"
+	const version, want = 5, "2756c763b2fc4bf1"
 	sum := sha256.Sum256([]byte(strings.Join(schemaFields(), "\n")))
 	got := hex.EncodeToString(sum[:8])
 	if SchemaVersion != version || got != want {

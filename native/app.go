@@ -48,19 +48,24 @@ type app struct {
 	cmpMenuRow                            int                     // 对比窗里操作菜单开着的行 + 1
 	cmpSnaps                              map[string]*cmpSnapshot // 发送对比快照（只在内存，最多 50 次）
 	cmpOrder                              []string
-	secColorPick, secColorSrc, secMenuSrc string    // 分组颜色弹层：哪个分组、在哪弹（head / rail / bar）、菜单从哪打开（section_color.go）
-	yieldUntil                            time.Time // 发送时面板让出焦点：此前的失焦不自动收起
+	secColorPick, secColorSrc, secMenuSrc string          // 分组颜色弹层：哪个分组、在哪弹（head / rail / bar）、菜单从哪打开（section_color.go）
+	yieldUntil                            time.Time       // 发送时面板让出焦点：此前的失焦不自动收起
 	caretApps                             map[string]bool // 发送时读到过焦点输入框的应用（bundle）：下次读不到就提示没有光标（本次运行内）
 	// 紧凑行悬停与原图窥视（peek.go）
-	rowHov    rowHover
-	gp        groupPeek // 合上的分组悬停速览（group_peek.go）
-	peekWin   *mygo.Window
-	peekImg   ui.ImageSource
-	peekFiles []string
-	peekIdx   int
-	peekOn    bool
-	sys       core.System
-	store     *store.Store
+	rowHov       rowHover
+	gp           groupPeek           // 合上的分组悬停速览（group_peek.go）
+	cp           clipPeek            // 剪贴页侧边速览（clip_peek.go）
+	flights      []*objFlight        // 发送成功后正在飞向目标图标的物件（clip_fly.go）
+	targetIconAt ui.Rect             // 目标栏里目标图标的位置（飞行终点）
+	flyHit       time.Time           // 最近一次物件到达（帧时钟）：目标图标弹一下
+	linkTints    map[string]ui.Color // 站点图标主色（物件行网页纸上的色块，clip_object.go），按图标数据缓存
+	peekWin      *mygo.Window
+	peekImg      ui.ImageSource
+	peekFiles    []string
+	peekIdx      int
+	peekOn       bool
+	sys          core.System
+	store        *store.Store
 
 	panel, hud, settingsWin, detailWin *mygo.Window
 	tray                               *mygo.Tray
@@ -69,89 +74,99 @@ type app struct {
 	longCap                            atomic.Pointer[longCapture] // 进行中的长截屏（键盘 tap 读：Esc 取消）
 
 	// 面板状态
-	page                       int
-	section                    string // 当前笔记分组
-	query                      string
-	notes                      []store.Note // 当前分组 + 搜索后的未完成项
-	done                       []store.Note // 当前分组已完成项
-	counts                     map[string]int
-	noteIdx                    map[string]int // 笔记 ID → a.notes 下标（卡片构建时 O(1) 取键盘选中位置）
-	vis                        visWindow
-	clipList                   []store.Note // 剪贴页列表快照：换页动画里旧页不会读到另一页的 a.notes
-	clipScroll                 ui.ScrollState
-	selected                   int
-	chosen                     ui.Selection[string]
-	list                       ui.ListState
-	search                     ui.Handle
-	draft                      string
-	draftIn                    ui.Handle
-	clipSrcCollapsed           map[string]bool
-	menuTarget                 *store.Note // 右键单卡菜单期间的作用对象（chosenNotes 收窄到它）
-	headRename, headRenameText string      // 笔记分组头就地改名（同 Tauri SectionGroup renaming）
-	headRenameFocused          bool
-	secClickSeq                int      // 分组名单击 / 双击消歧
-	secMenuOpen                string   // 「…」分组菜单展开中的分组
-	secSort                    sortDrag // 笔记分组拖动排序（列表区头）
-	secOrder                   []string // 本帧笔记列表的分组顺序（让位计算用）
-	secJump, secSeen           bool     // 落下那一帧归零平移 / 本帧拖动源仍在拖
-	tsecSort                   sortDrag // 任务分组拖动排序
-	tsecOrder                  []string
-	tsecJump, tsecSeen         bool
-	dropHov                    dropHover   // 拖入详情编辑器的悬停状态
-	permPolled                 time.Time   // 权限页上次重取日历 / 提醒事项授权状态
-	permTicking                bool        // 权限页 2 秒重画已排上
-	edge                       *edgeAnchor // 拖拽入坞后的贴边锚点（edge_hide.go）
-	edgeHidden, edgeArmed      bool
-	dockPending, dragBlur      bool     // 拖动后等入坞评估中 / 期间失过焦（edge_hide.go）
-	bar                        barState // 屏幕顶部 / 底部横栏的视图态（hbar.go）
-	holdOpen, holdNext         bool     // 快捷键 / 双击唤出：拖动或 Esc 前不随失焦收起、不贴边滑出（同 Tauri shortcutHoldOpen + panel_auto_hide_armed）
-	edgeAway                   time.Duration
-	edgeMachineUntil           time.Time
-	dockSeq, edgeAnimSeq       int // 剪贴页按来源分组时各组的折叠态（仅本次运行，同 Tauri useState）
-	pinned                     bool
-	showDone                   bool
-	newSecOn                   bool
-	noteFilter                 string // 笔记分组过滤（"" = 全部；分组头菜单「只看此组」）
-	detailSize                 [2]int // 详情窗上次的尺寸（用户拖过即沿用；0 = 首次按屏幕定）
-	newSec                     string
-	target                     macos.FrontApp     // 发送目标：面板唤出前的前台应用
-	targetStarted              int64              // 目标进程启动时刻（身份锁定）
-	draftTarget                draftTarget        // 预检 / 回车确认时冻结的目标（draft_target.go）
-	pending                    []store.Note       // 预检命中、等待确认的发送
-	pf                         preflightState     // 发送预检：逐项处理状态
-	sendPNG                    map[string][]byte  // 本次发送用的图片遮挡副本（文件 → 遮挡后 PNG，图片隐私检查）
-	sendFinal                  string             // 预检里手动改过的最终文本（非空即原样发送，不再套模板 / 格式）
-	sendKeep                   *bool              // 预检「发送后保留面板」本次覆盖（nil = 按方案）
-	sendMode                   string             // 本次发送的输出格式覆盖（选择条 / 详情窗「输出格式」，发完或取消即清）
-	appNames                   map[string]string  // bundle → 应用显示名（设置里的应用名单）
-	appMissing                 map[string]bool    // 系统查不到的应用（没装）
-	lp                         longPress          // 浮钮长按（收进笔记选分类）
-	clipPick                   string             // 长按弹出分组选择的剪贴卡
-	clipPickAt                 ui.Rect            // 弹出浮层挂靠的浮钮位置
-	thumbs                     *imgCache          // 卡片缩略图与 favicon（按字节限额，imgcache.go）
-	trimGen                    int                // 内存整理的代次（再次唤出面板即作废）
-	adoptErr                   string             // 正式版：旧版数据没接上的原因（非空时面板顶部常驻横幅）
-	aiBusy                     string             // 正在 AI 处理的笔记 ID
-	aiReviewing                *aiReview          // 进行中的 AI 核对（取消时一并作废）
-	focus                      *focusState        // 进行中的专注（today_blocks.go；只在内存里，重启即结束）
-	fanout                     *fanout            // 进行中的多目标发送（fanout.go）
-	fanPick                    []string           // 「同时发到」上次勾选的应用（bundle id，本次运行内记住）
-	aiCancel                   context.CancelFunc // 进行中的 AI 改写（可取消）
-	draftImgs                  []pastedImage      // 输入区暂存的粘贴 / 拖入图片（提交时与草稿合成一张卡）
-	bigImgs                    *imgCache          // 详情窗内嵌大图缓存
-	docked                     bool               // 面板当前停靠在伴随应用窗口旁（位置不由自己记）
-	comp                       companionTracker   // 伴随跟随（companion_track.go）
-	vdrag                      vDrag              // 上 / 下缘把手拖动中
-	dragExp                    dragExpand         // 拖拽悬停在折叠分组头上（500ms 后自动展开）
-	kbd                        kbDrag             // 键盘拖拽排序中拾起的卡
-	gripFocus                  string             // 键盘焦点所在的拖拽把手（卡片 id）
-	redactions                 []redactionSession // 各次发送的占位符映射（只在内存，同 Tauri redactionSessions）
-	verify                     verifyState        // 回复检查浮层
-	sendPH                     sendRedaction      // 本次发送的「原文 → 占位符」与次数（预检替换时设置）
-	tourOpen                   bool               // 首启导览盖在面板上（onboarding.go）
-	lesson                     *lessonSession     // 进行中的进阶课（只在内存，同 Tauri lessonStore）
-	lastFront                  macos.FrontApp     // 最近一次处于前台的外部应用（edge_hide.go observeFront）
-	pfRehearsal                bool               // 当前预检是安全发送演练：强制脱敏、不回车、保留面板
+	page                        int
+	section                     string // 当前笔记分组
+	query                       string
+	notes                       []store.Note // 当前分组 + 搜索后的未完成项
+	done                        []store.Note // 当前分组已完成项
+	counts                      map[string]int
+	noteIdx                     map[string]int // 笔记 ID → a.notes 下标（卡片构建时 O(1) 取键盘选中位置）
+	vis                         visWindow
+	clipList                    []store.Note // 剪贴页列表快照：换页动画里旧页不会读到另一页的 a.notes
+	clipScroll                  ui.ScrollState
+	selected                    int
+	chosen                      ui.Selection[string]
+	list                        ui.ListState
+	search                      ui.Handle
+	draft                       string
+	draftIn                     ui.Handle
+	clipSrcCollapsed            map[string]bool // 折叠的分段：键为「视图 + 分段名」（clipCollapseKey）
+	clipBandSpans               []clipBandSpan  // 本帧各分段在列表内容里的上下界（分段胶囊吸顶用）
+	chosenOrder                 []string        // 剪贴页多选的点选顺序（C2）
+	noRank                      bool            // 正在画批量条里的缩小物件：不画顺序号
+	clipRowKey                  string          // 正在画的剪贴行所在的段（滑动浅底的键）与它在段里的纵坐标
+	clipRowY                    float32
+	clipGlideHov, clipGlideNext rowGlideAt // 剪贴页的滑动浅底：上一帧 / 本帧的悬停或焦点行（clipGlide）
+	clipPrevLit                 bool       // 段里上一行有底色（悬停 / 焦点 / 勾选）：这一行顶上的分隔线不画
+	secretCache                 map[string]secretHit
+	menuTarget                  *store.Note // 右键单卡菜单期间的作用对象（chosenNotes 收窄到它）
+	headRename, headRenameText  string      // 笔记分组头就地改名（同 Tauri SectionGroup renaming）
+	headRenameFocused           bool
+	secClickSeq                 int      // 分组名单击 / 双击消歧
+	secMenuOpen                 string   // 「…」分组菜单展开中的分组
+	secSort                     sortDrag // 笔记分组拖动排序（列表区头）
+	secOrder                    []string // 本帧笔记列表的分组顺序（让位计算用）
+	secJump, secSeen            bool     // 落下那一帧归零平移 / 本帧拖动源仍在拖
+	tsecSort                    sortDrag // 任务分组拖动排序
+	tsecOrder                   []string
+	tsecJump, tsecSeen          bool
+	dropHov                     dropHover   // 拖入详情编辑器的悬停状态
+	permPolled                  time.Time   // 权限页上次重取日历 / 提醒事项授权状态
+	permTicking                 bool        // 权限页 2 秒重画已排上
+	edge                        *edgeAnchor // 拖拽入坞后的贴边锚点（edge_hide.go）
+	edgeHidden, edgeArmed       bool
+	dockPending, dragBlur       bool     // 拖动后等入坞评估中 / 期间失过焦（edge_hide.go）
+	bar                         barState // 屏幕顶部 / 底部横栏的视图态（hbar.go）
+	holdOpen, holdNext          bool     // 快捷键 / 双击唤出：拖动或 Esc 前不随失焦收起、不贴边滑出（同 Tauri shortcutHoldOpen + panel_auto_hide_armed）
+	edgeAway                    time.Duration
+	edgeMachineUntil            time.Time
+	dockSeq, edgeAnimSeq        int // 剪贴页按来源分组时各组的折叠态（仅本次运行，同 Tauri useState）
+	pinned                      bool
+	showDone                    bool
+	newSecOn                    bool
+	noteFilter                  string // 笔记分组过滤（"" = 全部；分组头菜单「只看此组」）
+	detailSize                  [2]int // 详情窗上次的尺寸（用户拖过即沿用；0 = 首次按屏幕定）
+	newSec                      string
+	target                      macos.FrontApp     // 发送目标：面板唤出前的前台应用
+	targetStarted               int64              // 目标进程启动时刻（身份锁定）
+	draftTarget                 draftTarget        // 预检 / 回车确认时冻结的目标（draft_target.go）
+	pending                     []store.Note       // 预检命中、等待确认的发送
+	pf                          preflightState     // 发送预检：逐项处理状态
+	sendPNG                     map[string][]byte  // 本次发送用的图片遮挡副本（文件 → 遮挡后 PNG，图片隐私检查）
+	sendFinal                   string             // 预检里手动改过的最终文本（非空即原样发送，不再套模板 / 格式）
+	sendKeep                    *bool              // 预检「发送后保留面板」本次覆盖（nil = 按方案）
+	sendMode                    string             // 本次发送的输出格式覆盖（选择条 / 详情窗「输出格式」，发完或取消即清）
+	appNames                    map[string]string  // bundle → 应用显示名（设置里的应用名单）
+	appMissing                  map[string]bool    // 系统查不到的应用（没装）
+	lp                          longPress          // 浮钮长按（收进笔记选分类）
+	clipPick                    string             // 长按弹出分组选择的剪贴卡
+	clipPickAt                  ui.Rect            // 弹出浮层挂靠的浮钮位置
+	clipPickQuery               string             // 分组多于 9 个时浮层顶部的搜索词
+	redactFill                  string             // 马赛克工具当前的遮法（redact_scan.go；本次运行内记住）
+	thumbs                      *imgCache          // 卡片缩略图与 favicon（按字节限额，imgcache.go）
+	trimGen                     int                // 内存整理的代次（再次唤出面板即作废）
+	adoptErr                    string             // 正式版：旧版数据没接上的原因（非空时面板顶部常驻横幅）
+	aiBusy                      string             // 正在 AI 处理的笔记 ID
+	aiReviewing                 *aiReview          // 进行中的 AI 核对（取消时一并作废）
+	focus                       *focusState        // 进行中的专注（today_blocks.go；只在内存里，重启即结束）
+	fanout                      *fanout            // 进行中的多目标发送（fanout.go）
+	fanPick                     []string           // 「同时发到」上次勾选的应用（bundle id，本次运行内记住）
+	aiCancel                    context.CancelFunc // 进行中的 AI 改写（可取消）
+	draftImgs                   []pastedImage      // 输入区暂存的粘贴 / 拖入图片（提交时与草稿合成一张卡）
+	bigImgs                     *imgCache          // 详情窗内嵌大图缓存
+	docked                      bool               // 面板当前停靠在伴随应用窗口旁（位置不由自己记）
+	comp                        companionTracker   // 伴随跟随（companion_track.go）
+	vdrag                       vDrag              // 上 / 下缘把手拖动中
+	dragExp                     dragExpand         // 拖拽悬停在折叠分组头上（500ms 后自动展开）
+	kbd                         kbDrag             // 键盘拖拽排序中拾起的卡
+	gripFocus                   string             // 键盘焦点所在的拖拽把手（卡片 id）
+	redactions                  []redactionSession // 各次发送的占位符映射（只在内存，同 Tauri redactionSessions）
+	verify                      verifyState        // 回复检查浮层
+	sendPH                      sendRedaction      // 本次发送的「原文 → 占位符」与次数（预检替换时设置）
+	tourOpen                    bool               // 首启导览盖在面板上（onboarding.go）
+	lesson                      *lessonSession     // 进行中的进阶课（只在内存，同 Tauri lessonStore）
+	lastFront                   macos.FrontApp     // 最近一次处于前台的外部应用（edge_hide.go observeFront）
+	pfRehearsal                 bool               // 当前预检是安全发送演练：强制脱敏、不回车、保留面板
 
 	// 1:1 主面板
 	noteGroups                               []noteGroup
@@ -523,6 +538,15 @@ func (a *app) chosenNotes() []store.Note {
 		return []store.Note{*a.menuTarget}
 	}
 	var out []store.Note
+	if a.page == pageClip { // 剪贴页按点选顺序（用户 2026-11-30 选 C2）
+		a.syncChosenOrder()
+		for _, id := range a.chosenOrder {
+			if i, ok := a.noteIdx[id]; ok && i < len(a.notes) && a.notes[i].ID == id {
+				out = append(out, a.notes[i])
+			}
+		}
+		return out
+	}
 	for _, n := range a.notes {
 		if a.chosen.Has(n.ID) {
 			out = append(out, n)
@@ -586,6 +610,7 @@ func (a *app) showPanel() {
 func (a *app) hidePanel() {
 	a.holdOpen = false
 	a.closeGroupPeek("面板收起", false)
+	a.closeClipPeek("面板收起", false)
 	a.saveDraftState()
 	a.remaskAll() // 秘文：面板收起即回遮罩，明文丢弃
 	if a.panel == nil || !a.panel.IsVisible() || a.panelHiding {
@@ -645,6 +670,7 @@ func (a *app) yieldPanelFocus() {
 func (a *app) hidePanelNow() {
 	a.holdOpen = false
 	a.closeGroupPeek("面板收起", false)
+	a.closeClipPeek("面板收起", false)
 	a.remaskAll()
 	a.panelHiding = false
 	if a.panel != nil {

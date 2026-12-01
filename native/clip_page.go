@@ -11,12 +11,11 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-
 	"github.com/toskr/native/internal/store"
 )
 
-// 剪贴页按 Tauri 版「票据」卡（NoteCard ticket）与时间分段（lib/cliprow.ts）复刻：
-// 段头 28（标签 + 细线，首段右侧带视图切换）→ 卡片 116（时间头 20 · 正文 · 虚线底栏 20），段内间距 4。
+// 剪贴页按时间分段（同 Tauri lib/cliprow.ts）：段头 28（标签 + 细线，首段右侧带视图切换）→ 物件行 76（段内间距 2）
+// 或紧凑流水行 32（无间距）。
 
 var clipViews = []struct{ id, label string }{{"time", "按时间"}, {"source", "按来源"}, {"image", "图片"}}
 
@@ -83,6 +82,15 @@ func (a *app) clipBand(n store.Note) string {
 func (a *app) clipPage(c *ui.Context, k tokens) {
 	defer a.clipPickPopover(c, k)
 	defer a.clipRemindPopover(c, k)
+	defer a.objFlyOverlay(c, k)
+	if a.cp.id != "" { // 侧边速览：滚动、换模板、这一条没了等立即收（看门狗 150ms 一查，这里不等）
+		if why := a.cpStale(); why != "" {
+			a.closeClipPeek(why, true)
+		}
+	}
+	a.syncChosenOrder()
+	a.clipBandSpans = a.clipBandSpans[:0]
+	a.clipGlideHov, a.clipGlideNext = a.clipGlideNext, rowGlideAt{} // 上一帧量到的悬停 / 焦点行，本帧画滑动浅底（同笔记页分组；字段与笔记页分开：两页同帧都可能构建）
 	list := a.clipList
 	_, vh := c.Size()
 	vis := visWindow{top: a.clipScroll.Y - 600, bottom: a.clipScroll.Y + vh + 600}
@@ -90,10 +98,7 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 	// 切换器原地保留滑块动画，分段标签与卡片列按切换方向淡入 + 横移（clipSwapIn）
 	ui.Column(c).Grow(1).Children(func() {
 		ui.Scroll(c).Grow(1).Scrollbars(false).TrackScroll(&a.clipScroll).Children(func() {
-			padR := float32(14)
-			if k.th.ClassicScroll() {
-				padR = 4 // 右侧让给经典滚动条
-			}
+			padR := clipPadR(k)
 			col := ui.Column(c).Padding(4, padR, 8, 14)
 			if bw := col.Bounds().W; bw > 0 { // 上一帧量到的内容宽：方格墙按它排列（主题的窗框、滚动条会占掉一部分面板宽）
 				a.clipInnerW = bw - padR - 14
@@ -108,11 +113,14 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 					a.emptyState(c, k, "clipboard-list", tr("还没有剪贴板记录"), tr("复制任意文字、链接或图片试试，会自动出现在这里。"))
 					return
 				}
-				// 卡片定高（标准 116 / 浓缩 52 / 紧凑行 32，紧凑行间不留缝）：只构建视口附近的卡，其余等高占位（同笔记页）
+				// 行定高（物件行 76 / 紧凑行 32，紧凑行间不留缝）：只构建视口附近的卡，其余等高占位（同笔记页）
 				layout := a.clipLayout()
 				gap := float32(4)
-				if layout == clipCompact {
+				switch layout {
+				case clipCompact:
 					gap = 0
+				case clipObject:
+					gap = 2
 				}
 				y := float32(4)
 				for i := 0; i < len(list); {
@@ -121,18 +129,27 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 					for j < len(list) && a.clipBand(list[j]) == band {
 						j++
 					}
+					y0 := y
 					a.clipHeader(c, k, band, i == 0, list[i:j]...)
 					y += 28
-					if a.clipView == "source" && a.clipSrcCollapsed[band] { // 同 Tauri clipSourceCollapsed：折叠的来源组只留组头
+					if a.clipSrcCollapsed[a.clipCollapseKey(band)] { // 同 Tauri clipSourceCollapsed：折叠的分段只留段头（各视图都能折叠，A2）
+						a.clipBandSpans = append(a.clipBandSpans, clipBandSpan{band, y0, y, j - i})
 						i = j
 						continue
 					}
 					if a.clipView == "image" {
 						y += a.clipGrid(c, k, list[i:j], band, y, vis)
+						a.clipBandSpans = append(a.clipBandSpans, clipBandSpan{band, y0, y, j - i})
 						i = j
 						continue
 					}
 					ui.Column(c).Gap(gap).Key("band-" + a.clipView + "-" + band).Transition(a.clipSwapIn(c)).Children(func() {
+						gkey := "clip:" + a.clipView + ":" + band
+						if layout == clipObject {
+							a.clipGlide(c, k, gkey)
+						}
+						a.clipRowKey, a.clipPrevLit = gkey, false
+						rowY := float32(0)
 						skip := float32(0)
 						flush := func() {
 							if skip > 0 {
@@ -147,18 +164,87 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 								skip += h + gap
 							} else {
 								flush()
+								a.clipRowY = rowY
 								a.clipCard(c, k, n, lay)
 							}
 							y += h + gap
+							rowY += h + gap
 						}
 						flush()
 					})
 					y -= gap
+					a.clipBandSpans = append(a.clipBandSpans, clipBandSpan{band, y0, y, j - i})
 					i = j
 				}
 			})
 		})
+		a.clipStickyBand(c, k)
 	})
+}
+
+// clipGlide：一段里唯一的一块悬停 / 键盘焦点浅底，跟着指针或 ↑↓ 在行间弹簧滑动，移出这一段时原地淡出（同笔记页分组的 rowGlide，
+// 用户 2026-12-01：剪贴列表的选中样式与切换动效照笔记页文件夹）。行本身不再各自铺白底、不再浮起。
+func (a *app) clipGlide(c *ui.Context, k tokens, key string) {
+	on := a.clipGlideHov.sec == key
+	b := ui.Box(c).Absolute().Left(0).Right(0).Radius(k.th.CardRadius(10)).Background(k.fg.Alpha(0.05)).PassThrough().Key("glide-" + key)
+	if on {
+		a.rowGlideLast[key] = a.clipGlideHov
+	}
+	last := a.rowGlideLast[key]
+	b.Top(b.AnimateTo("y", last.y, springControl)).Height(b.AnimateTo("h", max(last.h, 1), springControl))
+	b.Opacity(b.AnimateTo("op", map[bool]float32{true: 1}[on], tweenTw))
+}
+
+// clipBandSpan：一个分段在列表内容里的上下界（段头顶边 y0 到最后一行底边 y1）与条数。
+type clipBandSpan struct {
+	label  string
+	y0, y1 float32
+	count  int
+}
+
+// clipCollapseKey：折叠状态按「视图 + 分段名」记（按时间的「今天」与按来源的某个应用互不影响）。
+func (a *app) clipCollapseKey(label string) string { return a.clipView + "\x00" + label }
+
+func (a *app) toggleClipBand(label string) {
+	if a.clipSrcCollapsed == nil {
+		a.clipSrcCollapsed = map[string]bool{}
+	}
+	key := a.clipCollapseKey(label)
+	a.clipSrcCollapsed[key] = !a.clipSrcCollapsed[key]
+}
+
+// clipStickyBand：滚过某一段的段头后，列表左上角浮出这一段的小胶囊（折叠箭头 · 名称 · 条数），下一段的段头顶上来时被推走；
+// 点它折叠这一段并回到段首（用户 2026-11-30 选 A2）。胶囊不铺满整行：面板底是半透明材质，整条底色对不上。
+func (a *app) clipStickyBand(c *ui.Context, k tokens) {
+	sy := a.clipScroll.Y
+	for _, b := range a.clipBandSpans {
+		if sy <= b.y0+16 || sy >= b.y1-8 || a.clipSrcCollapsed[a.clipCollapseKey(b.label)] {
+			continue
+		}
+		off := min(float32(0), b.y1-sy-34) // 本段只剩最后一点时跟着往上走
+		chip := ui.Row(c).Absolute().Top(6+off).Left(10).Height(22).Padding(0, 9, 0, 6).Gap(4).Radius(11).AlignItems(ui.Center).
+			Key("clip-sticky-" + a.clipView + "-" + b.label).Role(ui.RoleButton).Label(fmt.Sprintf(tr("折叠「%s」"), b.label)).
+			Transition(ui.ElementTransition{Duration: 150 * time.Millisecond, Ease: easeStandard, Enter: &ui.Motion{Y: -4}, Exit: &ui.Motion{Y: -4}})
+		if !floatEdge(chip, k) {
+			chip.Background(k.card).Border(1, k.inputBorder).Shadow(0, 2, 6, -2, k.floatShadowA)
+		}
+		fg := k.muted
+		if chip.Hovered() {
+			fg = k.fg
+		}
+		chip.Opacity(min(1, 1+off/34))
+		chip.AnimatePose(ui.Pose{Scale: pressScale(chip.Pressed(), 0.95)}, tweenControl)
+		chip.Children(func() {
+			licon(c, "chevron-down", 11, fg)
+			text(c, b.label, 10.5, 14, 600, k.fg).SingleLine()
+			text(c, itoa(b.count), 10, 14, 400, k.muted).FontFeatures("tnum")
+		})
+		if chip.Clicked() {
+			a.toggleClipBand(b.label)
+			a.clipScroll.ScrollTo(0, b.y0, springSnappy)
+		}
+		return
+	}
 }
 
 // clipHeader 是分段头：10/14 标签 + 1px 细线；第一段右侧挂视图切换（按时间 / 按来源 / 图片）。
@@ -178,24 +264,24 @@ func (a *app) clipHeader(c *ui.Context, k tokens, label string, first bool, band
 		a.clipSourceMenu(row, label, band)
 	}
 	byApp := a.clipView == "source" && len(band) > 0
+	fold := len(band) > 0 // 各视图的分段都能折叠、都带条数（用户 2026-11-30 选 A2；此前只有按来源）
 	row.Children(func() {
 		hd := ui.Row(c).Gap(8).AlignItems(ui.Center).Key("srchd-" + a.clipView + "-" + label).Shrink(1).Transition(a.clipSwapIn(c))
-		if byApp {
+		if fold {
 			hd.Role(ui.RoleButton).Label(label)
 			if hd.Clicked() {
-				if a.clipSrcCollapsed == nil {
-					a.clipSrcCollapsed = map[string]bool{}
-				}
-				a.clipSrcCollapsed[label] = !a.clipSrcCollapsed[label]
+				a.toggleClipBand(label)
 			}
 		}
 		hd.Children(func() {
-			if byApp { // 同 Tauri 来源组头：箭头 · 应用图标（固定组为星标）· 名称 · 条数
+			if fold { // 同 Tauri 来源组头：箭头 ·（按来源）应用图标（固定组为星标）· 名称 · 条数
 				chev := "chevron-right"
-				if !a.clipSrcCollapsed[label] {
+				if !a.clipSrcCollapsed[a.clipCollapseKey(label)] {
 					chev = "chevron-down"
 				}
 				licon(c, chev, 12, k.muted).Margin(0, -4, 0, 0)
+			}
+			if byApp {
 				if band[0].Kept {
 					licon(c, "star", 12, k.muted).Margin(0, -4, 0, 0)
 				} else if img := a.appIcon(band[0].BundleID); img != nil {
@@ -205,8 +291,8 @@ func (a *app) clipHeader(c *ui.Context, k tokens, label string, first bool, band
 			if label != "" {
 				text(c, label, 10, 14, 500, k.muted)
 			}
-			if byApp {
-				text(c, itoa(len(band)), 10, 14, 400, k.muted).Margin(0, 0, 0, -4)
+			if fold {
+				text(c, itoa(len(band)), 10, 14, 400, k.muted).FontFeatures("tnum").Margin(0, 0, 0, -4)
 			}
 		})
 		if source {
@@ -264,34 +350,34 @@ func linkHost(raw string) string {
 }
 
 const (
-	clipStandard  = "standard"
-	clipCondensed = "condensed"
-	clipCompact   = "compact"
+	clipObject  = "object" // 物件行（clip_object.go），舒适密度下剪贴页唯一的样式（用户 2026-12-01 去掉标准 / 浓缩模板）
+	clipCompact = "compact"
 )
 
-// clipLayout：紧凑密度 → 32 高流水行；舒适密度按剪贴卡模板（同 Tauri clipCardTemplate，只在舒适密度生效）。
+// clipLayout：紧凑密度 → 32 高流水行；舒适密度 → 物件行。
 func (a *app) clipLayout() string {
-	st := a.store.Settings()
-	switch {
-	case st.CardDensity == "compact":
+	if a.store.Settings().CardDensity == "compact" {
 		return clipCompact
-	case st.ClipTemplate == "condensed":
-		return clipCondensed
 	}
-	return clipStandard
+	return clipObject
 }
 
 func clipCardH(layout string) float32 {
-	switch layout {
-	case clipCompact:
+	if layout == clipCompact {
 		return 32
-	case clipCondensed:
-		return 52
 	}
-	return 116
+	return objRowH
 }
 
-// firstLine：首个非空行（浓缩卡摘要）。
+// clipPadR：剪贴列表右侧留白（经典滚动条主题让给滚动条）。物件行按它算物件探出右缘的位置。
+func clipPadR(k tokens) float32 {
+	if k.th.ClassicScroll() {
+		return 4
+	}
+	return 14
+}
+
+// firstLine：首个非空行。
 // 逐行找、不整段 Split（大卡每帧都会调）；结果截到预览上限。
 func firstLine(s string) string {
 	for s != "" {
@@ -304,45 +390,32 @@ func firstLine(s string) string {
 	return ""
 }
 
-// clipCard 是剪贴板「票据」卡：时间头 + 正文（3 行截断 / 链接标题）+ 虚线底栏（来源 · 字数）。
-// 浓缩模板：票据头 + 单行摘要（图片=缩略图，链接=标题），无底栏，操作钮挂头行右端。
-// 紧凑密度：去卡片化的 32 高流水行（悬停才浮现行底），见 clipRow。
+// clipCard：舒适密度画物件行（clip_object.go）；紧凑密度是去卡片化的 32 高流水行（悬停才浮现行底），见 clipRow。
 func (a *app) clipCard(c *ui.Context, k tokens, n store.Note, layout string) {
-	condensed := layout == clipCondensed
+	if layout != clipCompact {
+		a.objectRow(c, k, n)
+		return
+	}
 	idx, ok := a.noteIdx[n.ID]
 	if !ok || a.page != pageClip {
 		idx = -1
 	}
 	focused := idx >= 0 && idx == a.selected && a.focusList && a.kbFocus // 同笔记行：鼠标点选后移走即隐藏操作钮
 	checked := a.chosen.Has(n.ID)
-	var box ui.Element
-	if layout == clipCompact {
-		box = ui.Row(c).Height(32).Padding(0, 8).Gap(8).Radius(rr(6)).AlignItems(ui.Center).Key(n.ID)
-	} else {
-		box = ui.Column(c).Height(clipCardH(layout)).Padding(6, 8, 4, 8).Radius(rr(10)).Background(k.card).Key(n.ID)
-		k.th.Card(box, checked)
-	}
+	box := ui.Row(c).Height(32).Padding(0, 8).Gap(8).Radius(rr(6)).AlignItems(ui.Center).Key(n.ID)
 	hovered := box.Hovered()
 	a.bandHover(n.ID, hovered)
-	lift := float32(0)
-	if layout == clipCompact { // 行底：悬停 / 键盘焦点浮现（hover:bg-black/5，暗色 white/6）
-		bg := k.fg.Alpha(0)
-		if hovered || focused {
-			bg = k.fg.Alpha(0.05)
-		}
-		if checked { // 紧凑行选中：主题给高亮淡底
-			if sel, ok := k.th.SelectedRow(box); ok {
-				bg = sel
-			}
-		}
-		box.Background(box.AnimateColor("row-bg", bg, tweenTw))
-	} else {
-		lifted(box, k, hovered || checked || (focused && !checked)) // 同笔记卡：悬停上移 1px + 抬起（外暗线 + 浮层同款投影），多选内发光
-		if hovered {
-			lift = -1
+	// 行底：悬停 / 键盘焦点 / 侧边速览正显示这一行时浮现（hover:bg-black/5，暗色 white/6）
+	bg := k.fg.Alpha(0)
+	if hovered || focused || a.cp.id == n.ID && !a.cp.leaving {
+		bg = k.fg.Alpha(0.05)
+	}
+	if checked { // 紧凑行选中：主题给高亮淡底
+		if sel, ok := k.th.SelectedRow(box); ok {
+			bg = sel
 		}
 	}
-	box.AnimatePose(ui.Pose{Y: lift}, tweenTw)
+	box.Background(box.AnimateColor("row-bg", bg, tweenTw))
 	box.ContextMenu(func(m *ui.Menu) {
 		if idx >= 0 {
 			a.selected = idx
@@ -351,149 +424,18 @@ func (a *app) clipCard(c *ui.Context, k tokens, n store.Note, layout string) {
 	})
 	isLink := n.Kind == "link"
 	box.Children(func() {
-		if layout == clipCompact {
-			a.clipRow(c, k, n, hovered, isLink, a.compactHover(c, box, n))
-			if n.Blur {
-				blurOverlay(c, k, 12)
-			}
-			if hovered {
-				a.clipActions(c, k, n, isLink, 5)
-			}
-			a.cardOverlays(c, k, n, checked, true)
-			a.quickBadge(c, k, idx, 8)
-			return
-		}
-		ui.Row(c).Height(20).Gap(6).AlignItems(ui.Center).Children(func() {
-			text(c, ago(n.CreatedAt, a.now()), 11, 16, 600, k.muted).Shrink(0)
-			// 同 Tauri 票据头：有标题显示标题，否则非纯文本显示类型徽标（图片 / 图文 ×N / 代码语言 / 链接）；点击就地重命名
-			ui.Row(c).Grow(1).Basis(0).AlignItems(ui.Center).Clip().Children(func() {
-				if a.cardInlineInputOn(c, k, n, k.fg) {
-					return
-				}
-				title, typ := strings.TrimSpace(n.Title), cardTitle(n)
-				if title == "" && typ == tr("文本") {
-					return
-				}
-				b := tipOf(c, ui.Row(c).Height(14).Radius(3).AlignItems(ui.Center).Key("clip-title-"+n.ID).Role(ui.RoleButton).Label(cmpOr(title, typ)), tr("点击重命名"))
-				if title != "" {
-					b.Children(func() { text(c, title, 11, 16, 500, k.fg).SingleLine() })
-				} else {
-					b.Padding(0, 6).Background(k.track).InsetShadow(0, 1, 2, 0, k.insetShadow).Children(func() { text(c, typ, 10, 10, 500, k.muted).SingleLine() })
-				}
-				if b.Clicked() {
-					a.titleEditID, a.titleText = n.ID, n.Title
-				}
-			})
-			if n.Kept { // 悬停时淡出，让位给挂在头行的操作钮（opacity 150ms）
-				pinOp := float32(1)
-				if hovered {
-					pinOp = 0
-				}
-				pin := ui.Box(c).Size(12, 12)
-				pin.Opacity(pin.AnimateTo("op", pinOp, tweenTw)).Children(func() { liconFilled(c, "pin", 12, amber400) })
-			}
-			if img := a.appIcon(n.BundleID); img != nil { // 来源应用图标（同 Tauri 票据头右端）；悬停让位给操作钮
-				op := float32(1)
-				if hovered {
-					op = 0
-				}
-				ic := ui.Box(c).Size(16, 16)
-				ic.Opacity(ic.AnimateTo("icon-op", op, tweenTw)).Children(func() { ui.Image(c, img).Size(16, 16) })
-			}
-		})
-		if condensed {
-			ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Clip().Children(func() {
-				if n.Blur {
-					return
-				}
-				line := firstLine(n.Text)
-				switch {
-				case n.Kind == "image": // 同 Tauri 浓缩模板：缩略 + 张数 / 尺寸
-					if img := a.thumb(n.ImageFile); img != nil {
-						w, h := ui.ImageSize(img)
-						ui.Image(c, img).Size(min(24*w/max(h, 1), 48), 24).Radius(4)
-					}
-					line = cardImageMeta(n)
-					if files := n.MediaFiles(); len(files) > 1 {
-						line = cardTitle(n)
-					}
-				case len(n.MediaFiles()) > 0: // 图文：首图缩略 + 首行
-					if img := a.thumb(n.MediaFiles()[0]); img != nil {
-						w, h := ui.ImageSize(img)
-						ui.Image(c, img).Size(min(24*w/max(h, 1), 48), 24).Radius(4)
-					}
-				case isLink:
-					a.linkFavicon(c, n, 16)
-					if n.LinkTitle != "" {
-						line = n.LinkTitle
-					}
-				}
-				t := doneText(highlightText(c, k, line, a.query, 13, 18, k.fg).SingleLine().Grow(1), k, n) // 同 Tauri：浓缩摘要也高亮命中
-				if isCode(n) {
-					t.Font(fontMono).FontSize(12)
-				}
-				a.clipKeepLinks(c, k, n) // 浓缩卡没有底栏：「收下 ˅ / 提醒」挂摘要行右端
-			})
-			if n.Blur {
-				blurOverlay(c, k, 20)
-			}
-			if hovered {
-				a.clipActions(c, k, n, isLink, 4)
-			}
-			a.cardOverlays(c, k, n, checked, false)
-			k.th.CardOutline(c)
-			a.quickBadge(c, k, idx, 4)
-			return
-		}
-		ui.Column(c).Grow(1).Margin(4, 0, 0, 0).Clip().Children(func() {
-			switch {
-			case n.Blur: // 模糊卡不构建正文
-			case n.Kind == "image": // 同 Tauri：多张并排 3 张 +N，真实备注一行
-				files, h := n.MediaFiles(), float32(62)
-				if s := strings.TrimSpace(imageNoteText(n)); s != "" && !store.IsImagePlaceholder(s) {
-					h -= 20
-				}
-				a.cardImages(c, k, files, 0, h)
-				cardImageCaption(c, k, n)
-			case len(n.MediaFiles()) > 0: // 图文组合卡：正文 + 下方缩略条
-				doneText(highlightText(c, k, n.Text, a.query, 12, 18, k.fg).Wrap().MaxLines(1), k, n) // 留出缩略条后只放整行
-				a.cardThumbStrip(c, k, n.MediaFiles())
-			case isLink:
-				title := n.LinkTitle
-				if title == "" {
-					title = n.Text
-				}
-				ui.Column(c).Gap(2).Children(func() {
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						a.linkFavicon(c, n, 16)
-						text(c, title, 13, 16.25, 600, k.fg).SingleLine().Grow(1).Basis(0)
-					})
-					text(c, linkHost(n.Text), 11, 13.75, 400, k.muted).SingleLine()
-				})
-			case isCode(n):
-				a.codeText(c, k, n, 3)
-			default:
-				doneText(highlightText(c, k, n.Text, a.query, 12, 18, k.fg).Wrap().MaxLines(3), k, n)
-			}
-		})
-		foot := ui.Row(c).Height(20).Padding(4, 0, 0, 0).Gap(4).AlignItems(ui.Center).
-			BorderWidth(1, 0, 0, 0).BorderColor(k.fg.Alpha(0.1)).BorderStyle(ui.BorderDashed)
-		foot.Children(func() {
-			a.cardFooterLeadOpt(c, k, n, a.appIcon(n.BundleID) == nil) // 头行已有应用图标就不再写「来自 X」
-			if right := clipFootMeta(n); right != "" {
-				text(c, right, 10, 14, 400, k.muted).SingleLine().Shrink(1).MaxWidth(110)
-			}
-			a.clipKeepLinks(c, k, n)
-		})
+		active := a.compactHover(c, box, n)
+		a.clipPeekHover(c, box, n, active) // 停留弹侧边速览（clip_peek.go）
+		a.clipPeekFocus(c, box, n, focused)
+		a.clipRow(c, k, n, hovered, isLink, active)
 		if n.Blur {
-			blurOverlay(c, k, 20)
+			blurOverlay(c, k, 12)
 		}
-		if hovered { // 底栏右端常驻「收下 / 提醒」，悬停浮钮挂头行右端（同浓缩模板）
-			a.clipActions(c, k, n, isLink, 4)
+		if hovered {
+			a.clipActions(c, k, n, isLink, 5)
 		}
-		a.cardOverlays(c, k, n, checked, false)
-		k.th.CardOutline(c)
-		a.quickBadge(c, k, idx, 4)
+		a.cardOverlays(c, k, n, checked, true)
+		a.quickBadge(c, k, idx, 8)
 	})
 	clk, dbl, mods := cardPressed(box, n.ID) // 正文是拖出源，点在正文上也算点卡片
 	if clk && !(mods&ui.Shift != 0 && a.rangeSelect(n.ID)) {
@@ -505,7 +447,7 @@ func (a *app) clipCard(c *ui.Context, k tokens, n store.Note, layout string) {
 }
 
 // clipActions 是悬停操作条（用户 2026-11-18：与内容页行操作条同款——一个浮起的胶囊里排无底图标钮，不再是一个个独立浮钮）：发送 / 置顶 / 复制 / 收进笔记 / 详情（链接为打开页面）/ 编辑 / 模糊 / 删除。
-// top ≥ 0：距顶偏移（浓缩卡挂头行右端、紧凑行垂直居中，元数据悬停让位）；< 0：标准卡挂底栏右端。
+// top ≥ 0：距顶偏移（紧凑行垂直居中，元数据悬停让位）；< 0：挂底缘右端（横栏卡、图片网格瓷砖）。
 func (a *app) clipActions(c *ui.Context, k tokens, n store.Note, isLink bool, top float32, grid ...bool) {
 	open := "expand"
 	if isLink {
@@ -561,45 +503,52 @@ func (a *app) clipActions(c *ui.Context, k tokens, n store.Note, isLink bool, to
 				a.clipInboxButton(b, n)
 				continue
 			}
-			if !b.Clicked() {
-				continue
+			if b.Clicked() {
+				a.clipDo(n, act.icon)
 			}
-			switch act.icon {
-			case "venetian-mask":
-				a.restoreCardAliases(n)
-			case "send":
-				a.sendFromList(a.clipMoveTargets(n)) // 同 Tauri sendSelfOrChecked：当前卡在多选里就发整组
-			case "pin":
-				_ = a.store.SetKept(n.ID, !n.Kept)
-			case "copy":
-				if a.copyNoteMedia(n) {
-					break
-				}
-				mygo.Clipboard.WriteText(n.Text)
-				a.showHUD("ok", tr("已复制"))
-			case "expand":
-				a.openDetail(n)
-			case "external-link":
-				if u, err := url.Parse(n.Text); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
-					_ = exec.Command("/usr/bin/open", u.String()).Start()
-				}
-			case "pencil":
-				a.editInDetail(n)
-			case "eye-off", "eye":
-				_ = a.store.SetBlur(n.ID, !n.Blur)
-			case "trash-2":
-				a.deleteSelfOrChosen(n)
-			}
-			a.reload()
 		}
 	})
+}
+
+// clipDo 执行剪贴卡的一个悬停动作（按图标名）：紧凑行与网格瓷砖的浮钮、物件行的操作行、侧边速览的底栏共用。
+// 发送、收下、删除跟多选走（同 Tauri sendSelfOrChecked / deleteSelfOrChecked）。
+func (a *app) clipDo(n store.Note, icon string) {
+	switch icon {
+	case "venetian-mask":
+		a.restoreCardAliases(n)
+	case "send":
+		a.sendFromList(a.clipMoveTargets(n))
+	case "pin":
+		_ = a.store.SetKept(n.ID, !n.Kept)
+	case "copy":
+		if a.copyNoteMedia(n) {
+			break
+		}
+		mygo.Clipboard.WriteText(n.Text)
+		a.showHUD("ok", tr("已复制"))
+	case "inbox":
+		a.moveClipsTo(a.clipMoveTargets(n), store.SectionInbox)
+	case "expand":
+		a.openDetail(n)
+	case "external-link":
+		if u, err := url.Parse(n.Text); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+			_ = exec.Command("/usr/bin/open", u.String()).Start()
+		}
+	case "pencil":
+		a.editInDetail(n)
+	case "eye-off", "eye":
+		_ = a.store.SetBlur(n.ID, !n.Blur)
+	case "trash-2":
+		a.deleteSelfOrChosen(n)
+	}
+	a.reload()
 }
 
 // clipRow 是紧凑密度的剪贴流水行（同 Tauri CompactRow 剪贴形态）：缩略图 + 首行（命名过的先标题、摘要淡色跟随，
 // 代码等宽）+ 尾部置顶图钉或相对时间；尾部元数据悬停时让位给操作钮。
 func (a *app) clipRow(c *ui.Context, k tokens, n store.Note, hovered, isLink, active bool) {
 	if !(isLink && a.favicon(n.LinkIcon) != nil) {
-		a.sourceIcon(c, n, 20)
+		a.sourceIcon(c, n, listIcon) // 来源图标与其他列表同尺寸（用户 2026-12-01 统一）
 	}
 	if files := n.MediaFiles(); len(files) > 0 && !n.Blur { // 带图行（图片 / 图文）首图缩略
 		if img := a.thumb(files[0]); img != nil {

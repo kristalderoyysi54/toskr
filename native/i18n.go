@@ -93,7 +93,7 @@ var en = map[string]string{
 	"苹果日历": "Apple Calendar", "显示苹果日历日程": "Show Apple Calendar events", "日程": "Events", "扣款": "Charges", "全天": "All day", "（无标题）": "(No title)",
 	"在「今天」时间轴里显示；只读，不会改动日历里的日程。点日程可在「日历」App 中打开。": "Shown on the Today timeline. Read-only: events are never changed. Click an event to open it in Calendar.",
 	"未获得日历访问权限": "No calendar access", "在「系统设置 → 隐私与安全性 → 日历」里允许 Toskr Native 完整访问": "Allow full access for Toskr Native in System Settings → Privacy & Security → Calendars",
-	"授权": "Allow", "显示的日历": "Calendars shown", "点一下切换显示": "Click to toggle", "在「日历」中打开": "Open in Calendar",
+	"授权": "Allow", "显示的日历": "Calendars shown", "点一下切换显示": "Click to toggle",
 	"卡片右键菜单": "Card context menu", "各区显隐与顺序": "Items and order", "区内上移": "Move up", "区内下移": "Move down",
 	"「一级菜单」两区直接显示在右键菜单里，「整理」「转换与导出」各是一个二级菜单；各项只能在本区内开关和排序。剪贴卡的「移入笔记分组」显示在一级。合并、回复关联与删除始终显示。": "The two top-level sections appear directly in the context menu; Organize and Convert & export are submenus. Items can be toggled and reordered only within their section. For clipboard cards, Move to notes group appears at the top level. Merge, reply links and Delete are always shown.",
 	"一级菜单 · 发送": "Top level · Send", "一级菜单 · 常用": "Top level · Common", "整理": "Organize", "转换与导出": "Convert & export",
@@ -301,7 +301,6 @@ func init() { // 详情窗光标处插入 / 拖进详情编辑器（insert_card.
 func init() { // 拖出预览 / 拖进详情（drag_preview.go）
 	for k, v := range map[string]string{
 		"%d 张": "%d cards",
-		"拖出原文（不脱敏，目标由拖放位置决定）；拖进详情窗插在落点": "Drag out the original text (not redacted); drop into a detail window to insert at that spot",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

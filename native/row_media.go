@@ -19,15 +19,18 @@ import (
 // 列表行共用的小件：行首 18 小图标、把原图拖出到其他应用。
 
 // listLead：行首 18 小图标：来源应用图标 > 链接站标 > 类型图标。
-func (a *app) listLead(c *ui.Context, k tokens, n store.Note) {
-	const sz = listIcon
+func (a *app) listLead(c *ui.Context, k tokens, n store.Note) { a.listLeadAt(c, k, n, listIcon) }
+
+// listLeadAt：同 listLead，边长 sz（剪贴物件行行底用 14）；站标与类型图标按比例缩。
+func (a *app) listLeadAt(c *ui.Context, k tokens, n store.Note, sz float32) {
+	inner := sz * 7 / 9 // 站标 / 类型图标占格子的 7/9（18 格里 14）
 	ui.Box(c).Size(sz, sz).Center().Shrink(0).Children(func() {
 		if img := a.appIcon(n.BundleID); img != nil {
 			ui.Image(c, img).Size(sz, sz)
 			return
 		}
 		if n.Kind == "link" && a.favicon(n.LinkIcon) != nil {
-			a.linkFavicon(c, n, 14)
+			a.linkFavicon(c, n, inner)
 			return
 		}
 		icon := "file-text"
@@ -36,10 +39,12 @@ func (a *app) listLead(c *ui.Context, k tokens, n store.Note) {
 			icon = "link-2"
 		case isCode(n):
 			icon = "braces"
+		case n.MergedFrom > 0: // 合并卡（剪贴合并出来的没有来源应用）
+			icon = "layers"
 		case n.Kind == "image":
 			icon = "image"
 		}
-		licon(c, icon, 14, k.muted)
+		licon(c, icon, inner, k.muted)
 	})
 }
 
@@ -60,7 +65,7 @@ func (a *app) imageDragOut(e ui.Element, n store.Note, files []string) {
 				Done: func(transfer.Result) { time.AfterFunc(time.Minute, cleanImageDragDir) }})
 		}
 	}
-	tipOf(buildCtx, e.DragDataFrom(func() transfer.Data { return a.imageDragData(files) }, opts...), tr("拖出原图到其他应用；停留预览大图"))
+	e.DragDataFrom(func() transfer.Data { return a.imageDragData(files) }, opts...)
 	if e.Clicked() || e.DoubleClicked() {
 		textHit = cardTextHit{id: n.ID, click: e.Clicked(), dbl: e.DoubleClicked(), mods: e.ClickModifiers()}
 	}

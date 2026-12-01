@@ -21,7 +21,7 @@ const (
 	shotLoupeSample = 15  // 放大镜取样边长（冻结帧像素）
 	shotLoupeSize   = 120.0
 	shotLoupePanelH = shotLoupeSize + 44
-	shotToolbarWEst = 760.0 // 工具条宽度估值：选区右缘离左边不足此宽时改为贴左
+	shotToolbarWEst = 794.0 // 工具条宽度估值：选区右缘离左边不足此宽时改为贴左
 	shotFrameBarW   = 480.0
 	shotFrameBarH   = 38.0 // 30 的按钮上下各留 4
 	shotBarGap      = 8.0  // 浮条与选框、浮条之间的间隔（尺寸条、工具条、识别面板、操作提示共用）
@@ -84,6 +84,10 @@ type shotEditor struct {
 	checkDownAt  time.Time
 	checkLong    bool
 	mosaics      map[*shot.Shape]mosaicEntry
+	fills        map[*shot.Shape]fillEntry // 取色打码的颜色缓存（redact_scan.go）
+	scanning     bool                      // 正在识别敏感文字（redactScan）
+	redactBad    []*shot.Shape             // 打码复检未通过的那几块（标红；图形改动后指针失效即不再标）
+	verifying    bool                      // 正在打码复检
 	patches      map[*image.RGBA]*ui.Bitmap
 	ocr          *shotOCR
 	translating  bool
@@ -124,6 +128,9 @@ func (a *app) shotStyle(kind shot.Kind) (string, int) {
 	}
 	if lv < 0 || lv > 2 {
 		lv = 1
+	}
+	if kind == shot.Mosaic { // 马赛克工具的「颜色」是遮法（redact_scan.go）
+		return a.redactFill, lv
 	}
 	return ink, lv
 }
@@ -1213,12 +1220,19 @@ func (a *app) shotToolbar(c *ui.Context, d *shotDisplay, pal shotPalette, top, h
 			if a.shotButton(c, d, pal, "translate", trIcon, trTip, hasTranslation, e.translating, nil).Clicked() && !e.translating {
 				a.shotTranslate(c, d)
 			}
+			scanIcon := "shield" // 识别敏感文字并打码（用户 2026-12-01：替代原「打码编辑」——存图后再开打码窗）
+			if e.scanning {
+				scanIcon = "loader-circle"
+			}
+			if a.shotButton(c, d, pal, "redact-scan", scanIcon, tr("识别敏感文字并打码"), false, e.scanning, nil).Clicked() && !e.scanning && e.sel != nil {
+				e.commitEditing()
+				a.redactScan(d, *e.sel, d.win)
+			}
 			for _, act := range []struct {
 				act       shotAction
 				icon, tip string
 			}{
 				{shotPin, "pin", "钉在屏幕上"},
-				{shotEdit, "shield", "打码编辑"},
 				{shotSend, "send", "发送到当前目标"},
 				{shotSaveAs, "download", "另存为…"},
 			} {
@@ -1226,6 +1240,10 @@ func (a *app) shotToolbar(c *ui.Context, d *shotDisplay, pal shotPalette, top, h
 					a.shotConfirm(d, act.act, "")
 					return
 				}
+			}
+			if a.shotButton(c, d, pal, "section", "folder-input", tr("存入分组…"), e.sectionMenu, false, nil).Clicked() {
+				e.commitEditing()
+				e.sectionMenu = true
 			}
 			shotSep(c, pal)
 			if a.shotButton(c, d, pal, "cancel", "x", tr("取消 Esc"), false, false, nil).Clicked() {
@@ -1249,7 +1267,11 @@ func (a *app) shotToolbar(c *ui.Context, d *shotDisplay, pal shotPalette, top, h
 				right += math.Max(d.W-(s.X+s.W), 0)
 			}
 			m.Right(f32(math.Max(right, 0)))
-			if top > s.Y {
+			below := top > s.Y
+			if room := d.H - (top + h + 4); below && room < 288 && top-4 > room { // 下方放不下整张列表且上方更宽：向上展开
+				below = false
+			}
+			if below {
 				m.Top(f32(top + h + 4))
 			} else {
 				m.Bottom(f32(d.H - top + 4))
@@ -1337,7 +1359,13 @@ var shotColorNames = map[string]string{"#FF3B30": "红", "#FFCC00": "黄", "#34C
 func (a *app) shotStyleRow(c *ui.Context, d *shotDisplay, pal shotPalette, kind shot.Kind, ink string, lv int) {
 	e := &d.ed
 	apply := func(nink string, nlv int) {
-		a.setShotStyle(kind, nink, nlv)
+		if kind == shot.Mosaic { // 遮法只记在本次运行里；颗粒档与其他工具共用粗细
+			a.redactFill = nink
+			shared, _ := a.shotStyle(shot.RectK)
+			a.setShotStyle(kind, shared, nlv)
+		} else {
+			a.setShotStyle(kind, nink, nlv)
+		}
 		if t := e.editing; t != nil {
 			t.Color, t.Size = nink, nlv
 		} else if p := e.pickedShape(); p != nil {
@@ -1350,8 +1378,12 @@ func (a *app) shotStyleRow(c *ui.Context, d *shotDisplay, pal shotPalette, kind 
 	if kind == shot.Mosaic {
 		lvTips = [3]string{tr("颗粒：小"), tr("颗粒：中"), tr("颗粒：大")}
 	}
+	fill := redactFillOf(ink)
 	ui.Row(c).Gap(8).Padding(0, 4).AlignItems(ui.Center).Children(func() {
 		for i := range 3 {
+			if kind == shot.Mosaic && fill != redactMosaic { // 实色没有颗粒
+				break
+			}
 			b := ui.Box(c).Size(20, 20).Radius(rr(6)).Center().Key(fmt.Sprintf("lv-%d", i)).Label(lvTips[i]).Role(ui.RoleButton)
 			if lv == i {
 				b.Background(pal.accent)
@@ -1364,6 +1396,30 @@ func (a *app) shotStyleRow(c *ui.Context, d *shotDisplay, pal shotPalette, kind 
 			}
 		}
 		if kind == shot.Mosaic {
+			if fill == redactMosaic {
+				ui.Box(c).Size(1, 16).Background(pal.border)
+			}
+			for _, f := range redactFills {
+				b := ui.Box(c).Size(16, 16).Radius(rr(6)).Center().Border(1, pal.border).Key("fill-" + f.tip).Label(tr(f.tip)).Role(ui.RoleButton)
+				switch f.val {
+				case redactBlack:
+					b.Background(ui.RGB(shot.RedactBlack[0], shot.RedactBlack[1], shot.RedactBlack[2]))
+				case redactWhite:
+					b.Background(ui.RGB(255, 255, 255))
+				}
+				if f.icon != "" {
+					b.Children(func() { licon(c, f.icon, 11, pal.fg) })
+				}
+				if f.val == fill {
+					b.DrawOver(func(p *ui.Painter, r ui.Rect) {
+						p.Stroke(ui.Rect{X: r.X - 3, Y: r.Y - 3, W: r.W + 6, H: r.H + 6}, pal.primary, 9, 2)
+					})
+				}
+				a.shotTipTarget(c, d, b, tr(f.tip))
+				if b.Clicked() {
+					apply(f.val, lv)
+				}
+			}
 			return
 		}
 		ui.Box(c).Size(1, 16).Background(pal.border)

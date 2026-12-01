@@ -13,7 +13,7 @@ func init() {
 		"直线": "Line", "矩形": "Rectangle", "椭圆": "Ellipse", "箭头": "Arrow", "画笔": "Pen", "文字": "Text", "马赛克": "Mosaic", "聚光灯": "Spotlight", "序号": "Number", "批注": "Callout", "裁剪": "Crop",
 		"圆角与阴影": "Corner & shadow", "圆角": "Corner radius", "阴影": "Shadow", "阴影浓淡": "Shadow opacity",
 		"撤销 ⌘Z": "Undo ⌘Z", "重做 ⇧⌘Z": "Redo ⇧⌘Z", "长截屏": "Scrolling capture", "图内翻译": "Translate image", "取消翻译": "Remove translation",
-		"钉在屏幕上": "Pin to screen", "打码编辑": "Redact", "发送到当前目标": "Send to target", "另存为…": "Save as…",
+		"钉在屏幕上": "Pin to screen", "打码编辑": "Redact", "发送到当前目标": "Send to target", "另存为…": "Save as…", "存入分组…": "Save to group…",
 		"取消 Esc": "Cancel Esc", "关闭 Esc": "Close Esc", "完成 ⏎ · 长按选分组": "Done ⏎ · Hold for group",
 		"更新钉图 ⏎ · 长按选分组": "Update pin ⏎ · Hold for group", "替换原图 ⏎ · 长按选分组": "Replace image ⏎ · Hold for group", "替换草稿图 ⏎": "Replace draft ⏎",
 		"放弃长截屏": "Cancel capture", "完成长截屏": "Finish capture",

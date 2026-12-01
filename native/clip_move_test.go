@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -44,16 +45,20 @@ func TestClipMoveButtonClickAndLongPress(t *testing.T) {
 		t.Fatalf("原卡应留在剪贴页并标记已收下 %+v", n)
 	}
 
-	r, _ = tt.Find("第一条剪贴")
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	r1, _ := tt.Find("第一条剪贴")
+	tt.Move(r1.X+r1.W/2, r1.Y+r1.H/2)
 	tt.Frame()
-	b, ok := tt.Find("收下（长按选择分类）")
+	b, ok := tt.Find("收下（长按选择分类）") // 各行的操作条都在构建，Find 取到的是第一行那颗：按两行文字的间距挪到「第一条」那一行
 	if !ok {
 		t.Fatal("浮钮未显出")
 	}
+	b.Y += r1.Y - r.Y
+	tt.Move(b.X+b.W/2, b.Y+b.H/2)
+	tt.Frame()
 	tt.Press(b.X+b.W/2, b.Y+b.H/2)
 	tt.Frame()
 	fire() // 450ms 到
+	tt.Frame()
 	if a.clipPick == "" {
 		t.Fatal("长按应弹出分组选择")
 	}
@@ -97,7 +102,7 @@ func savedCopy(a *app, s string) store.Note {
 	return store.Note{}
 }
 
-// 剪贴卡底栏「收下 ˅ / 提醒」：收下进收件箱并换成绿色小标；小箭头弹「收到哪里」，⏎ 收件箱、数字键收到分组、Esc 只关不收；
+// 剪贴行「收下」：收下进收件箱、元数据行写分组；「收到哪里」，⏎ 收件箱、数字键收到分组、Esc 只关不收；
 // 浮层关着时数字键不误收；提醒 = 收下 + 建一条到期提醒。
 func TestClipKeepLinksAndKeys(t *testing.T) {
 	a, tt := testApp(t)
@@ -112,22 +117,23 @@ func TestClipKeepLinksAndKeys(t *testing.T) {
 	a.reload()
 	tt.Frame()
 	id := func(s string) string { return noteByText(a, s).ID }
-	// 底栏「收下」
+	// 操作条「收下」
 	a.selected = 0
-	b, ok := tt.Find("收下")
-	if !ok {
-		t.Fatal("底栏应常驻「收下」", tt.Texts())
+	r, _ := tt.Find(a.clipList[0].Text)
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.Frame()
+	if err := tt.Click("收下（长按选择分类）"); err != nil {
+		t.Fatal(err)
 	}
-	tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
 	tt.Frame()
 	first := a.clipList[0].Text
 	if n := savedCopy(a, first); n.Section != store.SectionInbox {
 		t.Fatalf("收下应进收件箱 %+v", n)
 	}
 	if !tt.HasText("收件箱") {
-		t.Fatal("收下后底栏应换成分组小标")
+		t.Fatal("收下后元数据行应写分组")
 	}
-	// 小箭头 → 数字键 2 收到「报销」
+	// 「收到哪里」→ 数字键 2 收到「报销」
 	open := func(s string) {
 		t.Helper()
 		a.clipPick, a.clipPickAt = id(s), ui.Rect{X: 200, Y: 300, W: 14, H: 14}
@@ -155,12 +161,21 @@ func TestClipKeepLinksAndKeys(t *testing.T) {
 	if noteByText(a, "丙剪贴").SavedTo != "" {
 		t.Fatal("浮层关着时数字键不应收下")
 	}
-	// ⏎ 收件箱
+	// 刚收到过「报销」：⏎ 收进上次的分组（用户 2026-12-01）；0 收进收件箱
 	open("丙剪贴")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if n := savedCopy(a, "丙剪贴"); n.Section != store.SectionInbox {
-		t.Fatalf("回车应收进收件箱 %+v", n)
+	if n := savedCopy(a, "丙剪贴"); n.Section != sec2 {
+		t.Fatalf("回车应收进上次的分组 %+v", n)
+	}
+	if _, err := a.addClip(core.ClipEvent{Text: "己剪贴", Source: macos.FrontApp{Name: "Safari"}}); err != nil {
+		t.Fatal(err)
+	}
+	open("己剪贴")
+	tt.Key(0, ui.Key0)
+	tt.Frame()
+	if n := savedCopy(a, "己剪贴"); n.Section != store.SectionInbox {
+		t.Fatalf("0 应收进收件箱 %+v", n)
 	}
 	// 提醒 = 收下 + 建提醒
 	if _, err := a.addClip(core.ClipEvent{Text: "戊剪贴", Source: macos.FrontApp{Name: "微信"}}); err != nil {
@@ -199,7 +214,10 @@ func TestClipRemindPopoverInput(t *testing.T) {
 	a.switchPage(pageClip)
 	a.reload()
 	tt.Frame()
-	if err := tt.Click("提醒"); err != nil {
+	r, _ := tt.Find("提醒剪贴")
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.Frame()
+	if err := tt.Click("提醒（同时收进收件箱）"); err != nil {
 		t.Fatal(err, tt.Texts())
 	}
 	tt.Frame()
@@ -229,4 +247,69 @@ func TestClipRemindPopoverInput(t *testing.T) {
 	if n := savedCopy(a, "提醒剪贴"); n.Section != store.SectionInbox {
 		t.Fatal("设提醒应同时收下")
 	}
+}
+
+// 「收到哪里」记住上次选的分组：下次弹出时它是主操作（⏎ 直接收进去），收件箱缩成旁边的方钮（0）；
+// 分组多于 9 个时顶部出搜索框，打字过滤，⏎ 收进第一个匹配。
+func TestClipPickLastAndSearch(t *testing.T) {
+	a, tt := testApp(t)
+	tt.SetSize(380, 720)
+	var ids []string
+	for i := range 12 {
+		ids = append(ids, a.store.AddSection(fmt.Sprintf("分组%02d", i+1)))
+	}
+	a.store.AddSection("报销单据")
+	for _, s := range []string{"甲剪贴", "乙剪贴", "丙剪贴", "丁剪贴"} {
+		if _, err := a.addClip(core.ClipEvent{Text: s, Source: macos.FrontApp{Name: "Safari"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.switchPage(pageClip)
+	a.reload()
+	tt.Frame()
+	open := func(text string) {
+		a.clipPick, a.clipPickAt = noteByText(a, text).ID, ui.Rect{X: 300, Y: 600, W: 22, H: 22}
+		tt.Frame()
+		tt.Frame()
+	}
+	open("甲剪贴")
+	if tt.HasText("1–9") || !tt.HasText("分组09") || tt.HasText("分组10") {
+		t.Fatal("多于 9 个分组：先列前 9 个，不用数字键（字要能打进搜索框）")
+	}
+	tt.Type("报销")
+	tt.Frame()
+	if a.clipPickQuery != "报销" || tt.HasText("分组01") || !tt.HasText("报销单据") {
+		t.Fatalf("搜索框打字过滤：q=%q", a.clipPickQuery)
+	}
+	if p := shotPath("clip-pick-search-light.png"); p != "" {
+		save(t, p, tt.Image())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if n := savedCopy(a, "甲剪贴"); a.sectionLabel(n.Section) != "报销单据" || a.clipPick != "" || a.clipPickQuery != "" {
+		t.Fatalf("搜索后 ⏎ 收进第一个匹配：%+v pick=%q q=%q", n, a.clipPick, a.clipPickQuery)
+	}
+	if a.store.Settings().ClipKeepLast == "" {
+		t.Fatal("记住上次的分组")
+	}
+	open("乙剪贴")
+	if !tt.HasText("上次") {
+		t.Fatalf("上次的分组是主操作：%v", tt.Texts())
+	}
+	if p := shotPath("clip-pick-last-light.png"); p != "" {
+		save(t, p, tt.Image())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if n := savedCopy(a, "乙剪贴"); a.sectionLabel(n.Section) != "报销单据" {
+		t.Fatalf("⏎ 收进上次的分组：%+v", n)
+	}
+	if err := func() error { open("丙剪贴"); return tt.Click("收进收件箱") }(); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if n := savedCopy(a, "丙剪贴"); n.Section != store.SectionInbox {
+		t.Fatalf("收件箱方钮：%+v", n)
+	}
+	_ = ids
 }

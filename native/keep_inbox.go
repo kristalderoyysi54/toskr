@@ -29,6 +29,32 @@ func (a *app) fileTargets() []store.Section {
 	return out
 }
 
+// allFileTargets：全部用户分组（按分组顺序，不截断）。「收到哪里」多于 9 个时用搜索挑。
+func (a *app) allFileTargets() []store.Section {
+	var out []store.Section
+	for _, s := range a.store.Sections() {
+		if !store.IsSystemSection(s.ID) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// filterSections：名字里含 q（不分大小写）的分组；q 为空原样返回。
+func filterSections(all []store.Section, q string) []store.Section {
+	q = strings.ToLower(strings.TrimSpace(q))
+	if q == "" {
+		return all
+	}
+	var out []store.Section
+	for _, s := range all {
+		if strings.Contains(strings.ToLower(sectionName(s)), q) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // fileKeyHint：数字键提示（1 个分组写「1」，多个写「1–N」）。
 func fileKeyHint(n int) string {
 	if n <= 1 {
@@ -184,7 +210,7 @@ func (a *app) keepClipsTo(notes []store.Note, section string) {
 	}
 	undo, copies := a.store.KeepClips(ids, section)
 	a.chosen.Clear()
-	a.clipPick = ""
+	a.clipPick, a.clipPickQuery = "", ""
 	if len(copies) == 0 {
 		a.reload()
 		a.showHUD("info", tr("已经收下过了"))

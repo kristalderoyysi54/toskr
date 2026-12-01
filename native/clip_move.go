@@ -2,11 +2,13 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -54,6 +56,12 @@ func (a *app) noteSectionItems(m *ui.Menu, n store.Note) {
 
 // clipInboxButton 处理浮钮的单击 / 长按 / 右键。
 func (a *app) clipInboxButton(b ui.Element, n store.Note) {
+	a.clipInboxButtonOn(b, n, nil)
+}
+
+// clipInboxButtonOn：同 clipInboxButton；c 不为空时在钮上画长按提示——右下角一个小三角（这颗钮还有更多选项），
+// 按住时一层主色从中心长满整颗钮（按满 450ms 弹出「收到哪里」分组选择；用户 2026-12-01：长按可选笔记文件夹，要看得出来）。
+func (a *app) clipInboxButtonOn(b ui.Element, n store.Note, c *ui.Context) {
 	b.ContextMenu(func(m *ui.Menu) { a.noteSectionItems(m, n) })
 	key := n.ID
 	at := b.Bounds() // 每帧都取：mygo 只记录上一帧要过位置的元素
@@ -64,11 +72,15 @@ func (a *app) clipInboxButton(b ui.Element, n store.Note) {
 			a.onMain(func() {
 				if a.lp.key == key && !a.lp.fired {
 					a.lp.fired, a.clipPick, a.clipPickAt = true, key, a.lp.at
+					diag.Push("剪贴: 长按收下，弹出分组选择")
 				}
 			})
 		})
 	case !b.Pressed() && a.lp.key == key && !a.lp.fired:
 		a.lp = longPress{} // 不到 450ms 就松开：普通单击
+	}
+	if c != nil {
+		a.inboxHoldHint(c, ui.Rect{W: at.W, H: at.H}, a.lp.key == key && !a.lp.fired && b.Pressed())
 	}
 	if b.Clicked() {
 		if a.lp.key == key && a.lp.fired { // 长按后的松开不算单击
@@ -78,6 +90,25 @@ func (a *app) clipInboxButton(b ui.Element, n store.Note) {
 		a.lp = longPress{}
 		a.moveClipsTo(a.clipMoveTargets(n), store.SectionInbox)
 	}
+}
+
+// inboxHoldHint：长按提示（见 clipInboxButtonOn）。画在钮的同级、按钮位置上，穿透点击。
+func (a *app) inboxHoldHint(c *ui.Context, at ui.Rect, holding bool) {
+	k := tok(c)
+	p := stok(c).primary
+	ui.Box(c).Absolute().Right(2).Bottom(2).Size(5, 5).IgnoreInput(true).Key("inbox-more").Children(func() {
+		// 右下角的小三角：两条边各 5 的直角三角，取方块对角线一半（旋转的方块被裁去左上一半）
+		ui.Box(c).Fill().Clip().Children(func() {
+			ui.Box(c).Absolute().Left(2.5).Top(2.5).Size(5, 5).Rotate(45).Background(k.muted.Alpha(0.8))
+		})
+	})
+	fill := ui.Box(c).Absolute().Left(0).Top(0).Size(at.W, at.H).Radius(rr(6)).Background(p.Alpha(0.22)).IgnoreInput(true).Key("inbox-hold")
+	target, anim := float32(0), tw(120, easeStandard)
+	if holding {
+		target, anim = 1, tw(int(longPressDelay/time.Millisecond), ui.Linear)
+	}
+	v := fill.AnimateTo("v", target, anim)
+	fill.Scale(v, v).Opacity(min(1, v*1.5))
 }
 
 // clipRemindPopover：「提醒我」浮层——输入框直接写时间（「后天下午3点」「3小时后」「周五 10:30」，与任务速记同一套解析），
@@ -225,9 +256,11 @@ func dueLabel(t, now time.Time) string {
 }
 
 // clipPickPopover：「收到哪里」浮层（底栏「收下」旁的小箭头、浮钮长按都弹它；窗口级，挂在触发处上方）。
-// 主操作是收件箱（主题色整条），下面是分组（数字键 1–9，建议分组带角标）。键盘：⏎ 收件箱 · 数字键分组 · Esc 关闭。
+// 主操作（主题色整条，⏎）是上次选过的分组（用户 2026-12-01），没有上次时是收件箱；有上次时收件箱缩成主操作右边的方钮（0）。
+// 下面是分组（数字键 1–9，建议分组带角标）。分组多于 9 个时顶部出搜索框（打字即过滤，⏎ 收进第一个匹配，此时不用数字键）。Esc 关闭。
 func (a *app) clipPickPopover(c *ui.Context, k tokens) {
 	if a.clipPick == "" {
+		a.clipPickQuery = ""
 		return
 	}
 	n, ok := a.store.Note(a.clipPick)
@@ -239,18 +272,56 @@ func (a *app) clipPickPopover(c *ui.Context, k tokens) {
 	white := ui.RGB(255, 255, 255)
 	w, h := c.Size()
 	at := a.clipPickAt
-	secs := a.fileTargets()
+	all := a.allFileTargets()
+	searchable := len(all) > 9
+	if !searchable {
+		a.clipPickQuery = ""
+	}
+	q := strings.TrimSpace(a.clipPickQuery)
+	secs := filterSections(all, q)
+	if len(secs) > 9 {
+		secs = secs[:9]
+	}
+	var last store.Section
+	hasLast := false
+	if id := a.store.Settings().ClipKeepLast; id != "" {
+		if i := slices.IndexFunc(all, func(s store.Section) bool { return s.ID == id }); i >= 0 {
+			last, hasLast = all[i], true
+		}
+	}
 	sug, hasSug := a.suggestFile(n)
-	keep := func(section string) { a.keepClipsTo(a.clipMoveTargets(n), section) }
+	keep := func(section string) {
+		if section != store.SectionInbox && section != a.store.Settings().ClipKeepLast {
+			a.patchSettings(func(st *store.Settings) { st.ClipKeepLast = section })
+		}
+		a.keepClipsTo(a.clipMoveTargets(n), section)
+	}
+	enter := store.SectionInbox // ⏎ 的去处
+	switch {
+	case q != "" && len(secs) > 0:
+		enter = secs[0].ID
+	case q != "":
+		enter = ""
+	case hasLast:
+		enter = last.ID
+	}
+	digits := !searchable // 有搜索框时数字要能打进框里
 	ui.Overlay(c, func() {
 		if ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Key("clip-pick-dim").Clicked() {
 			a.clipPick = ""
 		}
 		pw := min(float32(300), w-16)
-		rows := (len(secs) + 2) / 3
-		ph := float32(12 + 20 + 6 + 30 + 6 + 12)
+		rows := (min(len(all), 9) + 2) / 3 // 按全部分组算高：搜索过滤时浮层不跳
+		gridH := float32(0)
 		if rows > 0 {
-			ph += float32(rows)*28 + float32(rows-1)*5 + 6
+			gridH = float32(rows)*28 + float32(rows-1)*5
+		}
+		ph := float32(12 + 20 + 6 + 30 + 12)
+		if rows > 0 {
+			ph += gridH + 6
+		}
+		if searchable {
+			ph += 28 + 6
 		}
 		x := min(max(8, at.X+at.W-pw), w-pw-8)
 		y := at.Y - ph - 6
@@ -260,8 +331,12 @@ func (a *app) clipPickPopover(c *ui.Context, k tokens) {
 		pop := floatSurface(ui.Column(c).Absolute().Left(x).Top(y).Width(pw).Padding(12).Gap(6).Radius(rr(12)).Key("clip-pick"), k)
 		switch { // 托盘开着时无论焦点在哪都收得到
 		case pop.OverlayShortcut(0, ui.KeyEnter):
+			if enter != "" {
+				keep(enter)
+			}
+		case digits && hasLast && pop.OverlayShortcut(0, ui.Key0):
 			keep(store.SectionInbox)
-		default:
+		case digits:
 			for i, s := range secs {
 				if pop.OverlayShortcut(0, digitKeys[i]) {
 					keep(s.ID)
@@ -273,66 +348,141 @@ func (a *app) clipPickPopover(c *ui.Context, k tokens) {
 				text(c, tr("收到哪里"), 11, 16, 600, k.fg)
 				ui.Box(c).Grow(1)
 				kbdHint(c, "⏎", k.muted)
-				text(c, tr("收件箱"), 10, 14, 400, k.muted)
-				if len(secs) > 0 {
+				switch {
+				case q != "":
+					text(c, tr("第一个"), 10, 14, 400, k.muted)
+				case hasLast:
+					text(c, tr("上次"), 10, 14, 400, k.muted)
+				default:
+					text(c, tr("收件箱"), 10, 14, 400, k.muted)
+				}
+				if digits && len(secs) > 0 {
 					kbdHint(c, fileKeyHint(len(secs)), k.muted)
 					text(c, tr("分组"), 10, 14, 400, k.muted)
 				}
 				kbdHint(c, "Esc", k.muted)
 			})
-			main := ui.Row(c).Height(30).FillWidth().Gap(6).Padding(0, 10).Radius(rr(9)).AlignItems(ui.Center).Background(p).Key("cp-inbox").Role(ui.RoleButton).Label(tr("收进收件箱"))
-			if main.Hovered() {
-				main.Background(p.Mix(white, 0.08))
+			if searchable {
+				ui.Row(c).Height(28).Padding(0, 9).Gap(6).Radius(rr(8)).AlignItems(ui.Center).Background(k.fg.Alpha(0.05)).Children(func() {
+					licon(c, "search", 12, k.muted)
+					in := ui.TextInputBase(c, &a.clipPickQuery).Grow(1).Font(fontSans).FontSize(12).FixedLineHeight(16).TextColor(k.fg).
+						Placeholder(fmt.Sprintf(tr("搜索 %d 个分组…"), len(all))).Focus()
+					in.OnTextKey(func(key ui.TextKey) bool {
+						switch key.Key {
+						case ui.KeyEnter:
+							if enter != "" {
+								keep(enter)
+							}
+						case ui.KeyEscape:
+							a.clipPick, a.clipPickQuery = "", ""
+						default:
+							return false
+						}
+						return true
+					})
+				})
 			}
-			main.AnimatePose(ui.Pose{Scale: pressScale(main.Pressed(), 0.98)}, tweenControl)
-			main.Children(func() {
-				licon(c, "inbox", 13, white)
-				text(c, tr("收件箱"), 12, 16, 600, white)
-				text(c, tr("稍后再归类"), 10.5, 15, 400, white.Alpha(0.75)).SingleLine().Shrink(1)
-				ui.Box(c).Grow(1)
-				kbdHint(c, "⏎", white)
+			ui.Row(c).Height(30).FillWidth().Gap(6).Children(func() {
+				primary := func(key, icon, title, sub, label string, onClick func()) {
+					main := ui.Row(c).Height(30).Grow(1).Basis(0).Gap(6).Padding(0, 10).Radius(rr(9)).AlignItems(ui.Center).Key(key).Role(ui.RoleButton).Label(label)
+					bg, fg := p, white
+					if q != "" { // 搜索时 ⏎ 收进第一个匹配：这条不再是主操作，降成普通钮
+						bg, fg = k.card, k.fg
+						main.Border(1, k.inputBorder)
+					}
+					if main.Hovered() {
+						bg = bg.Mix(white, 0.08)
+					}
+					main.Background(bg)
+					main.AnimatePose(ui.Pose{Scale: pressScale(main.Pressed(), 0.98)}, tweenControl)
+					main.Children(func() {
+						licon(c, icon, 13, fg)
+						text(c, title, 12, 16, 600, fg).SingleLine().Shrink(1)
+						text(c, sub, 10.5, 15, 400, fg.Alpha(0.75)).SingleLine().Shrink(1)
+						ui.Box(c).Grow(1)
+						if q == "" {
+							kbdHint(c, "⏎", white)
+						}
+					})
+					if main.Clicked() {
+						onClick()
+					}
+				}
+				if !hasLast {
+					primary("cp-inbox", "inbox", tr("收件箱"), tr("稍后再归类"), tr("收进收件箱"), func() { keep(store.SectionInbox) })
+					return
+				}
+				primary("cp-last", "folder", sectionName(last), tr("上次"), tr("收到 ")+sectionName(last), func() { keep(last.ID) })
+				ib := tipOf(c, ui.Row(c).Height(30).Padding(0, 8).Gap(4).Radius(rr(9)).AlignItems(ui.Center).Background(k.card).Border(1, k.inputBorder).
+					Key("cp-inbox").Role(ui.RoleButton).Label(tr("收进收件箱")), tr("收件箱 · 稍后再归类"))
+				if ib.Hovered() {
+					ib.Border(1, p.Alpha(0.6))
+				}
+				ib.Children(func() {
+					licon(c, "inbox", 13, k.fg)
+					if digits {
+						text(c, "0", 9.5, 13, 500, k.muted).Font(fontMono)
+					}
+				})
+				if ib.Clicked() {
+					keep(store.SectionInbox)
+				}
 			})
-			if main.Clicked() {
-				keep(store.SectionInbox)
-			}
-			if len(secs) == 0 {
+			if len(all) == 0 {
 				text(c, tr("还没有分组：在内容页点 + 新建"), 10.5, 15, 400, k.muted)
 				return
 			}
-			for r := 0; r*3 < len(secs); r++ {
-				ui.Row(c).FillWidth().Gap(5).Children(func() {
-					for i := r * 3; i < min(len(secs), r*3+3); i++ {
-						s := secs[i]
-						isSug := hasSug && sug.section == s.ID
-						b := ui.Row(c).Height(28).Grow(1).Basis(0).Gap(5).Padding(0, 6).Radius(rr(8)).AlignItems(ui.Center).Justify(ui.Center).
-							Background(k.card).Border(1, k.inputBorder).Key("cp-" + s.ID).Role(ui.RoleButton).Label(tr("收到 ") + sectionName(s))
-						col := k.fg
-						switch {
-						case isSug: // 建议分组：主题色描边 + 浅底 + 角标
-							b.Border(1, p).Background(p.Alpha(0.12))
-							col = p
-						case b.Hovered():
-							b.Border(1, p.Alpha(0.6))
-						}
-						if isSug {
-							tipOf(c, b, tr("建议：")+sug.why)
-						}
-						b.Children(func() {
-							text(c, itoa(i+1), 9.5, 13, 500, k.muted).Font(fontMono).Shrink(0)
-							text(c, sectionName(s), 11, 15, 500, col).SingleLine().Shrink(1)
-							if isSug {
-								text(c, tr("建议"), 8.5, 12, 600, white).Padding(0, 3).Radius(4).Background(p).Shrink(0)
+			ui.Column(c).Height(gridH).Gap(5).Children(func() {
+				if len(secs) == 0 {
+					text(c, fmt.Sprintf(tr("没有名字含「%s」的分组"), q), 10.5, 15, 400, k.muted).Padding(6, 2)
+					return
+				}
+				for r := 0; r*3 < len(secs); r++ {
+					ui.Row(c).FillWidth().Gap(5).Children(func() {
+						for i := r * 3; i < min(len(secs), r*3+3); i++ {
+							s := secs[i]
+							isSug := hasSug && sug.section == s.ID
+							isLast := hasLast && last.ID == s.ID
+							b := ui.Row(c).Height(28).Grow(1).Basis(0).Gap(5).Padding(0, 6).Radius(rr(8)).AlignItems(ui.Center).Justify(ui.Center).
+								Background(k.card).Border(1, k.inputBorder).Key("cp-" + s.ID).Role(ui.RoleButton).Label(tr("收到 ") + sectionName(s))
+							col := k.fg
+							switch {
+							case isSug: // 建议分组：主题色描边 + 浅底 + 角标
+								b.Border(1, p).Background(p.Alpha(0.12))
+								col = p
+							case i == 0 && q != "": // 搜索时 ⏎ 收进的第一个
+								b.Border(1, p.Alpha(0.6))
+							case b.Hovered():
+								b.Border(1, p.Alpha(0.6))
 							}
-						})
-						if b.Clicked() {
-							keep(s.ID)
+							if isSug {
+								tipOf(c, b, tr("建议：")+sug.why)
+							}
+							b.Children(func() {
+								switch {
+								case digits:
+									text(c, itoa(i+1), 9.5, 13, 500, k.muted).Font(fontMono).Shrink(0)
+								case i == 0 && q != "":
+									text(c, "⏎", 9.5, 13, 500, k.muted).Font(fontMono).Shrink(0)
+								}
+								text(c, sectionName(s), 11, 15, 500, col).SingleLine().Shrink(1)
+								switch {
+								case isSug:
+									text(c, tr("建议"), 8.5, 12, 600, white).Padding(0, 3).Radius(4).Background(p).Shrink(0)
+								case isLast:
+									licon(c, "rotate-ccw", 10, k.muted).Shrink(0)
+								}
+							})
+							if b.Clicked() {
+								keep(s.ID)
+							}
 						}
-					}
-					for range r*3 + 3 - min(len(secs), r*3+3) { // 末行不满 3 个：补空位，按钮宽度与上一行一致
-						ui.Box(c).Grow(1).Basis(0)
-					}
-				})
-			}
+						for range r*3 + 3 - min(len(secs), r*3+3) { // 末行不满 3 个：补空位，按钮宽度与上一行一致
+							ui.Box(c).Grow(1).Basis(0)
+						}
+					})
+				}
+			})
 		})
 	})
 }
@@ -342,69 +492,6 @@ var digitKeys = []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, u
 // kbdHint：键帽样式的按键提示（等宽小字 + 细边）。
 func kbdHint(c *ui.Context, s string, col ui.Color) {
 	text(c, s, 9.5, 13, 500, col).Font(fontMono).Padding(0, 4).Radius(4).Border(1, col.Alpha(0.45)).Shrink(0)
-}
-
-// clipKeepLinks：剪贴卡底栏右端常驻「收下 ˅ / 提醒」（主题色文字链接）；收下后换成绿色分组小标，点它跳到内容页里的那一条。
-func (a *app) clipKeepLinks(c *ui.Context, k tokens, n store.Note) {
-	p := stok(c).primary
-	if sec := a.store.SavedSection(n); sec != "" {
-		pill := tipOf(c, ui.Row(c).Height(16).Gap(3).Padding(0, 7, 0, 5).Radius(999).AlignItems(ui.Center).Background(k.ok.Alpha(0.14)).Shrink(0).
-			Key("saved-"+n.ID).Role(ui.RoleButton).Label(tr("已收下：")+a.sectionLabel(sec)), tr("在内容页查看"))
-		pill.Children(func() {
-			licon(c, "check", 10, k.ok)
-			text(c, a.sectionLabel(sec), 10, 14, 500, k.ok).SingleLine()
-		})
-		if pill.Clicked() {
-			if copy, ok := a.store.Note(n.SavedTo); ok {
-				a.focusNote(copy)
-			}
-		}
-		return
-	}
-	link := func(key, label, tip string) ui.Element {
-		b := tipOf(c, ui.Row(c).Height(16).Padding(0, 1).Radius(4).AlignItems(ui.Center).Shrink(0).Key(key+n.ID).Role(ui.RoleButton).Label(label), tip)
-		col := p
-		if b.Hovered() {
-			col = p.Mix(k.fg, 0.25)
-		}
-		b.Children(func() { text(c, label, 10.5, 14, 500, col).SingleLine() })
-		return b
-	}
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Margin(0, 0, 0, 4).Children(func() {
-		ui.Row(c).Gap(1).AlignItems(ui.Center).Children(func() {
-			if link("keep-", tr("收下"), tr("收进收件箱，剪贴页里这条会保留")).Clicked() {
-				a.keepClipsTo(a.clipMoveTargets(n), store.SectionInbox)
-			}
-			open := a.clipPick == n.ID
-			caret := tipOf(c, ui.Box(c).Size(14, 14).Radius(4).Center().Key("keepto-"+n.ID).Role(ui.RoleButton).Label(tr("收到哪里")), tr("选分组收下（⏎ 收件箱 · 数字键分组）"))
-			if open || caret.Hovered() {
-				caret.Background(p.Alpha(0.12))
-			}
-			caret.Children(func() {
-				name := "chevron-down"
-				if open {
-					name = "chevron-up"
-				}
-				licon(c, name, 11, p)
-			})
-			if caret.Clicked() {
-				if open {
-					a.clipPick = ""
-				} else {
-					a.remindPick = ""
-					a.clipPick, a.clipPickAt = n.ID, caret.Bounds()
-				}
-			}
-		})
-		if r := link("remind-", tr("提醒"), tr("设提醒（同时收进收件箱）")); r.Clicked() {
-			if a.remindPick == n.ID {
-				a.remindPick = ""
-			} else {
-				a.clipPick = ""
-				a.remindPick, a.remindAt, a.remindText = n.ID, r.Bounds(), ""
-			}
-		}
-	})
 }
 
 // deleteSelfOrChosen 同 Tauri deleteSelfOrChecked：当前卡在多选里就删整组，提示「已删除 n 条」，可撤销。

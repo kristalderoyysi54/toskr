@@ -54,6 +54,7 @@ type Note struct {
 	CodeLang    string            `json:"codeLang,omitempty"`
 	UpdatedAt   time.Time         `json:"updatedAt,omitzero"`
 	Provenance  *Provenance       `json:"provenance,omitempty"` // 回复笔记：来自哪次发送
+	MergedFrom  int               `json:"mergedFrom,omitempty"` // 合并出来的卡：由几条合成（0 = 不是合并卡；此前合并的旧卡没有记）
 	SavedTo     string            `json:"savedTo,omitempty"`    // 剪贴卡「收下」后指向内容页里的那份副本（原卡留在剪贴页、不再按保留时长清理）
 }
 
@@ -103,8 +104,9 @@ type Settings struct {
 	// 双击行为（同 Tauri doubleTapCaptureOnly：true = 只划词捕获，无选中时不开关面板）与捕获存入的分组（空 = 收件箱）
 	DoubleTapCaptureOnly bool   `json:"doubleTapCaptureOnly,omitempty"`
 	CaptureSection       string `json:"captureSectionId,omitempty"`
-	LastDraftSection     string `json:"lastDraftSectionId,omitempty"` // 底部输入框所选分组（同 Tauri settings.lastDraftSectionId）
-	DraftText            string `json:"draftText,omitempty"`          // 输入框未提交的草稿（同 Tauri store.draftText，随数据加密落盘）
+	LastDraftSection     string `json:"lastDraftSectionId,omitempty"`    // 底部输入框所选分组（同 Tauri settings.lastDraftSectionId）
+	ClipKeepLast         string `json:"clipKeepLastSectionId,omitempty"` // 剪贴「收到哪里」上次选的分组：下次弹出时是默认项（⏎）
+	DraftText            string `json:"draftText,omitempty"`             // 输入框未提交的草稿（同 Tauri store.draftText，随数据加密落盘）
 	// 剪贴板（同 Tauri clipPauseUntil / clipDoubleCopyKeep / clipIgnoreConcealed / clipIgnoreTransient；布尔用「关闭」语义，缺字段即默认开）
 	ClipPauseUntil    time.Time `json:"clipPauseUntil,omitzero"`
 	ClipDoubleCopyOff bool      `json:"clipDoubleCopyKeepOff,omitempty"`
@@ -117,7 +119,7 @@ type Settings struct {
 	HUDDurationMs     int          `json:"hudDurationMs,omitempty"`          // 2000–10000，默认 3000
 	CompanionGap      *int         `json:"companionGap,omitempty"`           // 0–40，默认 8
 	CardTintOff       bool         `json:"cardTintOff,omitempty"`            // 卡片彩色通栏（Tauri cardTint，默认开）
-	ClipTemplate      string       `json:"clipCardTemplate,omitempty"`       // 剪贴卡模板：standard | condensed（仅舒适密度）
+	ClipTemplate      string       `json:"clipCardTemplate,omitempty"`       // 已停用（用户 2026-12-01 去掉剪贴卡模板，剪贴页只有物件行）；字段留着免得持久化指纹变、SchemaVersion 升版
 	ContextMenu       []MenuItem   `json:"contextMenu,omitempty"`            // 卡片右键菜单的显隐与区内顺序（空 = 默认）
 	CalendarOn        bool         `json:"appleCalendarEnabled,omitempty"`   // 在「今天」显示苹果日历日程（只读）
 	CalendarHidden    []string     `json:"appleCalendarHiddenIds,omitempty"` // 不显示的日历
@@ -149,27 +151,27 @@ type Settings struct {
 	SecretCipherStyle  string      `json:"secretCipherStyle,omitempty"` // classic | code | log | quote
 	SecretRevealMs     int         `json:"secretRevealTimeoutMs"`       // 显现后自动回遮罩（0 = 不自动）
 	// 窗口与外观（与 Tauri 同名设置；布尔用「关闭」语义，旧数据缺字段即默认开启）
-	Theme           string `json:"theme,omitempty"`             // system | light | dark
-	ColorScheme     string `json:"colorScheme,omitempty"`       // default | platinum | paper | matcha | sakura | fog
-	LastColorScheme string `json:"lastColorScheme,omitempty"`   // 切到 Platinum 等风格主题前用的颜色，切回「现代」时恢复
-	CardDensity     string `json:"cardDensity,omitempty"`       // comfortable | compact
+	Theme           string   `json:"theme,omitempty"`           // system | light | dark
+	ColorScheme     string   `json:"colorScheme,omitempty"`     // default | platinum | paper | matcha | sakura | fog
+	LastColorScheme string   `json:"lastColorScheme,omitempty"` // 切到 Platinum 等风格主题前用的颜色，切回「现代」时恢复
+	CardDensity     string   `json:"cardDensity,omitempty"`     // comfortable | compact
 	InboxOpen       bool     `json:"inboxOpen,omitempty"`       // 笔记页底部收件箱抽屉展开着
 	ReduceMotion    bool     `json:"reduceMotion,omitempty"`    // 减弱动态效果总开关（系统「减弱动态效果」开着时同样生效）
 	QuickOrder      []string `json:"quickOrder,omitempty"`      // 内容页「常用」区的顺序（卡 ID，拖动排出来的；不在其中的常用卡排在后面）
 	// 拖动分组坞的排序依据：各分组被放入的次数与最近一次（Unix 秒）
-	DockUse  map[string]int   `json:"dockUse,omitempty"`
-	DockLast map[string]int64 `json:"dockLast,omitempty"`
-	PtHighlight     string `json:"platinumHighlight,omitempty"` // lavender | blue | teal | graphite
-	PtScrollbar     string `json:"platinumScrollbar,omitempty"` // classic | thin
-	PanelNotOnTop   bool   `json:"panelNotOnTop,omitempty"`     // 面板置顶（默认开）
-	KeepOnBlur      bool   `json:"keepOnBlur,omitempty"`        // 失焦自动隐藏（默认开）
-	SoundOff        bool   `json:"soundOff,omitempty"`          // 捕获音效（默认开）
-	DetailFontSize  int    `json:"detailFontSize,omitempty"`    // 详情窗字号 10–24，0 = 12
-	MessageFontSize int    `json:"messageFontSize,omitempty"`   // IM 消息放大阅读的字号 10–24，0 = 14（与普通详情窗分开记）
-	DetailTipsOff   bool   `json:"detailTipsOff,omitempty"`     // 详情窗能力卡（内容较短时正文下方的几张用法提示，默认开）
-	CompanionOff    bool   `json:"companionOff,omitempty"`
-	FreeMove        bool   `json:"freeMove,omitempty"`
-	TrayNextDue     bool   `json:"trayNextDue,omitempty"` // 菜单栏图标旁显示今天下一个到期时间（默认关）
+	DockUse         map[string]int   `json:"dockUse,omitempty"`
+	DockLast        map[string]int64 `json:"dockLast,omitempty"`
+	PtHighlight     string           `json:"platinumHighlight,omitempty"` // lavender | blue | teal | graphite
+	PtScrollbar     string           `json:"platinumScrollbar,omitempty"` // classic | thin
+	PanelNotOnTop   bool             `json:"panelNotOnTop,omitempty"`     // 面板置顶（默认开）
+	KeepOnBlur      bool             `json:"keepOnBlur,omitempty"`        // 失焦自动隐藏（默认开）
+	SoundOff        bool             `json:"soundOff,omitempty"`          // 捕获音效（默认开）
+	DetailFontSize  int              `json:"detailFontSize,omitempty"`    // 详情窗字号 10–24，0 = 12
+	MessageFontSize int              `json:"messageFontSize,omitempty"`   // IM 消息放大阅读的字号 10–24，0 = 14（与普通详情窗分开记）
+	DetailTipsOff   bool             `json:"detailTipsOff,omitempty"`     // 详情窗能力卡（内容较短时正文下方的几张用法提示，默认开）
+	CompanionOff    bool             `json:"companionOff,omitempty"`
+	FreeMove        bool             `json:"freeMove,omitempty"`
+	TrayNextDue     bool             `json:"trayNextDue,omitempty"` // 菜单栏图标旁显示今天下一个到期时间（默认关）
 	// 面板尺寸与位置（同 Tauri set_panel_width / 高度拖拽 / 自由移动位置；0 = 默认：宽 380、高度自动铺满）
 	PanelWidth  int    `json:"panelWidth,omitempty"`
 	PanelHeight int    `json:"panelHeight,omitempty"`
@@ -275,7 +277,7 @@ func evaluationDefaults() Settings {
 // SchemaVersion：数据文件的格式版本。两种身份（迭代期 / 正式版）可能读写同一份数据，而反序列化会丢掉不认识的字段——
 // 旧版本一保存，新版本写的字段就没了。所以读到比自己新的版本一律只读（ErrNewer）。
 // 给持久化的结构体增删字段时把它 +1（schema_test.go 的字段指纹会在忘了改时失败）。
-const SchemaVersion = 3
+const SchemaVersion = 5
 
 type snapshot struct {
 	Version      int            `json:"version"`
