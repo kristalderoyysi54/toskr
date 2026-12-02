@@ -115,6 +115,79 @@ func bmpFrame(w, h int, c color.NRGBA) []byte {
 	return b.Bytes()
 }
 
+// icoFrame 按像素函数造 BMP 帧（32 或 24 位，自下而上，行按 4 字节对齐）；masked 为真的像素在 AND 掩码里置 1（透明）。
+func icoFrame(w, h int, bpp uint16, px func(x, y int) color.NRGBA, masked func(x, y int) bool) []byte {
+	var b bytes.Buffer
+	_ = binary.Write(&b, binary.LittleEndian, struct {
+		Size          uint32
+		W, H          int32
+		Planes, Bpp   uint16
+		Comp, ImgSize uint32
+		XR, YR        int32
+		Used, Imp     uint32
+	}{40, int32(w), int32(2 * h), 1, bpp, 0, 0, 0, 0, 0, 0})
+	xs, ms := (w*int(bpp)+31)/32*4, (w+31)/32*4
+	for y := h - 1; y >= 0; y-- {
+		row := make([]byte, xs)
+		for x := 0; x < w; x++ {
+			c := px(x, y)
+			if bpp == 32 {
+				copy(row[4*x:], []byte{c.B, c.G, c.R, c.A})
+			} else {
+				copy(row[3*x:], []byte{c.B, c.G, c.R})
+			}
+		}
+		b.Write(row)
+	}
+	for y := h - 1; y >= 0; y-- {
+		row := make([]byte, ms)
+		for x := 0; x < w; x++ {
+			if masked(x, y) {
+				row[x/8] |= 0x80 >> (x % 8)
+			}
+		}
+		b.Write(row)
+	}
+	return b.Bytes()
+}
+
+// ICO 的 BMP 帧是 40 字节信息头，x/image/bmp 对它一律当不透明：32 位帧的 alpha、低位帧的 AND 掩码都得自己补，
+// 否则透明角变成黑角（Google 账号页 favicon.ico 实例，用户 2026-12-02）。
+func TestDecodeIconTransparency(t *testing.T) {
+	corner := func(x, y int) bool { return (x < 2 || x > 13) && (y < 2 || y > 13) }
+	alphaAt := func(img image.Image, x, y int) uint32 { _, _, _, a := img.At(x, y).RGBA(); return a >> 8 }
+	red := color.NRGBA{R: 255, A: 255}
+	none := func(x, y int) bool { return false }
+	cases := []struct {
+		name  string
+		frame []byte
+	}{
+		{"32 位 alpha", icoFrame(16, 16, 32, func(x, y int) color.NRGBA {
+			if corner(x, y) {
+				return color.NRGBA{}
+			}
+			return red
+		}, none)},
+		{"32 位 alpha 全零退回掩码", icoFrame(16, 16, 32, func(x, y int) color.NRGBA { return color.NRGBA{R: 255} }, corner)},
+		{"24 位掩码", icoFrame(16, 16, 24, func(x, y int) color.NRGBA { return red }, corner)},
+	}
+	for _, tc := range cases {
+		img, err := DecodeIcon(ico(tc.frame))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if a := alphaAt(img, 0, 0); a != 0 {
+			t.Errorf("%s: 左上角应透明，alpha=%d", tc.name, a)
+		}
+		if a := alphaAt(img, 15, 0); a != 0 { // 右上角：自下而上的行序也要对
+			t.Errorf("%s: 右上角应透明，alpha=%d", tc.name, a)
+		}
+		if r, _, _, a := img.At(8, 8).RGBA(); a>>8 != 255 || r>>8 != 255 {
+			t.Errorf("%s: 中心应为不透明红 %v", tc.name, img.At(8, 8))
+		}
+	}
+}
+
 func TestDecodeIcon(t *testing.T) {
 	img, err := DecodeIcon(ico(pngBytes(16, 16), pngBytes(32, 32)))
 	if err != nil || img.Bounds().Dx() != 32 {

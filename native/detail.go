@@ -295,6 +295,7 @@ func (a *app) saveImageNote() {
 }
 
 func (a *app) detailView(c *ui.Context) {
+	a.applyZoom(c)
 	registerFonts()
 	k, s := tok(c), stok(c)
 	n, ok := a.detailNote()

@@ -21,7 +21,7 @@ func TestCardMenuConfig(t *testing.T) {
 	}
 	m := open()
 	want := []string{"发送到对话", "检查后发送…", "用模板发送", "-", "预览", "复制原文（不脱敏）", "编辑", "标记完成", "设为常用 · 发送后保留", "-", "整理", "转换与导出"}
-	if !slices.Equal(m[:len(want)], want) || m[len(m)-1] != "删除" {
+	if !slices.Equal(m[:len(want)], want) || !slices.Equal(m[len(m)-3:], []string{"删除", "-", "自定义此菜单…"}) {
 		t.Fatalf("默认骨架 %s", strings.Join(m, "|"))
 	}
 	if err := tt.ChooseMenuItem("整理", "重命名…"); err != nil || a.titleEditID == "" {
@@ -42,7 +42,7 @@ func TestCardMenuConfig(t *testing.T) {
 	if !slices.Equal(m[:3], []string{"发送到对话", "用模板发送", "-"}) {
 		t.Fatalf("关掉检查后发送、模板上移 %s", strings.Join(m, "|"))
 	}
-	if slices.Contains(m, "整理") || !slices.Contains(m, "转换与导出") || m[len(m)-1] != "删除" {
+	if slices.Contains(m, "整理") || !slices.Contains(m, "转换与导出") || m[len(m)-3] != "删除" {
 		t.Fatalf("整理区全关就不出二级菜单 %s", strings.Join(m, "|"))
 	}
 }
@@ -51,6 +51,7 @@ func TestCardMenuConfig(t *testing.T) {
 func TestCardMenuSettings(t *testing.T) {
 	a, _ := testApp(t)
 	a.openSettingsState()
+	a.setJump = "右键菜单" // 低频定制在「窗口与外观」的独立子页签
 	tt := ui.NewTester(a.settingsView, 1040, 4000)
 	tt.Frame()
 	for _, s := range []string{"卡片右键菜单", "一级菜单 · 发送", "一级菜单 · 常用", "整理", "转换与导出", "导出笔记包"} {

@@ -71,7 +71,7 @@ func (a *app) featureSwitches(c *ui.Context, k tokens, s settingsTokens, st stor
 		appleHint = appleSummary(st)
 	}
 	return setSection{intro: tr("开启后，主面板会出现对应入口。"), rows: []setRow{
-		row("crop", "区域截图", "", shotHint(store.Settings{ScreenshotOff: true}), shotHint(store.Settings{}), "快捷键", !st.ScreenshotOff, func(on bool) {
+		row("crop", "区域截图", "", shotHint(store.Settings{ScreenshotOff: true}), shotHint(store.Settings{}), "截图", !st.ScreenshotOff, func(on bool) {
 			a.setScreenshotEnabled(on)
 			if on && !macos.ScreenCaptureAllowed() {
 				a.setJump = "权限" // 未授权屏幕录制：直接带到权限页（同 Tauri）

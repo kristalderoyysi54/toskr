@@ -193,3 +193,20 @@ func tightText(c *ui.Context, s string, size, lineHeight float32, weight int, co
 func text(c *ui.Context, s string, size, lineHeight float32, weight int, color ui.Color) ui.Element {
 	return ui.Text(c, s).Font(fontSans).FontSize(size).FixedLineHeight(lineHeight).FontWeight(weight).TextColor(color)
 }
+
+// applyZoom：界面缩放（设置 → 语言与显示）。只在面板、详情窗、设置窗的视图开头调用；
+// 截图遮罩、钉图、HUD、速览窗不缩放（截图坐标与屏幕一比一，速览窗按屏幕几何摆放）。
+func (a *app) applyZoom(c *ui.Context) { c.SetZoom(a.store.Settings().Zoom()) }
+
+// lsz：列表主文字的字号 / 行高按列表字号放大（r = Settings.ListScale()，设置 → 语言与显示），取半像素。
+// 只用于笔记卡片、紧凑行、剪贴页行的主文字；时间、来源、标签这类元数据不放大。
+func lsz(r, v float32) float32 { return float32(math.Round(float64(v*r)*2)) / 2 }
+
+// winRect：缩放窗口里元素的位置换回窗口坐标（Bounds 是内容坐标，窗口 / 屏幕几何要乘缩放）。
+func winRect(c *ui.Context, r ui.Rect) ui.Rect {
+	z := c.Zoom()
+	if z <= 0 || z == 1 {
+		return r
+	}
+	return ui.Rect{X: r.X * z, Y: r.Y * z, W: r.W * z, H: r.H * z}
+}

@@ -27,6 +27,14 @@ func markOwn(n int) {
 	ownWrites.Unlock()
 }
 
+// WriteOwn 以普通内容写剪贴板（别的剪贴板工具照常能收），并登记为本应用写入，剪贴板监听不再收它。
+// 给「自己已经入库、又要放进剪贴板」的写入用：监听器只按前台应用排除自身，浮窗 / 遮罩不激活本应用时前台是别的应用。
+func WriteOwn(sys System, items []macos.Item) int {
+	n := sys.Write(items, false)
+	markOwn(n)
+	return n
+}
+
 func isOwn(n int) bool {
 	ownWrites.Lock()
 	defer ownWrites.Unlock()

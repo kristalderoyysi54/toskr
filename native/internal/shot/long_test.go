@@ -217,13 +217,111 @@ func TestPreviewDownsamplesAppendedRowsOnly(t *testing.T) {
 	for i := range sw * 10 {
 		src = append(src, byte(i/sw), 0, 0, 255)
 	}
-	p.Extend(src[:sw*4*4], sw, 4) // 前 4 行 → 预览 2 行
+	p.Extend(src[:sw*4*4], sw, 4, 0) // 前 4 行 → 预览 2 行
 	if p.Rows != 2 || len(p.RGBA) != 2*LongPreviewW*4 {
 		t.Fatal(p.Rows)
 	}
-	p.Extend(src, sw, 10)
+	p.Extend(src, sw, 10, 0)
 	if p.Rows != 5 || p.RGBA[LongPreviewW*4*3] != 6 {
 		t.Fatal("只追加新行、第 k 行取源 2k 行", p.Rows)
+	}
+}
+
+// 往上滚越过起点：上方内容补到顶部；上下来回（补顶后往下 append 换掉底层数组，再补顶）内容连续不重复。
+func TestScrollUpPrependsAboveStart(t *testing.T) {
+	c := content(300)
+	frame := func(top int) []byte { return page(c[top : top+60]) }
+	st := NewStitcher(frame(150), 2, 60)
+	for _, s := range []struct {
+		top  int
+		want Push
+	}{{120, Appended}, {90, Appended}, {120, Moved}, {150, Moved}, {180, Appended}, {200, Appended},
+		{170, Moved}, {140, Moved}, {110, Moved}, {80, Appended}, {50, Appended}, {20, Appended}} {
+		if r := st.Push(frame(s.top)); r != s.want {
+			t.Fatal(s.top, r)
+		}
+	}
+	if !bytes.Equal(st.Out, page(c[20:260])) || st.TotalH != 240 || st.Origin != 130 {
+		t.Fatal("上下来回应连续不重复", st.TotalH, st.Origin)
+	}
+}
+
+// 带吸顶栏 + 页尾的页面从中间往上滚到顶再往下：页头、页尾各只出现一次。
+func TestScrollUpWithStickyHeaderAndFooter(t *testing.T) {
+	c := make([]byte, 160)
+	for i := range c {
+		c[i] = byte(100 + i)
+	}
+	header := []byte{1, 2, 3, 4, 5, 6, 7, 8}
+	footer := []byte{30, 31, 32, 33, 34, 35, 36, 37, 38, 39}
+	bodyH := 60 - len(header) - len(footer)
+	frame := func(top int) []byte { return page(slices.Concat(header, c[top:top+bodyH], footer)) }
+	st := NewStitcher(frame(60), 2, 60)
+	for _, top := range []int{40, 20, 0, 30, 60, 90} {
+		st.Push(frame(top))
+	}
+	want := page(slices.Concat(header, c[:90+bodyH], footer))
+	if !bytes.Equal(firstBytes(st.Out), firstBytes(want)) {
+		t.Fatalf("页头页尾不重复、内容连续：得 %v", firstBytes(st.Out))
+	}
+}
+
+// 往上的 60fps 微小步长同样先暂存，停住后一次补顶。
+func TestMicroStepsUpwardFlushOnPause(t *testing.T) {
+	const W, H, DocH = 400, 300, 900
+	doc := syntheticDoc(W, DocH)
+	sliceFrame := func(top int) []byte { return doc[top*W*4 : (top+H)*W*4] }
+	st := NewStitcher(sliceFrame(300), W, H)
+	for top := 295; top >= 280; top -= 5 {
+		if r := st.Push(sliceFrame(top)); r != Moved {
+			t.Fatalf("小步长 %d 应先暂存（Moved），实为 %v", top, r)
+		}
+	}
+	if r := st.Push(sliceFrame(280)); r != Appended || st.TotalH != H+20 || st.Origin != 20 {
+		t.Fatalf("停滚时暂存应补顶：res=%v totalH=%d origin=%d", r, st.TotalH, st.Origin)
+	}
+	if !bytes.Equal(st.Out, doc[280*W*4:(300+H)*W*4]) {
+		t.Fatal("补顶内容不对")
+	}
+}
+
+// 亚像素平滑上滚 + 滚动条 + 色彩抖动：从页面下部一路滚到顶，不接不上、总高误差小。
+func TestSubpixelSmoothScrollUpStitches(t *testing.T) {
+	const W, H, DocH = 480, 481, 2000
+	doc := syntheticDoc(W, DocH)
+	y := 1400.0
+	st := NewStitcher(sampleSubpixel(doc, W, DocH, H, y, 0), W, H)
+	misses := 0
+	for i := 1; y > 14.3; i++ {
+		y -= 14.3
+		if st.Push(sampleSubpixel(doc, W, DocH, H, y, i)) == NoOverlap {
+			misses++
+		}
+	}
+	st.Flush()
+	if wantH := H + int(1400-y); misses > 0 || absInt(st.TotalH-wantH) > 8 {
+		t.Fatalf("上滚接不上 %d 次，总高 %d，期望约 %d", misses, st.TotalH, wantH)
+	}
+}
+
+// 预览补顶：原点以上的行倒序采样、显示时放在最上面，原点以下的行不重采。
+func TestPreviewGrowsUpward(t *testing.T) {
+	var p LongPreview
+	sw := LongPreviewW * 2
+	src := make([]byte, 0, sw*10*4)
+	for i := range sw * 10 {
+		src = append(src, byte(i/sw), 0, 0, 255)
+	}
+	p.Extend(src[4*sw*4:], sw, 6, 0) // 起点是源第 4 行：下段取 4、6、8
+	p.Extend(src, sw, 10, 4)         // 往上补了 4 行：上段取 3、1
+	pix := make([]byte, p.Rows*LongPreviewW*4)
+	p.Pixels(pix)
+	var got []byte
+	for r := range p.Rows {
+		got = append(got, pix[r*LongPreviewW*4])
+	}
+	if !slices.Equal(got, []byte{1, 3, 4, 6, 8}) {
+		t.Fatal(got)
 	}
 }
 

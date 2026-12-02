@@ -250,6 +250,7 @@ type app struct {
 	aliasUI                                aliasUI        // 设置「可逆化名」词典编辑态
 	paste                                  pasteUI        // 设置「粘贴规则」主从布局编辑态
 	setShortcutsOpen                       bool           // 设置「面板内快捷键」表展开
+	setAdvOpen                             advOpen        // 设置各子页签的「高级」折叠展开态（键见 advKey）
 	setJump                                string         // 设置窗下一帧要跳到的页名
 	lastClipID                             string         // 上一次外部复制入库的卡（连续复制两次置顶用）
 	lastClipAt                             time.Time

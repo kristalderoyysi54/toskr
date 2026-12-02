@@ -159,7 +159,7 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 						}
 						for _, n := range list[i:j] {
 							lay := layout
-							h := clipCardH(lay)
+							h := a.clipCardH(lay)
 							if (y+h < vis.top || y > vis.bottom) && !a.chosen.Has(n.ID) {
 								skip += h + gap
 							} else {
@@ -362,11 +362,11 @@ func (a *app) clipLayout() string {
 	return clipObject
 }
 
-func clipCardH(layout string) float32 {
+func (a *app) clipCardH(layout string) float32 {
 	if layout == clipCompact {
 		return 32
 	}
-	return objRowH
+	return a.objRowHeight()
 }
 
 // clipPadR：剪贴列表右侧留白（经典滚动条主题让给滚动条）。物件行按它算物件探出右缘的位置。
@@ -571,19 +571,21 @@ func (a *app) clipRow(c *ui.Context, k tokens, n store.Note, hovered, isLink, ac
 			line = n.LinkTitle
 		}
 	}
+	r := a.store.Settings().ListScale()
 	a.marqueeLine(c, n.ID, active, func() ui.Element { // 悬停行文字溢出时跑马灯；正文可拖出（同 Tauri CompactRow）
 		if title := strings.TrimSpace(n.Title); title != "" && !n.Blur {
 			spans := []ui.Span{{Text: title, Weight: 500, Color: k.fg}}
 			if line != "" {
 				spans = append(spans, ui.Span{Text: " — " + line, Color: k.muted})
 			}
-			return doneText(ui.RichText(c, spans...).Font(fontSans).FontSize(11).FixedLineHeight(16), k, n)
+			return doneText(ui.RichText(c, spans...).Font(fontSans).FontSize(lsz(r, 11)).FixedLineHeight(lsz(r, 16)), k, n)
 		}
-		// 紧凑行主文字比 Tauri（12/17）小一号：正文 11/16、代码 10.5/15（用户 2026-11-10 指定，仅主文字行，元数据不变）
+		// 紧凑行主文字比 Tauri（12/17）小一号：正文 11/16、代码 10.5/15（用户 2026-11-10 指定，仅主文字行，元数据不变）；
+		// 再按列表字号放大（行高 32 放得下 16 号）
 		if isCode(n) {
-			return doneText(highlightText(c, k, line, a.query, 10.5, 15, k.fg).Font(fontMono), k, n)
+			return doneText(highlightText(c, k, line, a.query, lsz(r, 10.5), lsz(r, 15), k.fg).Font(fontMono), k, n)
 		}
-		return doneText(highlightText(c, k, line, a.query, 11, 16, k.fg), k, n)
+		return doneText(highlightText(c, k, line, a.query, lsz(r, 11), lsz(r, 16), k.fg), k, n)
 	})
 	if hovered {
 		return
@@ -636,7 +638,8 @@ func (a *app) clipOffState(c *ui.Context, k tokens) {
 				a.setClip = true
 			}
 			if button(c, s, "调整规则") {
-				a.openSettingsAt(2, 0) // 设置 → 剪贴板
+				a.setJump = "剪贴板" // 设置 → 捕获 → 剪贴板（按名字跳，不依赖页序）
+				a.openSettings()
 			}
 		})
 	})

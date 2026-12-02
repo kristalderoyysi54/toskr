@@ -111,12 +111,12 @@ func (a *app) ptSettingsShell(c *ui.Context, k tokens, s settingsTokens, pages [
 						secs := p.sections[min(a.setSub, len(p.sections)-1)]
 						box := ui.Column(c).Margin(-1, 0, 0, 0).Padding(28, 14, 2, 14).Gap(24).Background(ptG300).Border(1, ptBlack)
 						ptBevel(box, ptG600).Children(func() {
-							for i, sec := range secs {
+							a.drawSections(c, k, advKey(p, a.setSub), secs, advStyle{ptBlack, ptMuted, ptG600}, func(i int, sec setSection) {
 								if sec.key == "" { // 同页多张无标题分组：没给 key 的按序号区分身份（重复 key 会 panic）
 									sec.key = "#" + strconv.Itoa(i)
 								}
 								ptSection(c, k, s, sec)
-							}
+							})
 							ui.Box(c).Height(12)
 						})
 					})

@@ -40,6 +40,8 @@ type cardLayout struct {
 	capH       float32 // 这一行的高度上限
 	foot       bool    // 有状态行
 	titleFirst bool    // 头行写自定义标题 / 链接标题（否则写类型）
+	r          float32 // 列表字号倍率（Settings.ListScale）：正文、头行标题与它们的行高按它放大
+	headH      float32 // 头行高（cardHeadH × r）
 }
 
 // cardBody：卡片正文——链接写网址，图片写备注，其余写全文（自定义标题时也照常显示正文）。
@@ -72,6 +74,7 @@ func (a *app) cardHasFoot(n store.Note) bool {
 type cardKey struct {
 	id string
 	w  int
+	fs int // 列表字号（换字号后重排）
 }
 
 type cardCached struct {
@@ -84,7 +87,8 @@ type cardCached struct {
 // cardLayoutOf：按可用宽度算出一行卡片的排版（结果缓存，见 cardKey）。
 func (a *app) cardLayoutOf(c *ui.Context, n store.Note) cardLayout {
 	w := a.cardInnerW(c)
-	key := cardKey{n.ID, int(w)}
+	r := a.store.Settings().ListScale()
+	key := cardKey{n.ID, int(w), int(r*12 + 0.5)}
 	foot := a.cardHasFoot(n)
 	media := len(n.Attachments)
 	if e, ok := a.cardLayouts[key]; ok && e.text == n.Text && e.title == n.Title && e.link == n.LinkTitle && e.image == n.ImageFile && e.media == media && e.blur == n.Blur {
@@ -93,9 +97,10 @@ func (a *app) cardLayoutOf(c *ui.Context, n store.Note) cardLayout {
 		return cardFinish(l)
 	}
 	body := cardBody(n)
-	l := cardLayout{body: body, lineH: cardLineH, titleFirst: strings.TrimSpace(n.Title) != "" || n.LinkTitle != ""}
+	l := cardLayout{body: body, lineH: lsz(r, cardLineH), titleFirst: strings.TrimSpace(n.Title) != "" || n.LinkTitle != "", r: r, headH: lsz(r, cardHeadH)}
+	baseLineH := float32(cardLineH)
 	if isCode(n) {
-		l.lineH = cardCodeH
+		l.lineH, baseLineH = lsz(r, cardCodeH), cardCodeH
 	}
 	files := n.MediaFiles()
 	l.media = len(files) > 0 && !n.Blur
@@ -114,11 +119,12 @@ func (a *app) cardLayoutOf(c *ui.Context, n store.Note) cardLayout {
 			l.capH += cardStripGap + cardStripH
 		}
 	}
+	l.capH += l.headH - cardHeadH + float32(maxLines)*(l.lineH-baseLineH) // 字号放大：上限跟着加高，可排的正文行数不变
 	if l.body != "" && w > 40 {
-		sp := ui.Span{Text: l.body, Size: 12}
-		one := ui.Span{Text: "国", Size: 12}
+		sp := ui.Span{Text: l.body, Size: lsz(r, 12)}
+		one := ui.Span{Text: "国", Size: lsz(r, 12)}
 		if isCode(n) {
-			sp.Font, sp.Size, one.Font, one.Size = fontMono, 11, fontMono, 11
+			sp.Font, sp.Size, one.Font, one.Size = fontMono, lsz(r, 11), fontMono, lsz(r, 11)
 		}
 		_, th := c.MeasureText(w, sp)
 		_, lh := c.MeasureText(0, one)
@@ -132,7 +138,7 @@ func (a *app) cardLayoutOf(c *ui.Context, n store.Note) cardLayout {
 // cardFinish：由各部分拼出行高；超过上限时先减正文行数，再压矮图片（不低于 cardHeroMin）。
 func cardFinish(l cardLayout) cardLayout {
 	calc := func() float32 {
-		h := float32(cardPadY*2 + cardHeadH)
+		h := float32(cardPadY*2) + l.headH
 		if l.lines > 0 {
 			h += 4 + float32(l.lines)*l.lineH
 		}
@@ -188,7 +194,7 @@ func (a *app) noteRowH(c *ui.Context, n store.Note) float32 {
 func (a *app) cardRow(c *ui.Context, k tokens, n store.Note, l cardLayout, active bool) {
 	files := n.MediaFiles()
 	ui.Row(c).Fill().Padding(cardPadY, listPadX).Gap(listGap).AlignItems(ui.Start).Children(func() { // 图标贴头行，不随行高居中
-		lead := ui.Box(c).Size(listIcon, listIcon).Margin((cardHeadH-listIcon)/2, 0, 0, 0).Shrink(0).Key("row-lead") // 与头行文字竖直居中
+		lead := ui.Box(c).Size(listIcon, listIcon).Margin((l.headH-listIcon)/2, 0, 0, 0).Shrink(0).Key("row-lead") // 与头行文字竖直居中
 		lead.AnimatePose(ui.Pose{Scale: map[bool]float32{true: 1.1, false: 1}[active]}, springControl)
 		lead.Children(func() { a.listLead(c, k, n) })
 		ui.Column(c).Grow(1).Basis(0).Clip().Children(func() {
@@ -196,10 +202,10 @@ func (a *app) cardRow(c *ui.Context, k tokens, n store.Note, l cardLayout, activ
 			if l.lines > 0 {
 				ui.Column(c).Margin(4, 0, 0, 0).Height(float32(l.lines) * l.lineH).Clip().Children(func() {
 					if isCode(n) {
-						a.codeText(c, k, n, l.lines)
+						a.codeText(c, k, n, l)
 						return
 					}
-					doneText(highlightText(c, k, l.body, a.query, 12, cardLineH, k.fg).Wrap().MaxLines(l.lines), k, n)
+					doneText(highlightText(c, k, l.body, a.query, lsz(l.r, 12), l.lineH, k.fg).Wrap().MaxLines(l.lines), k, n)
 				})
 			}
 			if l.media {
@@ -225,7 +231,7 @@ func (a *app) cardRow(c *ui.Context, k tokens, n store.Note, l cardLayout, activ
 
 // cardHead：头行——自定义标题 / 链接标题（粗）或类型（灰）+ 来源应用 + 时间（悬停让位给操作条）。
 func (a *app) cardHead(c *ui.Context, k tokens, n store.Note, l cardLayout, active bool) {
-	ui.Row(c).Height(cardHeadH).Gap(6).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Height(l.headH).Gap(6).AlignItems(ui.Center).Children(func() {
 		if a.cardInlineInputOn(c, k, n, k.fg) {
 			return
 		}
@@ -234,15 +240,15 @@ func (a *app) cardHead(c *ui.Context, k tokens, n store.Note, l cardLayout, acti
 			if t == "" {
 				t = n.LinkTitle
 			}
-			doneText(highlightText(c, k, t, a.query, 12.5, cardHeadH, k.fg).FontWeight(600).SingleLine().Shrink(1), k, n)
+			doneText(highlightText(c, k, t, a.query, lsz(l.r, 12.5), l.headH, k.fg).FontWeight(600).SingleLine().Shrink(1), k, n)
 		} else {
-			text(c, cardTitle(n), 11, cardHeadH, 600, k.muted).SingleLine().Shrink(0)
+			text(c, cardTitle(n), lsz(l.r, 11), l.headH, 600, k.muted).SingleLine().Shrink(0)
 		}
-		if n.SourceApp != "" {
-			text(c, "· "+n.SourceApp, 11, cardHeadH, 400, k.muted).SingleLine().Shrink(1)
+		if n.SourceApp != "" { // 来源、时间是元数据：字号不随列表字号变
+			text(c, "· "+n.SourceApp, 11, l.headH, 400, k.muted).SingleLine().Shrink(1)
 		}
 		ui.Box(c).Grow(1)
-		t := text(c, ago(n.CreatedAt, a.now()), 10.5, cardHeadH, 400, k.muted).SingleLine().Shrink(0).Key("row-time")
+		t := text(c, ago(n.CreatedAt, a.now()), 10.5, l.headH, 400, k.muted).SingleLine().Shrink(0).Key("row-time")
 		op := float32(1)
 		if active || a.bandFor(n.ID) != nil {
 			op = 0

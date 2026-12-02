@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/toskr/native/internal/core"
 	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/shot"
@@ -406,10 +407,10 @@ func (a *app) storeShot(raw []byte, w, h int, act shotAction, section, caption, 
 	case shotSend:
 		a.send([]store.Note{n})
 	case shotSection:
-		a.sys.Write([]macos.Item{{macos.TypePNG: raw}}, false)
+		core.WriteOwn(a.sys, []macos.Item{{macos.TypePNG: raw}}) // 已入库：登记自写，监听器不再收一条
 		a.showHUD("ok", fmt.Sprintf(tr("截图已复制，存入「%s」"), a.sectionName(sec)))
 	default:
-		a.sys.Write([]macos.Item{{macos.TypePNG: raw}}, false)
+		core.WriteOwn(a.sys, []macos.Item{{macos.TypePNG: raw}})
 		a.showHUD("ok", tr("截图已复制，存入「剪贴」"))
 	}
 }
@@ -445,7 +446,7 @@ func (a *app) saveShotAs(raw []byte) {
 
 // copyShotColor：取色写剪贴板并存入「剪贴」，遮罩不关。
 func (a *app) copyShotColor(v string) {
-	a.sys.Write([]macos.Item{{macos.TypeString: []byte(v)}}, false)
+	core.WriteOwn(a.sys, []macos.Item{{macos.TypeString: []byte(v)}})
 	s := a.shot
 	_, _, _ = a.store.Add(store.Note{Section: store.SectionClipboard, Text: v, SourceApp: s.front, BundleID: s.frontID})
 	diag.Push("截图取色存入剪贴 %s", v)
@@ -462,7 +463,7 @@ func (a *app) copyShotText(text string) {
 func (a *app) saveShotText(text string) {
 	s := a.shot
 	a.endShot(true)
-	a.sys.Write([]macos.Item{{macos.TypeString: []byte(text)}}, false)
+	core.WriteOwn(a.sys, []macos.Item{{macos.TypeString: []byte(text)}})
 	_, _, _ = a.store.Add(store.Note{Section: store.SectionClipboard, Text: text, SourceApp: s.front, BundleID: s.frontID})
 	a.showHUD("ok", tr("文字已复制，存入「剪贴」"))
 }

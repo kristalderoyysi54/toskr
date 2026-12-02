@@ -71,7 +71,7 @@ func TestClipDoubleCopyKeepAndPause(t *testing.T) {
 	}
 
 	a.openSettingsState()
-	a.setPage = 2 // 剪贴板
+	a.setJump = "剪贴板" // 捕获 → 剪贴板
 	cur := a.store.Settings()
 	cur.ClipboardWatch = true
 	_ = a.store.SetSettings(cur)

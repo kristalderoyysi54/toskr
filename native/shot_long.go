@@ -17,7 +17,7 @@ import (
 )
 
 // 长截屏（screenshot.rs long + screenshot_long.rs + LongFrameView / LongPreviewView）：
-// 遮罩结束后选区四周画框、旁边放预览面板，用户自己滚动页面；定时截取选区、按重叠行拼接，
+// 遮罩结束后选区四周画框、旁边放预览面板，用户自己上下滚动页面；定时截取选区、按重叠行拼接（往上越过起点补到顶部），
 // 点「完成」进长图标注窗，「取消」或 Esc 放弃。
 
 type longCapture struct {
@@ -141,7 +141,7 @@ func (a *app) runLong(lc *longCapture) {
 
 func (lc *longCapture) stitched(a *app, st *shot.Stitcher) {
 	lc.mu.Lock()
-	lc.preview.Extend(st.Out, st.W, st.TotalH)
+	lc.preview.Extend(st.Out, st.W, st.TotalH, st.Origin)
 	lc.pw, lc.ph = st.W, st.TotalH
 	lc.mu.Unlock()
 	lc.refresh()
@@ -220,7 +220,7 @@ func (a *app) longPreviewView(c *ui.Context, lc *longCapture) {
 	lc.mu.Lock()
 	if lc.preview.Rows != lc.bmRows && lc.preview.Rows > 0 {
 		img := image.NewRGBA(image.Rect(0, 0, shot.LongPreviewW, lc.preview.Rows))
-		copy(img.Pix, lc.preview.RGBA)
+		lc.preview.Pixels(img.Pix)
 		lc.bm, lc.bmRows = ui.NewBitmap(img), lc.preview.Rows
 	}
 	pw, ph, stalled := lc.pw, lc.ph, lc.stalled
@@ -258,7 +258,7 @@ func (a *app) longPreviewView(c *ui.Context, lc *longCapture) {
 					stopWith(shot.StopFinished)
 				}
 			})
-			hint, col := tr("滚动鼠标滚轮或拖动滚动条截取长图"), pal.muted
+			hint, col := tr("上下滚动或拖动滚动条截取长图"), pal.muted
 			if stalled {
 				hint, col = tr("滚太快接不上，往回滚一点"), pal.k.amberText
 			}

@@ -223,7 +223,8 @@ func TestAppearanceDetailRows(t *testing.T) {
 	a, _ := testApp(t)
 	defer applyAppearance(store.Settings{})
 	a.openSettingsState()
-	st := ui.NewTester(a.settingsView, 1040, 720)
+	a.setAdvOpen = advOpen{"窗口与外观/通用": true} // 外观细节、提示与动效收在「高级」里
+	st := ui.NewTester(a.settingsView, 1040, 2000)
 	st.Frame()
 	for _, s := range []string{"窗口整体不透明度", "内容底色浓度", "卡片底色不透明度", "提示显示时长", "100%", "62%", "3 秒"} {
 		if !st.HasText(s) {

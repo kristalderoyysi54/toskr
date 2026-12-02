@@ -178,7 +178,7 @@ func shotPath(name string) string {
 // 物件行：各类剪贴都画出原文两行 + 元数据；链接写标题与域名路径、图片写尺寸、模糊的不露内容；行高 76。
 func TestObjectRowsRender(t *testing.T) {
 	a, tt, _ := objFixture(t, 380)
-	if a.clipLayout() != clipObject || clipCardH(clipObject) != objRowH {
+	if a.clipLayout() != clipObject || a.clipCardH(clipObject) != objRowH {
 		t.Fatal("物件模板")
 	}
 	for _, s := range []string{

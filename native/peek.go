@@ -61,7 +61,7 @@ func (a *app) compactHover(c *ui.Context, box ui.Element, n store.Note) bool {
 			a.armPeek(files)
 		}
 	}
-	h.px, h.py, h.rect = px, py, box.Bounds()
+	h.px, h.py, h.rect = px, py, winRect(c, box.Bounds()) // 窥视看门狗按屏幕几何比对：换回窗口坐标
 	return true
 }
 
@@ -207,7 +207,7 @@ func (a *app) showPeek(files []string, start, gen int) {
 	x, y, w, h = x-peekPad, y-peekPad, w+2*peekPad, h+2*peekPad // 外圈留给投影，图本身仍是原始尺寸
 	if a.peekWin == nil {
 		a.peekWin = mygo.NewWindow(mygo.WindowOptions{
-			Title: "Toskr Peek", Panel: true, Hidden: true, Frameless: true, Transparent: true,
+			Title: "Toskr Peek", Panel: true, Hidden: true, Frameless: true, Transparent: true, DisableShadow: true,
 			Width: int(w), Height: int(h), DisableResize: true, AlwaysOnTop: true,
 			Content: ui.View(a.peekView),
 		})

@@ -5,7 +5,8 @@ import (
 	"time"
 )
 
-// 长截屏拼接：连续截取选区，按相邻帧重叠区域对齐并拼接，支持往回滚不重复追加，
+// 长截屏拼接：连续截取选区，按相邻帧重叠区域对齐并拼接；往下滚接到底部、往上滚越过已拼顶部时补到顶部，
+// 在已拼范围内来回滚不重复追加，
 // 自动排除固定页头 / 页尾与边缘滚动条，容忍亚像素滚动、抗锯齿与局部悬停变化。
 
 const (
@@ -678,7 +679,7 @@ const (
 	Appended  Push = iota
 	Same           // 与上一帧完全相同（到底了）
 	NoOverlap      // 接不上（滚太快）
-	Moved          // 往回滚，或往下滚但还没越过已拼部分 / 暂存小步长
+	Moved          // 在已拼范围内滚动（没越过顶部 / 底部），或暂存小步长
 )
 
 // Stitcher 逐帧拼接。
@@ -688,12 +689,19 @@ type Stitcher struct {
 	TotalH int
 	prev   []RowSig
 	tail   int // 长图末尾有多少行是上一帧底部的原样像素（摘页尾不能超过它）
+	head   int // 长图开头有多少行是某帧顶部的原样像素（往上补时摘页头不能超过它）
 	behind int // 当前帧内容底边比已拼长图底边高出的行数（往回滚产生）
-	// 暂存的微小步长帧：60fps 亚像素慢滚时避免每 1–3px 切缝累积漂移；凑够步长、停滚或完成时落盘
+	// Origin：第一帧顶边现在在长图第几行（往上补了多少行），预览按它分上下两段采样
+	Origin int
+	// room：Out 前面的空余（同一底层数组里 Out 之前的部分）。往上补时就地写进去，摊还 O(1)；
+	// 往下 append 换了底层数组后空余作废，下次补顶重新分配
+	room []byte
+	// 暂存的微小步长帧：60fps 亚像素慢滚时避免每 1–3px 切缝累积漂移；凑够步长、停滚或完成时落盘。
+	// pendingDy 为负是往上补（pendingFix 为页头行数），为正是往下接（pendingFix 为页尾行数）
 	pending    []byte
 	pendingSig []RowSig
 	pendingDy  int
-	pendingBot int
+	pendingFix int
 	// 诊断：相邻两帧最大位移；接不上的帧之间能互相对齐的次数
 	MaxStep                int
 	lost                   []RowSig
@@ -703,7 +711,7 @@ type Stitcher struct {
 func NewStitcher(first []byte, w, h int) *Stitcher {
 	out := make([]byte, len(first))
 	copy(out, first)
-	return &Stitcher{W: w, H: h, Out: out, TotalH: h, prev: RowSignatures(first, w, h), tail: h}
+	return &Stitcher{W: w, H: h, Out: out, TotalH: h, prev: RowSignatures(first, w, h), tail: h, head: h}
 }
 
 func sigEqual(a, b []RowSig) bool {
@@ -729,7 +737,7 @@ func (s *Stitcher) commitFrame(frame []byte, sig []RowSig, dy, bottom int) {
 	w, h := s.W, s.H
 	n := min(dy-s.behind, h-bottom)
 	s.behind = 0
-	s.pending, s.pendingSig, s.pendingDy, s.pendingBot = nil, nil, 0, 0
+	s.clearPending()
 	if n <= 0 {
 		s.prev = sig
 		return
@@ -742,24 +750,76 @@ func (s *Stitcher) commitFrame(frame []byte, sig []RowSig, dy, bottom int) {
 	s.prev = sig
 }
 
+// above：锚帧顶边比已拼长图顶边低多少行。
+func (s *Stitcher) above() int { return s.TotalH - s.behind - s.H }
+
+// prependFrame 往上越过已拼顶部：摘掉长图开头的旧页头 → 接上新帧页头 + 页头之下 n 行新内容，锚帧顶边回到第 0 行。
+func (s *Stitcher) prependFrame(frame []byte, sig []RowSig, dy, top int) {
+	w, h := s.W, s.H
+	n := min(-dy-s.above(), h-top)
+	s.clearPending()
+	s.prev = sig
+	if n <= 0 {
+		s.behind -= dy
+		return
+	}
+	strip := min(top, s.head)
+	s.prependRows(strip*w*4, frame[:(strip+n)*w*4])
+	s.TotalH += n
+	s.Origin += n
+	s.head = strip + n
+	s.behind = s.TotalH - h
+}
+
+// prependRows 去掉 Out 开头 drop 字节，再把 rows 接到最前面。前面的空余够就地写，不够时连同至少等长的新空余重新分配。
+func (s *Stitcher) prependRows(drop int, rows []byte) {
+	if !(len(s.Out) > 0 && cap(s.room)-len(s.room) >= len(s.Out) && &s.room[:len(s.room)+1][len(s.room)] == &s.Out[0]) {
+		s.room = s.Out[:0] // 底层数组被 append 换过（或从没留过空余）
+	}
+	free, body := len(s.room)+drop, s.Out[drop:]
+	full := s.room[:cap(s.room)]
+	if len(rows) > free {
+		free = max(len(body), 2*len(rows))
+		full = make([]byte, free+len(body))
+		copy(full[free:], body)
+	}
+	copy(full[free-len(rows):free], rows)
+	s.Out = full[free-len(rows) : free+len(body)]
+	s.room = full[:free-len(rows)]
+}
+
+func (s *Stitcher) clearPending() {
+	s.pending, s.pendingSig, s.pendingDy, s.pendingFix = nil, nil, 0, 0
+}
+
+// hold 暂存小步长帧（复制一份：调用方可能复用帧缓冲）。
+func (s *Stitcher) hold(frame []byte, sig []RowSig, dy, fix int) {
+	s.pending = append(s.pending[:0:0], frame...)
+	s.pendingSig, s.pendingDy, s.pendingFix = sig, dy, fix
+}
+
 // Flush 把暂存的微小步长帧落盘；若有新内容写入返回 true。
 func (s *Stitcher) Flush() bool {
 	if s.pending == nil {
 		return false
 	}
-	s.commitFrame(s.pending, s.pendingSig, s.pendingDy, s.pendingBot)
+	if s.pendingDy < 0 {
+		s.prependFrame(s.pending, s.pendingSig, s.pendingDy, s.pendingFix)
+	} else {
+		s.commitFrame(s.pending, s.pendingSig, s.pendingDy, s.pendingFix)
+	}
 	return true
 }
 
-func (s *Stitcher) alignAgainstPrev(sig []RowSig) (dy, bottom int, ok bool) {
+func (s *Stitcher) alignAgainstPrev(sig []RowSig) (dy, top, bottom int, ok bool) {
 	h := s.H
-	top, bottom := fixedRows(s.prev, sig)
+	top, bottom = fixedRows(s.prev, sig)
 	if top+bottom+2*minOverlapRows >= h {
 		top, bottom = 0, 0
 	}
 	bottom = min(bottom, s.tail)
 	dy, ok = ScrollOffset(s.prev[top:h-bottom], sig[top:h-bottom])
-	return dy, bottom, ok
+	return dy, top, bottom, ok
 }
 
 func (s *Stitcher) Push(frame []byte) Push {
@@ -771,17 +831,19 @@ func (s *Stitcher) Push(frame []byte) Push {
 		return Appended
 	}
 	if sigEqual(sig, s.prev) {
-		if s.pending != nil {
-			s.pending, s.pendingSig, s.pendingDy, s.pendingBot = nil, nil, 0, 0
-		}
+		s.clearPending()
 		return Same
 	}
 	flushed := false
-	dy, bottom, ok := s.alignAgainstPrev(sig)
+	dy, top, bottom, ok := s.alignAgainstPrev(sig)
 	// 若与锚点没对上但手里有暂存帧，先把暂存帧落盘推进锚点再试一次
 	if !ok && s.pending != nil {
 		flushed = s.Flush()
-		dy, bottom, ok = s.alignAgainstPrev(sig)
+		dy, top, bottom, ok = s.alignAgainstPrev(sig)
+	}
+	moved := Moved
+	if flushed {
+		moved = Appended
 	}
 	if !ok {
 		if s.lost != nil {
@@ -798,40 +860,30 @@ func (s *Stitcher) Push(frame []byte) Push {
 	}
 	s.lost = nil
 	s.MaxStep = max(s.MaxStep, absInt(dy))
-	if dy <= 0 {
-		s.pending, s.pendingSig, s.pendingDy, s.pendingBot = nil, nil, 0, 0
-		s.behind += -dy
-		s.moved(sig, bottom)
-		if flushed {
-			return Appended
+	switch above := s.above(); {
+	case dy < 0 && -dy > above: // 往上越过已拼顶部
+		if -dy-above < s.minCommitStep() {
+			s.hold(frame, sig, dy, top)
+			return moved
 		}
-		return Moved
-	}
-	if dy <= s.behind {
-		s.pending, s.pendingSig, s.pendingDy, s.pendingBot = nil, nil, 0, 0
-		s.behind -= dy
-		s.moved(sig, bottom)
-		if flushed {
-			return Appended
+		s.prependFrame(frame, sig, dy, top)
+		return Appended
+	case dy > s.behind: // 往下越过已拼底部
+		if dy-s.behind < s.minCommitStep() {
+			s.hold(frame, sig, dy, bottom)
+			return moved
 		}
-		return Moved
+		s.commitFrame(frame, sig, dy, bottom)
+		return Appended
 	}
-	n := dy - s.behind
-	if n < s.minCommitStep() {
-		cp := make([]byte, len(frame))
-		copy(cp, frame)
-		s.pending, s.pendingSig, s.pendingDy, s.pendingBot = cp, sig, dy, bottom
-		if flushed {
-			return Appended
-		}
-		return Moved
-	}
-	s.commitFrame(frame, sig, dy, bottom)
-	return Appended
+	s.clearPending()
+	s.behind -= dy
+	s.moved(sig, top, bottom)
+	return moved
 }
 
-func (s *Stitcher) moved(sig []RowSig, bottom int) {
-	s.tail = min(s.tail, bottom)
+func (s *Stitcher) moved(sig []RowSig, top, bottom int) {
+	s.head, s.tail = min(s.head, top), min(s.tail, bottom)
 	s.prev = sig
 }
 
@@ -933,24 +985,45 @@ func LongPanelRect(display, region Rect) Rect {
 	return Rect{x, y, LongPanelW, h}
 }
 
-// LongPreview：按 LongPreviewW 最近邻缩小的预览，只追加尚未采样的行（预览第 k 行取源第 ⌊k·f⌋ 行）。
+// LongPreview：按 LongPreviewW 最近邻缩小的预览，只采样尚未采样的行。以第一帧顶边（源第 origin 行）为原点分两段：
+// 向下第 k 行取源 origin+⌊k·f⌋ 行，向上第 j 行（从 0 数）取源 origin−1−⌊j·f⌋ 行，往上补的内容不必整张重采。
 type LongPreview struct {
-	RGBA []byte
-	Rows int
+	RGBA []byte // 原点往下各行
+	Up   []byte // 原点往上各行，离原点近的在前（显示时倒过来放在最上面）
+	Rows int    // 总行数（上 + 下）
+	down int
 }
 
-func (p *LongPreview) Extend(src []byte, srcW, srcH int) {
+func (p *LongPreview) Extend(src []byte, srcW, srcH, origin int) {
 	f := float64(srcW) / LongPreviewW
-	for {
-		sy := int(float64(p.Rows) * f)
-		if sy >= srcH {
-			return
-		}
+	sample := func(dst []byte, sy int) []byte {
 		row := src[sy*srcW*4 : (sy+1)*srcW*4]
 		for k := range LongPreviewW {
 			sx := min(int(float64(k)*f), srcW-1) * 4
-			p.RGBA = append(p.RGBA, row[sx:sx+4]...)
+			dst = append(dst, row[sx:sx+4]...)
 		}
 		p.Rows++
+		return dst
 	}
+	for sy := origin + int(float64(p.down)*f); sy < srcH; sy = origin + int(float64(p.down)*f) {
+		p.RGBA = sample(p.RGBA, sy)
+		p.down++
+	}
+	for {
+		sy := origin - 1 - int(float64(p.Rows-p.down)*f) // 向上第 j 行（从 0 数）取源 origin−1−⌊j·f⌋ 行
+		if sy < 0 {
+			return
+		}
+		p.Up = sample(p.Up, sy)
+	}
+}
+
+// Pixels 按显示顺序（上段倒序 + 下段）写出 LongPreviewW × Rows 的 RGBA。
+func (p *LongPreview) Pixels(dst []byte) {
+	const rb = LongPreviewW * 4
+	up := len(p.Up) / rb
+	for j := range up {
+		copy(dst[(up-1-j)*rb:(up-j)*rb], p.Up[j*rb:(j+1)*rb])
+	}
+	copy(dst[up*rb:], p.RGBA)
 }

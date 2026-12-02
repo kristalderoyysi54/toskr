@@ -4,7 +4,8 @@
 # 旧版用户点「更新」后装上的就是这个包：数据静默接续、钥匙串不弹框（包内是旧版原样的密钥辅助程序）。
 #
 # 用法: ./script/release-native.sh 1.0.0 ["更新说明"]
-#   Release 页面的说明取 docs/releases/v<版本>.md（没有这份文件才用第二个参数）；第二个参数同时写进旧版更新器的 latest.json
+#   Release 页面的说明取 docs/releases/v<版本>.md（必须有，格式由 script/check-release-notes.sh 把关：应用内更新弹窗按它显示）；
+#   第二个参数只写进旧版更新器的 latest.json
 #   DRY_RUN=1     只打包 + 门禁 + 生成物料到 native/build-release，不要求工作区干净、不建 Release（样机 / 自检用）
 #   SKIP_TESTS=1  跳过 go test（仅 DRY_RUN 下允许）
 # 正式运行建的是 **草稿** Release：实机走完「旧版点更新 → 原生版」后再手动发布（末尾会打印命令）。
@@ -13,7 +14,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 VERSION="${1:?用法: ./script/release-native.sh <version> [notes]}"
-NOTES_FILE="docs/releases/v$VERSION.md"   # 有这份文件就用它作 Release 说明；旧版更新气泡里只放一句（$2）
+NOTES_FILE="docs/releases/v$VERSION.md"   # Release 说明 = 应用内更新弹窗的内容；旧版更新气泡里只放一句（$2）
 NOTES="${2:-Toskr v$VERSION}"
 DRY="${DRY_RUN:-0}"
 REPO="kristalderoyysi54/toskr"
@@ -25,6 +26,7 @@ OUT=native/build-release
 APP="$OUT/darwin-arm64/Toskr.app"
 
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "版本号须为 x.y.z"; exit 1; }
+./script/check-release-notes.sh "$VERSION"   # 门禁 0：发版说明格式（打包前先查，免得打完包才发现）
 [[ -f "$LEGACY_KEY" && -f "$NATIVE_KEY" ]] || { echo "缺少更新私钥（$LEGACY_KEY / $NATIVE_KEY）"; exit 1; }
 [[ "$REPO" == "$(python3 -I -c 'import json;print(json.load(open("native/mygo.json"))["updates"]["github"])')" ]] || { echo "REPO 与 native/mygo.json updates.github 不一致"; exit 1; }
 if [[ "$DRY" != 1 ]]; then

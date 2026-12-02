@@ -403,6 +403,7 @@ func TestDetailCapsActions(t *testing.T) {
 // 设置 → 外观 →「详情窗能力提示」开关与「不再提示」是同一个设置。
 func TestDetailTipsSettingRow(t *testing.T) {
 	a, _ := testApp(t)
+	a.setAdvOpen = advOpen{"窗口与外观/通用": true} // 收在「高级 · 提示与动效」里
 	set := ui.NewTester(a.settingsView, 1040, 2400)
 	set.Frame()
 	if !set.HasText("详情窗能力提示") {

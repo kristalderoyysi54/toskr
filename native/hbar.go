@@ -42,13 +42,14 @@ func barRect(wa mygo.Rectangle, edge string) mygo.Rectangle {
 
 // applySizeLimits：横栏要突破竖栏的宽度上限 / 高度下限。
 func (a *app) applySizeLimits() {
+	z := a.store.Settings().Zoom() // 宽度范围按内容宽定，窗口上随界面缩放放大（见 panelSize）
 	if a.hbar() {
-		a.panel.SetMinimumSize(panelMinW, 200)
+		a.panel.SetMinimumSize(zoomed(panelMinW, z), 200)
 		a.panel.SetMaximumSize(0, 0)
 		return
 	}
-	a.panel.SetMinimumSize(panelMinW, panelMinH)
-	a.panel.SetMaximumSize(panelMaxW, 0)
+	a.panel.SetMinimumSize(zoomed(panelMinW, z), panelMinH)
+	a.panel.SetMaximumSize(zoomed(panelMaxW, z), 0)
 }
 
 const doneFilter = "__done__" // 横栏分组胶囊「已完成」（同 Tauri DONE_FILTER）
@@ -452,7 +453,7 @@ func (a *app) stripNoteTile(c *ui.Context, k tokens, n store.Note, h float32, cl
 			case isLink:
 				a.linkBlock(c, k, n)
 			case isCode(n):
-				a.codeText(c, k, n, 6)
+				a.codeText(c, k, n, cardLayout{r: 1, lineH: cardCodeH, lines: 6}) // 横条不跟列表字号
 			default:
 				doneText(highlightText(c, k, n.Text, a.query, 12, 18, k.fg).Wrap().MaxLines(6), k, n)
 			}

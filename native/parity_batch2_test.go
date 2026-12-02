@@ -128,7 +128,7 @@ func TestCrosshairSettingsRow(t *testing.T) {
 	a, _ := testApp(t)
 	a.openSettingsState()
 	set := ui.NewTester(a.settingsView, 1040, 2400)
-	a.setJump = "快捷键"
+	a.setJump = "截图" // 捕获 → 截图
 	set.Frame()
 	set.Frame()
 	if !set.HasText("截图线条颜色") {

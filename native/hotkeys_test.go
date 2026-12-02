@@ -79,6 +79,8 @@ func TestHotkeyRecorderAndCaptureSettings(t *testing.T) {
 		t.Fatal("⌫ 应清除")
 	}
 
+	a.setJump = "划词捕获" // 双击行为、捕获存入在「捕获 → 划词捕获」
+	st.Frame()
 	_ = st.Click("只划词")
 	st.Frame()
 	if !a.store.Settings().DoubleTapCaptureOnly {

@@ -195,7 +195,7 @@ func (a *app) settingsJumps() []cmdItem {
 		label string
 		subs  []string
 	}{
-		{"窗口与外观", []string{"通用", "伴随停靠"}}, {"快捷键", nil}, {"剪贴板", nil}, {"粘贴与隐私", pasteSubs},
+		{"窗口与外观", []string{"通用", "伴随停靠", "右键菜单"}}, {"快捷键", nil}, {"捕获", captureSubs(st)}, {"粘贴与隐私", pasteSubs},
 		{"更多功能", featureSubs(st)}, {"数据与备份", nil}, {"权限", nil}, {"帮助与更新", []string{"使用概览", "关于", "诊断"}},
 	}
 	var out []cmdItem

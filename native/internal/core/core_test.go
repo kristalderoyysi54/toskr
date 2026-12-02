@@ -24,6 +24,7 @@ type fake struct {
 	pasted     []string
 	activated  []int32
 	userCopies func() // 在还原等待期间模拟用户复制
+	transient  bool   // 最近一次 Write 是否带瞬时标记
 }
 
 func (f *fake) Frontmost() (macos.FrontApp, bool)       { return f.front, f.front.PID != 0 }
@@ -46,7 +47,7 @@ func (f *fake) ReadString() (string, string) {
 }
 func (f *fake) Snapshot() []macos.Item { return f.items }
 func (f *fake) Write(items []macos.Item, transient bool) int {
-	f.items = items
+	f.items, f.transient = items, transient
 	f.count++
 	return f.count
 }
@@ -177,6 +178,22 @@ func TestClipWatcherSkipsOwnTransientExcluded(t *testing.T) {
 	f.Write([]macos.Item{{macos.TypeString: []byte("机密")}}, false)
 	if _, ok := w.Tick(); ok {
 		t.Fatal("排除名单应用跳过")
+	}
+}
+
+// 截图「存入剪贴」先入库再写剪贴板（非瞬时，别的剪贴板工具照常能收）；遮罩不激活本应用，写入时前台仍是别的应用，
+// 监听器不能把它当外部复制再收一条（用户 2026-12-02：截图标注后剪贴页出现两条）。
+func TestClipWatcherSkipsWriteOwn(t *testing.T) {
+	// 自写登记是全局的：计数避开其他用例的 5、6、7…
+	f := &fake{items: original(), count: 900, front: macos.FrontApp{PID: 9, BundleID: "com.app"}}
+	w := &ClipWatcher{Sys: f}
+	w.Tick()
+	WriteOwn(f, []macos.Item{{macos.TypePNG: []byte("\x89PNG")}})
+	if _, ok := w.Tick(); ok {
+		t.Fatal("本应用写入（前台是别的应用）也应跳过")
+	}
+	if f.transient {
+		t.Fatal("不加瞬时标记：别的剪贴板工具照常收")
 	}
 }
 

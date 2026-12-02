@@ -62,6 +62,34 @@ func TestLongEditorDrawCropAndSave(t *testing.T) {
 	}
 }
 
+// 裁剪框内按住拖动：整体平移、尺寸不变、贴边停住，光标是移动手型（用户 2026-12-02）。
+func TestLongEditorCropMoves(t *testing.T) {
+	a, le, tt := longTest(t, nil)
+	_ = tt.Click("裁剪")
+	tt.Frame()
+	le.crop = &shot.Rect{X: 50, Y: 100, W: 200, H: 300}
+	press(a, le, ui.InputPointerMove, 150, 250)
+	if le.hover != ui.CursorMove {
+		t.Fatalf("框内悬停应是移动光标 %v", le.hover)
+	}
+	press(a, le, ui.InputPointerDown, 150, 250)
+	press(a, le, ui.InputPointerMove, 180, 230)
+	if *le.crop != (shot.Rect{X: 80, Y: 80, W: 200, H: 300}) {
+		t.Fatalf("平移 %+v", *le.crop)
+	}
+	press(a, le, ui.InputPointerMove, -500, -500) // 拖出左上：贴边停住
+	press(a, le, ui.InputPointerUp, -500, -500)
+	if *le.crop != (shot.Rect{W: 200, H: 300}) {
+		t.Fatalf("贴边 %+v", *le.crop)
+	}
+	press(a, le, ui.InputPointerDown, 350, 900) // 框外按下不动框
+	press(a, le, ui.InputPointerMove, 380, 950)
+	press(a, le, ui.InputPointerUp, 380, 950)
+	if *le.crop != (shot.Rect{W: 200, H: 300}) {
+		t.Fatalf("框外不动 %+v", *le.crop)
+	}
+}
+
 func TestLongEditorWritesBackToPin(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 200, 100))
 	p := &pinWin{img: img, bm: ui.NewBitmap(img), w: 100, h: 50, factor: 1, alpha: 100}

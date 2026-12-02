@@ -139,7 +139,7 @@ func (a *app) showHUDForce(kind, text string) {
 
 // hudActionable：说话气泡形态（可撤销 / 到期 / 可定位到卡，同 Tauri hudActionable 看 targetId）。
 func (a *app) hudActionable() bool {
-	return a.hudUndo != nil || len(a.hudDue) > 0 || a.hudTarget != "" || a.upd.pendingOpen && a.hudKind == "info"
+	return a.hudUndo != nil || len(a.hudDue) > 0 || a.hudTarget != "" || (a.upd.pendingOpen || a.upd.newsPending) && a.hudKind == "info"
 }
 
 func (a *app) hudStreakOf(kind string) int {
@@ -456,7 +456,7 @@ var hudTail = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" vi
 
 func (a *app) createHUD() {
 	a.hud = mygo.NewWindow(mygo.WindowOptions{
-		Title: "Toskr HUD", Panel: true, Hidden: true, Frameless: true, Transparent: true,
+		Title: "Toskr HUD", Panel: true, Hidden: true, Frameless: true, Transparent: true, DisableShadow: true,
 		Width: hudW, Height: hudH, DisableResize: true, AlwaysOnTop: true,
 		Content: ui.View(a.hudView),
 	})
@@ -598,7 +598,12 @@ func (a *app) hudDueAction(ids []string, action string, minutes int) {
 func (a *app) hudOpen() {
 	due, target := a.hudDue, a.hudTarget
 	update := a.upd.pendingOpen && a.hudKind == "info"
+	news := a.upd.newsPending && a.hudKind == "info"
 	a.dismissHUD()
+	if news {
+		a.openWhatsNew()
+		return
+	}
 	if update {
 		a.openUpdate()
 		return

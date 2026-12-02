@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/store"
@@ -38,6 +39,18 @@ type updateState struct {
 	installed   bool
 	pendingOpen bool // 新版本气泡可点：点了打开更新对话框
 	dialogOpen  bool // 面板内更新对话框（同 Tauri UpdateDialog）
+
+	notes        []relNote // 发版说明（update_notes.go），从新到旧
+	notesFor     string    // 已为哪个版本读过说明
+	notesLoading bool
+	skipped      string // 「跳过此版本」记下的版本
+	skipLoaded   bool
+	md, mdPrev   markdown.Options // 最新版 / 更早版本说明的 Markdown 视图
+
+	news        []relNote // 更新后首次启动：本版（及跨过的各版）说明，非空即可打开「新版本内容」
+	newsFrom    string    // 更新前的版本
+	newsOpen    bool      // 「新版本内容」对话框开着（与更新对话框共用一个浮层，优先显示）
+	newsPending bool      // 「已更新到 vX」气泡可点：点了打开「新版本内容」
 }
 
 // 测试替换
@@ -47,13 +60,17 @@ var (
 	updateInstall  = func(ctx context.Context, up *mygo.Update, progress func(done, total int64)) error {
 		return up.Install(ctx, progress)
 	}
-	relaunch = mygo.App.Relaunch
-	openLink = func(u string) { _ = exec.Command("/usr/bin/open", u).Start() }
+	relaunch       = mygo.App.Relaunch
+	currentVersion = mygo.App.Version
+	openLink       = func(u string) { _ = exec.Command("/usr/bin/open", u).Start() }
 )
 
 func (a *app) startUpdateChecks() {
 	go func() {
 		time.Sleep(updateFirstWait)
+		if a.checkWhatsNew() { // 刚更新过：先给「新版本内容」气泡，第一次更新检查顺延一轮，不让两条气泡互相顶掉
+			time.Sleep(updateEvery)
+		}
 		for {
 			a.silentUpdate()
 			time.Sleep(updateEvery)
@@ -78,6 +95,10 @@ func (a *app) silentUpdate() {
 	a.onMain(func() {
 		dup := up.Version == a.upd.handled
 		a.upd.handled = up.Version
+		if !dup && !st.AutoInstallUpdate && up.Version == a.skippedVersion() { // 跳过的版本不提醒（自动安装不受影响）
+			diag.Push("更新: v%s 已跳过，不提醒", up.Version)
+			dup = true
+		}
 		done <- dup
 	})
 	if <-done {
@@ -98,8 +119,9 @@ func (a *app) silentUpdate() {
 	}
 	a.onMain(func() {
 		a.upd.avail = up
+		a.loadNotes(up.Version)
 		a.showHUD("info", fmt.Sprintf(tr("发现新版本 v%s · 点击查看"), up.Version))
-		a.upd.pendingOpen = true // hudOpen 点气泡时打开设置帮助页
+		a.upd.pendingOpen, a.upd.newsPending = true, false // hudOpen 点气泡时打开更新对话框
 	})
 }
 
@@ -109,7 +131,8 @@ func (a *app) openUpdate() {
 	if a.upd.avail == nil {
 		return
 	}
-	a.upd.dialogOpen = true
+	a.loadNotes(a.upd.avail.Version)
+	a.upd.dialogOpen, a.upd.newsOpen = true, false // 两者共用浮层：要看更新就先收起「新版本内容」
 	if a.panel != nil && !a.panel.IsVisible() {
 		a.showPanel()
 	}
@@ -136,6 +159,7 @@ func (a *app) checkUpdate() {
 				a.upd.avail, a.updateMsg = nil, tr("已是最新版本")
 			default:
 				a.upd.avail, a.updateMsg = up, fmt.Sprintf(tr("发现新版本 v%s"), up.Version)
+				a.loadNotes(up.Version)
 			}
 			a.redrawSettings()
 		})
@@ -218,8 +242,12 @@ func (a *app) aboutRows(c *ui.Context, s settingsTokens) []setSection {
 		}
 	}}
 	rows := []setRow{ver}
-	if a.upd.avail != nil && a.upd.avail.Notes != "" {
-		rows = append(rows, setRow{title: tr("本次更新内容"), hint: a.upd.avail.Notes})
+	if a.upd.avail != nil {
+		rows = append(rows, setRow{title: tr("本次更新内容"), hint: a.notesHint(), control: func() {
+			if button(c, s, "查看") {
+				a.openUpdate()
+			}
+		}})
 	}
 	auto, inst := st.AutoCheckOn(), st.AutoInstallUpdate
 	rows = append(rows,
@@ -249,11 +277,82 @@ func (a *app) linkRow(c *ui.Context, s settingsTokens, title, value, url string)
 	}}
 }
 
-// updateDialog 同 Tauri UpdateDialog：面板内浮层——版本对比、更新内容、「立即下载」进度（完成后自动重启）；
-// 下载中不可取消，点遮罩 / 取消关闭。
+// notesHint：设置「本次更新内容」的一行摘要。
+func (a *app) notesHint() string {
+	md := ""
+	if len(a.upd.notes) > 0 {
+		md = a.upd.notes[0].Body
+	} else if a.upd.avail != nil {
+		md = a.upd.avail.Notes
+	}
+	if s := notesSummary(md); s != "" {
+		return s
+	}
+	if a.upd.notesLoading {
+		return tr("正在读取更新说明…")
+	}
+	return tr("常规改进与问题修复。")
+}
+
+var updNotesMax float32 = 380 // 说明区最高（截图测试放开看全文）
+
+// tlNode：更新对话框时间线上的一个版本。
+type tlNode struct {
+	version, label, body string
+	date                 time.Time
+	latest, loading      bool
+}
+
+// updateNodes：最新 → 中间各版 → 上一版本 / 当前版本。没读到发版说明时只有「最新」（清单说明）和「当前」。
+func (a *app) updateNodes(up *mygo.Update, cur string) (nodes []tlNode, more bool) {
+	if len(a.upd.notes) == 0 {
+		body := strings.TrimSpace(up.Notes)
+		if body == "" && !a.upd.notesLoading {
+			body = tr("常规改进与问题修复。")
+		}
+		nodes = append(nodes, tlNode{version: up.Version, label: tr("最新"), body: body, date: up.Date, latest: true, loading: a.upd.notesLoading})
+	}
+	for i, n := range a.upd.notes {
+		t := tlNode{version: n.Version, body: n.Body, date: n.Date, latest: i == 0}
+		switch {
+		case i == 0:
+			t.label = tr("最新")
+		case cmpVer(n.Version, cur) == 0:
+			t.label = tr("当前版本")
+		case i == 1:
+			t.label = tr("上一版本")
+		}
+		nodes = append(nodes, t)
+	}
+	last := nodes[len(nodes)-1].version
+	more = len(a.upd.notes) == maxNoteVersions && cmpVer(last, cur) > 0
+	if cur != "" && cmpVer(last, cur) != 0 {
+		nodes = append(nodes, tlNode{version: cur, label: tr("当前版本")})
+	}
+	return nodes, more
+}
+
+// updMD：时间线里说明的 Markdown 外观——12 号字，小节标题降为灰色小标签；更早的版本整体降一级。
+func updMD(o *markdown.Options, k tokens, link ui.Color, older bool) *markdown.Options {
+	fg, strong := k.fg.Alpha(0.85), k.fg
+	if older {
+		fg, strong = k.muted, k.fg.Alpha(0.75)
+	}
+	th := &markdown.Theme{FontSize: 12, Font: fontSans, CodeFont: fontMono, LineHeight: 1.5, Text: fg, Muted: k.muted, Strong: strong, Link: link,
+		Code: strong, CodeBackground: k.fg.Alpha(0.06), BlockSpacing: 0.5, ItemSpacing: 0.25, ListIndent: 1.3}
+	for i := range th.Headings {
+		th.Headings[i] = markdown.HeadingStyle{Size: 0.92, Weight: 600, Color: k.muted, Top: 0.9, Bottom: 0.3}
+	}
+	o.Theme, o.OnLink = th, openLink
+	return o
+}
+
+// updateDialog（对比稿 C · 时间线）：标题与「从 vA 更新到 vB」→ 各版本说明串成时间线（最新实心点）→
+// 全宽「下载并安装」+ 稍后 · 跳过此版本 · 在 GitHub 查看。下载中不可取消，点遮罩 / 稍后关闭。
 func (a *app) updateDialog(c *ui.Context, k tokens) {
 	up := a.upd.avail
-	if !a.upd.dialogOpen || up == nil {
+	news := a.upd.newsOpen && len(a.upd.news) > 0
+	if !news && (!a.upd.dialogOpen || up == nil) {
 		return
 	}
 	w, h := c.Size()
@@ -264,8 +363,33 @@ func (a *app) updateDialog(c *ui.Context, k tokens) {
 		}
 	}()
 	closeIt := func() {
-		if !a.upd.installing {
+		if news {
+			a.upd.newsOpen = false
+		} else if !a.upd.installing {
 			a.upd.dialogOpen = false
+		}
+	}
+	cur := currentVersion()
+	p := stok(c).primary
+	title, icon := tr("软件更新"), "circle-arrow-up"
+	var nodes []tlNode
+	var more bool
+	var sub string
+	if news {
+		title, icon = fmt.Sprintf(tr("已更新到 v%s"), cur), "sparkles"
+		nodes, more = newsNodes(a.upd.news, a.upd.newsFrom)
+		sub = fmt.Sprintf(tr("从 v%s 更新而来，以下是新内容"), a.upd.newsFrom)
+	} else {
+		nodes, more = a.updateNodes(up, cur)
+		newer := 0
+		for _, n := range a.upd.notes {
+			if cmpVer(n.Version, cur) > 0 {
+				newer++
+			}
+		}
+		sub = fmt.Sprintf(tr("将从 v%s 更新到 v%s"), cur, up.Version)
+		if newer > 1 {
+			sub = fmt.Sprintf(tr("将从 v%s 更新到 v%s，包含 %d 个版本"), cur, up.Version, newer)
 		}
 	}
 	ui.Overlay(c, func() {
@@ -273,53 +397,154 @@ func (a *app) updateDialog(c *ui.Context, k tokens) {
 		if dim.Clicked() {
 			act = closeIt
 		}
-		dw := min(w-32, 320)
-		box := floatSurface(ui.Column(c).Absolute().Left((w-dw)/2).Top(max((h-260)/2, 20)).Width(dw).Padding(16).Gap(4).Radius(12).
-			Role(ui.RoleDialog).Label(tr("软件更新")).Key("update-dialog"), k)
-		box.Transition(ui.ElementTransition{Animation: &springSnappy, Enter: &ui.Motion{Scale: 0.94, Y: 8}})
-		p := stok(c).primary
-		box.Children(func() {
-			text(c, tr("软件更新"), 13, 18, 600, k.fg)
-			text(c, tr("发现新版本可用"), 11, 16, 400, p)
-			ui.Row(c).Margin(8, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-				text(c, "v"+mygo.App.Version(), 12, 18, 400, k.muted).Font(fontMono)
-				licon(c, "arrow-right", 14, k.muted)
-				text(c, "v"+up.Version, 12, 18, 600, p).Font(fontMono)
-			})
-			text(c, tr("更新内容"), 11, 16, 500, k.muted).Margin(8, 0, 0, 0)
-			notes := strings.TrimSpace(up.Notes)
-			if notes == "" {
-				notes = tr("常规改进与问题修复。")
-			}
-			ui.Scroll(c).MaxHeight(144).Scrollbars(false).Children(func() {
-				text(c, notes, 12, 18, 400, k.fg.Alpha(0.8)).Wrap()
-			})
-			if a.upd.installing {
-				ui.Row(c).Margin(8, 0, 0, 0).Children(func() {
-					text(c, tr("下载中…"), 10, 14, 400, k.muted).Grow(1)
-					text(c, fmt.Sprintf(tr("%d%% · 完成后自动重启"), a.upd.progress), 10, 14, 400, k.muted).FontFeatures("tnum")
+		dw := min(w-32, 340)
+		// 居中交给布局（不量上一帧高度：说明读到后高度会变，量高度居中会让对话框跳位、点击落空）
+		center := ui.Column(c).Absolute().Left(0).Top(0).Size(w, h).Padding(16, 0).Justify(ui.Center).AlignItems(ui.Center).PassThrough()
+		center.Children(func() {
+			box := floatSurface(ui.Column(c).Width(dw).Radius(12).
+				Role(ui.RoleDialog).Label(title).Key("update-dialog"), k)
+			box.Transition(ui.ElementTransition{Animation: &springSnappy, Enter: &ui.Motion{Scale: 0.94, Y: 8}})
+			box.Children(func() {
+				ui.Column(c).Padding(16, 16, 0, 16).Gap(12).Children(func() {
+					ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+						ui.Box(c).Size(32, 32).Radius(rr(8)).Background(p.Alpha(0.1)).Center().Children(func() { licon(c, icon, 16, p) })
+						ui.Column(c).Grow(1).Basis(0).Gap(1).Children(func() {
+							text(c, title, 13, 18, 600, k.fg)
+							text(c, sub, 11, 16, 400, k.muted).Wrap()
+						})
+					})
+					ui.Scroll(c).MaxHeight(min(max(h-200, 120), updNotesMax)).Scrollbars(false).Key("update-notes").Children(func() {
+						ui.Column(c).Padding(0, 0, 4, 0).Children(func() {
+							for i, n := range nodes {
+								a.timelineNode(c, k, p, n, i == len(nodes)-1)
+								if more && i == len(nodes)-2 {
+									ui.Row(c).Padding(0, 0, 14, 19).Children(func() {
+										if updLink(c, k, "update-older", tr("更早的版本见 GitHub")) {
+											openLink(repoURL + "/releases")
+										}
+									})
+								}
+							}
+						})
+					})
 				})
-				ui.Box(c).Height(4).Radius(2).Background(k.track).Children(func() {
-					ui.Box(c).Absolute().Left(0).Top(0).Height(4).Width((dw - 32) * float32(a.upd.progress) / 100).Radius(2).Background(p)
+				ui.Column(c).Padding(12, 16, 14, 16).Gap(8).Children(func() {
+					if news {
+						if updPrimary(c, k, tr("好的"), p) {
+							act = closeIt
+						}
+						ui.Row(c).Justify(ui.Center).Children(func() {
+							if updLink(c, k, "update-gh", tr("在 GitHub 查看")) {
+								act = func() { openLink(repoURL + "/releases/tag/v" + cur) }
+							}
+						})
+						return
+					}
+					if a.upd.installing {
+						ui.Row(c).Children(func() {
+							text(c, tr("下载中…"), 11, 16, 400, k.muted).Grow(1)
+							text(c, fmt.Sprintf(tr("%d%% · 完成后自动重启"), a.upd.progress), 11, 16, 400, k.muted).FontFeatures("tnum")
+						})
+						ui.Box(c).Height(4).Radius(2).Background(k.track).Children(func() {
+							ui.Box(c).Absolute().Left(0).Top(0).Height(4).Width((dw - 32) * float32(a.upd.progress) / 100).Radius(2).Background(p)
+						})
+						return
+					}
+					if updPrimary(c, k, fmt.Sprintf(tr("下载并安装 v%s"), up.Version), p) {
+						act = a.installUpdate
+					}
+					ui.Row(c).Gap(14).Justify(ui.Center).Children(func() {
+						if updLink(c, k, "update-later", tr("稍后")) {
+							act = closeIt
+						}
+						if updLink(c, k, "update-skip", tr("跳过此版本")) {
+							v := up.Version
+							act = func() { a.skipUpdate(v) }
+						}
+						if updLink(c, k, "update-gh", tr("在 GitHub 查看")) {
+							act = func() { openLink(repoURL + "/releases/tag/v" + up.Version) }
+						}
+					})
 				})
-			}
-			ui.Row(c).Margin(12, 0, 0, 0).Gap(8).Justify(ui.End).Children(func() {
-				if !a.upd.installing && btnOf(c, tr("取消")).Clicked() {
-					act = closeIt
-				}
-				label := tr("立即下载")
-				if a.upd.installing {
-					label = tr("下载中…")
-				}
-				if btnOf(c, label).Clicked() && !a.upd.installing {
-					act = a.installUpdate
-				}
 			})
 		})
 	})
 	if a.upd.installing {
 		c.AnimationFrame()
 	}
+}
+
+// timelineNode：左侧圆点 + 竖线（最后一个没有竖线），右侧版本号、日期与标签、说明。
+func (a *app) timelineNode(c *ui.Context, k tokens, p ui.Color, n tlNode, last bool) {
+	ui.Row(c).Gap(10).AlignItems(ui.Stretch).Children(func() {
+		ui.Column(c).Width(9).AlignItems(ui.Center).Children(func() {
+			dot := ui.Box(c).Size(9, 9).Radius(4.5).Margin(5, 0, 0, 0)
+			if n.latest {
+				dot.Background(p)
+			} else {
+				dot.Background(k.floatBtn).Border(1.5, k.muted.Alpha(0.6))
+			}
+			if !last {
+				ui.Box(c).Width(1).Grow(1).Margin(3, 0, 0, 0).Background(k.fg.Alpha(0.1))
+			}
+		})
+		var pad float32 = 14
+		if last {
+			pad = 0
+		}
+		ui.Column(c).Grow(1).Basis(0).Gap(4).Padding(0, 0, pad, 0).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				col, wt := k.fg, 600
+				if !n.latest {
+					col, wt = k.fg.Alpha(0.75), 500
+				}
+				text(c, "v"+n.version, 12, 18, wt, col).Font(fontMono).FontFeatures("tnum")
+				meta := noteDate(n.date)
+				if n.label != "" {
+					meta = strings.TrimPrefix(meta+" · "+n.label, " · ")
+				}
+				text(c, meta, 11, 16, 400, k.muted).SingleLine()
+			})
+			switch {
+			case n.loading:
+				text(c, tr("正在读取更新说明…"), 12, 18, 400, k.muted)
+			case n.body != "":
+				o := &a.upd.md
+				if !n.latest {
+					o = &a.upd.mdPrev
+				}
+				markdown.View(c, n.body, updMD(o, k, p, !n.latest))
+			}
+		})
+	})
+}
+
+// updPrimary：全宽主操作（同 confirmButton 的主色实底；主题有推钮就用主题的）。
+func updPrimary(c *ui.Context, k tokens, label string, tone ui.Color) bool {
+	b := ui.Row(c).Height(32).Radius(rr(8)).AlignItems(ui.Center).Justify(ui.Center).Key("update-install").Role(ui.RoleButton).Label(label)
+	if _, _, ok := k.th.PushButton(b); ok {
+		b.Children(func() { text(c, label, 12, 17, 600, tone).SingleLine() })
+		return b.Clicked()
+	}
+	bg := tone
+	if b.Hovered() {
+		bg = tone.Alpha(0.88)
+	}
+	fadeColor(b, "bg", bg, tweenControl)
+	b.AnimatePose(ui.Pose{Y: pressY(b.Pressed())}, tweenControl)
+	b.Children(func() { text(c, label, 12, 17, 600, colWhite).SingleLine() })
+	return b.Clicked()
+}
+
+// updLink：次操作文字链接（悬停变深）。
+func updLink(c *ui.Context, k tokens, key, label string) bool {
+	b := ui.Row(c).Height(20).Padding(0, 2).AlignItems(ui.Center).Key(key).Role(ui.RoleButton).Label(label)
+	col := k.muted
+	if b.Hovered() {
+		col = k.fg
+	}
+	b.Children(func() { text(c, label, 11, 16, 400, col).SingleLine() })
+	return b.Clicked()
 }
 
 // dirSource：实机自动化测试用（TOSKR_UPDATE_DIR=目录）——从本地目录读更新清单与安装包，

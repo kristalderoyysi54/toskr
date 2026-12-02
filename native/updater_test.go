@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -11,7 +12,17 @@ import (
 func stubUpdater(t *testing.T, up *mygo.Update) (checks, installs *int) {
 	t.Helper()
 	oE, oC, oI, oR, oL := updaterEnabled, updaterCheck, updateInstall, relaunch, openLink
-	t.Cleanup(func() { updaterEnabled, updaterCheck, updateInstall, relaunch, openLink = oE, oC, oI, oR, oL })
+	oF, oS, oV, oN := fetchReleases, skipFile, currentVersion, seenFile
+	t.Cleanup(func() {
+		updaterEnabled, updaterCheck, updateInstall, relaunch, openLink = oE, oC, oI, oR, oL
+		fetchReleases, skipFile, currentVersion, seenFile = oF, oS, oV, oN
+	})
+	fetchReleases = func(context.Context) ([]ghRelease, error) { return nil, nil } // 不连网：走清单说明
+	skip := filepath.Join(t.TempDir(), "skip.txt")
+	skipFile = func() string { return skip }
+	seen := filepath.Join(t.TempDir(), "seen.txt")
+	seenFile = func() string { return seen }
+	currentVersion = func() string { return "1.0.0" }
 	var c, i int
 	updaterEnabled = func() bool { return true }
 	updaterCheck = func(context.Context) (*mygo.Update, error) { c++; return up, nil }
@@ -43,7 +54,7 @@ func TestSilentUpdateNotifiesOnce(t *testing.T) {
 	if !a.upd.dialogOpen || !tt.HasText("软件更新") || !tt.HasText("v9.9.9") {
 		t.Fatalf("应打开更新对话框 %v", tt.Texts())
 	}
-	if err := tt.Click("立即下载"); err != nil {
+	if err := tt.Click("下载并安装 v9.9.9"); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { tt.Frame(); return *installs == 1 })

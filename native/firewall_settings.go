@@ -91,7 +91,7 @@ func (a *app) firewallRows(c *ui.Context, k tokens, s settingsTokens, st store.S
 		}},
 		{title: tr("发现后如何处理"), control: func() { // 同 Tauri NavigateRow：去「粘贴规则」改各应用的敏感处理
 			if disclosure(c, k, "fw-handle", tr("按粘贴规则"), false) {
-				a.setSub = 0
+				a.setJump = "粘贴规则" // 按名字跳，不依赖子页签顺序
 			}
 		}},
 	}

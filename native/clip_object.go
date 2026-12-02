@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"image/png"
+	"math"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -45,6 +46,13 @@ const (
 // springObject：物件抽出 / 摆正（阻尼比 0.75，约 3% 以内的过冲，同动效规范）。
 var springObject = ui.Animation{Spring: ui.SpringOptions{Stiffness: 400, Damping: 30}}
 
+// objRowHeight：物件行高。列表字号放大时，按原文区（标题 + 次行，或正文两行）多出的高度加高；12 号及以下恒为 objRowH。
+func (a *app) objRowHeight() float32 {
+	r := a.store.Settings().ListScale()
+	need := max(lsz(r, 18)+3+lsz(r, 16), 2*lsz(r, 18)) // 原文区在 12 号时是 37（18 + 3 + 16）
+	return objRowH + max(0, float32(math.Ceil(float64(need-37))))
+}
+
 func (a *app) objectRow(c *ui.Context, k tokens, n store.Note) {
 	idx, ok := a.noteIdx[n.ID]
 	if !ok || a.page != pageClip {
@@ -59,7 +67,8 @@ func (a *app) objectRow(c *ui.Context, k tokens, n store.Note) {
 	if obj {
 		padR = 41
 	}
-	box := ui.Row(c).Height(objRowH).Padding(0, padR, 0, 12).Radius(k.th.CardRadius(10)).AlignItems(ui.Center).Key(n.ID)
+	rowH := a.objRowHeight()
+	box := ui.Row(c).Height(rowH).Padding(0, padR, 0, 12).Radius(k.th.CardRadius(10)).AlignItems(ui.Center).Key(n.ID)
 	hovered := box.Hovered()
 	a.bandHover(n.ID, hovered)
 	a.clipPeekHover(c, box, n, hovered)
@@ -69,7 +78,7 @@ func (a *app) objectRow(c *ui.Context, k tokens, n store.Note) {
 	// 选中样式同笔记页文件夹（用户 2026-12-01）：悬停 / 键盘焦点不在行上铺底，由这一段唯一的滑动浅底标出（clipGlide）；
 	// 勾选是主色浅底（颜色过渡）；不浮起、不画投影与选中柔光。按下时轻压一下
 	if out && idx >= 0 {
-		a.clipGlideNext = rowGlideAt{sec: a.clipRowKey, y: a.clipRowY, h: objRowH}
+		a.clipGlideNext = rowGlideAt{sec: a.clipRowKey, y: a.clipRowY, h: rowH}
 	}
 	sheet := k.card.Alpha(0)
 	if checked {
@@ -94,7 +103,7 @@ func (a *app) objectRow(c *ui.Context, k tokens, n store.Note) {
 		sep := ui.Box(c).Absolute().Top(-1).Left(12).Right(14).Height(1).Background(k.fg.Alpha(0.06)).PassThrough().Key("row-sep")
 		sep.Opacity(sep.AnimateTo("op", map[bool]float32{true: 1}[sepOn], tweenTw))
 		// 定高：元数据 / 操作行恒在行底，原文在它上方的空间里垂直居中——一行和两行的条目操作行位置一致（用户 2026-11-30 指出不统一）
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Height(objRowH - 18).Gap(3).Children(func() { // MinWidth(0)：长串的最小宽不把这一列撑出行框
+		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Height(rowH - 18).Gap(3).Children(func() { // MinWidth(0)：长串的最小宽不把这一列撑出行框
 			// 裁切：没有断点的长串（如一整行 ====）排不进行宽时不越出行框（用户 2026-12-01 截图）
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(3).Justify(ui.Center).Clip().Children(func() { a.objectLines(c, k, shown) })
 			ui.Row(c).Height(18).FillWidth().Gap(5).Shrink(0).AlignItems(ui.Center).Children(func() {
@@ -133,37 +142,39 @@ func (a *app) objectLines(c *ui.Context, k tokens, n store.Note) {
 		return
 	}
 	q := a.query
+	r := a.store.Settings().ListScale() // 列表字号：原文两行按它放大，元数据行不变
+	f12, h18, f11, h16 := lsz(r, 12), lsz(r, 18), lsz(r, 11), lsz(r, 16)
 	title := func(s string) {
-		doneText(highlightText(c, k, s, q, 12, 18, k.fg).FontWeight(600).SingleLine(), k, n)
+		doneText(highlightText(c, k, s, q, f12, h18, k.fg).FontWeight(600).SingleLine(), k, n)
 	}
 	sub := func(s string) {
 		if s != "" {
-			highlightText(c, k, s, q, 11, 16, k.muted).SingleLine()
+			highlightText(c, k, s, q, f11, h16, k.muted).SingleLine()
 		}
 	}
 	head := strings.TrimSpace(n.Title)
 	if col, ok := noteColor(n); ok { // 色值：色块 + 原文，第二行是另一种写法（A3）
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Size(12, 12).Radius(3).Background(ui.RGBA(col.r, col.g, col.b, float32(col.a))).Shadow(0, 0, 0, 0.5, k.fg.Alpha(0.25)).Shrink(0)
-			doneText(highlightText(c, k, strings.TrimSpace(n.Text), q, 12, 18, k.fg).Font(fontMono).FontWeight(500).SingleLine(), k, n)
+			doneText(highlightText(c, k, strings.TrimSpace(n.Text), q, f12, h18, k.fg).Font(fontMono).FontWeight(500).SingleLine(), k, n)
 		})
 		other := col.rgbString()
 		if !col.hex {
 			other = col.hexString()
 		}
-		text(c, other, 11, 16, 400, k.muted).Font(fontMono).SingleLine()
+		text(c, other, f11, h16, 400, k.muted).Font(fontMono).SingleLine()
 		return
 	}
 	if dir, base, ok := notePath(n); ok { // 路径：文件名一行、所在目录一行（A3）
 		title(base)
-		highlightText(c, k, dir, q, 11, 16, k.muted).Font(fontMono).SingleLine()
+		highlightText(c, k, dir, q, f11, h16, k.muted).Font(fontMono).SingleLine()
 		return
 	}
 	switch {
 	case n.Blur: // 模糊的不显示内容
 		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
 			licon(c, "eye-off", 12, k.muted)
-			text(c, tr("已模糊的内容"), 12, 18, 500, k.muted).SingleLine()
+			text(c, tr("已模糊的内容"), f12, h18, 500, k.muted).SingleLine()
 		})
 	case n.Kind == "link":
 		t, s := n.LinkTitle, linkHost(cmpOr(n.URL, n.Text))
@@ -178,10 +189,10 @@ func (a *app) objectLines(c *ui.Context, k tokens, n store.Note) {
 					licon(c, "link-2", 12, k.muted)
 				}
 			})
-			doneText(highlightText(c, k, t, q, 12, 18, k.fg).FontWeight(600).SingleLine().Shrink(1), k, n)
+			doneText(highlightText(c, k, t, q, f12, h18, k.fg).FontWeight(600).SingleLine().Shrink(1), k, n)
 		})
 		if qs := linkQuery(n); qs != "" && q == "" { // 带跟踪参数：参数淡色接在地址后面（一键去掉见操作行，D2）
-			ui.RichText(c, ui.Span{Text: s, Color: k.muted}, ui.Span{Text: "?" + qs, Color: k.muted.Alpha(0.45)}).FontSize(11).FixedLineHeight(16).SingleLine()
+			ui.RichText(c, ui.Span{Text: s, Color: k.muted}, ui.Span{Text: "?" + qs, Color: k.muted.Alpha(0.45)}).FontSize(f11).FixedLineHeight(h16).SingleLine()
 			break
 		}
 		sub(s)
@@ -198,7 +209,7 @@ func (a *app) objectLines(c *ui.Context, k tokens, n store.Note) {
 			line = cmpOr(searchSnippet(n.Text, q, 10, 60), line)
 		}
 		if isCode(n) {
-			highlightText(c, k, line, q, 11, 16, k.muted).Font(fontMono).SingleLine()
+			highlightText(c, k, line, q, f11, h16, k.muted).Font(fontMono).SingleLine()
 		} else {
 			sub(line)
 		}
@@ -211,16 +222,16 @@ func (a *app) objectLines(c *ui.Context, k tokens, n store.Note) {
 		}
 		for _, l := range lines {
 			if q != "" {
-				doneText(highlightText(c, k, l, q, 11, 18, k.fg).Font(fontMono).SingleLine(), k, n)
+				doneText(highlightText(c, k, l, q, f11, h18, k.fg).Font(fontMono).SingleLine(), k, n)
 				continue
 			}
-			doneText(ui.RichText(c, codeSpans(k, l, n.CodeLang, 0)...).Font(fontMono).FontSize(11).FixedLineHeight(18).SingleLine(), k, n)
+			doneText(ui.RichText(c, codeSpans(k, l, n.CodeLang, 0)...).Font(fontMono).FontSize(f11).FixedLineHeight(h18).SingleLine(), k, n)
 		}
 	default:
 		if q != "" && !hasHit(runesPrefix(n.Text, 44), q) { // 两行放不下命中处：首行 + 命中处前后的文字（C5）
 			if sn := searchSnippet(n.Text, q, 10, 60); sn != "" {
-				doneText(highlightText(c, k, firstLine(n.Text), q, 12, 18, k.fg).SingleLine(), k, n)
-				highlightText(c, k, sn, q, 11, 16, k.muted).SingleLine()
+				doneText(highlightText(c, k, firstLine(n.Text), q, f12, h18, k.fg).SingleLine(), k, n)
+				highlightText(c, k, sn, q, f11, h16, k.muted).SingleLine()
 				break
 			}
 		}
@@ -228,7 +239,7 @@ func (a *app) objectLines(c *ui.Context, k tokens, n store.Note) {
 		if n.MergedFrom > 0 { // 合并卡：各段之间是空行，两行只看得到第一段——各段压成一行、用「·」接起来
 			body = mergedPreview(body)
 		}
-		doneText(highlightText(c, k, body, q, 12, 18, k.fg).Wrap().MaxLines(2), k, n)
+		doneText(highlightText(c, k, body, q, f12, h18, k.fg).Wrap().MaxLines(2), k, n)
 	}
 }
 
@@ -473,7 +484,7 @@ func (a *app) objectSlot(c *ui.Context, k tokens, n store.Note, out bool) {
 		if k.dark {
 			well = gray(1, 0.07)
 		}
-		ui.Box(c).Absolute().Right(0).Top((objRowH-38)/2).Height(38).Width(26*objScale+objTuck+6).Radius(8, 0, 0, 8).Background(well).InsetShadow(0, 1, 2, 0, gray(0, 0.09))
+		ui.Box(c).Absolute().Right(0).Top((a.objRowHeight()-38)/2).Height(38).Width(26*objScale+objTuck+6).Radius(8, 0, 0, 8).Background(well).InsetShadow(0, 1, 2, 0, gray(0, 0.09))
 		ui.Box(c).Absolute().Top(0).Bottom(0).Right(objTuck - objSlotW/2).Width(objSlotW).Center().Children(func() { a.objectIn(c, k, n, out) })
 	})
 }

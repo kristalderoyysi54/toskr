@@ -72,6 +72,7 @@ type setSection struct {
 	footerWarn bool   // 汇总为待处理状态：琥珀色
 	body       func() // 有值时不画行卡片，改画自定义内容（如粘贴规则的主从布局）
 	key        string // 同页多张无标题卡片时区分身份
+	advanced   bool   // 低频项：收进子页签底部唯一的「高级」折叠（渐进披露，只两层）；搜索照常命中
 }
 
 type setPage struct {
@@ -84,6 +85,9 @@ func (r setRow) matches(q string) bool {
 	q = strings.ToLower(q)
 	return strings.Contains(strings.ToLower(r.title), q) || (strings.Contains(strings.ToLower(r.hint), q) || strings.Contains(strings.ToLower(r.tip), q))
 }
+
+// setTitleBarH 是设置窗自绘顶栏的高度（系统标题栏已隐藏，红绿灯在 12,13）。
+const setTitleBarH = 40
 
 func (a *app) settingsShell(c *ui.Context, pages []setPage) {
 	k, s := tok(c), stok(c)
@@ -113,7 +117,8 @@ func (a *app) settingsShell(c *ui.Context, pages []setPage) {
 	}
 	a.setPage = min(a.setPage, len(pages)-1)
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		ui.Column(c).Width(176).Padding(8).Background(s.aside).BorderWidth(0, 1, 0, 0).BorderColor(s.asideBorder).Children(func() {
+		ui.Column(c).Width(176).Padding(0, 8, 8, 8).Background(s.aside).BorderWidth(0, 1, 0, 0).BorderColor(s.asideBorder).Children(func() {
+			ui.Box(c).Height(setTitleBarH).DragWindow().Key("set-drag-aside") // 红绿灯所在的顶栏
 			ui.Row(c).Height(32).Padding(0, 8).Gap(6).Radius(rr(10)).Background(s.input).Border(1, s.inputBorder).AlignItems(ui.Center).Children(func() {
 				licon(c, "search", 14, k.muted)
 				ui.TextInputBase(c, &a.setQuery).Bind(&a.setSearch).Grow(1).Font(fontSans).FontSize(12).FixedLineHeight(17).
@@ -140,10 +145,11 @@ func (a *app) settingsShell(c *ui.Context, pages []setPage) {
 				}
 			})
 		})
-		ui.Box(c).Grow(1).Background(s.bg).Children(func() {
-			ui.Scroll(c).Fill().Children(func() {
+		ui.Column(c).Grow(1).Background(s.bg).Children(func() {
+			ui.Box(c).Height(setTitleBarH).DragWindow().Key("set-drag-main") // 与内容同底的顶栏，可拖窗、双击缩放
+			ui.Scroll(c).Grow(1).Children(func() {
 				// 右侧留 5px 与 Tauri 的经典滚动条占位一致，720 内容列在剩余宽度内居中
-				ui.Column(c).Padding(20, 25, 20, 20).AlignItems(ui.Center).Children(func() {
+				ui.Column(c).Padding(8, 25, 20, 20).AlignItems(ui.Center).Children(func() { // 顶部 8 + 顶栏 40 = 原系统标题栏 28 + 20
 					view := a.setPage*16 + a.setSub
 					if a.setQuery != "" {
 						view = -1
@@ -179,15 +185,89 @@ func (a *app) settingsShell(c *ui.Context, pages []setPage) {
 						}
 						secs := p.sections[min(a.setSub, len(p.sections)-1)]
 						ui.Column(c).Margin(16, 0, 0, 0).Gap(24).Children(func() {
-							for _, sec := range secs {
+							a.drawSections(c, k, advKey(p, a.setSub), secs, advStyle{k.fg, k.muted, s.rowBorder}, func(_ int, sec setSection) {
 								settingsSection(c, k, s, sec)
-							}
+							})
 						})
 					})
 				})
 			})
 		})
 	})
+}
+
+// advStyle：「高级」折叠头的配色（现代 / Platinum 各给一套）。
+type advStyle struct{ fg, muted, line ui.Color }
+
+// advOpen：「高级」折叠展开态，键见 advKey。
+type advOpen = map[string]bool
+
+// advKey：折叠展开态按「页名/子页签名」记（只在内存里，应用重启后恢复收起）。
+func advKey(p setPage, sub int) string {
+	if sub < len(p.subs) {
+		return p.label + "/" + p.subs[sub]
+	}
+	return p.label
+}
+
+// visibleSection：分组里有可见的行或自定义内容。
+func visibleSection(sec setSection) bool {
+	return sec.body != nil || slices.ContainsFunc(sec.rows, func(r setRow) bool { return !r.hidden })
+}
+
+// drawSections 画一个子页签的分组：常改的直接画，advanced 的收进底部唯一的「高级」折叠——
+// 收起时折叠头列出里面有哪些分组，点开后原样画出。分组全隐藏时不出折叠头。
+func (a *app) drawSections(c *ui.Context, k tokens, key string, secs []setSection, st advStyle, draw func(int, setSection)) {
+	var adv []int
+	var names []string
+	for i, sec := range secs {
+		switch {
+		case !sec.advanced:
+			draw(i, sec)
+		case visibleSection(sec):
+			adv = append(adv, i)
+			if sec.title != "" {
+				names = append(names, sec.title)
+			}
+		}
+	}
+	if len(adv) == 0 {
+		return
+	}
+	open := a.setAdvOpen[key]
+	if advancedHeader(c, key, open, strings.Join(names, " · "), st) {
+		if a.setAdvOpen == nil {
+			a.setAdvOpen = map[string]bool{}
+		}
+		open = !open
+		a.setAdvOpen[key] = open
+	}
+	if open {
+		for _, i := range adv {
+			draw(i, secs[i])
+		}
+	}
+}
+
+// advancedHeader：细分隔线 + 箭头 +「高级」+ 收起时的内容摘要（悬停全文）。整行可点，返回是否点了。
+func advancedHeader(c *ui.Context, key string, open bool, summary string, st advStyle) bool {
+	b := ui.Row(c).Height(36).Padding(10, 2, 0, 2).Gap(6).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(st.line).
+		Key("adv-" + key).Role(ui.RoleButton).Label(tr("高级"))
+	icon, col := "chevron-right", st.muted
+	if open {
+		icon = "chevron-down"
+	}
+	if b.Hovered() {
+		col = st.fg
+	}
+	b.Children(func() {
+		licon(c, icon, 14, col)
+		text(c, tr("高级"), 13, 18, 600, st.fg).SingleLine().Shrink(0)
+		if !open && summary != "" {
+			tipOf(c, text(c, summary, 12, 17, 400, st.muted).SingleLine().Grow(1).Basis(0), summary)
+		}
+	})
+	return b.Clicked()
 }
 
 func (a *app) searchResults(c *ui.Context, k tokens, s settingsTokens, pages []setPage) {

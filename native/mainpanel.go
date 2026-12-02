@@ -977,7 +977,7 @@ func (a *app) noteCard(c *ui.Context, k tokens, n store.Note) {
 			ui.Box(c).Absolute().Top(0).Left(listPadX + listIcon + listGap).Right(12).Height(1).Background(k.fg.Alpha(0.06)).PassThrough()
 		}
 		a.cardRow(c, k, n, lay, active)
-		headMid := float32(cardPadY + cardHeadH/2) // 头行中线：操作条、快捷键角标、拖动把手都对齐它
+		headMid := cardPadY + lay.headH/2 // 头行中线：操作条、快捷键角标、拖动把手都对齐它
 		if n.Blur {
 			blurOverlay(c, k, 16)
 		}
@@ -1192,6 +1192,7 @@ func (a *app) compactCard(c *ui.Context, k tokens, n store.Note, hovered, active
 				line = n.LinkTitle
 			}
 		}
+		r := a.store.Settings().ListScale() // 列表字号：主文字放大（行高 40 放得下 16 号）
 		a.marqueeLine(c, n.ID, active, func() ui.Element { // 悬停行文字溢出时跑马灯（同 Tauri MarqueeLine）
 			switch title := strings.TrimSpace(n.Title); {
 			case title != "" && !n.Blur: // 同 Tauri CompactRow：命名过的卡「标题 — 摘要」，摘要淡色
@@ -1199,11 +1200,11 @@ func (a *app) compactCard(c *ui.Context, k tokens, n store.Note, hovered, active
 				if line != "" {
 					spans = append(spans, ui.Span{Text: " — " + line, Color: k.muted})
 				}
-				return doneText(ui.RichText(c, spans...).Font(fontSans).FontSize(11).FixedLineHeight(16), k, n)
+				return doneText(ui.RichText(c, spans...).Font(fontSans).FontSize(lsz(r, 11)).FixedLineHeight(lsz(r, 16)), k, n)
 			case isCode(n):
-				return doneText(highlightText(c, k, line, a.query, 10.5, 15, k.fg).Font(fontMono), k, n)
+				return doneText(highlightText(c, k, line, a.query, lsz(r, 10.5), lsz(r, 15), k.fg).Font(fontMono), k, n)
 			}
-			return doneText(highlightText(c, k, line, a.query, 11, 16, k.fg), k, n)
+			return doneText(highlightText(c, k, line, a.query, lsz(r, 11), lsz(r, 16), k.fg), k, n)
 		})
 		if !hovered { // 尾部元数据，悬停让位给操作钮
 			a.inboxSugChip(c, k, n) // 收件箱：建议分组
@@ -1293,12 +1294,12 @@ func (a *app) noteActions(c *ui.Context, k tokens, n store.Note, mk func(key, ic
 
 // codeText：卡面代码着色（同 Tauri 卡面 highlightCode，只算可见头部 600 字节）。
 // codeText：代码卡卡面着色；搜索时让位给命中高亮（同 Tauri note.codeLang && !query），完成态弱化。
-func (a *app) codeText(c *ui.Context, k tokens, n store.Note, lines int) {
+func (a *app) codeText(c *ui.Context, k tokens, n store.Note, l cardLayout) {
 	if a.query != "" {
-		doneText(highlightText(c, k, n.Text, a.query, 11, 16.5, k.fg).Font(fontMono).Wrap().MaxLines(lines), k, n)
+		doneText(highlightText(c, k, n.Text, a.query, lsz(l.r, 11), l.lineH, k.fg).Font(fontMono).Wrap().MaxLines(l.lines), k, n)
 		return
 	}
-	doneText(ui.RichText(c, codeSpans(k, n.Text, n.CodeLang, 600)...).Font(fontMono).FontSize(11).FixedLineHeight(16.5).Wrap().MaxLines(lines), k, n)
+	doneText(ui.RichText(c, codeSpans(k, n.Text, n.CodeLang, 600)...).Font(fontMono).FontSize(lsz(l.r, 11)).FixedLineHeight(l.lineH).Wrap().MaxLines(l.lines), k, n)
 }
 
 func codeSpans(k tokens, src, lang string, limit int) []ui.Span {

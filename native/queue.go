@@ -511,6 +511,13 @@ func (a *app) cardMenu(c *ui.Context, m *ui.Menu, i int, n store.Note) {
 	if m.Item(del).Chosen() {
 		a.deleteSelected(c)
 	}
+	if !multi { // 就地定制：从菜单本身进入它的设置（设置 → 窗口与外观 → 右键菜单）
+		m.Separator()
+		if m.Item(tr("自定义此菜单…")).Chosen() {
+			a.setJump = "右键菜单"
+			a.openSettings()
+		}
+	}
 }
 
 // withChosenPlus：临时把 n 并进勾选集合执行 fn（合并、复制列表用「勾选 ∪ 当前卡」）。

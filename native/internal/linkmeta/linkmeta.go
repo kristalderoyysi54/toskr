@@ -545,5 +545,51 @@ func decodeICO(b []byte) (image.Image, error) {
 	file[0], file[1] = 'B', 'M'
 	binary.LittleEndian.PutUint32(file[2:], uint32(14+len(dib)))
 	binary.LittleEndian.PutUint32(file[10:], 14+hdr+4*colors)
-	return bmp.Decode(bytes.NewReader(append(file, dib...)))
+	img, err := bmp.Decode(bytes.NewReader(append(file, dib...)))
+	if err != nil {
+		return nil, err
+	}
+	if px := uint64(hdr) + 4*uint64(colors); px < uint64(len(data)) {
+		return icoAlpha(img, data[px:], int(bpp)), nil
+	}
+	return img, nil
+}
+
+// icoAlpha 补回 ICO BMP 帧的透明：x/image/bmp 对 40 字节信息头一律当不透明（ICO 正是这种头），
+// 透明角会变黑角。32 位帧取像素自带的 alpha（全为 0 的老图标靠掩码），其余位深取 XOR 数据后的 AND 掩码（1 = 透明）。
+// 两者都是自下而上、行按 4 字节对齐；ICO 的 alpha 不预乘，所以落到 NRGBA。
+func icoAlpha(img image.Image, px []byte, bpp int) image.Image {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	out := image.NewNRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(out, out.Bounds(), img, b.Min, draw.Src)
+	xs, ms := (w*bpp+31)/32*4, (w+31)/32*4
+	if bpp == 32 && len(px) >= xs*h {
+		seen := false
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				a := px[(h-1-y)*xs+4*x+3]
+				out.Pix[out.PixOffset(x, y)+3] = a
+				seen = seen || a != 0
+			}
+		}
+		if seen {
+			return out
+		}
+		for i := 3; i < len(out.Pix); i += 4 {
+			out.Pix[i] = 255
+		}
+	}
+	if len(px) < xs*h+ms*h {
+		return out
+	}
+	mask := px[xs*h:]
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			if mask[(h-1-y)*ms+x/8]&(0x80>>(x%8)) != 0 {
+				out.Pix[out.PixOffset(x, y)+3] = 0
+			}
+		}
+	}
+	return out
 }

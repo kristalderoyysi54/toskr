@@ -167,6 +167,8 @@ type Settings struct {
 	KeepOnBlur      bool             `json:"keepOnBlur,omitempty"`        // 失焦自动隐藏（默认开）
 	SoundOff        bool             `json:"soundOff,omitempty"`          // 捕获音效（默认开）
 	DetailFontSize  int              `json:"detailFontSize,omitempty"`    // 详情窗字号 10–24，0 = 12
+	UIZoom          int              `json:"uiZoom,omitempty"`            // 界面缩放百分比（ZoomLevels 之一），0 = 100；面板、详情窗、设置窗整体缩放
+	ListFontSize    int              `json:"listFontSize,omitempty"`      // 列表字号 11–16，0 = 12；笔记卡片、紧凑行、剪贴页行的主文字按「字号 / 12」等比放大
 	MessageFontSize int              `json:"messageFontSize,omitempty"`   // IM 消息放大阅读的字号 10–24，0 = 14（与普通详情窗分开记）
 	DetailTipsOff   bool             `json:"detailTipsOff,omitempty"`     // 详情窗能力卡（内容较短时正文下方的几张用法提示，默认开）
 	CompanionOff    bool             `json:"companionOff,omitempty"`
@@ -277,7 +279,7 @@ func evaluationDefaults() Settings {
 // SchemaVersion：数据文件的格式版本。两种身份（迭代期 / 正式版）可能读写同一份数据，而反序列化会丢掉不认识的字段——
 // 旧版本一保存，新版本写的字段就没了。所以读到比自己新的版本一律只读（ErrNewer）。
 // 给持久化的结构体增删字段时把它 +1（schema_test.go 的字段指纹会在忘了改时失败）。
-const SchemaVersion = 5
+const SchemaVersion = 6
 
 type snapshot struct {
 	Version      int            `json:"version"`
@@ -960,6 +962,27 @@ func mergeSettings(st Settings) Settings {
 }
 
 // 外观细项的生效值（未设 = Tauri 默认）。
+// ZoomLevels 是界面缩放可选档位（百分比）。
+var ZoomLevels = []int{90, 100, 110, 125}
+
+// Zoom 返回界面缩放倍率；不在档位里的值（含 0）按 100%。
+func (st Settings) Zoom() float32 {
+	for _, v := range ZoomLevels {
+		if v == st.UIZoom {
+			return float32(v) / 100
+		}
+	}
+	return 1
+}
+
+// ListScale 返回列表主文字的放大倍率（列表字号 / 12）；未设或越界按 12。
+func (st Settings) ListScale() float32 {
+	if st.ListFontSize < 11 || st.ListFontSize > 16 {
+		return 1
+	}
+	return float32(st.ListFontSize) / 12
+}
+
 func (st Settings) WindowAlpha() float64 { return orDefault(st.WindowOpacity, 1, 0.3, 1) }
 func (st Settings) PanelAlpha() float64  { return orDefault(st.PanelOpacity, 0.62, 0.25, 1) }
 func (st Settings) CardAlpha() float64   { return orDefault(st.CardOpacity, 1, 0.3, 1) }

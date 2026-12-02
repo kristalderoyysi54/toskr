@@ -70,7 +70,7 @@ func (a *app) showLocateHighlight(r macos.Rect) {
 			return // 视图测试
 		}
 		a.locateWin = mygo.NewWindow(mygo.WindowOptions{
-			Title: "Toskr Locate", Panel: true, Frameless: true, Transparent: true, AlwaysOnTop: true, DisableResize: true, Hidden: true,
+			Title: "Toskr Locate", Panel: true, Frameless: true, Transparent: true, DisableShadow: true, AlwaysOnTop: true, DisableResize: true, Hidden: true,
 			X: b.X, Y: b.Y, Width: b.Width, Height: b.Height,
 			Content: ui.View(a.locateView),
 		})

@@ -67,7 +67,7 @@ func (a *app) groupPeekHover(c *ui.Context, head ui.Element, g noteGroup, busy b
 		p.prevX, p.prevY, p.curX, p.curY, p.ptrAt = p.curX, p.curY, px, py, now
 	}
 	if p.sec == id {
-		p.rect = head.Bounds()
+		p.rect = winRect(c, head.Bounds()) // 弹框按屏幕几何摆放：换回窗口坐标
 		return true
 	}
 	if busy || len(g.open) == 0 || !head.Hovered() || head.Pressed() {
@@ -90,7 +90,7 @@ func (a *app) groupPeekHover(c *ui.Context, head ui.Element, g noteGroup, busy b
 	// 还没弹出时照旧等满 gpDelay，划过分组头不会误弹。
 	if now.Sub(p.armAt) >= gpDelay || p.sec != "" && !p.leaving {
 		p.arm = ""
-		a.openGroupPeek(g, head.Bounds())
+		a.openGroupPeek(g, winRect(c, head.Bounds()))
 	}
 	return true
 }
@@ -179,7 +179,7 @@ func (a *app) gpEnsureWin() {
 		return
 	}
 	p.win = mygo.NewWindow(mygo.WindowOptions{
-		Title: "Toskr Group Peek", Panel: true, Hidden: true, Frameless: true, Transparent: true,
+		Title: "Toskr Group Peek", Panel: true, Hidden: true, Frameless: true, Transparent: true, DisableShadow: true,
 		Width: gpW + 2*gpPad, Height: gpHeight(1), DisableResize: true, AlwaysOnTop: true,
 		Content: ui.View(a.groupPeekView),
 	})

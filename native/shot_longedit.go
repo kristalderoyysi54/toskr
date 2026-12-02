@@ -30,7 +30,7 @@ type longOrigin struct {
 }
 
 type longCropDrag struct {
-	handle shot.Handle
+	handle shot.Handle // "" = 框内拖动整体平移
 	x, y   float64
 	orig   shot.Rect
 }
@@ -193,6 +193,18 @@ func (a *app) longKeys(c *ui.Context, le *longEditor) {
 	}
 }
 
+// cropHit：裁剪时指针落点——手柄（8pt 内）返回该手柄，框内返回 ""（整体平移），框外 ok=false。
+func (le *longEditor) cropHit(x, y float64) (shot.Handle, bool) {
+	cr := le.cropRect()
+	for _, h := range shot.Handles {
+		p := shot.HandlePoint(cr, h)
+		if math.Abs(p.X-x)*le.z <= 8 && math.Abs(p.Y-y)*le.z <= 8 {
+			return h, true
+		}
+	}
+	return "", le.crop != nil && shot.Inside(cr, x, y)
+}
+
 func (le *longEditor) cropRect() shot.Rect {
 	if le.crop != nil {
 		return *le.crop
@@ -210,13 +222,8 @@ func (a *app) longInput(le *longEditor, ev ui.InputEvent) bool {
 			return false
 		}
 		if le.cropping {
-			cr := le.cropRect()
-			for _, h := range shot.Handles {
-				p := shot.HandlePoint(cr, h)
-				if math.Abs(p.X-x)*z <= 8 && math.Abs(p.Y-y)*z <= 8 {
-					le.cropDrag = &longCropDrag{h, x, y, cr}
-					return true
-				}
+			if h, ok := le.cropHit(x, y); ok {
+				le.cropDrag = &longCropDrag{h, x, y, le.cropRect()}
 			}
 			return true
 		}
@@ -243,7 +250,10 @@ func (a *app) longInput(le *longEditor, ev ui.InputEvent) bool {
 		return true
 	case ui.InputPointerMove:
 		if g := le.cropDrag; g != nil {
-			if next := shot.ResizeRect(g.orig, g.handle, x-g.x, y-g.y, d.W, d.H); next.W >= shot.LongMinCrop && next.H >= shot.LongMinCrop {
+			if g.handle == "" { // 框内按下：整体平移，尺寸不变、贴边停住
+				next := shot.MoveRect(g.orig, x-g.x, y-g.y, d.W, d.H)
+				le.crop = &next
+			} else if next := shot.ResizeRect(g.orig, g.handle, x-g.x, y-g.y, d.W, d.H); next.W >= shot.LongMinCrop && next.H >= shot.LongMinCrop {
 				le.crop = &next
 			}
 			return true
@@ -262,10 +272,15 @@ func (a *app) longInput(le *longEditor, ev ui.InputEvent) bool {
 			return true
 		}
 		le.hover = 0
-		if !le.cropping {
-			if cur, ok := e.editCursor(x, y); ok {
-				le.hover = cur
+		if le.cropping {
+			if h, ok := le.cropHit(x, y); ok {
+				le.hover = ui.CursorMove
+				if h != "" {
+					le.hover = handleCursor(h)
+				}
 			}
+		} else if cur, ok := e.editCursor(x, y); ok {
+			le.hover = cur
 		}
 		return true
 	case ui.InputPointerUp:

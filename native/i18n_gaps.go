@@ -20,6 +20,11 @@ func init() {
 		"调度中心": "Mission Control", "应用程序窗口": "Application windows", "向左移动一个空间": "Move left a space", "向右移动一个空间": "Move right a space",
 		"显示桌面": "Show Desktop", "打开 / 关闭程序坞自动隐藏": "Turn Dock hiding on/off", "显示帮助菜单": "Show Help menu",
 		"切换到下一个窗口": "Move focus to next window", "锁定屏幕": "Lock Screen", "键盘快捷键": "Keyboard Shortcuts",
+		// 设置页重组（2026-12-01）：「高级」折叠、「捕获」页
+		"高级": "Advanced", "提示与动效": "Alerts & motion", "外观细节": "Appearance details", "捕获": "Capture", "划词捕获": "Selection capture",
+		"双击捕获": "Double-tap capture", "双击判定": "Double-tap timing", "收集规则": "Collection rules", "双击触发键": "Double-tap key", "%s 连按两次": "Double-tap %s",
+		"划词捕获的触发方式，在「捕获 › 划词捕获」修改": "Triggers selection capture; change it in Capture › Selection capture", "截图选项在「捕获 › 截图」": "Screenshot options are in Capture › Screenshot",
+		"截图快捷键在「快捷键」页。": "The screenshot shortcut is on the Shortcuts page.", "与「划词捕获」的「捕获排除」分开设置": "Set separately from Capture exclusions under Selection capture",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

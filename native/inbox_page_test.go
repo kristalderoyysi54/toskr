@@ -388,7 +388,8 @@ func TestReduceMotionSwitch(t *testing.T) {
 		t.Fatal("开关开着：展开应直接到位")
 	}
 	a.openSettingsState()
-	set := ui.NewTester(a.settingsView, 1040, 960)
+	a.setAdvOpen = advOpen{"窗口与外观/通用": true} // 收在「高级 · 提示与动效」里
+	set := ui.NewTester(a.settingsView, 1040, 1600)
 	set.Frame()
 	if !set.HasText("减弱动态效果") {
 		t.Fatalf("设置页应有总开关 %v", set.Texts())

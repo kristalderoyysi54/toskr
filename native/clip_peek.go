@@ -77,7 +77,7 @@ func (a *app) clipPeekHover(c *ui.Context, row ui.Element, n store.Note, over bo
 	moved := px != p.px || py != p.py
 	p.px, p.py = px, py
 	if p.id == n.ID && !p.leaving {
-		p.rect = row.Bounds()
+		p.rect = winRect(c, row.Bounds()) // 速览按屏幕几何摆放：换回窗口坐标
 		return
 	}
 	if p.arm != n.ID {
@@ -100,7 +100,7 @@ func (a *app) clipPeekHover(c *ui.Context, row ui.Element, n store.Note, over bo
 	}
 	if now.Sub(p.armAt) >= p.armWait {
 		p.arm = ""
-		a.openClipPeek(n, row.Bounds())
+		a.openClipPeek(n, winRect(c, row.Bounds()))
 	}
 }
 
@@ -120,7 +120,7 @@ func (a *app) clipPeekFocus(c *ui.Context, row ui.Element, n store.Note, focused
 	now := c.Now()
 	if p.id == n.ID && !p.leaving {
 		if p.kb {
-			r := row.Bounds()
+			r := winRect(c, row.Bounds())
 			if a.panel != nil && (r.Y+r.H < 0 || r.Y > float32(a.panel.Bounds().Height)) {
 				a.closeClipPeek("选中行滚出面板", false)
 				return
@@ -149,7 +149,7 @@ func (a *app) clipPeekFocus(c *ui.Context, row ui.Element, n store.Note, focused
 	}
 	if p.kbArm == n.ID && now.Sub(p.kbAt) >= p.kbWait {
 		p.kbArm = ""
-		a.openClipPeek(n, row.Bounds())
+		a.openClipPeek(n, winRect(c, row.Bounds()))
 		p.kb = true
 	}
 }
@@ -203,14 +203,15 @@ func (a *app) openClipPeek(n store.Note, rect ui.Rect) {
 	a.cpWatch(p.gen)
 }
 
-// cpEnsureWin 建速览窗（只建一次）。
+// cpEnsureWin 建速览窗（只建一次）。投影由卡片自己画（cpPad 留白），系统窗口阴影关掉：它按窗口 alpha 生成且不随卡片
+// 缩放 / 改高重算，新系统上会沿整窗外缘多描一圈错位的框（用户 2026-12-02 截图）；同类透明自绘浮窗一律如此。
 func (a *app) cpEnsureWin() {
 	p := &a.cp
 	if p.win != nil || a.panel == nil {
 		return
 	}
 	p.win = mygo.NewWindow(mygo.WindowOptions{
-		Title: "Toskr Clip Peek", Panel: true, Hidden: true, Frameless: true, Transparent: true,
+		Title: "Toskr Clip Peek", Panel: true, Hidden: true, Frameless: true, Transparent: true, DisableShadow: true,
 		Width: cpW + 2*cpPad, Height: 400, DisableResize: true, AlwaysOnTop: true,
 		Content: ui.View(a.clipPeekView),
 	})

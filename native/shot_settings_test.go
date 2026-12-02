@@ -15,17 +15,27 @@ func TestScreenshotEnableAndHideSelf(t *testing.T) {
 		t.Fatal("默认：截图开、不隐藏自身")
 	}
 	a.openSettingsState()
-	a.setPage = 1 // 快捷键
+	a.setPage = 1 // 快捷键：只留截图快捷键录制
 	st := ui.NewTester(a.settingsView, 1040, 900)
 	st.Frame()
-	if !st.HasText("截图时隐藏 Toskr") || !st.HasText("截图快捷键：⌃⌥A，点击录制") {
-		t.Fatalf("开启时应有截图相关行 %v", st.Texts())
+	if !st.HasText("截图快捷键：⌃⌥A，点击录制") {
+		t.Fatalf("开启时应有截图快捷键 %v", st.Texts())
+	}
+	a.setJump = "截图" // 截图选项在「捕获 → 截图」
+	st.Frame()
+	if !st.HasText("截图时隐藏 Toskr") {
+		t.Fatalf("开启时应有「捕获 → 截图」 %v", st.Texts())
 	}
 	key := a.trayKey()
 	a.setScreenshotEnabled(false)
 	st.Frame()
-	if !a.store.Settings().ScreenshotOff || st.HasText("截图时隐藏 Toskr") || strings.Contains(strings.Join(st.Texts(), "|"), "截图快捷键") {
-		t.Fatalf("关闭后应隐藏截图相关行 %v", st.Texts())
+	if !a.store.Settings().ScreenshotOff || st.HasText("截图时隐藏 Toskr") {
+		t.Fatalf("关闭后「截图」子页签应消失 %v", st.Texts())
+	}
+	a.setPage, a.setSub = 1, 0
+	st.Frame()
+	if strings.Contains(strings.Join(st.Texts(), "|"), "截图快捷键") {
+		t.Fatalf("关闭后应隐藏截图快捷键 %v", st.Texts())
 	}
 	if a.trayKey() == key {
 		t.Fatal("托盘应随开关重建")

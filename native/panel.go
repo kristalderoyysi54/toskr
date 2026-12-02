@@ -49,6 +49,7 @@ func (a *app) refreshPanelShadow() {
 }
 
 func (a *app) panelView(c *ui.Context) {
+	a.applyZoom(c)
 	registerFonts()
 	a.drainUpdates()
 	k := tok(c)
@@ -563,6 +564,7 @@ func (a *app) panelKeys(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyComma) {
 		a.openSettings()
 	}
+	a.zoomKeys(c)
 	c.OnShortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
 	if a.page == pageClip || (a.page == pageNotes && a.noteSub == 0) {
 		a.queueKeys(c)

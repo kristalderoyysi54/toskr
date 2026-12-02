@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/secretcodec"
 	"github.com/toskr/native/internal/store"
@@ -65,12 +66,12 @@ func (a *app) createSettingsWin(place func(o *mygo.WindowOptions)) {
 	opts := mygo.WindowOptions{
 		Title: "Toskr 设置", Width: 1040, Height: 720, MinWidth: 560, MinHeight: 420, Hidden: true,
 		Vibrancy: mygo.VibrancySidebar, Transparent: true,
+		// 不要系统标题栏：侧栏与内容区直通窗顶，顶栏与下方同色（红绿灯叠在侧栏顶部的拖动条上）
+		TitleBarStyle: mygo.TitleBarHidden, TrafficLightPosition: &mygo.Point{X: 12, Y: 13},
 		Content: ui.View(a.settingsView),
 	}
 	settingsWinSquare = theme().SquareWindows()
-	if settingsWinSquare { // 标题栏由主题自绘，不要系统标题栏与红绿灯
-		opts.TitleBarStyle, opts.HideWindowButtons = mygo.TitleBarHidden, true
-	}
+	opts.HideWindowButtons = settingsWinSquare // 标题栏由主题自绘时不要系统红绿灯
 	if place != nil {
 		place(&opts)
 	}
@@ -90,6 +91,9 @@ func (a *app) createSettingsWin(place func(o *mygo.WindowOptions)) {
 
 func (a *app) openSettings() {
 	a.openSettingsState()
+	if a.panel == nil {
+		return // 视图测试：无 App 运行时建窗会阻塞
+	}
 	if a.settingsWin != nil && settingsWinSquare != theme().SquareWindows() { // 隐藏期间换过方案：按新方案重建
 		old := a.settingsWin
 		a.settingsWin = nil
@@ -165,6 +169,8 @@ func (a *app) saveSettings() {
 }
 
 func (a *app) settingsView(c *ui.Context) {
+	a.applyZoom(c)
+	a.zoomKeys(c)
 	a.syncSettingsFrame()
 	registerFonts()
 	k, s := tok(c), stok(c)
@@ -184,7 +190,7 @@ func (a *app) settingsView(c *ui.Context) {
 	retain := retentionLabel(int(a.setRetain))
 
 	pages := []setPage{
-		{label: "窗口与外观", icon: "settings-2", subs: []string{"通用", "伴随停靠"}, sections: [][]setSection{
+		{label: "窗口与外观", icon: "settings-2", subs: []string{"通用", "伴随停靠", "右键菜单"}, sections: [][]setSection{
 			{
 				// 外观：主题（界面风格）· 颜色（现代主题下的配色）· 模式（跟随系统 / 浅色 / 深色）三个独立维度，各占一行
 				{title: tr("外观"), rows: []setRow{
@@ -233,14 +239,26 @@ func (a *app) settingsView(c *ui.Context) {
 							a.invalidateAll()
 						}
 					}},
-					{title: tr("减弱动态效果"), hint: tr("关闭滑动、缩放、弹簧等过渡，界面变化直接到位"), control: func() {
-						on := st.ReduceMotion
-						if toggle(c, s, &on) {
-							a.patchSettings(func(x *store.Settings) { x.ReduceMotion = on })
+					{title: tr("界面缩放"), hint: tr("面板、详情窗和设置窗整体放大；面板和设置窗内 ⌘+ / ⌘− 切换，⌘0 复位"), control: func() {
+						i := max(0, slices.Index(store.ZoomLevels, int(st.Zoom()*100+0.5)))
+						if segmented(c, k, &i, "90%", "100%", "110%", "125%") {
+							a.setZoom(store.ZoomLevels[i])
+						}
+					}},
+					{title: tr("列表字号"), hint: tr("笔记卡片、紧凑行和剪贴页行的正文，在界面缩放之上再调"), control: func() {
+						fs := int(st.ListScale()*12 + 0.5)
+						v := float64(fs)
+						if sliderValue(c, k, &v, 11, 16, 1, itoa(fs)+"px") {
+							a.patchSettings(func(x *store.Settings) {
+								x.ListFontSize = int(v)
+								if x.ListFontSize == 12 {
+									x.ListFontSize = 0
+								}
+							})
 							a.invalidateAll()
 						}
 					}},
-					{title: tr("详情窗字号"), hint: tr("详情窗内也可用 ⌘+ / ⌘− 调整，⌘0 复位"), control: func() {
+					{title: tr("详情窗字号"), hint: tr("在界面缩放之上再调；详情窗内 ⌘+ / ⌘− 调整，⌘0 复位"), control: func() {
 						v := float64(st.DetailFontSize)
 						if sliderValue(c, k, &v, 10, 24, 1, itoa(st.DetailFontSize)+"px") {
 							cur := a.store.Settings()
@@ -251,8 +269,6 @@ func (a *app) settingsView(c *ui.Context) {
 							}
 						}
 					}},
-					{title: tr("详情窗能力提示"), hint: tr("内容较短时，在正文下方列出划词、选词、多投、化名的入口"),
-						control: setToggle(!st.DetailTipsOff, func(s *store.Settings, v bool) { s.DetailTipsOff = !v })},
 				}},
 				{title: tr("窗口与提示"), rows: []setRow{
 					{title: tr("开机启动"), hint: tr("登录后在后台待命"), control: func() {
@@ -274,7 +290,7 @@ func (a *app) settingsView(c *ui.Context) {
 					{title: tr("音效"), hint: tr("捕获成功时轻响一声，隐身模式下静音"), control: setToggle(!st.SoundOff, func(s *store.Settings, v bool) { s.SoundOff = !v })},
 				}},
 				// Tauri 放在折叠的「更多外观与行为」里；整窗不透明的主题（styleTheme.Opaque）原生模糊停用，不展示
-				{title: tr("外观细节"), rows: []setRow{
+				{title: tr("外观细节"), advanced: true, rows: []setRow{
 					{title: tr("毛玻璃背景"), hint: tr("macOS 26 起为系统液态玻璃，更早系统回退为模糊材质"), hidden: themeFor(st.ColorScheme).Opaque(), control: func() {
 						changed = segmented(c, k, &a.setGlass, glassLabels...) || changed
 					}},
@@ -287,6 +303,8 @@ func (a *app) settingsView(c *ui.Context) {
 						control: a.pctSlider(c, k, st.CardAlpha(), 30, 100, 5, func(s *store.Settings, v float64) { s.CardOpacity = v })},
 					{title: tr("菜单栏显示下一个到期"), hint: tr("图标旁显示今天下一个任务的到期时间；图标本身会标出暂停、隐身、逾期与权限状态"),
 						control: setToggle(st.TrayNextDue, func(s *store.Settings, v bool) { s.TrayNextDue = v })},
+				}},
+				{title: tr("提示与动效"), advanced: true, rows: []setRow{
 					{title: tr("提示显示时长"), hint: tr("右上角气泡停留多久；失败提醒至少 4 秒"), control: func() {
 						v := st.HUDDuration().Seconds()
 						if sliderValue(c, k, &v, 2, 10, 1, fmt.Sprintf(tr("%d 秒"), int(v))) {
@@ -295,10 +313,15 @@ func (a *app) settingsView(c *ui.Context) {
 							_ = a.store.SetSettings(cur)
 						}
 					}},
-				}},
-				{title: tr("卡片右键菜单"), rows: []setRow{
-					{title: tr("各区显隐与顺序"), hint: tr("「一级菜单」两区直接显示在右键菜单里，「整理」「转换与导出」各是一个二级菜单；各项只能在本区内开关和排序。剪贴卡的「移入笔记分组」显示在一级。合并、回复关联与删除始终显示。"),
-						below: func() { a.menuSettings(c, k, s) }},
+					{title: tr("减弱动态效果"), hint: tr("关闭滑动、缩放、弹簧等过渡，界面变化直接到位"), control: func() {
+						on := st.ReduceMotion
+						if toggle(c, s, &on) {
+							a.patchSettings(func(x *store.Settings) { x.ReduceMotion = on })
+							a.invalidateAll()
+						}
+					}},
+					{title: tr("详情窗能力提示"), hint: tr("内容较短时，在正文下方列出划词、选词、多投、化名的入口"),
+						control: setToggle(!st.DetailTipsOff, func(s *store.Settings, v bool) { s.DetailTipsOff = !v })},
 				}},
 			},
 			{
@@ -317,60 +340,23 @@ func (a *app) settingsView(c *ui.Context) {
 					}},
 				}},
 			},
+			{ // 低频定制，不占「通用」首屏；卡片右键菜单底部的「自定义此菜单…」直接跳到这里
+				{title: tr("卡片右键菜单"), rows: []setRow{
+					{title: tr("各区显隐与顺序"), hint: tr("「一级菜单」两区直接显示在右键菜单里，「整理」「转换与导出」各是一个二级菜单；各项只能在本区内开关和排序。剪贴卡的「移入笔记分组」显示在一级。合并、回复关联与删除始终显示。"),
+						below: func() { a.menuSettings(c, k, s) }},
+				}},
+			},
 		}},
+		// 快捷键页只放按键录制（用户 2026-12-01）：划词捕获、截图、排除名单搬到「捕获」页；双击触发键留一行只读入口
 		{label: "快捷键", icon: "keyboard", sections: [][]setSection{{
-			{title: tr("划词捕获"), rows: []setRow{
-				{title: tr("双击修饰键"), hint: tr("选中文字后连按两次即捕获；无选中时开关面板"), control: func() {
-					changed = segmented(c, k, &a.setModifier, modifierLabels...) || changed
-				}},
-				{title: tr("两击最大间隔"), hint: tr("两次按键间隔超过此值不算双击"), control: func() {
-					changed = sliderValue(c, k, &a.setGap, 150, 1000, 50, itoa(int(a.setGap))+"ms") || changed
-				}},
-				{title: tr("双击行为"), hint: tr("「只划词」时没有选中文字的双击不做任何事"), control: func() {
-					i := 0
-					if st.DoubleTapCaptureOnly {
-						i = 1
-					}
-					if segmented(c, k, &i, "划词或开关面板", "只划词") {
-						cur := a.store.Settings()
-						cur.DoubleTapCaptureOnly = i == 1
-						_ = a.store.SetSettings(cur)
-					}
-				}},
-				{title: tr("捕获存入"), hint: tr("划词捕获的内容进入这个分组"), control: func() {
-					name := tr("收件箱")
-					for _, sec := range a.noteSections() {
-						if sec.ID == st.CaptureSection {
-							name = sectionName(sec)
-						}
-					}
-					ui.PopoverMenuButton(c, name, func(m *ui.Menu) {
-						for _, sec := range a.noteSections() {
-							id := sec.ID
-							if id == store.SectionInbox {
-								id = ""
-							}
-							if m.Item(sectionName(sec)).Checked(id == st.CaptureSection).Chosen() {
-								cur := a.store.Settings()
-								cur.CaptureSection = id
-								_ = a.store.SetSettings(cur)
-							}
-						}
-					})
-				}},
-			}},
 			{title: tr("全局快捷键"), rows: []setRow{
 				{title: tr("开关面板"), hint: tr("点击后按下新组合即可录制；Esc 取消，⌫ 清除"), control: func() { a.hotkeyField(c, k, hotkeySlots[0]) }},
-				{title: tr("截图"), hidden: st.ScreenshotOff, control: func() { a.hotkeyField(c, k, hotkeySlots[1]) }},
-				{title: tr("截图时隐藏 Toskr"), hint: tr("开启后截图画面里不出现 Toskr 的面板、钉图等窗口；默认关闭，截到的就是屏幕上看到的样子"), hidden: st.ScreenshotOff,
-					control: setToggle(st.ShotHideSelf, func(s *store.Settings, v bool) { s.ShotHideSelf = v })},
-				{title: tr("截图线条颜色"), hint: tr("十字线、选框和手柄的颜色"), hidden: st.ScreenshotOff, control: func() { a.crosshairControl(c, k) }},
+				{title: tr("截图"), hint: tr("截图选项在「捕获 › 截图」"), hidden: st.ScreenshotOff, control: func() { a.hotkeyField(c, k, hotkeySlots[1]) }},
 				{title: tr("新建笔记"), hint: tr("在任意应用里唤出面板并聚焦输入区"), control: func() { a.hotkeyField(c, k, hotkeySlots[2]) }},
-				{title: tr("本机翻译"), hint: a.localTranslateHint(), control: func() { a.localTranslateButton(c, s) }},
-			}},
-			{title: tr("捕获排除"), rows: []setRow{
-				{title: tr("在这些应用中不读取选区"), hint: tr("双击只开关面板，不读取任何内容，适合密码管理器等敏感应用"), below: func() {
-					changed = a.appListEditor(c, k, s, "excluded-apps", &a.setExcluded, tr("加入当前应用")) || changed
+				{title: tr("双击触发键"), hint: tr("划词捕获的触发方式，在「捕获 › 划词捕获」修改"), control: func() {
+					if disclosure(c, k, "jump-trigger", fmt.Sprintf(tr("%s 连按两次"), modifierLabels[a.setModifier]), false) {
+						a.setJump = "划词捕获"
+					}
 				}},
 			}},
 			{title: tr("面板内快捷键"), rows: []setRow{
@@ -397,55 +383,121 @@ func (a *app) settingsView(c *ui.Context) {
 				}},
 			}},
 		}}},
-		{label: "剪贴板", icon: "clipboard-list", sections: [][]setSection{{
-			{title: tr("剪贴板历史"), rows: []setRow{
-				{title: tr("记录剪贴板历史"), hint: tr("复制的文字、链接与图片自动进入「剪贴」页"), control: func() {
-					changed = toggle(c, s, &a.setClip) || changed
-				}},
-				{title: tr("暂停收集"), hint: a.clipPauseHint(st), hidden: !st.ClipboardWatch, control: func() {
-					if a.now().Before(st.ClipPauseUntil) {
-						if button(c, s, "立即恢复") {
-							a.pauseClipboard(0)
+		// 捕获：把内容收进来的三种方式（划词 / 剪贴板 / 截图），截图子页签随「区域截图」开关出现
+		{label: "捕获", icon: "scan-text", subs: captureSubs(st), sections: append([][]setSection{
+			{
+				{title: tr("双击捕获"), rows: []setRow{
+					{title: tr("双击修饰键"), hint: tr("选中文字后连按两次即捕获；无选中时开关面板"), control: func() {
+						changed = segmented(c, k, &a.setModifier, modifierLabels...) || changed
+					}},
+					{title: tr("双击行为"), hint: tr("「只划词」时没有选中文字的双击不做任何事"), control: func() {
+						i := 0
+						if st.DoubleTapCaptureOnly {
+							i = 1
 						}
-						return
-					}
-					ui.Row(c).Gap(4).Children(func() {
-						for _, m := range clipPauseMinutes {
-							label := fmt.Sprintf(tr("%d 分"), m)
-							if m >= 60 {
-								label = fmt.Sprintf(tr("%d 小时"), m/60)
-							}
-							if button(c, s, label) {
-								a.pauseClipboard(m)
+						if segmented(c, k, &i, "划词或开关面板", "只划词") {
+							cur := a.store.Settings()
+							cur.DoubleTapCaptureOnly = i == 1
+							_ = a.store.SetSettings(cur)
+						}
+					}},
+					{title: tr("捕获存入"), hint: tr("划词捕获的内容进入这个分组"), control: func() {
+						name := tr("收件箱")
+						for _, sec := range a.noteSections() {
+							if sec.ID == st.CaptureSection {
+								name = sectionName(sec)
 							}
 						}
-					})
+						ui.PopoverMenuButton(c, name, func(m *ui.Menu) {
+							for _, sec := range a.noteSections() {
+								id := sec.ID
+								if id == store.SectionInbox {
+									id = ""
+								}
+								if m.Item(sectionName(sec)).Checked(id == st.CaptureSection).Chosen() {
+									cur := a.store.Settings()
+									cur.CaptureSection = id
+									_ = a.store.SetSettings(cur)
+								}
+							}
+						})
+					}},
 				}},
-				{title: tr("连续复制两次自动置顶"), hint: tr("10 秒内复制两次同一内容，自动固定 ★"), hidden: !st.ClipboardWatch,
-					control: setToggle(!st.ClipDoubleCopyOff, func(s *store.Settings, v bool) { s.ClipDoubleCopyOff = !v })},
-				{title: tr("忽略密码管理器与隐藏内容"), hint: tr("1Password 等标记为隐藏的复制不进入历史"), hidden: !st.ClipboardWatch,
-					control: setToggle(!st.ClipKeepConcealed, func(s *store.Settings, v bool) { s.ClipKeepConcealed = !v })},
-				{title: tr("忽略瞬时内容"), hint: tr("应用标记为临时、自动生成的复制不进入历史"), hidden: !st.ClipboardWatch,
-					control: setToggle(!st.ClipKeepTransient, func(s *store.Settings, v bool) { s.ClipKeepTransient = !v })},
-				{title: tr("保留时长"), hint: tr("超期记录自动清理，置顶和已收下的除外"), control: func() {
-					if sliderValue(c, k, &retainIdx, 0, float64(len(retentionSteps)-1), 1, retain) {
-						a.setRetain, changed = float64(retentionSteps[int(retainIdx)]), true
-					}
+				{title: tr("捕获排除"), rows: []setRow{
+					{title: tr("在这些应用中不读取选区"), hint: tr("双击只开关面板，不读取任何内容，适合密码管理器等敏感应用"), below: func() {
+						changed = a.appListEditor(c, k, s, "excluded-apps", &a.setExcluded, tr("加入当前应用")) || changed
+					}},
 				}},
-				{title: tr("删除历史"), hint: tr("清空未固定的记录，可在主面板撤销"), control: func() {
-					if button(c, s, "清除…") {
-						a.confirmClearClipboard()
-					}
+				{title: tr("双击判定"), advanced: true, rows: []setRow{
+					{title: tr("两击最大间隔"), hint: tr("两次按键间隔超过此值不算双击"), control: func() {
+						changed = sliderValue(c, k, &a.setGap, 150, 1000, 50, itoa(int(a.setGap))+"ms") || changed
+					}},
 				}},
-			}},
-			{title: tr("忽略的应用"), rows: []setRow{
-				{title: tr("不保存这些应用的复制"), hint: tr("与「快捷键」页的「捕获排除」分开设置"), below: func() {
-					changed = a.appListEditor(c, k, s, "clip-excluded-apps", &a.setClipExcluded, tr("加入当前应用")) || changed
+				{title: tr("收件箱归类规则"), advanced: true, rows: a.fileRuleRows(c, s, st),
+					footer: tr("同一应用的同类内容归到同一分组满 3 次，会自动记成规则；收件箱里按规则给出的建议显示为实线。")},
+			},
+			{
+				{title: tr("剪贴板历史"), rows: []setRow{
+					{title: tr("记录剪贴板历史"), hint: tr("复制的文字、链接与图片自动进入「剪贴」页"), control: func() {
+						changed = toggle(c, s, &a.setClip) || changed
+					}},
+					{title: tr("暂停收集"), hint: a.clipPauseHint(st), hidden: !st.ClipboardWatch, control: func() {
+						if a.now().Before(st.ClipPauseUntil) {
+							if button(c, s, "立即恢复") {
+								a.pauseClipboard(0)
+							}
+							return
+						}
+						ui.Row(c).Gap(4).Children(func() {
+							for _, m := range clipPauseMinutes {
+								label := fmt.Sprintf(tr("%d 分"), m)
+								if m >= 60 {
+									label = fmt.Sprintf(tr("%d 小时"), m/60)
+								}
+								if button(c, s, label) {
+									a.pauseClipboard(m)
+								}
+							}
+						})
+					}},
+					{title: tr("保留时长"), hint: tr("超期记录自动清理，置顶和已收下的除外"), control: func() {
+						if sliderValue(c, k, &retainIdx, 0, float64(len(retentionSteps)-1), 1, retain) {
+							a.setRetain, changed = float64(retentionSteps[int(retainIdx)]), true
+						}
+					}},
+					{title: tr("删除历史"), hint: tr("清空未固定的记录，可在主面板撤销"), control: func() {
+						if button(c, s, "清除…") {
+							a.confirmClearClipboard()
+						}
+					}},
 				}},
-			}},
-			{title: tr("收件箱归类规则"), rows: a.fileRuleRows(c, s, st),
-				footer: tr("同一应用的同类内容归到同一分组满 3 次，会自动记成规则；收件箱里按规则给出的建议显示为实线。")},
-		}}},
+				{title: tr("忽略的应用"), rows: []setRow{
+					{title: tr("不保存这些应用的复制"), hint: tr("与「划词捕获」的「捕获排除」分开设置"), below: func() {
+						changed = a.appListEditor(c, k, s, "clip-excluded-apps", &a.setClipExcluded, tr("加入当前应用")) || changed
+					}},
+				}},
+				{title: tr("收集规则"), advanced: true, rows: []setRow{
+					{title: tr("连续复制两次自动置顶"), hint: tr("10 秒内复制两次同一内容，自动固定 ★"), hidden: !st.ClipboardWatch,
+						control: setToggle(!st.ClipDoubleCopyOff, func(s *store.Settings, v bool) { s.ClipDoubleCopyOff = !v })},
+					{title: tr("忽略密码管理器与隐藏内容"), hint: tr("1Password 等标记为隐藏的复制不进入历史"), hidden: !st.ClipboardWatch,
+						control: setToggle(!st.ClipKeepConcealed, func(s *store.Settings, v bool) { s.ClipKeepConcealed = !v })},
+					{title: tr("忽略瞬时内容"), hint: tr("应用标记为临时、自动生成的复制不进入历史"), hidden: !st.ClipboardWatch,
+						control: setToggle(!st.ClipKeepTransient, func(s *store.Settings, v bool) { s.ClipKeepTransient = !v })},
+				}},
+			},
+		}, func() [][]setSection {
+			if st.ScreenshotOff { // 与 captureSubs 同源：子页签与分组同时少一项
+				return nil
+			}
+			return [][]setSection{{
+				{title: tr("截图"), intro: tr("截图快捷键在「快捷键」页。"), rows: []setRow{
+					{title: tr("截图时隐藏 Toskr"), hint: tr("开启后截图画面里不出现 Toskr 的面板、钉图等窗口；默认关闭，截到的就是屏幕上看到的样子"),
+						control: setToggle(st.ShotHideSelf, func(s *store.Settings, v bool) { s.ShotHideSelf = v })},
+					{title: tr("截图线条颜色"), hint: tr("十字线、选框和手柄的颜色"), control: func() { a.crosshairControl(c, k) }},
+					{title: tr("本机翻译"), hint: a.localTranslateHint(), control: func() { a.localTranslateButton(c, s) }},
+				}},
+			}}
+		}()...)},
 		// 同 Tauri TargetSection：粘贴规则 · 隐私保护 · 提示词模板（最近发送在主面板抽屉里，不在设置）
 		{label: "粘贴与隐私", icon: "crosshair", subs: pasteSubs, sections: [][]setSection{
 			a.pasteRuleSections(c, k, s, st),
@@ -854,6 +906,69 @@ func (a *app) setStyleTheme(id string) {
 }
 
 // invalidateAll 让所有已开窗口按新外观重绘（配色方案 / 卡片密度）。
+// captureSubs：「捕获」页的子页签；「截图」只在开启区域截图时有。settingsView 的分组与命令面板的跳转表都按它生成，不各写一份。
+func captureSubs(st store.Settings) []string {
+	subs := []string{"划词捕获", "剪贴板"}
+	if !st.ScreenshotOff {
+		subs = append(subs, "截图")
+	}
+	return subs
+}
+
+// setZoom：换界面缩放档位（百分比）。先存设置，面板按新的窗口宽重摆（宽按内容宽记，见 panelSize）。
+func (a *app) setZoom(pct int) {
+	a.patchSettings(func(x *store.Settings) {
+		x.UIZoom = pct
+		if pct == 100 {
+			x.UIZoom = 0
+		}
+	})
+	diag.Push("界面缩放: %d%%", pct)
+	if a.panel != nil && !a.edgeHidden {
+		st := a.store.Settings()
+		if a.panel.IsVisible() && (!st.FreeMove || a.docked) {
+			a.placePanel()
+		} else if !a.hbar() { // 自由移动 / 隐藏着：位置不动，只换宽；隐藏着的非自由面板唤出时会重摆
+			w, _ := panelSize(st)
+			b := a.panel.Bounds()
+			a.applySizeLimits()
+			a.edgeMachineUntil = time.Now().Add(250 * time.Millisecond)
+			a.panel.SetBounds(mygo.Rectangle{X: b.X, Y: b.Y, Width: w, Height: b.Height})
+		}
+	}
+	for _, p := range a.panes {
+		if p.win != nil {
+			p.win.Invalidate()
+		}
+	}
+	a.invalidateAll()
+}
+
+// zoomKeys：面板和设置窗内 ⌘+ / ⌘− 沿界面缩放档位走一档，⌘0 复位 100%，HUD 报当前档。
+// 详情窗不接：那里 ⌘+ / ⌘− 是详情字号（看图层里是图片缩放）。
+func (a *app) zoomKeys(c *ui.Context) {
+	dir := 0
+	switch {
+	case c.Shortcut(ui.Cmd, ui.KeyEqual):
+		dir = 1
+	case c.Shortcut(ui.Cmd, ui.KeyMinus):
+		dir = -1
+	case c.Shortcut(ui.Cmd, ui.Key0):
+	default:
+		return
+	}
+	cur := int(a.store.Settings().Zoom()*100 + 0.5)
+	next := 100
+	if dir != 0 {
+		i := max(0, slices.Index(store.ZoomLevels, cur))
+		next = store.ZoomLevels[min(max(i+dir, 0), len(store.ZoomLevels)-1)]
+	}
+	if next != cur {
+		a.setZoom(next)
+	}
+	a.showHUD("info", tr("界面缩放")+" "+itoa(next)+"%")
+}
+
 func (a *app) invalidateAll() {
 	for _, w := range []*mygo.Window{a.panel, a.hud, a.detailWin, a.settingsWin} {
 		if w != nil {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"slices"
 	"time"
 
@@ -18,14 +19,18 @@ const (
 	panelMinH            = 360
 )
 
-// panelSize：记住的宽（夹在范围内）与高（0 = 铺满可用高度）。
+// panelSize：记住的宽（夹在范围内）与高（0 = 铺满可用高度）。宽按内容宽记，窗口宽 = 内容宽 × 界面缩放，
+// 换档后面板里的排版宽度不变（不然 125% 下内容只剩 4/5 宽，底部提示栏会挤成竖排）。
 func panelSize(st store.Settings) (int, int) {
 	w := panelW
 	if st.PanelWidth > 0 {
 		w = min(max(st.PanelWidth, panelMinW), panelMaxW)
 	}
-	return w, st.PanelHeight
+	return zoomed(w, st.Zoom()), st.PanelHeight
 }
+
+// zoomed：内容长度换成缩放后的窗口长度。
+func zoomed(n int, z float32) int { return int(math.Round(float64(n) * float64(z))) }
 
 // panelBounds：目标是伴随应用（终端 / 编辑器）且能读到其焦点窗口时，面板磁吸到该窗口一侧（默认右侧，放不下则贴内侧），
 // 高度跟随窗口；自由移动时回到上次拖到的位置；否则贴光标所在屏右缘。宽度与高度用记住的值（同 Tauri）。
@@ -123,7 +128,7 @@ func (a *app) placePanel() {
 func panelFrameSettings(st store.Settings, b, wa mygo.Rectangle, docked bool) store.Settings {
 	fullH := wa.Height - panelMargin*2
 	next := st
-	next.PanelWidth = min(max(b.Width, panelMinW), panelMaxW)
+	next.PanelWidth = min(max(int(math.Round(float64(b.Width)/float64(st.Zoom()))), panelMinW), panelMaxW) // 窗口宽折回内容宽（见 panelSize）
 	if next.PanelWidth == panelW {
 		next.PanelWidth = 0
 	}
