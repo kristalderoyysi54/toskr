@@ -8,6 +8,7 @@
 #   第二个参数只写进旧版更新器的 latest.json
 #   DRY_RUN=1     只打包 + 门禁 + 生成物料到 native/build-release，不要求工作区干净、不建 Release（样机 / 自检用）
 #   SKIP_TESTS=1  跳过 go test（仅 DRY_RUN 下允许）
+#   ALLOW_RECENT_EDITS=1  最近 5 分钟有文件被改过也照常发版（确认是自己改的；默认拦下，防并行会话的半成品进包）
 # 正式运行建的是 **草稿** Release：实机走完「旧版点更新 → 原生版」后再手动发布（末尾会打印命令）。
 # 迭代期的预发布不走这里：native/ 下 `go tool mygo build -upload`（tagPrefix=native-v，不占 latest）。
 set -euo pipefail
@@ -27,6 +28,12 @@ APP="$OUT/darwin-arm64/Toskr.app"
 
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "版本号须为 x.y.z"; exit 1; }
 ./script/check-release-notes.sh "$VERSION"   # 门禁 0：发版说明格式（打包前先查，免得打完包才发现）
+# 门禁 0b：最近 5 分钟有文件被改过 = 可能有并行会话在写，打包会编进对方写到一半的改动（发版说明本身不算）
+if ! ./script/check-recent-edits.sh 5 "$NOTES_FILE"; then
+  if [[ "${ALLOW_RECENT_EDITS:-0}" == 1 ]]; then echo "⚠ ALLOW_RECENT_EDITS=1：照常发版"
+  elif [[ "$DRY" == 1 ]]; then echo "⚠ 试运行照常打包"
+  else echo "确认都是自己刚改的，用 ALLOW_RECENT_EDITS=1 重跑"; exit 1; fi
+fi
 [[ -f "$LEGACY_KEY" && -f "$NATIVE_KEY" ]] || { echo "缺少更新私钥（$LEGACY_KEY / $NATIVE_KEY）"; exit 1; }
 [[ "$REPO" == "$(python3 -I -c 'import json;print(json.load(open("native/mygo.json"))["updates"]["github"])')" ]] || { echo "REPO 与 native/mygo.json updates.github 不一致"; exit 1; }
 if [[ "$DRY" != 1 ]]; then
@@ -127,14 +134,19 @@ X86_TGZ="$OUT/darwin-amd64/toskr-$VERSION-darwin-amd64.tar.gz"; X86_DMG="$OUT/da
 grep -q "releases/download/v$VERSION/" "$X86_MANIFEST" || { echo "Intel 更新清单的下载地址不是 v${VERSION}"; exit 1; }
 hdiutil verify "$X86_DMG" >/dev/null
 FILES=("$X86_DMG" "$X86_TGZ" "$X86_MANIFEST" "$NATIVE_DMG" "$NATIVE_TGZ" "$MANIFEST" "$LEGACY/Toskr.app.tar.gz" "$LEGACY/Toskr.app.tar.gz.sig" "$LEGACY/latest.json" "$LEGACY/release-evidence.json")
+# 增量包：更新清单按旧版本列出（toskr-<旧>-to-<新>-darwin-<架构>.delta），不上传的话更新器每次先 404 再改下整包
+for D in "$OUT"/darwin-{arm64,amd64}/toskr-*-to-"$VERSION"-darwin-*.delta; do [[ -f "$D" ]] && FILES+=("$D"); done
 
 if [[ "$DRY" == 1 ]]; then
   echo "✅ 试运行完成（未建 Release）。物料："; printf '   %s\n' "${FILES[@]}"
   exit 0
 fi
 [[ "$(git rev-parse HEAD)" == "$TESTED_COMMIT" ]] || { echo "打包期间提交发生变化，拒绝发布"; exit 1; }
+CHANGED=$(git status --porcelain --untracked-files=all | grep -v ' native/mygo.json$' || true)   # mygo.json 是本脚本临时改的
+[[ -z "$CHANGED" ]] || { echo "打包期间工作区被改动（可能有并行会话在写），包里可能编进了半成品，拒绝发布："; echo "$CHANGED"; exit 1; }
 NOTE_ARGS=(--notes "$NOTES"); [[ -f "$NOTES_FILE" ]] && NOTE_ARGS=(--notes-file "$NOTES_FILE")
 gh release create "v$VERSION" --repo "$REPO" --draft --target "$TESTED_COMMIT" --title "Toskr v$VERSION" "${NOTE_ARGS[@]}" "${FILES[@]}"
-echo "✅ 草稿 Release v${VERSION} 已建。实机验证「旧版点更新 → 打开即原生版、数据都在、无授权框」后发布："
-echo "   gh release edit v$VERSION --repo $REPO --draft=false --latest"
+./script/verify-release.sh "$VERSION"   # 草稿附件与本地逐个比对
+echo "✅ 草稿 Release v${VERSION} 已建。实机验证「旧版点更新 → 打开即原生版、数据都在、无授权框」后发布，再核对公开地址："
+echo "   gh release edit v$VERSION --repo $REPO --draft=false --latest && ./script/verify-release.sh $VERSION"
 echo "   此后每个正式版都必须带 latest.json（照顾还没升级的旧版用户）。"
