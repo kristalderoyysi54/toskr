@@ -56,7 +56,7 @@ var en = map[string]string{
 	"还没有剪贴板记录":                 "No clipboard history yet", "没有匹配的内容": "No matches",
 	"已完成 ": "Done ", "清理": "Clear", "恢复为未完成": "Mark as not done",
 	"标记完成（⌘D）": "Mark done (⌘D)", "保留": "Keep", "已发送": "Sent", "复制": "Copy",
-	"发送（⌘↵）": "Send (⌘↵)", "发送到 ": "Send to ", "编辑": "Edit", "在详情窗打开": "Open in window",
+	"发送（⌘↵）": "Send (⌘↵)", "发送到 ": "Send to ", "改发到 %s": "Send to %s instead", "撤销添加，改为发送到 %s": "Undo the add and send to %s instead", "编辑": "Edit", "在详情窗打开": "Open in window",
 	"移动到": "Move to", "识别文字": "Recognize text", "钉到屏幕": "Pin to screen", "删除": "Delete",
 	"发送所选 %d 条": "Send %d selected", "发送整卡": "Send Card", "编辑中": "Editing", "图片 %d/%d": "Image %d/%d", "图片打码": "Redact Image", "标注 / 裁剪：加标注或裁剪，完成后替换卡片里的原图（可撤销）": "Annotate / Crop: replaces the card image when done (undoable)", "固定窗口：发送后保持打开": "Pin window: stay open after sending", "发送选中": "Send Selected", "合并所选 %d 条（⌘M）": "Merge %d selected (⌘M)",
 	"⌘↵ 保存   esc 取消": "⌘↵ save   esc cancel", "（图片缺失）": "(image missing)",

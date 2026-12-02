@@ -160,6 +160,7 @@ func (a *app) detailFrame() (w, h, x, y int) {
 
 func (a *app) openDetail(n store.Note) {
 	diag.Push("详情: 打开 %s 屏幕=%v", n.ID, a.detailWorkArea())
+	a.detailAway = false
 	p, same := a.pickPane(n.ID)
 	a.usePane(p)
 	if same && a.detailWin != nil {
@@ -205,7 +206,10 @@ func (a *app) openDetail(n store.Note) {
 	}
 	win.SetVisibleOnAllWorkspaces(true) // 同 Tauri visible_on_all_workspaces：全屏 Space 上也能看
 	a.detailWin = win
-	win.OnFocus(func() { a.usePane(p) }) // 双击剪贴卡追加等外部操作落到最近获得焦点的窗
+	win.OnFocus(func() { // 双击剪贴卡追加等外部操作落到最近获得焦点的窗；回到详情窗 = 恢复「添加到卡片」
+		a.usePane(p)
+		a.detailAway = false
+	})
 	win.OnClose(func(*mygo.CloseEvent) {
 		if p.win != win && a.detailWin != win {
 			return // 已被换成新窗（Destroy 旧窗）

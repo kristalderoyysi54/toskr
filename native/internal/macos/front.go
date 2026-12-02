@@ -34,6 +34,16 @@ func Frontmost() (FrontApp, bool) {
 	return out, ok
 }
 
+// HasKeyWindow：本应用当前有没有键盘窗口（含不激活应用的面板）；用户点去别的应用后为 false。须在主线程调用。
+func HasKeyWindow() bool {
+	load()
+	ok := false
+	withPool(func() {
+		ok = class("NSApplication").Send(sel("sharedApplication")).Send(sel("keyWindow")) != 0
+	})
+	return ok
+}
+
 // Activate 把 pid 对应应用切到前台（NSApplicationActivateIgnoringOtherApps 已弃用，
 // macOS 14+ 用默认选项即可让出焦点）。
 func Activate(pid int32) bool {

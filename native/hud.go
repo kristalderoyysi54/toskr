@@ -108,13 +108,14 @@ func (a *app) showHUDForce(kind, text string) {
 		a.hudStreak = 1
 	}
 	if onScreen && a.hudKind != "" {
-		a.hudGhost, a.hudGhostAt = &hudBubble{kind: a.hudKind, text: a.hudText, actionable: a.hudActionable(), undo: a.hudUndo != nil, due: a.hudDue, file: a.hudFile, count: a.hudStreakOf(a.hudKind), src: a.hudSrc, tag: a.hudTag}, time.Time{}
+		a.hudGhost, a.hudGhostAt = &hudBubble{kind: a.hudKind, text: a.hudText, actionable: a.hudActionable(), undo: a.hudUndo != nil, due: a.hudDue, file: a.hudFile, count: a.hudStreakOf(a.hudKind), src: a.hudSrc, tag: a.hudTag, resend: a.hudResendTo}, time.Time{}
 	} else {
 		a.hudGhost, a.hudLogoAt = nil, time.Time{}
 	}
 	a.hudAt, a.hudLeaving = time.Time{}, false
 	a.hudKind, a.hudText, a.hudUndo, a.hudHover, a.hudTarget, a.hudDue = kind, text, nil, false, "", nil
 	a.hudSrc, a.hudTag, a.hudFile = "", "", nil
+	a.hudResend, a.hudResendTo = nil, ""
 	a.hudGen++
 	gen := a.hudGen
 	if a.hud == nil {
@@ -210,6 +211,7 @@ type hudBubble struct {
 	due        []string         // 任务到期气泡的任务（>1 为批量）：气泡里直接完成或稍后
 	src, tag   string           // 捕获气泡：来源应用 bundle、内容类型小标
 	file       []fileSuggestion // 捕获气泡：可直接归到的分组
+	resend     string           // 「添加到卡片」气泡：可改发到的目标应用名
 }
 
 // captureTag：捕获气泡预览前的类型小标——纯文本不标，其余同卡片通栏（图文 ×N / 图片 / 链接 / 语言名）。
@@ -253,7 +255,7 @@ func (a *app) hudView(c *ui.Context) {
 	registerFonts()
 	c.Root().Background(ui.Transparent)
 	reduce := reduceMotion(c)
-	cur := hudBubble{kind: a.hudKind, text: a.hudText, actionable: a.hudActionable(), undo: a.hudUndo != nil, due: a.hudDue, file: a.hudFile, count: a.hudStreakOf(a.hudKind), src: a.hudSrc, tag: a.hudTag}
+	cur := hudBubble{kind: a.hudKind, text: a.hudText, actionable: a.hudActionable(), undo: a.hudUndo != nil, due: a.hudDue, file: a.hudFile, count: a.hudStreakOf(a.hudKind), src: a.hudSrc, tag: a.hudTag, resend: a.hudResendTo}
 	// 进场：opacity 0 → 1、y 10 → 0、scale 0.982 → 1（160ms ease-standard）；离场叠乘 opacity → 0、scale → 0.96
 	e := easeStandard(a.hudProgress(c, &a.hudAt, 160*time.Millisecond))
 	op, dy, sc := e, 10*(1-e), 0.982+0.018*e
@@ -430,6 +432,9 @@ func (a *app) hudBubbleView(c *ui.Context, b hudBubble, ghostMs float32) {
 		if len(b.file) > 0 { // 去向钮单独一行，与标题左缘对齐（标题行右侧有撤销 / 关闭，放不下三个）
 			a.hudFileActions(c, ink, b.file, ghost)
 		}
+		if b.resend != "" {
+			a.hudResendAction(c, ink, b.resend, ghost)
+		}
 	})
 	// 尾巴：22×13 固定几何，从气泡右下弯向 logo
 	ui.Row(c).FillWidth().Height(12).Margin(-1, 0, 0, 0).Justify(ui.End).Padding(0, 14, 0, 0).Opacity(tailOp).Children(func() {
@@ -476,7 +481,7 @@ func vibrancyFor(glassSetting string) mygo.Vibrancy {
 
 // hudBubbleH：气泡区高度（光标在其中时关闭鼠标穿透）；到期气泡多一行操作钮。
 func (a *app) hudBubbleH() int {
-	if len(a.hudDue) > 0 || len(a.hudFile) > 0 {
+	if len(a.hudDue) > 0 || len(a.hudFile) > 0 || a.hudResendTo != "" {
 		return 88
 	}
 	return 60
@@ -531,6 +536,45 @@ func (a *app) hudFileTo(section string) {
 	}
 	// 同一个气泡里点的：原地换成「已归到」——不留旧气泡的下沉残影（两条叠着淡出看着卡），也不重播进场
 	a.hudGhost, a.hudAt = nil, time.Now().Add(-time.Second)
+}
+
+// hudOfferResend：「添加到卡片」气泡上加一颗「改发到 <目标>」——误进卡片时一步撤销并照常外发。
+func (a *app) hudOfferResend(to string, resend func()) {
+	a.hudResend, a.hudResendTo = resend, to
+	if a.hud != nil {
+		a.hud.SetSize(hudW, hudH+28)
+	}
+}
+
+// hudResendAction：气泡第二行的「改发到 <目标>」钮（与去向钮同款，左缘对齐标题）。
+func (a *app) hudResendAction(c *ui.Context, ink ui.Color, to string, ghost bool) {
+	ui.Row(c).Margin(4, 4, 2, 28).Children(func() {
+		label := fmt.Sprintf(tr("改发到 %s"), preview(to, 12))
+		tip := fmt.Sprintf(tr("撤销添加，改为发送到 %s"), to)
+		b := tipOf(c, ui.Row(c).Height(20).Padding(0, 7).Gap(4).Radius(rr(6)).AlignItems(ui.Center).Shrink(0).Key("hr-send").Role(ui.RoleButton).Label(tip), tip)
+		bg, bd := ink.Alpha(0.1), ink.Alpha(0.1)
+		if b.Hovered() {
+			bg, bd = ink.Alpha(0.16), ink.Alpha(0.3)
+		}
+		b.Background(bg).Border(1, bd)
+		b.Children(func() {
+			licon(c, "send", 10, ink.Alpha(0.75))
+			text(c, label, 10, 14, 500, ink.Alpha(0.85)).SingleLine()
+		})
+		if !ghost && b.Clicked() {
+			a.hudResendNow()
+		}
+	})
+}
+
+// hudResendNow：执行改发（撤销添加 + 外发）；外发自己会弹结果气泡。
+func (a *app) hudResendNow() {
+	fn := a.hudResend
+	if fn == nil {
+		return
+	}
+	a.hudResend, a.hudResendTo, a.hudUndo = nil, "", nil
+	fn()
 }
 
 // hudDueActions：任务到期气泡里的「完成 · 10 分钟后 · 1 小时后」（批量时为「全部…」，没有完成）。

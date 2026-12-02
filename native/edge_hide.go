@@ -330,6 +330,7 @@ func (a *app) startEdgeSupervisor() {
 		for range time.Tick(edgeTick) {
 			mygo.RunOnMain(func() {
 				a.observeFront()
+				a.watchDetailAway()
 				a.edgeTickOnce()
 			})
 		}

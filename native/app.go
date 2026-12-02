@@ -362,6 +362,9 @@ type app struct {
 	hudSrc, hudTag   string           // 捕获气泡：来源应用 bundle（状态圆右下角叠小图标）与内容类型小标（图文 ×3 / 链接 / sql…）
 	hudDue           []string         // 任务到期气泡的任务
 	hudFile          []fileSuggestion // 捕获气泡上的去向（点一下把刚捕获的那条归过去）
+	hudResend        func()           // 「添加到卡片」气泡上的「改发到 <目标>」：撤销添加并照常外发
+	hudResendTo      string           // 改发目标的应用名（气泡钮文字）
+	detailAway       bool             // 详情窗开着时用户点去了别的应用（Toskr 没有键盘窗口）：面板里发剪贴卡改回外发，详情窗重新获焦后清除
 
 	// 设置窗编辑态
 	setModifier                         int

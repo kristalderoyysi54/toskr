@@ -1,10 +1,15 @@
 package main
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -29,10 +34,17 @@ func TestAddClipsToOpenCard(t *testing.T) {
 	a.chosen.Add(c2.ID)
 	a.chosen.Add(img.ID)
 	tt.Frame()
-	if !tt.HasText("添加到卡片") {
-		t.Fatalf("按钮应如实显示目的地 %v", tt.Texts())
+	if tt.HasText("添加到卡片") {
+		t.Fatalf("阅读态照常外发，按钮不应显示「添加到卡片」 %v", tt.Texts())
 	}
-	a.sendSelected()
+	a.enterDetailEdit(target)
+	tt.Frame()
+	if !tt.HasText("添加到卡片") {
+		t.Fatalf("编辑中按钮应如实显示目的地 %v", tt.Texts())
+	}
+	a.detail.edit, a.detail.blocks = false, nil
+	a.detailText = target.Text
+	a.addToOpenCard(a.chosenNotes()) // 阅读态拖卡片进来（详情窗 Drop）仍走这里：直接写进卡片
 	got, _ := a.store.Note(target.ID)
 	if got.Text != "目标正文\n\n1. 剪贴二\n2. 剪贴一" {
 		t.Fatalf("%q", got.Text)
@@ -204,8 +216,8 @@ func TestCardDragPreview(t *testing.T) {
 	}
 }
 
-// 详情窗固定（📌）且在阅读态：是常驻参考窗，面板里发剪贴卡照常外发到目标光标处，不进这张卡；进编辑后才添加进卡。
-func TestPinnedReadingDetailSendsExternally(t *testing.T) {
+// 详情窗在阅读态（固定与否）：只是开着看，面板里发剪贴卡照常外发到目标光标处，不进这张卡；进编辑后才添加进卡。
+func TestReadingDetailSendsExternally(t *testing.T) {
 	orig := detailVisible
 	t.Cleanup(func() { detailVisible = orig })
 	detailVisible = func(*app) bool { return true }
@@ -231,8 +243,12 @@ func TestPinnedReadingDetailSendsExternally(t *testing.T) {
 		t.Fatal("固定但在编辑中：仍添加到光标处")
 	}
 	a.detail.edit, a.detail.pinned = false, false
-	if !a.insertsIntoOpenCard(notes) {
-		t.Fatal("未固定的阅读态保持原行为：添加进卡")
+	if a.insertsIntoOpenCard(notes) {
+		t.Fatal("未固定的阅读态也照常外发（用户 2026-12-02：目标是 Claude 却进了详情窗）")
+	}
+	a.sendFromList(notes)
+	if got, _ := a.store.Note(target.ID); got.Text != "目标正文" || got.ImageFile != "" || len(got.Attachments) != 0 {
+		t.Fatalf("未固定阅读态卡片也不应被改动 %+v", got)
 	}
 }
 
@@ -264,5 +280,109 @@ func TestAddToOpenCardTitleCaret(t *testing.T) {
 	a.hudUndo()
 	if a.detail.title != "周报" || a.detailText != "正文内容" {
 		t.Fatalf("撤销应还原标题 title=%q body=%q", a.detail.title, a.detailText)
+	}
+}
+
+// 详情窗编辑中用户点去了别的应用（Toskr 没有键盘窗口）：面板里发剪贴卡改回外发；详情窗重新获焦后恢复添加。
+func TestDetailAwaySendsExternally(t *testing.T) {
+	orig, origKey := detailVisible, ownKeyWindow
+	t.Cleanup(func() { detailVisible, ownKeyWindow = orig, origKey })
+	detailVisible = func(*app) bool { return true }
+	key := true
+	ownKeyWindow = func() bool { return key }
+	a, _ := testApp(t)
+	a.sys = &recSys{}
+	target, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "目标正文"})
+	clip, _, _ := a.store.Add(store.Note{Section: store.SectionClipboard, Text: "剪贴内容"})
+	a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	a.enterDetailEdit(target)
+	notes := []store.Note{clip}
+	a.watchDetailAway()
+	if a.detailAway || !a.insertsIntoOpenCard(notes) {
+		t.Fatal("Toskr 仍有键盘窗口：编辑中照常添加进卡")
+	}
+	key = false
+	a.watchDetailAway()
+	if !a.detailAway || a.insertsIntoOpenCard(notes) {
+		t.Fatal("点去别的应用后应改回外发")
+	}
+	a.sendFromList(notes)
+	if a.detailText != "目标正文" {
+		t.Fatalf("改回外发时草稿不应被改 %q", a.detailText)
+	}
+	key = true
+	a.watchDetailAway()
+	if !a.detailAway {
+		t.Fatal("只点回面板（详情窗未获焦）不清除")
+	}
+	a.detailAway = false // 详情窗 OnFocus
+	if !a.insertsIntoOpenCard(notes) {
+		t.Fatal("回到详情窗后恢复添加")
+	}
+}
+
+// 「添加到卡片」气泡上的「改发到 <目标>」：撤销添加，照常外发。
+func TestHUDResendUndoesAndSends(t *testing.T) {
+	orig := detailVisible
+	t.Cleanup(func() { detailVisible = orig })
+	detailVisible = func(*app) bool { return true }
+	a, _ := testApp(t)
+	a.sys = &recSys{}
+	target, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "目标正文"})
+	clip, _, _ := a.store.Add(store.Note{Section: store.SectionClipboard, Text: "剪贴内容"})
+	a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	a.enterDetailEdit(target)
+	a.target = macos.FrontApp{PID: 42, Name: "Claude"}
+	a.sendFromList([]store.Note{clip})
+	if a.detailText != "目标正文\n\n剪贴内容" || a.hudResendTo != "Claude" || a.hudResend == nil {
+		t.Fatalf("应添加进草稿并给出改发 %q to=%q", a.detailText, a.hudResendTo)
+	}
+	if a.hudBubbleH() != 88 {
+		t.Fatal("改发钮占第二行")
+	}
+	sent := false
+	origSend := a.hudResend
+	a.hudResend = func() { origSend(); sent = true }
+	a.hudResendNow()
+	if !sent || a.detailText != "目标正文" {
+		t.Fatalf("改发应先撤销添加 %q", a.detailText)
+	}
+	if a.hudResend != nil || a.hudUndo != nil && a.hudKind == "ok" {
+		t.Fatal("改发后旧气泡的撤销 / 改发不再可用")
+	}
+	// 没有目标：不给改发
+	a.target = macos.FrontApp{}
+	a.sendFromList([]store.Note{clip})
+	if a.hudResendTo != "" {
+		t.Fatal("没有目标时不应给改发")
+	}
+}
+
+// TestHUDResendShots：「已添加到卡片编辑器」气泡 + 改发钮，浅 / 深色截图供目检（TOSKR_SHOT_DIR 未设时跳过）。
+func TestHUDResendShots(t *testing.T) {
+	dir := os.Getenv("TOSKR_SHOT_DIR")
+	if dir == "" {
+		t.Skip("set TOSKR_SHOT_DIR")
+	}
+	a, _ := testApp(t)
+	for _, dark := range []bool{false, true} {
+		a.hudKind, a.hudText, a.hudUndo, a.hudAt = "ok", tr("已添加到卡片编辑器"), func() {}, time.Time{}
+		a.hudResendTo, a.hudResend = "Claude", func() {}
+		for _, hover := range []bool{false, true} {
+			a.hudHover = hover
+			hv := ui.NewTester(a.hudView, hudW, hudH+28)
+			hv.SetScale(2)
+			hv.SetDark(dark)
+			for range 4 {
+				hv.Frame()
+			}
+			hv.Advance(400 * time.Millisecond)
+			hv.Frame()
+			if !hv.HasText("改发到 Claude") {
+				t.Fatalf("应显示改发钮 %v", hv.Texts())
+			}
+			name := fmt.Sprintf("hud-resend-%s-hover%v.png", map[bool]string{false: "light", true: "dark"}[dark], hover)
+			save(t, filepath.Join(dir, name), hv.Image())
+		}
 	}
 }

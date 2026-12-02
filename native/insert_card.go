@@ -5,6 +5,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/toskr/native/internal/diag"
+	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -25,16 +27,25 @@ func (a *app) openCardID() string {
 // 内容追加进那张卡（编辑中进草稿），不外发；否则照常发送。详情窗自己的发送不走这里（同 Tauri sendsExternal 豁免）。
 func (a *app) sendFromList(notes []store.Note) {
 	if a.insertsIntoOpenCard(notes) {
+		diag.Push("发送: 详情窗编辑中，%d 条改为添加到打开的卡片 %s", len(notes), a.detail.id)
 		a.addToOpenCard(notes)
+		if undo := a.hudUndo; undo != nil && a.hudKind == "ok" && a.target.PID != 0 && a.target.Name != "" && !a.store.Settings().Stealth {
+			a.hudOfferResend(a.target.Name, func() {
+				diag.Push("发送: 气泡改发 %d 条 → %s", len(notes), a.target.BundleID)
+				undo()
+				a.send(notes)
+			})
+		}
 		return
 	}
 	a.send(notes)
 }
 
-// insertsIntoOpenCard：同 Tauri insertClipboardNotesIntoOpenEditor 的入口条件——有可见详情窗、所选全是剪贴卡。
-// 例外：详情窗已固定且在阅读态 = 常驻参考窗，照常外发到目标光标处；进编辑后才添加进卡。
+// insertsIntoOpenCard：同 Tauri insertClipboardNotesIntoOpenEditor 的入口条件——有可见详情窗在编辑、所选全是剪贴卡。
+// 阅读态（固定与否）只是开着看：照常外发到目标光标处，不吞掉发送（用户 2026-12-02：目标已是 Claude 却进了详情窗）；
+// 进编辑（有光标）后才添加进卡。编辑中点去过别的应用（detailAway）也照常外发，回到详情窗后恢复添加。
 func (a *app) insertsIntoOpenCard(notes []store.Note) bool {
-	if len(notes) == 0 || a.openCardID() == "" || a.detail.pinned && !a.detail.edit {
+	if len(notes) == 0 || a.openCardID() == "" || !a.detail.edit || a.detailAway {
 		return false
 	}
 	for _, n := range notes {
@@ -43,6 +54,21 @@ func (a *app) insertsIntoOpenCard(notes []store.Note) bool {
 		}
 	}
 	return true
+}
+
+var ownKeyWindow = macos.HasKeyWindow // 测试替换
+
+// watchDetailAway（100ms 巡检）：详情窗开着而 Toskr 没有任何键盘窗口 = 用户点去了别的应用（多半去目标里打字），
+// 之后面板里发剪贴卡改回外发，直到详情窗重新获焦（OnFocus 清除）。
+func (a *app) watchDetailAway() {
+	if a.detailAway || a.openCardID() == "" || ownKeyWindow() {
+		return
+	}
+	a.detailAway = true
+	diag.Push("详情: 点去了别的应用，面板发剪贴卡改回外发（回到详情窗恢复添加）")
+	if a.panel != nil && a.panel.IsVisible() {
+		a.panel.Invalidate() // 发送钮文案「添加到卡片」→「发送」
+	}
 }
 
 // appendPreviewContent 同 Tauri：两段之间补到恰好一个空行。
