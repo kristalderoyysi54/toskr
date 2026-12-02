@@ -35,7 +35,10 @@ type updateState struct {
 	handled     string       // 已处理过的版本（静默检查去重）
 	checking    bool
 	installing  bool
-	progress    int // 0–100
+	progress    int   // 0–100
+	dlDone      int64 // 本次下载已下 / 总字节（mygo 的进度回调；增量包失败改下整包时总数会变、从 0 重来）
+	dlTotal     int64
+	dlFellBack  bool // 增量包没用上，正在下完整包
 	installed   bool
 	pendingOpen bool // 新版本气泡可点：点了打开更新对话框
 	dialogOpen  bool // 面板内更新对话框（同 Tauri UpdateDialog）
@@ -43,6 +46,8 @@ type updateState struct {
 	notes        []relNote // 发版说明（update_notes.go），从新到旧
 	notesFor     string    // 已为哪个版本读过说明
 	notesLoading bool
+	dlDelta      int64  // 本机版本到新版的增量包大小（update_notes.go updateDownload），0 = 没有
+	dlFull       int64  // 新版完整包大小，0 = 不知道
 	skipped      string // 「跳过此版本」记下的版本
 	skipLoaded   bool
 	md, mdPrev   markdown.Options // 最新版 / 更早版本说明的 Markdown 视图
@@ -173,11 +178,18 @@ func (a *app) installUpdate() {
 		return
 	}
 	a.upd.installing, a.upd.progress = true, 0
+	a.upd.dlDone, a.upd.dlTotal, a.upd.dlFellBack = 0, 0, false
 	go func() {
 		err := updateInstall(context.Background(), up, func(done, total int64) {
 			if total > 0 {
-				p := int(done * 100 / total)
-				a.onMain(func() { a.upd.progress = p; a.redrawSettings() })
+				a.onMain(func() {
+					if a.upd.dlTotal > 0 && total != a.upd.dlTotal && !a.upd.dlFellBack {
+						a.upd.dlFellBack = true
+						diag.Push("更新: 增量包没用上，改下完整包 %d 字节", total)
+					}
+					a.upd.progress, a.upd.dlDone, a.upd.dlTotal = int(done*100/total), done, total
+					a.redrawSettings()
+				})
 			}
 		})
 		a.onMain(func() {
@@ -223,10 +235,17 @@ func (a *app) aboutRows(c *ui.Context, s settingsTokens) []setSection {
 		fn(&cur)
 		_ = a.store.SetSettings(cur)
 	}
-	ver := setRow{title: appName() + " " + mygo.App.Version(), hint: cmpOr(a.updateMsg, tr("原生界面")), control: func() {
+	hint := cmpOr(a.updateMsg, tr("原生界面"))
+	if up := a.upd.avail; up != nil && !a.upd.installing && !strings.HasPrefix(a.updateMsg, tr("安装失败：")) {
+		hint = fmt.Sprintf(tr("发现新版本 v%s"), up.Version) // 后台静默发现时 updateMsg 为空
+		if size := a.updSizeText(false); size != "" {
+			hint += " · " + size
+		}
+	}
+	ver := setRow{title: appName() + " " + mygo.App.Version(), hint: hint, control: func() {
 		switch {
 		case a.upd.installing:
-			text(c, fmt.Sprintf(tr("%d%% · 完成后自动重启"), a.upd.progress), 11, 16, 400, tok(c).muted).FontFeatures("tnum")
+			text(c, cmpOr(a.updBytesText(), fmt.Sprintf("%d%%", a.upd.progress))+tr(" · 完成后自动重启"), 11, 16, 400, tok(c).muted).FontFeatures("tnum")
 		case a.upd.avail != nil:
 			if button(c, s, "下载并安装") {
 				a.installUpdate()
@@ -411,6 +430,12 @@ func (a *app) updateDialog(c *ui.Context, k tokens) {
 						ui.Column(c).Grow(1).Basis(0).Gap(1).Children(func() {
 							text(c, title, 13, 18, 600, k.fg)
 							text(c, sub, 11, 16, 400, k.muted).Wrap()
+							if size := a.updSizeText(true); size != "" && !news {
+								ui.Row(c).Gap(4).AlignItems(ui.Center).Key("update-size").Children(func() {
+									licon(c, "download", 11, k.muted)
+									text(c, size, 11, 16, 400, k.muted).FontFeatures("tnum")
+								})
+							}
 						})
 					})
 					ui.Scroll(c).MaxHeight(min(max(h-200, 120), updNotesMax)).Scrollbars(false).Key("update-notes").Children(func() {
@@ -442,8 +467,12 @@ func (a *app) updateDialog(c *ui.Context, k tokens) {
 					}
 					if a.upd.installing {
 						ui.Row(c).Children(func() {
-							text(c, tr("下载中…"), 11, 16, 400, k.muted).Grow(1)
-							text(c, fmt.Sprintf(tr("%d%% · 完成后自动重启"), a.upd.progress), 11, 16, 400, k.muted).FontFeatures("tnum")
+							label := tr("下载中，完成后自动重启")
+							if a.upd.dlFellBack {
+								label = tr("增量包不可用，改下完整包")
+							}
+							text(c, label, 11, 16, 400, k.muted).Grow(1)
+							text(c, cmpOr(a.updBytesText(), fmt.Sprintf("%d%%", a.upd.progress)), 11, 16, 400, k.muted).FontFeatures("tnum")
 						})
 						ui.Box(c).Height(4).Radius(2).Background(k.track).Children(func() {
 							ui.Box(c).Absolute().Left(0).Top(0).Height(4).Width((dw - 32) * float32(a.upd.progress) / 100).Radius(2).Background(p)

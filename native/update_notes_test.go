@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +99,69 @@ func TestUpdateDialogTimeline(t *testing.T) {
 	}
 }
 
+// 下载大小：有从本机版本出发的增量包按它显示并带完整包对照；没有就显示完整包；都没有（native-v、草稿、读不到）不显示。
+func TestUpdateDownloadSize(t *testing.T) {
+	r := rel("v1.0.6", 2)
+	r.Assets = []ghAsset{
+		{"toskr-1.0.6-darwin-arm64.tar.gz", 11986696}, {"toskr-1.0.6-darwin-amd64.tar.gz", 12898990},
+		{"toskr-1.0.5-to-1.0.6-darwin-arm64.delta", 1740926}, {"toskr-1.0.4-to-1.0.6-darwin-arm64.delta", 1977812},
+	}
+	draft := rel("v1.0.7", 3)
+	draft.Draft, draft.Assets = true, r.Assets
+	rels := []ghRelease{draft, r, rel("v1.0.5", 1)}
+	for _, c := range []struct {
+		cur, latest, arch string
+		delta, full       int64
+	}{
+		{"1.0.5", "1.0.6", "arm64", 1740926, 11986696},
+		{"1.0.4", "1.0.6", "arm64", 1977812, 11986696},
+		{"1.0.3", "1.0.6", "arm64", 0, 11986696}, // 没有从 1.0.3 出发的增量包：下整包
+		{"1.0.5", "1.0.6", "amd64", 0, 12898990},
+		{"1.0.6", "1.0.7", "arm64", 0, 0}, // 草稿不算
+		{"0.1.0", "1.0.9", "arm64", 0, 0},
+	} {
+		if d, f := updateDownload(rels, c.cur, c.latest, c.arch); d != c.delta || f != c.full {
+			t.Errorf("%s→%s %s: got %d/%d want %d/%d", c.cur, c.latest, c.arch, d, f, c.delta, c.full)
+		}
+	}
+	a, _ := testApp(t)
+	for _, c := range []struct {
+		delta, full int64
+		short, long string
+	}{
+		{1740926, 11986696, "增量下载 1.7 MB", "增量下载 1.7 MB（完整包 12.0 MB）"},
+		{0, 11986696, "下载 12.0 MB", "下载 12.0 MB"},
+		{1740926, 0, "增量下载 1.7 MB", "增量下载 1.7 MB"},
+		{0, 0, "", ""},
+	} {
+		a.upd.dlDelta, a.upd.dlFull = c.delta, c.full
+		if s, l := a.updSizeText(false), a.updSizeText(true); s != c.short || l != c.long {
+			t.Errorf("%d/%d: %q / %q", c.delta, c.full, s, l)
+		}
+	}
+}
+
+// 更新对话框与设置「关于」显示下载大小。
+func TestUpdateSizeShown(t *testing.T) {
+	a, tt := testApp(t)
+	stubUpdater(t, &mygo.Update{Version: "1.0.6"})
+	currentVersion = func() string { return "1.0.5" }
+	r := rel("v1.0.6", 2)
+	r.Assets = []ghAsset{{"toskr-1.0.6-darwin-" + runtime.GOARCH + ".tar.gz", 11986696}, {"toskr-1.0.5-to-1.0.6-darwin-" + runtime.GOARCH + ".delta", 1740926}}
+	fetchReleases = func(context.Context) ([]ghRelease, error) { return []ghRelease{r, rel("v1.0.5", 1)}, nil }
+	a.silentUpdate()
+	waitFor(t, func() bool { return !a.upd.notesLoading && a.upd.dlDelta > 0 })
+	a.openUpdate()
+	tt.Frame()
+	if !tt.HasText("增量下载 1.7 MB（完整包 12.0 MB）") {
+		t.Fatalf("对话框缺下载大小：%v", tt.Texts())
+	}
+	st := settingsAt(t, a, "关于")
+	if !st.HasText("发现新版本 v1.0.6 · 增量下载 1.7 MB") {
+		t.Fatalf("设置缺下载大小：%v", st.Texts())
+	}
+}
+
 // 跳过此版本：同一版本静默检查不再提醒、不亮胶囊；手动检查照常；更新的版本照常提醒；重启后仍记得。
 func TestSkipUpdate(t *testing.T) {
 	a, tt := testApp(t)
@@ -166,7 +231,8 @@ func TestUpdateDialogShots(t *testing.T) {
 				<-block
 			}
 			return []ghRelease{
-				{Tag: "v1.0.5", Body: real["1.0.5"], Published: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)},
+				{Tag: "v1.0.5", Body: real["1.0.5"], Published: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC),
+					Assets: []ghAsset{{"toskr-1.0.5-darwin-" + runtime.GOARCH + ".tar.gz", 11700779}, {"toskr-1.0.2-to-1.0.5-darwin-" + runtime.GOARCH + ".delta", 2261685}}},
 				{Tag: "v1.0.4", Body: real["1.0.4"], Published: time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)},
 				{Tag: "v1.0.3", Body: real["1.0.3"], Published: time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)},
 			}, nil
@@ -243,4 +309,58 @@ func TestWhatsNewAfterUpdate(t *testing.T) {
 	if b, _ := os.ReadFile(seenFile()); strings.TrimSpace(string(b)) != "1.0.6" {
 		t.Fatalf("版本记录 %q", b)
 	}
+}
+
+// 下载进度：显示已下 / 总量；增量包没用上（总量变了、从 0 重来）时提示改下完整包。
+func TestUpdateProgressBytes(t *testing.T) {
+	a, tt := testApp(t)
+	stubUpdater(t, &mygo.Update{Version: "1.0.6"})
+	step, done := make(chan [2]int64), make(chan struct{})
+	updateInstall = func(_ context.Context, _ *mygo.Update, p func(int64, int64)) error {
+		for s := range step {
+			p(s[0], s[1])
+		}
+		<-done
+		return errors.New("测试结束")
+	}
+	a.silentUpdate()
+	a.openUpdate()
+	tt.Frame()
+	if err := tt.Click("下载并安装 v1.0.6"); err != nil {
+		t.Fatal(err)
+	}
+	expect := func(want ...string) {
+		t.Helper()
+		waitFor(t, func() bool {
+			tt.Frame()
+			all := strings.Join(tt.Texts(), "\n")
+			for _, w := range want {
+				if !strings.Contains(all, w) {
+					return false
+				}
+			}
+			return true
+		})
+	}
+	step <- [2]int64{870000, 1740926}
+	expect("下载中，完成后自动重启", "0.9 / 1.7 MB")
+	step <- [2]int64{1200000, 11986696} // 增量包失败，改下整包
+	expect("增量包不可用，改下完整包", "1.2 / 12.0 MB")
+	if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" {
+		for _, dark := range []bool{false, true} {
+			v := ui.NewTester(a.panelView, 360, 640)
+			v.SetDark(dark)
+			v.Frame()
+			v.Advance(time.Second)
+			v.Frame()
+			save(t, filepath.Join(dir, "update-progress-"+map[bool]string{false: "light", true: "dark"}[dark]+".png"), v.Image())
+		}
+	}
+	st := settingsAt(t, a, "关于")
+	if !st.HasText("1.2 / 12.0 MB · 完成后自动重启") {
+		t.Fatalf("设置缺进度：%v", st.Texts())
+	}
+	close(step)
+	close(done)
+	waitFor(t, func() bool { return !a.upd.installing })
 }

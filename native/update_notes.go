@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,6 +36,12 @@ type ghRelease struct {
 	Draft      bool      `json:"draft"`
 	Prerelease bool      `json:"prerelease"`
 	Published  time.Time `json:"published_at"`
+	Assets     []ghAsset `json:"assets"`
+}
+
+type ghAsset struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
 }
 
 const maxNoteVersions = 5 // 时间线最多列几个带说明的版本
@@ -80,6 +87,7 @@ func (a *app) loadNotes(version string) {
 		defer cancel()
 		rels, err := fetchReleases(ctx)
 		notes := pickNotes(rels, cur, version)
+		delta, full := updateDownload(rels, cur, version, runtime.GOARCH)
 		if err != nil {
 			diag.Push("更新: 读发版说明失败 %v", err)
 		} else if len(notes) == 0 {
@@ -90,6 +98,7 @@ func (a *app) loadNotes(version string) {
 				return
 			}
 			a.upd.notes, a.upd.notesLoading = notes, false
+			a.upd.dlDelta, a.upd.dlFull = delta, full
 			if err != nil {
 				a.upd.notesFor = "" // 读取失败（如断网）：下次打开弹窗再试
 			}
@@ -125,6 +134,48 @@ func pickNotes(rels []ghRelease, cur, latest string) []relNote {
 		}
 	}
 	return out
+}
+
+// updateDownload：从 cur 装到 latest 要下载多少。mygo 更新器有从 cur 出发的增量包就只下它（打补丁失败才下整包），
+// 所以看 v<latest> 的附件：toskr-<cur>-to-<latest>-darwin-<架构>.delta 的大小、完整包 toskr-<latest>-darwin-<架构>.tar.gz 的大小。
+// 没有对应附件的记 0（迭代期 native-v 发版、读取失败都是 0，界面不显示大小）。
+func updateDownload(rels []ghRelease, cur, latest, arch string) (delta, full int64) {
+	for _, r := range rels {
+		if r.Tag != "v"+latest || r.Draft {
+			continue
+		}
+		for _, as := range r.Assets {
+			switch as.Name {
+			case "toskr-" + cur + "-to-" + latest + "-darwin-" + arch + ".delta":
+				delta = as.Size
+			case "toskr-" + latest + "-darwin-" + arch + ".tar.gz":
+				full = as.Size
+			}
+		}
+	}
+	return delta, full
+}
+
+// updSizeText：设置页用短的「增量下载 1.7 MB」，更新对话框带上完整包大小作对照；不知道大小时为空。
+func (a *app) updSizeText(withFull bool) string {
+	mb := func(n int64) string { return fmt.Sprintf("%.1f MB", float64(n)/1e6) } // 与 Finder 同口径（1 MB = 10⁶ 字节）
+	switch d, f := a.upd.dlDelta, a.upd.dlFull; {
+	case d > 0 && f > 0 && withFull:
+		return fmt.Sprintf(tr("增量下载 %s（完整包 %s）"), mb(d), mb(f))
+	case d > 0:
+		return fmt.Sprintf(tr("增量下载 %s"), mb(d))
+	case f > 0:
+		return fmt.Sprintf(tr("下载 %s"), mb(f))
+	}
+	return ""
+}
+
+// updBytesText：下载进度「1.2 / 1.7 MB」；还没收到进度时为空（界面退回百分比）。
+func (a *app) updBytesText() string {
+	if a.upd.dlTotal <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("%.1f / %.1f MB", float64(a.upd.dlDone)/1e6, float64(a.upd.dlTotal)/1e6)
 }
 
 var notesCut = regexp.MustCompile(`^#{2,3}\s*(下载|Download)`)
@@ -303,7 +354,7 @@ func init() {
 		"最新": "Latest", "上一版本": "Previous", "当前版本": "Current", "已安装": "Installed",
 		"正在读取更新说明…": "Loading release notes…", "常规改进与问题修复。": "General improvements and fixes.",
 		"下载并安装 v%s": "Download and install v%s", "稍后": "Later", "跳过此版本": "Skip this version", "在 GitHub 查看": "View on GitHub",
-		"下载中…": "Downloading…", "%d%% · 完成后自动重启": "%d%% · restarts when done",
+		"增量下载 %s": "Delta update %s", "增量下载 %s（完整包 %s）": "Delta update %s (full %s)", "下载 %s": "Download %s", " · 完成后自动重启": " · restarts when done", "下载中，完成后自动重启": "Downloading. Restarts when done.", "增量包不可用，改下完整包": "Delta failed, getting full update",
 		"已跳过 v%s，有更新的版本时再提醒": "Skipped v%s. You'll be told about newer versions.", "跳过失败：": "Couldn't skip: ",
 		"本次更新内容": "What's new", "已更新到 v%s": "Updated to v%s", "从 v%s 更新而来，以下是新内容": "Updated from v%s. Here's what's new.",
 		"已更新到 v%s · 点击查看新内容": "Updated to v%s · Click to see what's new", "好的": "OK", "更新前": "Before update", "查看": "View", "更早的版本见 GitHub": "Earlier versions on GitHub",
