@@ -554,7 +554,7 @@ const cpTextMaxH = 300
 func (a *app) cpScroll(c *ui.Context, k tokens, n store.Note, maxH float32, bg ui.Color, inner func()) {
 	st := &a.cp.scroll
 	ui.Box(c).FillWidth().Key("cp-scrollbox-" + n.ID).Children(func() {
-		sc := ui.Scroll(c).MaxHeight(maxH).Scrollbars(false).TrackScroll(st).Key("cp-scroll-" + n.ID).Children(inner)
+		sc := ui.Scroll(c).MaxHeight(maxH).Scrollbars(false).Key("cp-scroll-" + n.ID).TrackScroll(st).Children(inner)
 		fade := func(key string, on bool, angle float32) ui.Element {
 			e := ui.Box(c).Absolute().Left(0).Right(0).Height(20).IgnoreInput(true).Key(key).
 				LinearGradient(ui.LinearGradient{From: bg.Alpha(0), To: bg, Angle: angle})

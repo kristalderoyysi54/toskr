@@ -187,7 +187,7 @@ const (
 // strip 同 Tauri StripScroller：横向滚动、竖向滚轮转横向，只构建视口附近的卡。
 // n 张卡等宽 w（由栏高按 16:17 推出），tile(i, h) 画第 i 张。
 func (a *app) strip(c *ui.Context, k tokens, key string, st *ui.ScrollState, n int, follow int, followKey *string, followID string, empty string, tile func(i int, h float32)) {
-	sc := ui.ScrollHorizontal(c).Grow(1).Basis(0).Scrollbars(false).TrackScroll(st).Key(key)
+	sc := ui.ScrollHorizontal(c).Grow(1).Basis(0).Scrollbars(false).Key(key).TrackScroll(st)
 	b := sc.Bounds()
 	h := b.H - 12
 	if h < 80 {

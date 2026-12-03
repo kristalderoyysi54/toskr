@@ -225,7 +225,7 @@ func (a *app) quickStrip(c *ui.Context, k tokens) {
 			a.quickScroll = ui.ScrollState{}
 			grid()
 		} else {
-			ui.Scroll(c).Fill().Scrollbars(false).TrackScroll(&a.quickScroll).Key("quick-scroll").Children(grid)
+			ui.Scroll(c).Fill().Scrollbars(false).Key("quick-scroll").TrackScroll(&a.quickScroll).Children(grid)
 		}
 		if incoming {
 			p := stok(c).primary
