@@ -27,15 +27,22 @@ func CaptureCrash() {
 }
 
 // crashSummary：崩溃原因那一行 + 堆栈里第一处本项目源码位置（文件名:行号）。
+// 按函数行的模块路径认本项目（堆栈里函数行之后紧跟它的「\t文件:行号」），不看源码目录——仓库检出在哪都一样。
 func crashSummary(dump string) string {
 	var reason, at string
+	ours := false // 上一行是本项目的函数
 	for _, line := range strings.Split(dump, "\n") {
 		if reason == "" && (strings.HasPrefix(line, "panic: ") || strings.HasPrefix(line, "fatal error: ")) {
 			reason = line
 		}
-		if at == "" && strings.HasPrefix(line, "\t") && strings.Contains(line, "toskr/native/") {
-			at, _, _ = strings.Cut(filepath.Base(strings.TrimSpace(line)), " ")
+		if strings.HasPrefix(line, "\t") {
+			if at == "" && ours {
+				at, _, _ = strings.Cut(filepath.Base(strings.TrimSpace(line)), " ")
+			}
+			ours = false
+			continue
 		}
+		ours = strings.HasPrefix(line, "github.com/toskr/native.") || strings.HasPrefix(line, "github.com/toskr/native/")
 	}
 	if reason == "" {
 		reason = "原因未知"
