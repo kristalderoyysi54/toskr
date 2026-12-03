@@ -35,7 +35,7 @@ func TestLinkPreviewSweep(t *testing.T) {
 		return linkmeta.Meta{Title: "标题 " + u, Icon: "data:image/png;base64,AAAA"}, nil
 	}
 	// 不挂 OnChange：真实应用经 panel.Update 回主线程 reload，这里由测试线程手动 reload，免得后台写回直接跑 reload
-	st, err := store.OpenDir(t.TempDir(), bytes.Repeat([]byte{1}, 32))
+	st, err := openTestStore(t, t.TempDir(), bytes.Repeat([]byte{1}, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

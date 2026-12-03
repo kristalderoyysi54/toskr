@@ -40,7 +40,7 @@ func testApp(t *testing.T, texts ...string) (*app, *ui.Tester) {
 	t.Cleanup(func() { rowDragNative = true })
 	inboxDrawer = false // 既有用例按「收件箱排在列表里」写；抽屉用例自己打开
 	t.Cleanup(func() { inboxDrawer = true })
-	st, err := store.OpenDir(t.TempDir(), bytes.Repeat([]byte{1}, 32))
+	st, err := openTestStore(t, t.TempDir(), bytes.Repeat([]byte{1}, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

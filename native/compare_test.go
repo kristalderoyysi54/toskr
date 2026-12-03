@@ -26,7 +26,7 @@ func TestCompareWithTauri(t *testing.T) {
 	if dir == "" {
 		t.Skip("set TOSKR_COMPARE_DIR")
 	}
-	st, err := store.OpenDir(t.TempDir(), bytes.Repeat([]byte{1}, 32))
+	st, err := openTestStore(t, t.TempDir(), bytes.Repeat([]byte{1}, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestCompareSchemes(t *testing.T) {
 	if dir == "" {
 		t.Skip("set TOSKR_COMPARE_DIR")
 	}
-	st, err := store.OpenDir(t.TempDir(), bytes.Repeat([]byte{1}, 32))
+	st, err := openTestStore(t, t.TempDir(), bytes.Repeat([]byte{1}, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +361,7 @@ func TestCompareStates(t *testing.T) {
 		t.Skip("set TOSKR_COMPARE_DIR")
 	}
 	mk := func() *app {
-		st, err := store.OpenDir(t.TempDir(), bytes.Repeat([]byte{1}, 32))
+		st, err := openTestStore(t, t.TempDir(), bytes.Repeat([]byte{1}, 32))
 		if err != nil {
 			t.Fatal(err)
 		}

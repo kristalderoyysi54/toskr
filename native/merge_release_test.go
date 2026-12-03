@@ -26,7 +26,7 @@ func TestMergeToRelease(t *testing.T) {
 	releaseRunning = func() bool { return running }
 	mergeAsk = func(r store.MergeReport) bool { asked = &r; return answer }
 	count := func() int {
-		s, err := store.OpenDir(dst, k2)
+		s, err := openTestStore(t, dst, k2)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -42,7 +42,7 @@ func TestMergeToRelease(t *testing.T) {
 	if a.hudText != "正式版还没有数据：先打开一次正式版 Toskr" || a.merging {
 		t.Fatalf("%q", a.hudText)
 	}
-	rel, _ := store.OpenDir(dst, k2)
+	rel, _ := openTestStore(t, dst, k2)
 	rel.Add(store.Note{Section: store.SectionInbox, Text: "正式版原有"})
 	_ = rel.Flush()
 

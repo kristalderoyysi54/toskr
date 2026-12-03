@@ -16,7 +16,7 @@ func TestConflictBannerReloads(t *testing.T) {
 	if err := a.store.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	other, err := store.OpenDir(a.store.Dir(), bytes.Repeat([]byte{1}, 32))
+	other, err := openTestStore(t, a.store.Dir(), bytes.Repeat([]byte{1}, 32))
 	if err != nil {
 		t.Fatal(err)
 	}

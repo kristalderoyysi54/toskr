@@ -25,7 +25,7 @@ func TestComparePlatinum(t *testing.T) {
 	}
 	defer func() { curScheme = "default" }()
 	mk := func() *app {
-		st, err := store.OpenDir(t.TempDir(), bytes.Repeat([]byte{1}, 32))
+		st, err := openTestStore(t, t.TempDir(), bytes.Repeat([]byte{1}, 32))
 		if err != nil {
 			t.Fatal(err)
 		}

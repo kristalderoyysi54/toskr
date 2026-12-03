@@ -91,7 +91,7 @@ func TestSortNotesBySendCount(t *testing.T) {
 // 清零发送次数要持久：回填只做一次，重开数据不会按发送历史补回。
 func TestSendCountResetPersists(t *testing.T) {
 	dir, key := t.TempDir(), bytes.Repeat([]byte{1}, 32)
-	st, _ := store.OpenDir(dir, key)
+	st, _ := openTestStore(t, dir, key)
 	n, _, _ := st.Add(store.Note{Section: store.SectionInbox, Text: "卡"})
 	st.AddDelivery(store.Delivery{Status: "sent", SourceIDs: []string{n.ID}})
 	_ = st.MarkSent([]string{n.ID}, time.Now())
@@ -99,7 +99,7 @@ func TestSendCountResetPersists(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = st.Flush()
-	re, _ := store.OpenDir(dir, key)
+	re, _ := openTestStore(t, dir, key)
 	if got, _ := re.Note(n.ID); got.SendCount != 0 {
 		t.Fatalf("清零应持久 %d", got.SendCount)
 	}
@@ -108,12 +108,12 @@ func TestSendCountResetPersists(t *testing.T) {
 // 11-12 迭代版存的 sortBySent 并入 Sort。
 func TestLegacySortBySentMigrates(t *testing.T) {
 	dir, key := t.TempDir(), bytes.Repeat([]byte{1}, 32)
-	st, _ := store.OpenDir(dir, key)
+	st, _ := openTestStore(t, dir, key)
 	sec := st.Sections()[0]
 	sec.SortBySent = true
 	_ = st.UpdateSection(sec)
 	_ = st.Flush()
-	re, _ := store.OpenDir(dir, key)
+	re, _ := openTestStore(t, dir, key)
 	if got := re.Sections()[0]; got.Sort != store.SortSent || got.SortBySent {
 		t.Fatalf("旧字段应迁移 %+v", got)
 	}

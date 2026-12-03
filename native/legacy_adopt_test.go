@@ -71,7 +71,7 @@ func TestAdoptLegacyData(t *testing.T) {
 	t.Cleanup(setReleased(true))
 	doc := legacyDoc(t)
 	dir := legacyFixture(t, doc)
-	st, err := store.OpenDir(t.TempDir(), bytes.Repeat([]byte{7}, 32))
+	st, err := openTestStore(t, t.TempDir(), bytes.Repeat([]byte{7}, 32))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestAdoptLegacyData(t *testing.T) {
 // 旧数据读不出来：不标记完成（设置里还能手动再试），库保持可用；没有旧数据什么都不做。
 func TestAdoptLegacyDataFailsSoft(t *testing.T) {
 	t.Cleanup(setReleased(true))
-	st, _ := store.OpenDir(t.TempDir(), bytes.Repeat([]byte{7}, 32))
+	st, _ := openTestStore(t, t.TempDir(), bytes.Repeat([]byte{7}, 32))
 	if rep, err := adoptLegacyData(st); rep != nil || err != nil {
 		t.Fatal("没有旧数据")
 	}
@@ -204,7 +204,7 @@ func TestAdoptLegacyAutostart(t *testing.T) {
 // 迭代期 → 正式版交接：用旧版的密钥整库重写到正式版目录；目标已有数据不覆盖；取不到密钥不动任何东西；正式版身份下拒绝。
 func TestRunHandoff(t *testing.T) {
 	k1, k2 := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)
-	src, err := store.OpenDir(t.TempDir(), k1)
+	src, err := openTestStore(t, t.TempDir(), k1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestRunHandoff(t *testing.T) {
 	if err != nil || !strings.Contains(msg, "笔记 1、任务 1") {
 		t.Fatalf("%q %v", msg, err)
 	}
-	got, err := store.OpenDir(dst, k2)
+	got, err := openTestStore(t, dst, k2)
 	if err != nil || len(got.Notes()) != 1 || got.Notes()[0].Text != "原生版里的笔记" || len(got.Tasks()) != 1 || got.Settings().TauriMigration != "done" {
 		t.Fatalf("正式版应能用旧版密钥打开交接过来的数据 %v", err)
 	}
@@ -318,13 +318,13 @@ func TestAdoptFailureIsVisible(t *testing.T) {
 		t.Fatalf("重试后应接上并显示内容 %q %v", a.adoptErr, tt.Texts())
 	}
 
-	empty, _ := store.OpenDir(t.TempDir(), bytes.Repeat([]byte{7}, 32))
+	empty, _ := openTestStore(t, t.TempDir(), bytes.Repeat([]byte{7}, 32))
 	legacyFixture(t, `{"toskr":"{\"state\":{},\"version\":27}"}`)
 	if rep, err := adoptLegacyData(empty); rep != nil || err != nil || empty.Settings().TauriMigration != "done" {
 		t.Fatalf("旧版里没有内容：不算失败，标记完成 %v", err)
 	}
 
-	gone, _ := store.OpenDir(t.TempDir(), bytes.Repeat([]byte{7}, 32))
+	gone, _ := openTestStore(t, t.TempDir(), bytes.Repeat([]byte{7}, 32))
 	old := legacyDataDir
 	legacyDataDir = func() string { return "/Volumes/没挂载的盘/Toskr" }
 	defer func() { legacyDataDir = old }()
