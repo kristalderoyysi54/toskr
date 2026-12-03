@@ -139,8 +139,8 @@ func (a *app) addToOpenCard(notes []store.Note) {
 			_, _, _ = a.store.AddImages(id, imgs)
 		}
 	}
-	if cur, _ := a.store.Note(id); a.detailText == target.Text {
-		a.detailText = cur.Text
+	if cur, _ := a.store.Note(id); a.detail.text == target.Text {
+		a.detail.text = cur.Text
 	}
 	a.showHUDUndo("ok", tr("已添加到打开的卡片"), func() { a.store.RestoreContent(prev) })
 }
@@ -187,7 +187,7 @@ func spliceAt(src string, lo, hi int, in string) (string, int) {
 // insertIntoDraft：编辑中把内容放到光标处——有选区替换选区，光标未知（编辑器还没落过光标）追加到末尾；插入后光标落在内容之后。
 // 图文卡插进当前文字块的光标处、图片紧跟其后成独立图块（没有当前文字块就追加到末尾）；纯文字卡的图片照旧进附件。
 func (a *app) insertIntoDraft(id, incoming string, imgs []store.ContentBlock) {
-	d := &a.detail
+	d := a.detail
 	if d.blocks != nil {
 		bs := slices.Clone(d.blocks)
 		if i := d.blkActive - 1; i >= 0 && i < len(bs) && bs[i].Type != "image" {
@@ -212,8 +212,8 @@ func (a *app) insertIntoDraft(id, incoming string, imgs []store.ContentBlock) {
 	if d.editSel[0] >= 0 { // 本帧刚定过的选区（拖放落点）优先
 		lo, hi = d.editSel[0], d.editSel[1]
 	}
-	text, at := spliceAt(a.detailText, lo, hi, incoming)
-	a.detailText = text
+	text, at := spliceAt(a.detail.text, lo, hi, incoming)
+	a.detail.text = text
 	d.editSel, d.editRange = [2]int{at, at}, [2]int{at, at}
 	if len(imgs) > 0 {
 		_, _, _ = a.store.AddImages(id, imgs)
@@ -225,7 +225,7 @@ func (a *app) insertIntoDraft(id, incoming string, imgs []store.ContentBlock) {
 // 图片标题放不下，照旧追加到正文（图文卡进块草稿末尾，纯文字卡进附件）。气泡可撤销。
 func (a *app) insertIntoTitle(id, incoming string, imgs []store.ContentBlock) {
 	snap := a.draftSnapshot(id)
-	d := &a.detail
+	d := a.detail
 	r, in := []rune(d.title), strings.Join(strings.Fields(incoming), " ")
 	lo, hi := min(d.titleRange[0], d.titleRange[1]), max(d.titleRange[0], d.titleRange[1])
 	lo, hi = min(max(lo, 0), len(r)), min(max(hi, 0), len(r))
@@ -267,7 +267,7 @@ type draftSnap struct {
 
 func (a *app) draftSnapshot(id string) draftSnap {
 	d := a.detail
-	s := draftSnap{id: id, text: a.detailText, title: a.detail.title, blocks: slices.Clone(d.blocks), sel: d.editRange}
+	s := draftSnap{id: id, text: a.detail.text, title: a.detail.title, blocks: slices.Clone(d.blocks), sel: d.editRange}
 	if d.blocks != nil {
 		s.sel = d.blkRange
 	}
@@ -297,9 +297,9 @@ func (a *app) undoDraft(s draftSnap) {
 	if a.detail.id == s.id && a.detail.edit {
 		if s.reading {
 			a.detail.edit, a.detail.blocks = false, nil
-			a.detailText = s.note.Text
+			a.detail.text = s.note.Text
 		} else {
-			a.detailText, a.detail.title, a.detail.blocks = s.text, s.title, slices.Clone(s.blocks)
+			a.detail.text, a.detail.title, a.detail.blocks = s.text, s.title, slices.Clone(s.blocks)
 			if s.blocks != nil {
 				a.detail.blkSet = [3]int{a.detail.blkActive, s.sel[0], s.sel[1]}
 			} else if s.sel[0] >= 0 {

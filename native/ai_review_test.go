@@ -60,8 +60,8 @@ func TestAIReviewFlow(t *testing.T) {
 	origStream, origOpen := aiRewriteStream, openDetailFn
 	t.Cleanup(func() { aiRewriteStream, openDetailFn = origStream, origOpen })
 	openDetailFn = func(a *app, n store.Note) {
-		a.detailText = n.Text
-		a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+		*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+		a.detail.text = n.Text
 	}
 	step, release := make(chan struct{}), make(chan struct{})
 	aiRewriteStream = func(ctx context.Context, _ ai.Config, _, _ string, onDelta func(string)) (string, error) {
@@ -213,7 +213,7 @@ func TestAIOnSelection(t *testing.T) {
 	}
 	a, _ := testApp(t, "hello world 你好")
 	n := a.store.Notes()[0]
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	a.runAIOnSelection(n, 6, 11, "world", aiActions[0])
 	if a.aiBusy != n.ID {
 		t.Fatal("应标记忙碌")
@@ -228,7 +228,7 @@ func TestAIOnSelection(t *testing.T) {
 	n, _ = a.store.Note(n.ID)
 	a.runAIOnSelection(n, 0, 5, "hello", aiActions[0])
 	_ = a.store.Update(n.ID, "完全改掉了")
-	a.detailText = "完全改掉了"
+	a.detail.text = "完全改掉了"
 	hold <- struct{}{}
 	waitFor(t, func() bool { return a.aiBusy == "" && a.hudText != "AI 处理选中内容…" }) // 回调在请求 goroutine 上跑：等它整段走完
 	if cur, _ := a.store.Note(n.ID); cur.Text != "完全改掉了" || a.hudText != "选中的内容已变化，没有替换" {

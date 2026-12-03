@@ -48,7 +48,7 @@ func (a *app) markSel(r ui.Rect) {
 
 // markEditSelection：编辑器同字体同宽排版，取选区各行矩形的并集。
 func (a *app) markEditSelection(box ui.Rect) {
-	a.markTextSelection(box, a.detailText, a.detail.editRange)
+	a.markTextSelection(box, a.detail.text, a.detail.editRange)
 }
 
 // markTextSelection：按编辑器同字体同宽排版 src，取 rng 选区各行矩形（图文卡的每个文字块也走这里）。
@@ -159,7 +159,7 @@ func (a *app) detailSelection(src string) (int, int, string) {
 	}
 	if d.edit {
 		lo, hi := min(d.editRange[0], d.editRange[1]), max(d.editRange[0], d.editRange[1])
-		r := []rune(a.detailText)
+		r := []rune(a.detail.text)
 		if lo < 0 || hi > len(r) || lo == hi {
 			return 0, 0, ""
 		}
@@ -219,7 +219,7 @@ func (a *app) detailSource(n store.Note) string {
 		return bt
 	}
 	if a.detail.edit {
-		return a.detailText
+		return a.detail.text
 	}
 	return n.Text
 }
@@ -227,7 +227,7 @@ func (a *app) detailSource(n store.Note) string {
 // applyDetailEdit 同 Tauri applySelectionEdit：编辑态改草稿并选中结果；阅读 / 选词态自动进入编辑再改；
 // 图文卡阅读态按原文改写（可撤销的 HUD）。
 func (a *app) applyDetailEdit(n store.Note, text string, lo, hi int) {
-	if d := &a.detail; d.edit && d.blocks != nil { // 图文卡编辑：改当前文字块，新选区留在结果上
+	if d := a.detail; d.edit && d.blocks != nil { // 图文卡编辑：改当前文字块，新选区留在结果上
 		if i := d.blkActive - 1; i >= 0 && i < len(d.blocks) && d.blocks[i].Type != "image" {
 			bs := slices.Clone(d.blocks)
 			bs[i].Text = text
@@ -246,7 +246,7 @@ func (a *app) applyDetailEdit(n store.Note, text string, lo, hi int) {
 		a.enterDetailEdit(n)
 		a.detail.pickAnchor, a.detail.pickEnd = -1, -1
 	}
-	a.detailText = text
+	a.detail.text = text
 	a.detail.editSel = [2]int{lo, hi}
 }
 
@@ -263,6 +263,10 @@ func wrapped(src string, lo, hi int, mark string) bool {
 
 func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 	if n.Kind == "image" {
+		return
+	}
+	if a.otherPane() { // 多窗并存：只在最近操作的窗出，别的窗保留选区不出条
+		a.detail.barHover = false
 		return
 	}
 	lo, hi, sel := a.detailSelection(n.Text)
@@ -306,7 +310,7 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 	} else {
 		bar.Left(0).Right(0).Bottom(56).PassThrough() // 底部居中：整宽容器透传点击，只有工具条本身接收
 	}
-	d := &a.detail
+	d := a.detail
 	if d.popSel != [2]int{lo, hi} { // 同 Tauri：换选区即收起链接 / 词典浮层
 		d.popSel, d.linkOn, d.aliasOn = [2]int{lo, hi}, false, false
 	}

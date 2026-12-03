@@ -348,10 +348,10 @@ type app struct {
 	revealed map[string]time.Time
 
 	// 详情窗
-	detailText string
-	detail     detailState
-	panes      []*detailPane // 打开着的详情窗（📌 固定的并存）
-	curPane    *detailPane   // a.detail / detailText / detailWin 当前对应的窗
+	detail  *detailState  // 当前详情窗的状态（指向 curPane 自己那份；无窗时是空状态）
+	panes   []*detailPane // 打开着的详情窗（📌 固定的并存）
+	curPane *detailPane   // a.detail / detailWin 当前对应的窗
+	keyPane *detailPane   // 最近获得焦点的详情窗：帧间 a.detail 停在它上面（parkKeyPane），划词工具条只在它上面出
 
 	// HUD
 	hudText, hudKind string
@@ -456,7 +456,7 @@ type app struct {
 }
 
 func newApp(sys core.System, st *store.Store) *app {
-	a := &app{sys: sys, store: st, page: pageNotes, prevPage: -1, section: store.SectionInbox, doneOpen: map[string]bool{}, bandOpen: map[string]bool{"overdue": true, "spark": true}, clipView: "time", billView: "week", billFilter: "upcoming", clock: time.Now, thumbs: newImgCache(thumbBudget), bigImgs: newImgCache(bigBudget), revealed: map[string]time.Time{}, secretOpening: map[string]bool{}, secretPlain: map[string]string{}, secretFx: map[string]time.Time{}, msgOpen: map[string]bool{}, msgChosen: map[string]bool{}, drawerMore: map[string]bool{}, linkSem: make(chan struct{}, 2), appIcons: map[string]ui.ImageSource{}, rowGlideLast: map[string]rowGlideAt{}, cardLayouts: map[cardKey]cardCached{}}
+	a := &app{sys: sys, store: st, page: pageNotes, prevPage: -1, section: store.SectionInbox, doneOpen: map[string]bool{}, bandOpen: map[string]bool{"overdue": true, "spark": true}, clipView: "time", billView: "week", billFilter: "upcoming", clock: time.Now, thumbs: newImgCache(thumbBudget), bigImgs: newImgCache(bigBudget), revealed: map[string]time.Time{}, secretOpening: map[string]bool{}, secretPlain: map[string]string{}, secretFx: map[string]time.Time{}, msgOpen: map[string]bool{}, msgChosen: map[string]bool{}, drawerMore: map[string]bool{}, linkSem: make(chan struct{}, 2), appIcons: map[string]ui.ImageSource{}, rowGlideLast: map[string]rowGlideAt{}, cardLayouts: map[cardKey]cardCached{}, detail: &detailState{}}
 	liveApp = a
 	st0 := st.Settings() // 同 Tauri：输入框草稿与所选分组跨重启保留
 	a.draft = st0.DraftText

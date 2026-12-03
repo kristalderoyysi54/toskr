@@ -14,7 +14,7 @@ import (
 
 func detailTester(t *testing.T, a *app, n store.Note) *ui.Tester {
 	t.Helper()
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	dt := ui.NewTester(a.detailView, 560, 540)
 	dt.Frame()
 	return dt
@@ -33,7 +33,7 @@ func TestDetailEditEscAndCmdEnterSave(t *testing.T) {
 	if !dt.HasText("保存 ⌘⏎") || dt.HasText("取消") {
 		t.Fatalf("编辑态坞应只有「保存 ⌘⏎」%v", dt.Texts())
 	}
-	a.detailText = "原文改"
+	a.detail.text = "原文改"
 	dt.Key(0, ui.KeyEscape)
 	dt.Frame()
 	if got, _ := a.store.Note(n.ID); got.Text != "原文改" || a.detail.edit {
@@ -49,7 +49,7 @@ func TestDetailEditEscAndCmdEnterSave(t *testing.T) {
 
 	n, _ = a.store.Note(n.ID)
 	a.enterDetailEdit(n)
-	a.detailText = "二改"
+	a.detail.text = "二改"
 	dt.Key(ui.Cmd, ui.KeyEnter)
 	dt.Frame()
 	time.Sleep(50 * time.Millisecond)
@@ -59,7 +59,7 @@ func TestDetailEditEscAndCmdEnterSave(t *testing.T) {
 
 	n, _ = a.store.Note(n.ID)
 	a.enterDetailEdit(n)
-	a.detailText = "  "
+	a.detail.text = "  "
 	a.commitDetailEdit(n)
 	if !a.detail.edit || a.hudKind != "warn" || a.hudText != "笔记内容不能为空" {
 		t.Fatalf("空正文应 warn 并留在编辑态 %s %q", a.hudKind, a.hudText)
@@ -95,7 +95,7 @@ func TestBlankNewNoteDiscarded(t *testing.T) {
 	a, _ := testApp(t)
 	old := openDetailFn
 	openDetailFn = func(a *app, n store.Note) {
-		a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+		*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	}
 	t.Cleanup(func() { openDetailFn = old })
 	inbox := a.store.Sections()[0]
@@ -108,7 +108,7 @@ func TestBlankNewNoteDiscarded(t *testing.T) {
 		t.Fatal("一字未改应回收")
 	}
 	a.newNoteIn(inbox)
-	a.detailText = "写了内容"
+	a.detail.text = "写了内容"
 	a.saveDetail()
 	a.discardBlankDraft()
 	if len(a.store.Notes()) != 1 {

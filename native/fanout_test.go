@@ -81,8 +81,8 @@ func TestFanoutSendAndCompare(t *testing.T) {
 	origOpen := openDetailFn
 	t.Cleanup(func() { openDetailFn = origOpen })
 	openDetailFn = func(a *app, n store.Note) {
-		a.detailText = n.Text
-		a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+		*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+		a.detail.text = n.Text
 	}
 	a.openReplyCompare(group)
 	dt := ui.NewTester(a.detailView, 640, 420)
@@ -121,7 +121,7 @@ func TestFanoutPickerAndCancel(t *testing.T) {
 	t.Cleanup(func() { runningTargets = orig })
 	runningTargets = fanApps
 	n := a.store.Notes()[0]
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, pinned: true}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, pinned: true}
 	a.detail.fanOpen = true
 	dt := ui.NewTester(a.detailView, 560, 540)
 	dt.Frame()

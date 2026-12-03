@@ -85,7 +85,7 @@ func TestDetailHeaderTruncationOrder(t *testing.T) {
 	// 来源也很长：标题与来源各占一半，时间照旧完整
 	x, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "另一段", SourceApp: "Visual Studio Code - Insiders (Extension Development Host)"})
 	_ = a.store.SetTitle(x.ID, long)
-	a.detail = detailState{id: x.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: x.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	dt.Frame()
 	title, _ = dt.Find(long)
 	src, _ = dt.Find(" · Visual Studio Code - Insiders (Extension Development Host)")
@@ -269,7 +269,7 @@ func TestDetailHeaderKeepsSaveAndHidesChipForPreview(t *testing.T) {
 		t.Fatalf("剪贴卡标题栏应有「存入笔记分组」且排在标签钮左边 %v %v %v", save, chip, dt.Texts())
 	}
 	v := n
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, virt: &v, subtitle: "2 张 · 发送记录不保存正文"}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, virt: &v, subtitle: "2 张 · 发送记录不保存正文"}
 	dt.Frame()
 	if _, ok := dt.Find("添加标签"); ok || !dt.HasText("2 张 · 发送记录不保存正文") || dt.HasText("这条内容还能") {
 		t.Fatalf("只读预览不该有标签钮 / 能力卡，副标题居中显示 %v", dt.Texts())
@@ -281,7 +281,7 @@ func capsApp(t *testing.T, w, h int, text string) (*app, store.Note, *ui.Tester)
 	a, _ := testApp(t, text)
 	a.target = macos.FrontApp{PID: 42, Name: "Cursor"}
 	n := a.store.Notes()[0]
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	dt := ui.NewTester(a.detailView, w, h)
 	dt.Frame()
 	dt.Frame() // 能力卡要等量到正文高度的下一帧
@@ -512,8 +512,8 @@ func TestDetailRedesignShots(t *testing.T) {
 		a, _ := testApp(t, sc.text)
 		a.target = macos.FrontApp{PID: 42, Name: "Cursor"}
 		n := a.store.Notes()[0]
-		a.detailText = n.Text
-		a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, title: n.Title}
+		*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, title: n.Title}
+		a.detail.text = n.Text
 		if sc.en {
 			setLanguage("en", nil)
 		}

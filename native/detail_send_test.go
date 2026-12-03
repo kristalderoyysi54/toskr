@@ -20,7 +20,7 @@ func TestDetailSendToAppAndMode(t *testing.T) {
 		return []macos.AppInfo{{PID: 77, BundleID: "com.apple.Notes", Name: "备忘录", StartedMs: 123}}
 	}
 	n := a.store.Notes()[0]
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, pinned: true}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, pinned: true}
 	tt := ui.NewTester(a.detailView, 560, 540)
 	tt.Frame()
 	if err := tt.Click("更多发送选项"); err != nil {
@@ -55,7 +55,7 @@ func TestDetailFanoutMenuChosenAfterPointerLeft(t *testing.T) {
 	t.Cleanup(func() { runningTargets = orig })
 	runningTargets = fanApps
 	n := a.store.Notes()[0]
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, pinned: true}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, pinned: true}
 	tt := ui.NewTester(a.detailView, 560, 540)
 	tt.Move(300, 300)
 	tt.Frame()

@@ -107,7 +107,7 @@ func (a *app) detailCapCard(c *ui.Context, k tokens, cp detailCap) {
 	if !card.Clicked() {
 		return
 	}
-	d := &a.detail
+	d := a.detail
 	switch cp.id {
 	case "pick":
 		d.pick, d.pickAnchor, d.pickEnd = true, -1, -1

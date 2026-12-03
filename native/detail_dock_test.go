@@ -102,7 +102,7 @@ func TestDetailDockFitsEveryWidth(t *testing.T) {
 				for _, dc := range dockCases() {
 					a, _ := testApp(t, dockMD)
 					a.patchSettings(func(s *store.Settings) { s.DetailTipsOff = true }) // 能力卡上也有「发送」「选词」字样，关掉免得量错
-					a.detail = detailState{pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+					*a.detail = detailState{pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 					n := dc.setup(a)
 					a.detail.id = n.ID
 					if scheme != "default" {
@@ -206,7 +206,7 @@ func TestDetailDockMoreMenu(t *testing.T) {
 	a.patchSettings(func(s *store.Settings) { s.DetailTipsOff = true })
 	a.target = macos.FrontApp{PID: 42, Name: "Cursor"}
 	n := a.store.Notes()[0]
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	dt := ui.NewTester(a.detailView, 380, 540)
 	dt.Frame()
 	open := func() []string {
@@ -272,7 +272,7 @@ func TestDetailDockKeepsWhatMatters(t *testing.T) {
 	open := func(dc dockCase, target string) *ui.Tester {
 		a, _ := testApp(t, dockMD)
 		a.patchSettings(func(s *store.Settings) { s.DetailTipsOff = true })
-		a.detail = detailState{pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+		*a.detail = detailState{pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 		n := dc.setup(a)
 		a.detail.id = n.ID
 		a.target = macos.FrontApp{PID: 42, Name: target}
@@ -324,7 +324,7 @@ func TestDetailOtherDocksFitNarrowest(t *testing.T) {
 			a, _ := testApp(t, dockMD)
 			a.patchSettings(func(s *store.Settings) { s.DetailTipsOff = true })
 			n := a.store.Notes()[0]
-			a.detail, a.detailText = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}, n.Text
+			*a.detail, a.detail.text = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}, n.Text
 			tc.setup(a, n)
 			setLanguage(lang, nil)
 			dt := ui.NewTester(a.detailView, 380, 540)
@@ -407,9 +407,9 @@ func TestDetailDockShots(t *testing.T) {
 	)
 	for _, sc := range scenes {
 		a, _ := testApp(t, long)
-		a.detail = detailState{pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+		*a.detail = detailState{pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 		n := sc.dc.setup(a)
-		a.detail.id, a.detailText = n.ID, n.Text
+		a.detail.id, a.detail.text = n.ID, n.Text
 		if sc.target != "" {
 			a.target = macos.FrontApp{PID: 42, Name: sc.target}
 		}

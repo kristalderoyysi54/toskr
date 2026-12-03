@@ -216,7 +216,7 @@ func floatShots(t *testing.T, a *app, g noteGroup, dir, scheme string, dark, all
 		t.Fatalf("%s: 划词工具条没出现：%v", tag, dt.Texts())
 	}
 	shot("detail-selbar", dt)
-	a.detail = detailState{}
+	*a.detail = detailState{}
 	a.store.Delete(n.ID)
 
 	save(t, filepath.Join(dir, "fe-drag-"+tag+".png"), renderDragPreview("代码评审：按严重程度列出问题", 3, dark))

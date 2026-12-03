@@ -270,7 +270,7 @@ func (a *app) detailBlocksEdit(c *ui.Context, k tokens, n store.Note) {
 					dropCaret(c, r)
 				}
 			})
-			d := &a.detail
+			d := a.detail
 			if first && d.blkActive == 0 {
 				ta.AutoFocus() // 只聚焦一次，不抢标题框焦点
 			}
@@ -356,7 +356,7 @@ func (a *app) addImagesToDetail(n store.Note, imgs []pastedImage, empty string) 
 // imageAltBar：看图层页脚——张序 · 尺寸 · 图片说明（替代文字）。图文 / 多图卡逐张写说明（纯单图卡的文字在备注条里）；
 // 点说明或「添加图片说明」就地编辑，↵ / Esc 保存，留空清除；翻页、返回正文时自动保存。可撤销。
 func (a *app) imageAltBar(c *ui.Context, k tokens, n store.Note, file, meta string, editable bool) {
-	d := &a.detail
+	d := a.detail
 	alt := a.detailAltOf(n, file)
 	if d.altEdit && editable {
 		bar := ui.Row(c).FillWidth().Shrink(0).Padding(6, 12).Gap(6).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(k.inputBorder).Key("img-alt-edit")
@@ -436,7 +436,7 @@ func (a *app) detailAltOf(n store.Note, file string) string {
 
 // commitImageAlt：保存当前这张图的说明（看图层），HUD 可撤销；没变化静默退出编辑。
 func (a *app) commitImageAlt(n store.Note) {
-	d := &a.detail
+	d := a.detail
 	file := d.fullFile
 	d.altEdit = false
 	if file == "" || d.virt != nil {

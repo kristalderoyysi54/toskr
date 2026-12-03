@@ -15,7 +15,7 @@ import (
 func TestDetailPickSingleLine(t *testing.T) {
 	a, _ := testApp(t, "复现测试 一段文字 demo.user@example.com我·w")
 	n := a.store.Notes()[0]
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, enter: true}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, enter: true}
 	tt := ui.NewTester(a.detailView, 560, 540)
 	for range 20 {
 		tt.Frame()
@@ -68,7 +68,7 @@ func TestDetailDockNoWrapInPick(t *testing.T) {
 	a, _ := testApp(t, "一段文字")
 	n := a.store.Notes()[0]
 	a.target = macos.FrontApp{PID: 42, Name: "Telegram Desktop Long Name"}
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, pick: true}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, pick: true}
 	tt := ui.NewTester(a.detailView, 560, 540)
 	tt.Frame()
 	tt.Frame()
@@ -84,7 +84,7 @@ func TestDetailDockNoWrapInPick(t *testing.T) {
 func TestDetailReadOnlySelectionBar(t *testing.T) {
 	a, _ := testApp(t)
 	v := store.Note{ID: "virt", Text: "甲乙 丙丁"}
-	a.detail = detailState{id: "virt", virt: &v, pickAnchor: 0, pickEnd: 0, pick: true, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: "virt", virt: &v, pickAnchor: 0, pickEnd: 0, pick: true, editSel: [2]int{-1, -1}}
 	tt := ui.NewTester(a.detailView, 560, 540)
 	tt.Frame()
 	tt.Frame()
@@ -98,7 +98,7 @@ func TestSendDetailFragmentKeepsSource(t *testing.T) {
 	n := a.store.Notes()[0]
 	sys := &recSys{}
 	a.sys = sys
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	a.sendDetailFragment(n, "") // 空片段不发
 	a.target = macos.FrontApp{}
 	a.sendDetailFragment(n, "丙丁") // 没有目标：不发
@@ -117,7 +117,7 @@ func TestWordCountCJK(t *testing.T) {
 
 func TestDetailImageOnlyDraftNotEmpty(t *testing.T) {
 	a, _ := testApp(t)
-	a.detailText = "  "
+	a.detail.text = "  "
 	if !a.detailDraftEmpty(store.Note{}) {
 		t.Fatal("无字无图应为空")
 	}

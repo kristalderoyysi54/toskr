@@ -140,7 +140,7 @@ func TestComparePlatinum(t *testing.T) {
 	a := mk()
 	dn, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, SourceApp: "Safari",
 		Text: "会议纪要：周五前完成 mygo 原生版对比报告，附内存与启动耗时。\n\n1. 主面板、任务、剪贴逐屏 1:1 对照\n2. 设置窗外壳与控件\n3. HUD 气泡与详情窗"})
-	a.detail = detailState{id: dn.ID, pickAnchor: -1, pickEnd: -1}
+	*a.detail = detailState{id: dn.ID, pickAnchor: -1, pickEnd: -1}
 	a.hudKind, a.hudText, a.hudUndo, a.hudHover = "added", "会议纪要：周五前完成 mygo 原生版对比报告", func() {}, false
 	for _, v := range []struct {
 		name string

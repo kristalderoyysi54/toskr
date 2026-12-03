@@ -26,8 +26,8 @@ func TestAddClipsToOpenCard(t *testing.T) {
 	img := imageNote(t, a)
 	_ = a.store.MoveToAt(img.ID, store.SectionClipboard, 0)
 	img, _ = a.store.Note(img.ID)
-	a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
-	a.detailText = target.Text
+	*a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	a.detail.text = target.Text
 	a.switchPage(pageClip)
 	a.reload()
 	a.chosen.Add(c1.ID)
@@ -43,7 +43,7 @@ func TestAddClipsToOpenCard(t *testing.T) {
 		t.Fatalf("编辑中按钮应如实显示目的地 %v", tt.Texts())
 	}
 	a.detail.edit, a.detail.blocks = false, nil
-	a.detailText = target.Text
+	a.detail.text = target.Text
 	a.addToOpenCard(a.chosenNotes()) // 阅读态拖卡片进来（详情窗 Drop）仍走这里：直接写进卡片
 	got, _ := a.store.Note(target.ID)
 	if got.Text != "目标正文\n\n1. 剪贴二\n2. 剪贴一" {
@@ -58,8 +58,8 @@ func TestAddClipsToOpenCard(t *testing.T) {
 	// 编辑中：进草稿
 	a.enterDetailEdit(got)
 	a.addToOpenCard([]store.Note{c1})
-	if a.detailText != got.Text+"\n\n剪贴一" {
-		t.Fatalf("%q", a.detailText)
+	if a.detail.text != got.Text+"\n\n剪贴一" {
+		t.Fatalf("%q", a.detail.text)
 	}
 	// 只选了目标自身
 	a.detail.edit = false
@@ -87,11 +87,11 @@ func TestListSendsIntoEditingDetail(t *testing.T) {
 	a.sys = sys
 	target, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "目标正文"})
 	clip, _, _ := a.store.Add(store.Note{Section: store.SectionClipboard, Text: "剪贴内容"})
-	a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	a.enterDetailEdit(target)
 	a.cardDoubleClick(clip, 0, true)
-	if a.detailText != "目标正文\n\n剪贴内容" || len(sys.sent()) != 0 {
-		t.Fatalf("双击剪贴卡应进草稿不外发 %q sent=%v", a.detailText, sys.sent())
+	if a.detail.text != "目标正文\n\n剪贴内容" || len(sys.sent()) != 0 {
+		t.Fatalf("双击剪贴卡应进草稿不外发 %q sent=%v", a.detail.text, sys.sent())
 	}
 	if got, _ := a.store.Note(target.ID); got.Text != "目标正文" {
 		t.Fatal("编辑中只改草稿，保存时才落库")
@@ -117,17 +117,17 @@ func TestInsertAtDetailCursor(t *testing.T) {
 	a.sys = &recSys{}
 	target, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "第一段\n第二段"})
 	clip, _, _ := a.store.Add(store.Note{Section: store.SectionClipboard, Text: "X"})
-	a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	a.enterDetailEdit(target)
 	a.detail.editSel, a.detail.editRange = [2]int{-1, -1}, [2]int{3, 3} // 光标在「第一段」之后
 	a.sendFromList([]store.Note{clip})
-	if a.detailText != "第一段X\n第二段" || a.detail.editSel != [2]int{4, 4} {
-		t.Fatalf("应插在光标处、光标落在后面 %q %v", a.detailText, a.detail.editSel)
+	if a.detail.text != "第一段X\n第二段" || a.detail.editSel != [2]int{4, 4} {
+		t.Fatalf("应插在光标处、光标落在后面 %q %v", a.detail.text, a.detail.editSel)
 	}
 	a.detail.editSel, a.detail.editRange = [2]int{-1, -1}, [2]int{5, 8} // 选中「第二段」（反向选也一样）
 	a.sendFromList([]store.Note{clip})
-	if a.detailText != "第一段X\nX" {
-		t.Fatalf("有选区应替换 %q", a.detailText)
+	if a.detail.text != "第一段X\nX" {
+		t.Fatalf("有选区应替换 %q", a.detail.text)
 	}
 	// 图文卡：插进当前文字块光标处，图片紧跟该块
 	img := imageNote(t, a)
@@ -160,20 +160,20 @@ func TestDropIntoDetailDraft(t *testing.T) {
 	}
 	target, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "甲乙丙"})
 	src, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "Z"})
-	a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	a.enterDetailEdit(target)
 	a.detail.editRange = [2]int{0, 0}
 	a.dropIntoDraft(target, []store.Note{src}, 1, [2]int{0, 0}, -1)
-	if a.detailText != "甲Z乙丙" {
-		t.Fatalf("插在落点 %q", a.detailText)
+	if a.detail.text != "甲Z乙丙" {
+		t.Fatalf("插在落点 %q", a.detail.text)
 	}
 	a.detail.editSel, a.detail.editRange = [2]int{-1, -1}, [2]int{2, 4} // 选中「乙丙」，落在选区里
 	a.dropIntoDraft(target, []store.Note{src}, 3, [2]int{2, 4}, -1)
-	if a.detailText != "甲ZZ" {
-		t.Fatalf("落在选区内替换 %q", a.detailText)
+	if a.detail.text != "甲ZZ" {
+		t.Fatalf("落在选区内替换 %q", a.detail.text)
 	}
 	a.dropIntoDraft(target, []store.Note{target}, 0, [2]int{-1, -1}, -1)
-	if a.detailText != "甲ZZ" {
+	if a.detail.text != "甲ZZ" {
 		t.Fatal("拖自身不改")
 	}
 }
@@ -187,16 +187,16 @@ func TestInsertUndo(t *testing.T) {
 	a.sys = &recSys{}
 	target, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "甲乙丙"})
 	clip, _, _ := a.store.Add(store.Note{Section: store.SectionClipboard, Text: "Z"})
-	a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	a.enterDetailEdit(target)
 	a.detail.editSel, a.detail.editRange = [2]int{-1, -1}, [2]int{1, 2}
 	a.sendFromList([]store.Note{clip})
-	if a.detailText != "甲Z丙" || a.hudText != tr("已替换选中内容") || a.hudUndo == nil {
-		t.Fatalf("替换并给撤销 %q %q", a.detailText, a.hudText)
+	if a.detail.text != "甲Z丙" || a.hudText != tr("已替换选中内容") || a.hudUndo == nil {
+		t.Fatalf("替换并给撤销 %q %q", a.detail.text, a.hudText)
 	}
 	a.hudUndo()
-	if a.detailText != "甲乙丙" || a.detail.editSel != [2]int{1, 2} {
-		t.Fatalf("撤销应退回草稿与选区 %q %v", a.detailText, a.detail.editSel)
+	if a.detail.text != "甲乙丙" || a.detail.editSel != [2]int{1, 2} {
+		t.Fatalf("撤销应退回草稿与选区 %q %v", a.detail.text, a.detail.editSel)
 	}
 }
 
@@ -228,8 +228,8 @@ func TestReadingDetailSendsExternally(t *testing.T) {
 	img := imageNote(t, a)
 	_ = a.store.MoveToAt(img.ID, store.SectionClipboard, 0)
 	img, _ = a.store.Note(img.ID)
-	a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, pinned: true}
-	a.detailText = target.Text
+	*a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, pinned: true}
+	a.detail.text = target.Text
 	notes := []store.Note{clip, img}
 	if a.insertsIntoOpenCard(notes) {
 		t.Fatal("固定 + 阅读态不应进卡")
@@ -269,8 +269,8 @@ func TestAddToOpenCardTitleCaret(t *testing.T) {
 	dt.Frame()
 	a.addToOpenCard([]store.Note{clip})
 	dt.Frame()
-	if a.detail.title != "周报剪贴 内容" || a.detailText != "正文内容" {
-		t.Fatalf("应插进标题 title=%q body=%q", a.detail.title, a.detailText)
+	if a.detail.title != "周报剪贴 内容" || a.detail.text != "正文内容" {
+		t.Fatalf("应插进标题 title=%q body=%q", a.detail.title, a.detail.text)
 	}
 	dt.Type("!")
 	dt.Frame()
@@ -278,8 +278,8 @@ func TestAddToOpenCardTitleCaret(t *testing.T) {
 		t.Fatalf("插入后焦点与光标应留在标题末尾 %q", a.detail.title)
 	}
 	a.hudUndo()
-	if a.detail.title != "周报" || a.detailText != "正文内容" {
-		t.Fatalf("撤销应还原标题 title=%q body=%q", a.detail.title, a.detailText)
+	if a.detail.title != "周报" || a.detail.text != "正文内容" {
+		t.Fatalf("撤销应还原标题 title=%q body=%q", a.detail.title, a.detail.text)
 	}
 }
 
@@ -294,7 +294,7 @@ func TestDetailAwaySendsExternally(t *testing.T) {
 	a.sys = &recSys{}
 	target, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "目标正文"})
 	clip, _, _ := a.store.Add(store.Note{Section: store.SectionClipboard, Text: "剪贴内容"})
-	a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	a.enterDetailEdit(target)
 	notes := []store.Note{clip}
 	a.watchDetailAway()
@@ -307,8 +307,8 @@ func TestDetailAwaySendsExternally(t *testing.T) {
 		t.Fatal("点去别的应用后应改回外发")
 	}
 	a.sendFromList(notes)
-	if a.detailText != "目标正文" {
-		t.Fatalf("改回外发时草稿不应被改 %q", a.detailText)
+	if a.detail.text != "目标正文" {
+		t.Fatalf("改回外发时草稿不应被改 %q", a.detail.text)
 	}
 	key = true
 	a.watchDetailAway()
@@ -330,12 +330,12 @@ func TestHUDResendUndoesAndSends(t *testing.T) {
 	a.sys = &recSys{}
 	target, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "目标正文"})
 	clip, _, _ := a.store.Add(store.Note{Section: store.SectionClipboard, Text: "剪贴内容"})
-	a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	a.enterDetailEdit(target)
 	a.target = macos.FrontApp{PID: 42, Name: "Claude"}
 	a.sendFromList([]store.Note{clip})
-	if a.detailText != "目标正文\n\n剪贴内容" || a.hudResendTo != "Claude" || a.hudResend == nil {
-		t.Fatalf("应添加进草稿并给出改发 %q to=%q", a.detailText, a.hudResendTo)
+	if a.detail.text != "目标正文\n\n剪贴内容" || a.hudResendTo != "Claude" || a.hudResend == nil {
+		t.Fatalf("应添加进草稿并给出改发 %q to=%q", a.detail.text, a.hudResendTo)
 	}
 	if a.hudBubbleH() != 88 {
 		t.Fatal("改发钮占第二行")
@@ -344,8 +344,8 @@ func TestHUDResendUndoesAndSends(t *testing.T) {
 	origSend := a.hudResend
 	a.hudResend = func() { origSend(); sent = true }
 	a.hudResendNow()
-	if !sent || a.detailText != "目标正文" {
-		t.Fatalf("改发应先撤销添加 %q", a.detailText)
+	if !sent || a.detail.text != "目标正文" {
+		t.Fatalf("改发应先撤销添加 %q", a.detail.text)
 	}
 	if a.hudResend != nil || a.hudUndo != nil && a.hudKind == "ok" {
 		t.Fatal("改发后旧气泡的撤销 / 改发不再可用")

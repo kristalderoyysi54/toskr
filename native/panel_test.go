@@ -196,14 +196,14 @@ func TestEditOpensDetailWindow(t *testing.T) {
 	old := openDetailFn
 	openDetailFn = func(a *app, n store.Note) {
 		opened = n.ID
-		a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+		*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	}
 	t.Cleanup(func() { openDetailFn = old })
 	tt.Key(0, ui.KeyDown)
 	tt.Key(0, ui.KeyEnter) // 有焦点卡、未聚焦输入框时回车
 	tt.Frame()
 	n := a.store.Notes()[0]
-	if opened != n.ID || !a.detail.edit || a.detailText != "原文" {
+	if opened != n.ID || !a.detail.edit || a.detail.text != "原文" {
 		t.Fatalf("应开详情窗编辑 opened=%q edit=%v", opened, a.detail.edit)
 	}
 	if tt.HasText("⌘↵ 保存   esc 取消") {

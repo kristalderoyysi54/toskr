@@ -136,7 +136,7 @@ func (a *app) detailFindBar(c *ui.Context, k tokens) {
 	if !a.detail.findOn {
 		return
 	}
-	d := &a.detail
+	d := a.detail
 	bar := floatSurface(ui.Row(c).Absolute().Top(44+a.detailTagsExtra(k)).Right(14).Width(248).Height(30).Padding(0, 4, 0, 8).Gap(4).Radius(9).AlignItems(ui.Center), k).
 		Key("detail-find").Label(tr("文内查找"))
 	bar.Children(func() {

@@ -476,7 +476,7 @@ func TestSettingsGeneralRowsWriteBack(t *testing.T) {
 	}
 	// 详情窗 ⌘− / ⌘0
 	n, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "字号"})
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1}
 	dt := ui.NewTester(a.detailView, 560, 540)
 	dt.Frame()
 	dt.Key(ui.Cmd, ui.KeyMinus)
@@ -501,7 +501,7 @@ func enableSecret(a *app) {
 func TestDetailEditTagsPickAndRaw(t *testing.T) {
 	a, _ := testApp(t, "第一行\n\n1. 甲项\n2. 乙项 mygo")
 	n := a.store.Notes()[0]
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1}
 	tt := ui.NewTester(a.detailView, 560, 540)
 	tt.Frame()
 	if !tt.HasText("甲项") || !tt.HasText("1.") || tt.HasText("1. 甲项") {
@@ -541,7 +541,7 @@ func TestDetailEditTagsPickAndRaw(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyS)
 	tt.Frame()
 	if got, _ := a.store.Note(n.ID); got.Text != "改过的正文" || a.detail.edit {
-		t.Fatalf("⌘S 应保存并退出编辑 %q edit=%v draft=%q", got.Text, a.detail.edit, a.detailText)
+		t.Fatalf("⌘S 应保存并退出编辑 %q edit=%v draft=%q", got.Text, a.detail.edit, a.detail.text)
 	}
 }
 

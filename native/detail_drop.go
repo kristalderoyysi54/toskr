@@ -133,7 +133,7 @@ func (a *app) dropIntoDraft(n store.Note, notes []store.Note, idx int, orig [2]i
 	if inRange(orig, idx) {
 		rng = orig
 	}
-	d := &a.detail
+	d := a.detail
 	if block >= 0 {
 		d.blkActive, d.blkRange, d.blkSet = block+1, rng, [3]int{}
 	} else {

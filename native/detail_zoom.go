@@ -42,7 +42,7 @@ const (
 
 // loadDetailHi：后台解码当前这张图的高分辨率版，回主线程挂到它所在的详情窗；期间翻页 / 换图就丢弃。
 func (a *app) loadDetailHi() {
-	d := &a.detail
+	d := a.detail
 	d.hiLoading = true
 	file, w, win, p := d.fullFile, d.imgW, a.detailWin, a.curPane
 	decode := func() ui.ImageSource {
@@ -63,6 +63,7 @@ func (a *app) loadDetailHi() {
 		if a.detail.fullFile == file && a.detail.hiLoading {
 			a.detail.hi, a.detail.hiFile, a.detail.hiLoading = img, file, false
 		}
+		a.parkKeyPane()
 	}
 	if win == nil { // 无窗口（测试）：同步载入
 		apply(decode())
@@ -139,7 +140,7 @@ func wheelZoomFactor(dy float32) float32 { return float32(math.Exp(float64(-dy) 
 
 // detailZoomLayer：图片层（铺满看图区）。放大后接管拖拽做平移。
 func (a *app) detailZoomLayer(c *ui.Context, img ui.ImageSource) {
-	d := &a.detail
+	d := a.detail
 	if d.view.zoom == 0 {
 		d.view = fitView
 	}

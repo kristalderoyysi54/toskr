@@ -91,19 +91,19 @@ func TestSelBarLinkForm(t *testing.T) {
 		t.Fatalf("应预填识别出的链接 %q %v", a.detail.linkDraft, dt.Texts())
 	}
 	mustClick(t, dt, "应用")
-	if !strings.Contains(a.detailText, "[example.com](https://example.com)") || a.detail.linkOn {
-		t.Fatalf("应写入 Markdown 链接 %q", a.detailText)
+	if !strings.Contains(a.detail.text, "[example.com](https://example.com)") || a.detail.linkOn {
+		t.Fatalf("应写入 Markdown 链接 %q", a.detail.text)
 	}
 	a.detail.editSel = [2]int{0, 3}
 	for range 3 {
 		dt.Frame()
 	}
 	mustClick(t, dt, "添加链接（⌘K）")
-	before := a.detailText
+	before := a.detail.text
 	_ = dt.Click("应用")
 	dt.Frame()
-	if a.detail.linkDraft != "" || a.detailText != before || !a.detail.linkOn {
-		t.Fatalf("空地址不应应用 %q", a.detailText)
+	if a.detail.linkDraft != "" || a.detail.text != before || !a.detail.linkOn {
+		t.Fatalf("空地址不应应用 %q", a.detail.text)
 	}
 }
 

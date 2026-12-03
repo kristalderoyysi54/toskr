@@ -39,7 +39,7 @@ func TestMessageImagesAndEnlarge(t *testing.T) {
 	}
 	var opened store.Note
 	old := openDetailFn
-	openDetailFn = func(a *app, n store.Note) { opened = n; a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1} }
+	openDetailFn = func(a *app, n store.Note) { opened = n; *a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1} }
 	t.Cleanup(func() { openDetailFn = old })
 	r2, _ := tt.Find("截图如下")
 	tt.ClickAt(r2.X+5, r2.Y+5)
@@ -58,7 +58,7 @@ func TestMessageSpaceQuickLookAndFont(t *testing.T) {
 	old := openDetailFn
 	openDetailFn = func(a *app, n store.Note) {
 		opened = n
-		a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+		*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	}
 	t.Cleanup(func() { openDetailFn = old })
 	tt.Key(0, ui.KeyDown)
@@ -110,7 +110,7 @@ func TestMessageContextImages(t *testing.T) {
 	}
 	old := openDetailFn
 	var opened store.Note
-	openDetailFn = func(a *app, n store.Note) { opened = n; a.detail = detailState{id: n.ID} }
+	openDetailFn = func(a *app, n store.Note) { opened = n; *a.detail = detailState{id: n.ID} }
 	t.Cleanup(func() { openDetailFn = old })
 	a.openMessageDetail(m)
 	if len(opened.MediaFiles()) != 1 {

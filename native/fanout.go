@@ -192,7 +192,7 @@ func (a *app) fanoutPicker(c *ui.Context, k tokens, n store.Note) {
 				if !a.commitDetailEdit(n) {
 					return
 				}
-				n.Text = a.detailText
+				n.Text = a.detail.text
 			}
 			a.startFanout([]store.Note{n}, picked)
 			if !a.detail.pinned {

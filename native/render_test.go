@@ -107,7 +107,7 @@ func TestMapReadSelection(t *testing.T) {
 func TestDetailSelectionToolbar(t *testing.T) {
 	a, _ := testApp(t, "hello world 你好")
 	n := a.store.Notes()[0]
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	a.enterDetailEdit(n)
 	a.detail.editSel = [2]int{6, 11} // world
 	tt := ui.NewTester(a.detailView, 560, 540)
@@ -127,13 +127,13 @@ func TestDetailSelectionToolbar(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if a.detailText != "hello WORLD 你好" || a.detail.editRange != [2]int{6, 11} {
-		t.Fatalf("%q %v", a.detailText, a.detail.editRange)
+	if a.detail.text != "hello WORLD 你好" || a.detail.editRange != [2]int{6, 11} {
+		t.Fatalf("%q %v", a.detail.text, a.detail.editRange)
 	}
 	tt.Click("粗体（⌘B）")
 	tt.Frame()
-	if a.detailText != "hello **WORLD** 你好" {
-		t.Fatalf("%q", a.detailText)
+	if a.detail.text != "hello **WORLD** 你好" {
+		t.Fatalf("%q", a.detail.text)
 	}
 }
 
@@ -156,7 +156,7 @@ func TestDetailImageNavAndNote(t *testing.T) {
 	f1, _ := a.store.SaveImage(pngBytes(t, 400, 300))
 	f2, _ := a.store.SaveImage(pngBytes(t, 500, 200))
 	n, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Kind: "image", ImageFile: f1, ImageW: 400, ImageH: 300, Text: "图片 400×300", Attachments: []string{f2}})
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	a.detailImageAt(n, 0)
 	tt := ui.NewTester(a.detailView, 560, 540)
 	tt.Frame()
@@ -194,7 +194,7 @@ func TestDetailImageNavAndNote(t *testing.T) {
 func TestDetailTitleEdit(t *testing.T) {
 	a, _ := testApp(t, "正文内容")
 	n := a.store.Notes()[0]
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	a.enterDetailEdit(n)
 	tt := ui.NewTester(a.detailView, 560, 540)
 	tt.Frame()
@@ -223,7 +223,7 @@ func TestDetailTitleEdit(t *testing.T) {
 func TestDetailPickParaAndTextOps(t *testing.T) {
 	a, _ := testApp(t, "第一段 hello\n\n第二段 world")
 	n := a.store.Notes()[0]
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, pick: true}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, pick: true}
 	tt := ui.NewTester(a.detailView, 560, 540)
 	tt.Frame()
 	if !tt.HasText("词") || !tt.HasText("段") {

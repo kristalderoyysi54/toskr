@@ -68,7 +68,7 @@ func TestShortcutHelpAndQuickBadges(t *testing.T) {
 func TestDetailWTogglesPick(t *testing.T) {
 	a, _ := testApp(t, "一段文字")
 	n := a.store.Notes()[0]
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1}
 	dt := ui.NewTester(a.detailView, 560, 540)
 	dt.Frame()
 	dt.Key(0, ui.KeyW)

@@ -25,8 +25,8 @@ func edgeApp(t *testing.T) (*app, store.Note) {
 	a, _ := testApp(t, edgeLong+"\n\n"+edgeLong+"\n\n"+edgeLong)
 	a.target = macos.FrontApp{PID: 42, Name: "Cursor"}
 	n := a.store.Notes()[0]
-	a.detailText = n.Text
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	a.detail.text = n.Text
 	return a, n
 }
 

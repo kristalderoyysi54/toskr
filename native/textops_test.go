@@ -64,7 +64,7 @@ func TestComposerDraftTools(t *testing.T) {
 	a, tt := testApp(t)
 	old := openDetailFn
 	defer func() { openDetailFn = old }()
-	openDetailFn = func(a *app, n store.Note) { a.detail = detailState{id: n.ID} }
+	openDetailFn = func(a *app, n store.Note) { *a.detail = detailState{id: n.ID} }
 	a.draft = "  abc  "
 	tt.Frame()
 	_ = tt.Click("处理新增草稿")

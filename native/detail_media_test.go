@@ -21,7 +21,7 @@ func TestDetailMixedBlocksReadEdit(t *testing.T) {
 	if n.Text != "开头\n中段" {
 		t.Fatalf("%q", n.Text)
 	}
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	tt := ui.NewTester(a.detailView, 600, 700)
 	tt.Frame()
 	if !tt.HasText("开头") || !tt.HasText("中段") {
@@ -48,7 +48,7 @@ func TestDetailDropAndPasteImages(t *testing.T) {
 	sys := &clipSys{}
 	a.sys = sys
 	n := a.store.Notes()[0]
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	tt := ui.NewTester(a.detailView, 600, 700)
 	tt.Frame()
 	dir := t.TempDir()

@@ -33,8 +33,8 @@ func TestDetailEditDock(t *testing.T) {
 
 	upper := textOps[2].apply
 	a.applyEditTextOp(n, upper)
-	if a.detailText != "HELLO WORLD" {
-		t.Fatalf("整篇处理 %q", a.detailText)
+	if a.detail.text != "HELLO WORLD" {
+		t.Fatalf("整篇处理 %q", a.detail.text)
 	}
 	if got, _ := a.store.Note(n.ID); got.Text != "hello world" {
 		t.Fatalf("处理只改草稿，保存前不落库 %q", got.Text)
@@ -44,10 +44,10 @@ func TestDetailEditDock(t *testing.T) {
 		t.Fatalf("无变化应提示 %q", a.hudText)
 	}
 
-	a.detailText, a.detail.editRange = "hello world", [2]int{0, 5}
+	a.detail.text, a.detail.editRange = "hello world", [2]int{0, 5}
 	a.applyEditTextOp(n, upper)
-	if a.detailText != "HELLO world" || a.detail.editSel != [2]int{0, 5} {
-		t.Fatalf("选区处理 %q sel=%v", a.detailText, a.detail.editSel)
+	if a.detail.text != "HELLO world" || a.detail.editSel != [2]int{0, 5} {
+		t.Fatalf("选区处理 %q sel=%v", a.detail.text, a.detail.editSel)
 	}
 
 	a.detail.blocks = []store.ContentBlock{{Type: "text", Text: "a"}, {Type: "image", File: "x.png"}, {Type: "text", Text: "b"}}
@@ -64,14 +64,14 @@ func TestImageNoteClear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.detail = detailState{id: n.ID, imgNote: true}
-	a.detailText = "  "
+	*a.detail = detailState{id: n.ID, imgNote: true}
+	a.detail.text = "  "
 	a.saveImageNote()
 	if a.hudText == "已保存" {
 		t.Fatal("没备注时清空不该提示已保存")
 	}
 	_ = a.store.Update(n.ID, "备注")
-	a.detail.imgNote, a.detailText = true, ""
+	a.detail.imgNote, a.detail.text = true, ""
 	a.saveImageNote()
 	got, _ := a.store.Note(n.ID)
 	if imageNoteText(got) != "" || a.hudText != "已保存" || a.hudUndo == nil {
@@ -89,7 +89,7 @@ func TestBatchDetailReadOnly(t *testing.T) {
 	ns := a.store.Notes()
 	old := openDetailFn
 	openDetailFn = func(a *app, n store.Note) {
-		a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+		*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
 	}
 	t.Cleanup(func() { openDetailFn = old })
 	a.openBatchDetail(ns, 3)

@@ -107,8 +107,8 @@ func TestDetailTitleEditable(t *testing.T) {
 	mustClick(t, dt, "笔记标题")
 	dt.Type("周报")
 	dt.Frame()
-	if a.detail.title != "周报" || a.detailText != "正文内容" {
-		t.Fatalf("标题应可输入 title=%q body=%q", a.detail.title, a.detailText)
+	if a.detail.title != "周报" || a.detail.text != "正文内容" {
+		t.Fatalf("标题应可输入 title=%q body=%q", a.detail.title, a.detail.text)
 	}
 	_ = ui.KeyEnter
 }

@@ -15,7 +15,7 @@ import (
 func TestDetailTagSavedOnClickOutside(t *testing.T) {
 	a, _ := testApp(t, "一段正文")
 	n := a.store.Notes()[0]
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1}
 	tt := ui.NewTester(a.detailView, 560, 540)
 	tt.Frame()
 	if err := tt.Click("添加标签"); err != nil { // 标签行默认收起：标题栏「#」钮展开并直接进输入

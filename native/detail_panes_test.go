@@ -10,7 +10,7 @@ func TestDetailPanePicking(t *testing.T) {
 		t.Fatal("首次开卡建新窗")
 	}
 	a.usePane(p1)
-	a.detail.id, a.detailText = "n1", "第一张"
+	a.detail.id, a.detail.text = "n1", "第一张"
 	if p, same := a.pickPane("n1"); p != p1 || !same {
 		t.Fatal("同卡复用")
 	}
@@ -23,13 +23,13 @@ func TestDetailPanePicking(t *testing.T) {
 		t.Fatal("全部固定时另开新窗")
 	}
 	a.usePane(p2)
-	a.detail.id, a.detailText = "n2", "第二张"
+	a.detail.id, a.detail.text = "n2", "第二张"
 	a.usePane(p1)
-	if a.detail.id != "n1" || a.detailText != "第一张" || !a.detail.pinned {
-		t.Fatalf("换回 p1 应恢复它自己的状态：%q %q", a.detail.id, a.detailText)
+	if a.detail.id != "n1" || a.detail.text != "第一张" || !a.detail.pinned {
+		t.Fatalf("换回 p1 应恢复它自己的状态：%q %q", a.detail.id, a.detail.text)
 	}
 	a.usePane(p2)
-	if a.detail.id != "n2" || a.detailText != "第二张" || a.detail.pinned {
+	if a.detail.id != "n2" || a.detail.text != "第二张" || a.detail.pinned {
 		t.Fatal("p2 状态独立")
 	}
 }

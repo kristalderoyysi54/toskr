@@ -27,6 +27,7 @@ import (
 // 正文渲染只覆盖常用 Markdown 块（段落、有序/无序列表、标题、代码块）；块级图文混排未移植。
 
 type detailState struct {
+	text                string // 正文草稿（编辑器绑定；阅读态等于卡片原文）
 	id                  string
 	edit, raw, pick     bool
 	pinned              bool
@@ -107,30 +108,59 @@ func (a *app) detailNote() (store.Note, bool) {
 	return a.store.Note(a.detail.id)
 }
 
-// 多详情窗（同 Tauri detailWindows.ts，📌 固定并存）：每扇窗一份 detailPane。渲染 / 获得焦点时把该窗的状态换进
-// a.detail / a.detailText / a.detailWin（其余代码照旧读写这三个字段），换出时写回——全在主线程，不会串台。
+// 多详情窗（同 Tauri detailWindows.ts，📌 固定并存）：每扇窗一份 detailPane，状态（含正文草稿）归它自己。
+// a.detail 只是指向当前窗那份的指针：渲染 / 获得焦点时换指针，不拷贝——输入框记住的绑定地址（&a.detail.text 等）
+// 因此恒落在各自窗的状态上，帧外的打字 / 输入法回调不会写进别的窗。
 type detailPane struct {
-	st   detailState
-	text string
-	win  *mygo.Window
+	st  *detailState
+	win *mygo.Window
 }
 
-// usePane：把 p 换成当前详情窗（先把当前窗的状态写回它自己的 pane）。
+// usePane：把 p 换成当前详情窗。
 func (a *app) usePane(p *detailPane) {
 	if a.curPane == p {
 		return
 	}
 	if a.curPane != nil {
-		a.curPane.st, a.curPane.text, a.curPane.win = a.detail, a.detailText, a.detailWin
+		a.curPane.win = a.detailWin
+	}
+	if p.st == nil {
+		p.st = &detailState{}
 	}
 	a.curPane = p
-	a.detail, a.detailText, a.detailWin = p.st, p.text, p.win
+	a.detail, a.detailWin = p.st, p.win
+}
+
+// paneView：详情窗 p 的界面。画前换成 p 的状态，画完停回最近获得焦点的窗：面板里「添加到卡片」、HUD 撤销等
+// 帧外操作读 a.detail，要落到用户正在用的那扇窗，而不是最后画过一帧的窗。
+func (a *app) paneView(p *detailPane) func(*ui.Context) {
+	return func(c *ui.Context) {
+		a.usePane(p)
+		a.detailView(c)
+		a.parkKeyPane()
+	}
+}
+
+// otherPane：多扇详情窗并存时，当前画的这扇不是用户最近操作的那扇——它保留选区但不出划词工具条、选区转灰。
+func (a *app) otherPane() bool {
+	return len(a.panes) > 1 && a.keyPane != nil && a.curPane != a.keyPane
+}
+
+// keyPaneMarked：多扇并存时给最近操作的那扇窗顶缘画强调线，看得出键盘与划词落在哪扇。
+func (a *app) keyPaneMarked() bool {
+	return len(a.panes) > 1 && a.keyPane != nil && a.curPane == a.keyPane
+}
+
+func (a *app) parkKeyPane() {
+	if p := a.keyPane; p != nil && slices.Contains(a.panes, p) {
+		a.usePane(p)
+	}
 }
 
 // pickPane 同 Tauri pickDetailWindowLabel：同卡复用 > 未固定的窗 > 新窗。
 func (a *app) pickPane(id string) (p *detailPane, same bool) {
 	if a.curPane != nil {
-		a.curPane.st, a.curPane.text, a.curPane.win = a.detail, a.detailText, a.detailWin
+		a.curPane.win = a.detailWin
 	}
 	for _, x := range a.panes {
 		if x.st.id == id {
@@ -142,7 +172,7 @@ func (a *app) pickPane(id string) (p *detailPane, same bool) {
 			return x, false
 		}
 	}
-	p = &detailPane{}
+	p = &detailPane{st: &detailState{}}
 	a.panes = append(a.panes, p)
 	return p, false
 }
@@ -165,6 +195,7 @@ func (a *app) openDetail(n store.Note) {
 	a.detailAway = false
 	p, same := a.pickPane(n.ID)
 	a.usePane(p)
+	a.keyPane = p // 打开 / 复用的窗随即取焦
 	if same && a.detailWin != nil {
 		a.cancelShrink(a.detailWin) // 正在缩回这一条：停下、原样留着
 		a.armDetailChrome(p, a.detailWin)
@@ -177,8 +208,8 @@ func (a *app) openDetail(n store.Note) {
 		a.rememberDetailSize(a.detailWin)
 		a.detailWin.Destroy() // 每次重建：位图随窗口释放
 	}
-	a.detailText = n.Text
-	a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, enter: true, editSel: [2]int{-1, -1}, title: n.Title}
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, enter: true, editSel: [2]int{-1, -1}, title: n.Title}
+	a.detail.text = n.Text
 	w, h, x, y := a.detailFrame()
 	if n.Kind == "image" { // 同 Tauri 图片预览窗：按图片原始尺寸开窗（不放大，最大到工作区 90%），不沿用文字详情窗的尺寸
 		a.detailImageAt(n, 0)
@@ -191,7 +222,7 @@ func (a *app) openDetail(n store.Note) {
 		AlwaysOnTop:   true, // 同 Tauri window.rs always_on_top：面板置顶时详情窗不能被它压住（曾 Space 打开了却在面板后面看不见）
 		TitleBarStyle: mygo.TitleBarHidden, TrafficLightPosition: &mygo.Point{X: 12, Y: 13},
 		Vibrancy: vibrancyFor(a.store.Settings().Glass), Transparent: true,
-		Content: ui.View(func(c *ui.Context) { a.usePane(p); a.detailView(c) }),
+		Content: ui.View(a.paneView(p)),
 	}
 	// 标题栏由主题自绘（关闭 / 缩放 / 收起框）时不要系统红绿灯
 	opts.HideWindowButtons = theme().SquareWindows()
@@ -211,7 +242,13 @@ func (a *app) openDetail(n store.Note) {
 	a.detailWin = win
 	win.OnFocus(func() { // 双击剪贴卡追加等外部操作落到最近获得焦点的窗；回到详情窗 = 恢复「添加到卡片」
 		a.usePane(p)
+		a.keyPane = p
 		a.detailAway = false
+		for _, x := range a.panes { // 别的详情窗收起划词工具条、选区转灰、去掉焦点线
+			if x != p && x.win != nil {
+				x.win.Invalidate()
+			}
+		}
 	})
 	win.OnClose(func(e *mygo.CloseEvent) {
 		if p.win != win && a.detailWin != win {
@@ -229,8 +266,16 @@ func (a *app) openDetail(n store.Note) {
 		a.panes = slices.DeleteFunc(a.panes, func(x *detailPane) bool { return x == p })
 		a.trimMemorySoon() // 详情窗全关后清掉内嵌大图
 		a.curPane = nil
+		if a.keyPane == p {
+			a.keyPane = nil
+		}
 		if len(a.panes) > 0 {
 			a.usePane(a.panes[len(a.panes)-1])
+		}
+		for _, x := range a.panes { // 只剩一扇时焦点线 / 灰选区撤掉
+			if x.win != nil {
+				x.win.Invalidate()
+			}
 		}
 	})
 	a.armDetailChrome(p, win)
@@ -252,8 +297,8 @@ func (a *app) saveDetail() {
 		if n, ok := a.store.Note(a.detail.id); ok && n.Title != strings.TrimSpace(a.detail.title) {
 			_ = a.store.SetTitle(n.ID, a.detail.title)
 		}
-	} else if a.detail.id != "" && a.detail.edit && strings.TrimSpace(a.detailText) != "" {
-		_ = a.store.Update(a.detail.id, a.detailText)
+	} else if a.detail.id != "" && a.detail.edit && strings.TrimSpace(a.detail.text) != "" {
+		_ = a.store.Update(a.detail.id, a.detail.text)
 		if n, ok := a.store.Note(a.detail.id); ok && n.Title != strings.TrimSpace(a.detail.title) {
 			_ = a.store.SetTitle(n.ID, a.detail.title)
 		}
@@ -301,7 +346,7 @@ func (a *app) saveImageNote() {
 	if !ok {
 		return
 	}
-	t := strings.TrimSpace(a.detailText)
+	t := strings.TrimSpace(a.detail.text)
 	if t == "" { // 清空 = 清除备注；卡面回到默认标题（imageNoteText 视为无备注）
 		t = fmt.Sprintf(tr("图片 %d×%d"), n.ImageW, n.ImageH)
 	}
@@ -340,10 +385,13 @@ func (a *app) detailView(c *ui.Context) {
 		a.detailImageView(c, k, s, n)
 		return
 	}
-	if d := &a.detail; d.tagsOpen && len(n.Tags) == 0 && !d.tagOn {
+	if d := a.detail; d.tagsOpen && len(n.Tags) == 0 && !d.tagOn {
 		d.tagsOpen = false // 没有标签也不在输入：空的标签行自己收起（标题栏「#」钮就是添加入口）
 	}
 	root := ui.Box(c).Fill()
+	if a.otherPane() { // 非焦点窗的选区（阅读 / 编辑 / 标题）同 macOS 非活动窗转灰
+		root.SelectionColor(k.fg.Alpha(0.15))
+	}
 	a.detail.sel.win, a.detail.sel.ok, a.detail.sel.floor, a.detail.sel.pickBot = root.Bounds(), false, 0, 0
 	root.Children(func() {
 		glow := false
@@ -391,6 +439,11 @@ func (a *app) detailView(c *ui.Context) {
 		}
 		a.fanoutPicker(c, k, n)
 		a.detailThumbStrip(c, k, n) // 同 Tauri：非混排图文卡的缩略条常显在正文与操作坞之间（z 高于坞）
+		// 多窗并存：最近操作的那扇顶缘一条主色细线（避开圆角），切窗时淡入淡出
+		if a.keyPaneMarked() {
+			ui.Box(c).Absolute().Top(0).Left(14).Right(14).Height(2).Radius(1).Background(s.primary).PassThrough().
+				Key("detail-key-mark").Transition(ui.ElementTransition{Duration: 160 * time.Millisecond, Ease: easeStandard, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
+		}
 		a.detailSelectionBar(c, k, n)
 	})
 }
@@ -445,7 +498,7 @@ func (a *app) detailTopEdge(c *ui.Context, s settingsTokens, n store.Note, h flo
 
 // detailChromeTrack 同 Tauri 无界剧场：光标进窗即唤出，离窗立即收起；打开窗口时先显示，光标不在窗内 2.5s 后收起。
 func (a *app) detailChromeTrack(over bool) {
-	d := &a.detail
+	d := a.detail
 	switch {
 	case over:
 		if !d.chromeOver { // 光标重新进窗：菜单已了结，解除保持
@@ -488,6 +541,7 @@ func (a *app) armDetailChrome(p *detailPane, win *mygo.Window) {
 			if a.detail.id == id && !a.detail.chromeOver {
 				a.detail.chromeHidden = true
 			}
+			a.parkKeyPane()
 		})
 	})
 }
@@ -587,7 +641,7 @@ func (a *app) detailKeys(c *ui.Context, n store.Note) {
 			a.saveImageNote()
 		case a.detail.edit: // 同 Tauri exitEditing：保存并退出；草稿清空了才算放弃
 			if a.detailDraftEmpty(n) {
-				a.detail.edit, a.detailText, a.detail.title = false, n.Text, n.Title
+				a.detail.edit, a.detail.text, a.detail.title = false, n.Text, n.Title
 			} else {
 				a.commitDetailEdit(n)
 			}
@@ -751,7 +805,7 @@ func (a *app) detailHeader(c *ui.Context, k tokens, n store.Note) {
 
 // detailTagChip：标题栏右端的标签钮——有标签时是「#N」小胶囊（悬停列出全部），没有时是一枚「#」图标钮；点它展开 / 收起标签行。
 func (a *app) detailTagChip(c *ui.Context, k tokens, n store.Note) {
-	d := &a.detail
+	d := a.detail
 	if d.virt != nil {
 		return
 	}
@@ -939,12 +993,12 @@ func (a *app) detailBody(c *ui.Context, k tokens, s settingsTokens, n store.Note
 				}
 				if a.detail.editPreview { // 「渲染」：预览当前草稿，再点「原文」回到编辑器（同 Tauri editPreviewOn）
 					ui.Column(c).Margin(5.85, 0, 0, 0).Gap(5.85).Key("detail-edit-preview").Children(func() {
-						renderMarkdown(c, k, a.detailText, a.detailFS())
+						renderMarkdown(c, k, a.detail.text, a.detailFS())
 					})
 					break
 				}
 				ui.Box(c).FillWidth().Margin(5.85, 0, 0, 0).Key("detail-ta").Children(func() { // 外包一层：拖放插入光标画在编辑器同一坐标系
-					ta := ui.TextAreaBase(c, &a.detailText).FillWidth().Lines(12, 1000).Font(fontSans).FontSize(13).
+					ta := ui.TextAreaBase(c, &a.detail.text).FillWidth().Lines(12, 1000).Font(fontSans).FontSize(13).
 						FixedLineHeight(21.125).TextColor(k.fg).AutoFocus().OnPaste(func(t string) bool { return a.pasteIntoDetail(n, t) }) // 只在进编辑时聚焦一次：每帧 Focus 会抢走标题输入框的焦点（标题输入不了）
 					if sel := a.detail.editSel; sel[0] >= 0 { // 双击 / 划词进编辑 / 外部插入后：落在同一处（同 Tauri pendingSelectionRef）
 						ta.Focus().SetTextSelection(sel[0], sel[1])
@@ -952,7 +1006,7 @@ func (a *app) detailBody(c *ui.Context, k tokens, s settingsTokens, n store.Note
 					}
 					a.detail.editRange[0], a.detail.editRange[1] = ta.TextSelection()
 					a.markEditSelection(ta.Bounds())
-					if r, ok := a.detailDropZone(ta, n, a.detailText, -1); ok {
+					if r, ok := a.detailDropZone(ta, n, a.detail.text, -1); ok {
 						dropCaret(c, r)
 					}
 				})
@@ -1113,7 +1167,7 @@ func paraSegments(s string) []pickSeg {
 }
 
 func (a *app) segments(s string) []pickSeg {
-	d := &a.detail
+	d := a.detail
 	if d.segs != nil && d.segSrc == s && d.segPara == d.pickPara {
 		return d.segs
 	}
@@ -1173,7 +1227,7 @@ func (a *app) pickedText(src string) string {
 }
 
 func (a *app) pickView(c *ui.Context, k tokens, s settingsTokens, src string) {
-	d := &a.detail
+	d := a.detail
 	lo, hi := min(d.pickAnchor, d.pickEnd), max(d.pickAnchor, d.pickEnd)
 	hint := tr("点词块选中 · 再点另一块扩展范围 · 选好后底部工具条可发送或复制")
 	label := tr("选词模式：点选词语，可再点另一词扩展范围")
@@ -1190,6 +1244,7 @@ func (a *app) pickView(c *ui.Context, k tokens, s settingsTokens, src string) {
 			text(c, hint, 10, 14, 400, k.muted).Margin(0, 0, 8, 0).Wrap()
 		}
 		segs := a.segments(src)
+		dim := a.otherPane()
 		cell := func(i int) { // 一个分隔（标点 / 空白）或键帽
 			seg := segs[i]
 			on := d.pickAnchor >= 0 && i >= lo && i <= hi
@@ -1199,7 +1254,7 @@ func (a *app) pickView(c *ui.Context, k tokens, s settingsTokens, src string) {
 					ui.Box(c).FillWidth().Height(0)
 				case !d.pickPara: // 词粒度保留原文标点 / 空白（同 Tauri text-muted-foreground，区间内转主色）
 					col := k.muted
-					if on {
+					if on && !dim {
 						col = s.primary
 					}
 					text(c, seg.text, 13, 29, 400, col).Font(fontMono)
@@ -1214,7 +1269,9 @@ func (a *app) pickView(c *ui.Context, k tokens, s settingsTokens, src string) {
 				b.Padding(1, 7).Margin(2, 3, 2, 3)
 			}
 			col := k.fg
-			if on {
+			if on && dim { // 非焦点窗：选中键帽灰显，仍下沉
+				b.Background(k.fg.Alpha(0.16)).Border(1, k.fg.Alpha(0.12)).Translate(0, 1.5)
+			} else if on {
 				b.Background(s.primary).Border(1, s.primary.Alpha(0.6)).Shadow(0, 1, 0, 0, gray(0, 0.45)).Translate(0, 1.5)
 				col = gray(0.985, 1)
 			} else {
@@ -1419,7 +1476,7 @@ func dockButton(c *ui.Context, k tokens, icon, label string, active bool) ui.Ele
 }
 
 func (a *app) detailDock(c *ui.Context, k tokens, s settingsTokens, n store.Note) {
-	d := &a.detail
+	d := a.detail
 	if rv := a.activeReview(n); rv != nil {
 		a.reviewDock(c, k, n, rv)
 		return
@@ -1434,7 +1491,7 @@ func (a *app) detailDock(c *ui.Context, k tokens, s settingsTokens, n store.Note
 				d.editPreview = !d.editPreview
 			}
 		}
-		if d.blocks != nil || strings.TrimSpace(a.detailText) != "" {
+		if d.blocks != nil || strings.TrimSpace(a.detail.text) != "" {
 			a.editTextOpMenu(c, k, n)
 		}
 		img := tipOf(c, dockButton(c, k, "image-plus", "", false).Role(ui.RoleButton).Label(tr("粘贴图片（⌘V）")), tr("粘贴图片（⌘V）"))
@@ -1758,7 +1815,7 @@ func (a *app) sendDetail(n store.Note) {
 		if !a.commitDetailEdit(n) {
 			return
 		}
-		n.Text = a.detailText
+		n.Text = a.detail.text
 	}
 	a.send([]store.Note{n})
 	if !a.detail.pinned { // 未固定的窗发送后关闭（同 Tauri：📌 固定才保持打开；片段发送同样）
@@ -1810,7 +1867,7 @@ func wordCount(s string) int {
 
 // detailDraftEmpty 同 Tauri draftEmpty && draftImages.length === 0：文字和图片都没了才算空；只留附件图的卡可以保存。
 func (a *app) detailDraftEmpty(n store.Note) bool {
-	return a.detail.blocks == nil && strings.TrimSpace(a.detailText) == "" && len(n.MediaFiles()) == 0
+	return a.detail.blocks == nil && strings.TrimSpace(a.detail.text) == "" && len(n.MediaFiles()) == 0
 }
 
 // commitDetailEdit 保存编辑并退出编辑态（⌘⏎ / ⌘S / Esc / 保存钮）。正文为空时 warn 且留在编辑态（同 Tauri save）；
@@ -1854,7 +1911,7 @@ func (a *app) discardBlankDraft() {
 // enterDetailEdit：进编辑态；阅读态有划词选区时换算成原文偏移，编辑器里选中同一段。
 func (a *app) enterDetailEdit(n store.Note) {
 	a.saveDetail()
-	a.detail.edit, a.detail.pick, a.detailText = true, false, n.Text
+	a.detail.edit, a.detail.pick, a.detail.text = true, false, n.Text
 	a.detail.blocks, a.detail.editPreview = nil, false
 	a.detail.blkActive, a.detail.blkRange, a.detail.blkSet = 0, [2]int{}, [3]int{}
 	a.detail.editSel = mapReadSelection(n.Text, a.detail.readSel)
@@ -2037,7 +2094,7 @@ func (a *app) detailImageCaption(c *ui.Context, k tokens, n store.Note) {
 			}
 			row.Children(func() {
 				ui.Box(c).Grow(1).Basis(0).Padding(4, 8).Radius(rr(6)).Background(k.fg.Alpha(0.05)).Children(func() {
-					ui.TextAreaBase(c, &a.detailText).FillWidth().Lines(2, 8).Font(fontSans).FontSize(12).FixedLineHeight(18).TextColor(k.fg).
+					ui.TextAreaBase(c, &a.detail.text).FillWidth().Lines(2, 8).Font(fontSans).FontSize(12).FixedLineHeight(18).TextColor(k.fg).
 						PlaceholderColor(k.muted).Placeholder(tr("给这张图片写点文字…")).Label(tr("图片文字备注")).Focus()
 				})
 				if ghostIconButton(c, k, "imgnote-save", "check", tr("保存（⌘⏎）；Esc 保存并退出"), 26, 14, false, true).Clicked() {
@@ -2066,7 +2123,7 @@ func (a *app) detailImageCaption(c *ui.Context, k tokens, n store.Note) {
 			}
 		})
 		if b.Clicked() {
-			a.detailText, a.detail.imgNote = note, true
+			a.detail.text, a.detail.imgNote = note, true
 		}
 	})
 }
@@ -2089,7 +2146,7 @@ func (a *app) editInDetail(n store.Note) {
 	}
 	openDetailFn(a, n)
 	if n.Kind == "image" {
-		a.detailText, a.detail.imgNote = imageNoteText(n), true
+		a.detail.text, a.detail.imgNote = imageNoteText(n), true
 		return
 	}
 	a.enterDetailEdit(n)
@@ -2176,16 +2233,16 @@ func (a *app) applyEditTextOp(n store.Note, apply func(string) (string, error)) 
 		a.replaceDetailRange(n, lo, hi, out)
 		return
 	}
-	out, err := apply(a.detailText)
+	out, err := apply(a.detail.text)
 	if err != nil {
 		fail(err)
 		return
 	}
-	if out == a.detailText {
+	if out == a.detail.text {
 		a.showHUD("info", tr("内容无变化"))
 		return
 	}
-	a.detailText = out
+	a.detail.text = out
 	a.detail.editSel = [2]int{len([]rune(out)), len([]rune(out))}
 }
 

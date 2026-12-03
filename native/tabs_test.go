@@ -94,7 +94,7 @@ func TestNewNoteInSection(t *testing.T) {
 	a, tt := testApp(t, "已有")
 	old := openDetailFn
 	defer func() { openDetailFn = old }()
-	openDetailFn = func(a *app, n store.Note) { a.detail = detailState{id: n.ID} }
+	openDetailFn = func(a *app, n store.Note) { *a.detail = detailState{id: n.ID} }
 	r, ok := tt.Find("收件箱")
 	if !ok {
 		t.Fatal(tt.Texts())
