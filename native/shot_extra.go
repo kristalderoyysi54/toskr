@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"math"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -35,6 +37,12 @@ type shotOCR struct {
 	moved   bool
 	qr      []string // 选区里二维码 / 条码的内容
 	panelH  float64  // 面板上一帧的高度（避让工具条用）
+	// 查找（shot_pick.go）：命中的行全部选中，cur 为当前定位到的那一处
+	query   string
+	found   []int // 命中的行下标（升序）
+	cur     int   // 当前定位到 found 里的第几个
+	reveal  bool  // 下一帧把当前那行滚进视野
+	fanOpen bool  // 标注窗：「同时发到…」勾选应用的浮层开着
 }
 
 // shotTranslateJob：识别出的行（选区像素坐标）与 AI 逐行译文，等下一帧（有排版上下文）再生成覆盖。
@@ -119,26 +127,30 @@ func (a *app) shotRunOCR(c *ui.Context, d *shotDisplay) {
 	go func() {
 		lines, qr, err := ocrImageCodes(img, true)
 		d.update(func() {
-			if e.ocr != o {
-				return
-			}
-			o.busy = false
-			if err != nil {
-				diag.Push("截图识别失败：%v", err)
-				o.err = tr("识别失败")
-				return
-			}
-			texts := make([]string, len(lines))
-			for i, l := range lines {
-				texts[i] = l.Text
-			}
-			o.text = strings.Join(texts, "\n")
-			o.lines, o.qr = lines, qr
-			if strings.TrimSpace(o.text) == "" && len(qr) == 0 {
-				o.err = tr("未识别到文字")
+			if e.ocr == o {
+				o.setResult(lines, qr, err)
 			}
 		})
 	}()
+}
+
+// setResult：识别结果回填面板（截图遮罩与标注窗共用）。
+func (o *shotOCR) setResult(lines []macos.OCRLine, qr []string, err error) {
+	o.busy = false
+	if err != nil {
+		diag.Push("识别文字失败：%v", err)
+		o.err = tr("识别失败")
+		return
+	}
+	texts := make([]string, len(lines))
+	for i, l := range lines {
+		texts[i] = l.Text
+	}
+	o.text = strings.Join(texts, "\n")
+	o.lines, o.qr = lines, qr
+	if strings.TrimSpace(o.text) == "" && len(qr) == 0 {
+		o.err = tr("未识别到文字")
+	}
 }
 
 // shotOCRPanelPlace：识别面板的位置（h 为面板高度）。与选框的间隔同工具条（shotBarGap）：
@@ -206,22 +218,31 @@ func (a *app) shotOCRPanel(c *ui.Context, d *shotDisplay, pal shotPalette, toolb
 		if e.ocr == nil {
 			return
 		}
-		ui.TextAreaBase(c, &o.text).Grow(1).Lines(5, 18).Padding(6).Radius(rr(6)).Border(1, pal.border).Background(st.input).
-			Font(fontSans).FontSize(12).FixedLineHeight(17).TextColor(pal.fg).ReadOnly(o.busy).Focus()
+		if !o.busy && len(o.lines) > 1 {
+			ocrFindBox(c, o, pal, st)
+		}
+		// AutoFocus 只给一次：每帧 Focus 会把焦点从查找框抢回来
+		ta := ui.TextAreaBase(c, &o.text).Grow(1).Lines(5, 18).Padding(6).Radius(rr(6)).Border(1, pal.border).Background(st.input).
+			Font(fontSans).FontSize(12).FixedLineHeight(17).TextColor(pal.fg).ReadOnly(o.busy).AutoFocus()
+		take, partial := ocrTake(ta, o.text)
 		if o.err != "" {
 			text(c, o.err, 11, 16, 400, pal.k.amberText)
 		}
-		a.shotOCRExtras(c, d, pal)
+		a.shotOCRExtras(c, d, pal, tr("在选区里点选或拖框，只取其中几行"), a.copyShotText)
 		ui.Row(c).Gap(6).Justify(ui.End).Children(func() {
-			empty := strings.TrimSpace(o.text) == ""
-			if md, ok := tableFromLines(o.pickedLines()); ok && shotTextButton(c, st, tr("复制为表格"), false) { // 选中的行排得像表格：复制为 Markdown 表
+			empty := strings.TrimSpace(take) == ""
+			if md, ok := tableFromLines(o.pickedLines()); ok && !partial && shotTextButton(c, st, tr("复制为表格"), false) { // 选中的行排得像表格：复制为 Markdown 表
 				a.copyShotText(md)
 			}
-			if shotTextButton(c, st, tr("复制"), empty) { // 只复制、不入库；与「存入」一样结束截图，气泡回报
-				a.copyShotText(o.text)
+			label := tr("复制")
+			if partial { // 文本框里选了一段：复制 / 存入只取这段
+				label = fmt.Sprintf(tr("复制选中的 %d 字"), utf8.RuneCountInString(take))
+			}
+			if shotTextButton(c, st, label, empty) { // 只复制、不入库；与「存入」一样结束截图，气泡回报
+				a.copyShotText(take)
 			}
 			if shotTextButton(c, st, tr("存入「剪贴」"), empty) {
-				a.saveShotText(o.text)
+				a.saveShotText(take)
 			}
 		})
 	})

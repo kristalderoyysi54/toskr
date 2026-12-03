@@ -69,9 +69,9 @@ func TestShotOCRPickLines(t *testing.T) {
 	if len(o.lines) != 6 || len(o.qr) != 2 || !strings.Contains(o.text, "视频会员") || !tt.HasText("在选区里点选或拖框，只取其中几行") {
 		t.Fatalf("%+v %v", o, tt.Texts())
 	}
-	at := func(i int) (float32, float32) { // 第 i 行框中心的窗口坐标
+	at := func(i int) (float32, float32) { // 第 i 行框中心在行框层里的坐标（层与选区左上对齐）
 		l := lines[i]
-		return float32(sel.X + (l.X+l.W/2)/d.sx), float32(sel.Y + (l.Y+l.H/2)/d.sy)
+		return float32((l.X + l.W/2) / d.sx), float32((l.Y + l.H/2) / d.sy)
 	}
 	// 测试窗只有 400 宽，文字面板会盖进选区里；这里直接把指针事件交给选行处理（真机上面板在选区旁边）
 	ev := func(kind ui.InputKind, x, y float32, mods ui.Modifiers) {
@@ -100,8 +100,8 @@ func TestShotOCRPickLines(t *testing.T) {
 		t.Fatal("再点取消这一行")
 	}
 	// 拖框：框住第一、二行（表头 + 视频会员）
-	x0, y0 := float32(sel.X+4), float32(sel.Y+4)
-	x1, y1 := float32(sel.X+140), float32(sel.Y+50)
+	x0, y0 := float32(4), float32(4)
+	x1, y1 := float32(140), float32(50)
 	ev(ui.InputPointerDown, x0, y0, 0)
 	ev(ui.InputPointerMove, (x0+x1)/2, (y0+y1)/2, 0)
 	ev(ui.InputPointerMove, x1, y1, 0)

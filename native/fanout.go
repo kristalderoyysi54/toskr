@@ -134,41 +134,7 @@ func (a *app) fanoutPicker(c *ui.Context, k tokens, n store.Note) {
 			text(c, tr("暂无其他可用应用"), 11, 16, 400, k.muted)
 		}
 		_, vh := c.Size()
-		ui.Scroll(c).MaxHeight(max(120, vh-260)).Scrollbars(false).Children(func() {
-			ui.Column(c).Gap(1).Children(func() {
-				for _, app := range apps {
-					on := slices.Contains(a.fanPick, app.BundleID)
-					full := !on && len(picked) >= fanoutMax
-					row := ui.Row(c).Height(28).Padding(0, 6).Gap(8).Radius(7).AlignItems(ui.Center).Key("fan-" + app.BundleID).Role(ui.RoleButton).Label(app.Name)
-					switch { // 选中只用浅底 + 对勾，不铺整块主色
-					case full:
-						row.Opacity(0.45)
-					case on:
-						row.Background(k.track)
-					case row.Hovered():
-						row.Background(k.hoverBg)
-					}
-					row.Children(func() {
-						if img := a.appIcon(app.BundleID); img != nil {
-							ui.Image(c, img).Size(18, 18)
-						} else {
-							ui.Box(c).Size(18, 18).Radius(4).Background(k.track)
-						}
-						text(c, app.Name, 12, 17, 400, k.fg).SingleLine().Grow(1).Basis(0)
-						if on {
-							licon(c, "check", 13, k.fg)
-						}
-					})
-					if row.Clicked() && !full {
-						if on {
-							a.fanPick = slices.DeleteFunc(a.fanPick, func(b string) bool { return b == app.BundleID })
-						} else {
-							a.fanPick = append(a.fanPick, app.BundleID)
-						}
-					}
-				}
-			})
-		})
+		a.fanAppList(c, k, apps, picked, max(120, vh-260))
 		label := tr("至少选 2 个应用")
 		if len(picked) >= 2 {
 			label = fmt.Sprintf(tr("发到 %d 个应用"), len(picked))
@@ -202,6 +168,45 @@ func (a *app) fanoutPicker(c *ui.Context, k tokens, n store.Note) {
 		ui.Row(c).Justify(ui.Center).Children(func() {
 			if reviewLink(c, k, "fan-cancel", tr("取消")) {
 				a.detail.fanOpen = false
+			}
+		})
+	})
+}
+
+// fanAppList：「同时发到」的应用勾选列表（最多 fanoutMax 个，勾选存在 a.fanPick）。详情窗与识别结果面板共用。
+func (a *app) fanAppList(c *ui.Context, k tokens, apps, picked []macos.AppInfo, maxH float32) {
+	ui.Scroll(c).MaxHeight(maxH).Scrollbars(false).Children(func() {
+		ui.Column(c).Gap(1).Children(func() {
+			for _, app := range apps {
+				on := slices.Contains(a.fanPick, app.BundleID)
+				full := !on && len(picked) >= fanoutMax
+				row := ui.Row(c).Height(28).Padding(0, 6).Gap(8).Radius(7).AlignItems(ui.Center).Key("fan-" + app.BundleID).Role(ui.RoleButton).Label(app.Name)
+				switch { // 选中只用浅底 + 对勾，不铺整块主色
+				case full:
+					row.Opacity(0.45)
+				case on:
+					row.Background(k.track)
+				case row.Hovered():
+					row.Background(k.hoverBg)
+				}
+				row.Children(func() {
+					if img := a.appIcon(app.BundleID); img != nil {
+						ui.Image(c, img).Size(18, 18)
+					} else {
+						ui.Box(c).Size(18, 18).Radius(4).Background(k.track)
+					}
+					text(c, app.Name, 12, 17, 400, k.fg).SingleLine().Grow(1).Basis(0)
+					if on {
+						licon(c, "check", 13, k.fg)
+					}
+				})
+				if row.Clicked() && !full {
+					if on {
+						a.fanPick = slices.DeleteFunc(a.fanPick, func(b string) bool { return b == app.BundleID })
+					} else {
+						a.fanPick = append(a.fanPick, app.BundleID)
+					}
+				}
 			}
 		})
 	})

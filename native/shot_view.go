@@ -668,9 +668,13 @@ func (a *app) shotCopyColor(c *ui.Context, d *shotDisplay, rgb bool) {
 
 func (a *app) shotKeys(c *ui.Context, d *shotDisplay) {
 	e := &d.ed
-	if e.ocr != nil && !e.sectionMenu { // 文字面板打开时只接管 Esc（关面板），其余交给面板里的输入框
+	if e.ocr != nil && !e.sectionMenu { // 文字面板打开时只接管 Esc（先清查找词，再关面板），其余交给面板里的输入框
 		if c.Shortcut(0, ui.KeyEscape) {
-			e.ocr = nil
+			if e.ocr.query != "" {
+				e.ocr.setQuery("")
+			} else {
+				e.ocr = nil
+			}
 		}
 		return
 	}

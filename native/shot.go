@@ -455,6 +455,11 @@ func (a *app) copyShotColor(v string) {
 // copyShotText：识别结果只复制（不入库），结束截图并用气泡回报字数。
 func (a *app) copyShotText(text string) {
 	a.endShot(true)
+	a.copyText(text)
+}
+
+// copyText：复制一段文字（不入库），气泡报字数。
+func (a *app) copyText(text string) {
 	a.sys.Write([]macos.Item{{macos.TypeString: []byte(text)}}, false)
 	a.showHUD("ok", fmt.Sprintf(tr("已复制 %d 字"), utf8.RuneCountInString(text)))
 }
@@ -463,7 +468,12 @@ func (a *app) copyShotText(text string) {
 func (a *app) saveShotText(text string) {
 	s := a.shot
 	a.endShot(true)
+	a.saveClipText(text, s.front, s.frontID)
+}
+
+// saveClipText：文字复制并存入「剪贴」（来源记为 front）。
+func (a *app) saveClipText(text, front, frontID string) {
 	core.WriteOwn(a.sys, []macos.Item{{macos.TypeString: []byte(text)}})
-	_, _, _ = a.store.Add(store.Note{Section: store.SectionClipboard, Text: text, SourceApp: s.front, BundleID: s.frontID})
+	_, _, _ = a.store.Add(store.Note{Section: store.SectionClipboard, Text: text, SourceApp: front, BundleID: frontID})
 	a.showHUD("ok", tr("文字已复制，存入「剪贴」"))
 }

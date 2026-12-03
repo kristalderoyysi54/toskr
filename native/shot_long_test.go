@@ -197,3 +197,85 @@ func TestLongEditorRedactFillAndVerify(t *testing.T) {
 		t.Fatal("复检通过出图")
 	}
 }
+
+// 标注窗顶栏一行放下（用户 2026-12-02 截图：尺寸标签折成三行、✓ 被裁）：全宽时 20 个按钮都在，
+// 窄到最小宽时次要操作收进「⋯」；两种宽度下最长尺寸标签（带显示比例）单行、✓ 完整在窗内。估宽与实际宽差不超过 16。
+func TestLongEditorToolbarFits(t *testing.T) {
+	a, le, _ := longTest(t, nil)
+	le.d.W, le.d.H, le.d.pxW, le.d.pxH = 2000, 2000, 99999, 99999 // 宽于窗口：显示比例两位数
+	le.d.sx, le.d.sy = 99999.0/2000, 99999.0/2000
+	for _, tc := range []struct {
+		w      int
+		narrow bool
+		last   string // 弹簧前最后一个按钮
+	}{{longEditFullW, false, "圆角与阴影"}, {longEditMinW, true, "重做"}} {
+		tt := ui.NewTester(func(c *ui.Context) { a.longEditorView(c, le) }, tc.w, 600)
+		tt.Frame()
+		done, ok := tt.Find("完成")
+		if !ok || done.W != 30 || done.X+done.W > float32(tc.w)-8 {
+			t.Fatalf("w=%d ✓ 应完整在窗内 %+v", tc.w, done)
+		}
+		label := longSizeLabel(shot.Rect{W: 99999, H: 99999}, le.z)
+		sz, ok := tt.Find(label)
+		if !ok || sz.H != 16 || !strings.HasSuffix(label, "%") {
+			t.Fatalf("w=%d 尺寸标签应单行且带比例 %q %+v %v", tc.w, label, sz, tt.Texts())
+		}
+		_, more := tt.Find("更多操作")
+		_, saveAs := tt.Find("另存为…")
+		if more != tc.narrow || saveAs == tc.narrow {
+			t.Fatalf("w=%d 收起状态不对 more=%v saveAs=%v", tc.w, more, saveAs)
+		}
+		last, _ := tt.Find(tc.last)
+		gap := float32(8) // 按钮 → 弹簧 → 标签 两个间距
+		if tc.narrow {
+			gap += 4 + 5 // 重做后还有分隔线（含左右外边距）及其间距
+		}
+		natural := float32(tc.w) - (sz.X - (last.X + last.W) - gap)
+		if lim := float32(tc.w); natural > lim || lim-natural > 16 {
+			t.Fatalf("w=%d 顶栏实际宽 %.0f", tc.w, natural)
+		}
+	}
+}
+
+// 窄窗「⋯」：菜单里的项与原按钮同效。
+func TestLongEditorMoreMenu(t *testing.T) {
+	a, le, _ := longTest(t, nil)
+	a.shotFrameOpen = false
+	tt := ui.NewTester(func(c *ui.Context) { a.longEditorView(c, le) }, longEditMinW, 600)
+	tt.Frame()
+	if err := tt.Click("更多操作"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("圆角与阴影"); err != nil {
+		t.Fatalf("%v %v", err, tt.Menu())
+	}
+	tt.Frame()
+	tt.Frame()
+	if !a.shotFrameOpen {
+		t.Fatal("菜单选「圆角与阴影」应展开滑块")
+	}
+	_ = tt.Click("更多操作")
+	if err := tt.ChooseMenuItem("存入分组…"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !le.d.ed.sectionMenu {
+		t.Fatal("菜单选「存入分组…」应弹出分组列表")
+	}
+	a.shotFrameOpen = false
+}
+
+// 图比窗口宽才显示比例；放得下时只有尺寸。
+func TestLongSizeLabel(t *testing.T) {
+	r := shot.Rect{W: 1200, H: 800}
+	if got := longSizeLabel(r, 1); got != "1200 × 800" {
+		t.Fatal(got)
+	}
+	if got := longSizeLabel(r, 0.62); got != "1200 × 800 · 62%" {
+		t.Fatal(got)
+	}
+	if got := longSizeLabel(r, 0.001); got != "1200 × 800 · 1%" {
+		t.Fatal(got)
+	}
+}

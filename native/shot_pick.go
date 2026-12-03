@@ -70,6 +70,46 @@ func (o *shotOCR) togglePick(i int, extend bool) {
 	o.syncText()
 }
 
+// ---- 查找 ----
+
+// foldText：查找用的归一化——去空白（识别常在中文间插空格）、不分大小写。
+func foldText(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), "")) }
+
+// setQuery：查找词变了——命中的行全部选中（面板文字换成这些行）并定位到第一处；清空查找回到全部。
+func (o *shotOCR) setQuery(q string) {
+	o.query, o.found, o.cur = q, nil, 0
+	o.picked = map[int]bool{}
+	if f := foldText(q); f != "" {
+		for i, l := range o.lines {
+			if strings.Contains(foldText(l.Text), f) {
+				o.found = append(o.found, i)
+				o.picked[i] = true
+			}
+		}
+	}
+	if len(o.found) > 0 {
+		o.anchor, o.reveal = o.found[0], true
+	}
+	o.syncText()
+}
+
+// nextFound：定位到下一处命中（到底回到第一处）。
+func (o *shotOCR) nextFound() {
+	if len(o.found) == 0 {
+		return
+	}
+	o.cur = (o.cur + 1) % len(o.found)
+	o.reveal = true
+}
+
+// curLine：当前定位到的行（-1 = 没有）。
+func (o *shotOCR) curLine() int {
+	if len(o.found) == 0 {
+		return -1
+	}
+	return o.found[o.cur]
+}
+
 // lineAt：图片像素坐标 (px, py) 落在哪一行的框里（-1 = 没有）。
 func (o *shotOCR) lineAt(px, py float64) int {
 	for i, l := range o.lines {
@@ -95,14 +135,19 @@ func (o *shotOCR) pickBand(x0, y0, x1, y1 float64) {
 }
 
 // shotPickInput：识别结果在场时，选区内的指针归选行——按下 + 拖动拉框，原地点一下切换那一行。返回 true 表示已处理。
+// ev 的坐标相对行框层（即选区左上）。
 func (a *app) shotPickInput(d *shotDisplay, ev ui.InputEvent) bool {
-	e := &d.ed
-	o := e.ocr
-	if o == nil || o.busy || len(o.lines) == 0 || e.sel == nil {
+	if d.ed.sel == nil {
 		return false
 	}
-	x, y := float64(ev.X), float64(ev.Y)
-	px, py := (x-e.sel.X)*d.sx, (y-e.sel.Y)*d.sy // 选区内的图片像素
+	return d.ed.ocr.pickInput(ev, float64(ev.X)*d.sx, float64(ev.Y)*d.sy)
+}
+
+// pickInput：选行的指针处理，(px, py) 为识别图里的像素坐标。截图遮罩与标注窗共用。
+func (o *shotOCR) pickInput(ev ui.InputEvent, px, py float64) bool {
+	if o == nil || o.busy || len(o.lines) == 0 {
+		return false
+	}
 	switch ev.Kind {
 	case ui.InputPointerDown:
 		if ev.Button != 0 {
@@ -147,26 +192,68 @@ func (a *app) shotOCRLines(c *ui.Context, d *shotDisplay) {
 	if o == nil || o.busy || len(o.lines) == 0 || e.sel == nil {
 		return
 	}
-	s := stok(c)
 	sel := *e.sel
-	layer := ui.Box(c).Absolute().Left(f32(sel.X)).Top(f32(sel.Y)).Size(f32(sel.W), f32(sel.H)).Cursor(ui.CursorText).Key("shot-ocr-lines").
-		Label(tr("识别出的文字行")).HandleInput(func(ev ui.InputEvent) bool { return a.shotPickInput(d, ev) })
-	layer.Children(func() {
-		for i, l := range o.lines {
-			b := ui.Box(c).Absolute().Left(f32(l.X/d.sx)-1).Top(f32(l.Y/d.sy)-1).Size(f32(l.W/d.sx)+2, f32(l.H/d.sy)+2).Radius(3).PassThrough().
-				Key("ocr-line-" + itoa(i)).Label(l.Text)
-			if o.picked[i] {
-				b.Background(s.primary.Alpha(0.28)).Border(1, s.primary.Alpha(0.8))
-			} else {
-				b.Border(1, s.primary.Alpha(0.35))
+	ui.Box(c).Absolute().Left(f32(sel.X)).Top(f32(sel.Y)).Size(f32(sel.W), f32(sel.H)).Cursor(ui.CursorText).Key("shot-ocr-lines").
+		Label(tr("识别出的文字行")).HandleInput(func(ev ui.InputEvent) bool { return a.shotPickInput(d, ev) }).
+		Children(func() { ocrLineBoxes(c, o, 1/d.sx, 1/d.sy) })
+}
+
+// ocrLineBoxes：各行的框与拖选框（画在行框层里）；kx / ky 为识别图像素 → 层坐标的倍率。
+func ocrLineBoxes(c *ui.Context, o *shotOCR, kx, ky float64) {
+	s := stok(c)
+	for i, l := range o.lines {
+		b := ui.Box(c).Absolute().Left(f32(l.X*kx)-1).Top(f32(l.Y*ky)-1).Size(f32(l.W*kx)+2, f32(l.H*ky)+2).Radius(3).PassThrough().
+			Key("ocr-line-" + itoa(i)).Label(l.Text)
+		if i == o.curLine() && o.picked[i] { // 查找定位到的那一处：粗边，滚进视野（手动取消选中后不再标）
+			b.Background(s.primary.Alpha(0.28)).Border(2, s.primary)
+			if o.reveal {
+				o.reveal = false
+				b.ScrollIntoView()
 			}
+		} else if o.picked[i] {
+			b.Background(s.primary.Alpha(0.28)).Border(1, s.primary.Alpha(0.8))
+		} else {
+			b.Border(1, s.primary.Alpha(0.35))
 		}
-		if o.banding && o.moved {
-			x0, x1 := math.Min(o.band[0], o.band[2])/d.sx, math.Max(o.band[0], o.band[2])/d.sx
-			y0, y1 := math.Min(o.band[1], o.band[3])/d.sy, math.Max(o.band[1], o.band[3])/d.sy
-			ui.Box(c).Absolute().Left(f32(x0)).Top(f32(y0)).Size(f32(x1-x0), f32(y1-y0)).Background(s.primary.Alpha(0.08)).Border(1, s.primary.Alpha(0.6)).PassThrough().Key("ocr-band")
+	}
+	if o.banding && o.moved {
+		x0, x1 := math.Min(o.band[0], o.band[2])*kx, math.Max(o.band[0], o.band[2])*kx
+		y0, y1 := math.Min(o.band[1], o.band[3])*ky, math.Max(o.band[1], o.band[3])*ky
+		ui.Box(c).Absolute().Left(f32(x0)).Top(f32(y0)).Size(f32(x1-x0), f32(y1-y0)).Background(s.primary.Alpha(0.08)).Border(1, s.primary.Alpha(0.6)).PassThrough().Key("ocr-band")
+	}
+}
+
+// ocrFindBox：识别结果的查找框——输入即选中含该词的行并定位到第一处，⏎ 跳到下一处；右侧显示「第几处 / 共几处」。
+func ocrFindBox(c *ui.Context, o *shotOCR, pal shotPalette, st settingsTokens) {
+	ui.Row(c).Height(28).Padding(0, 8).Gap(6).Radius(rr(6)).Border(1, pal.border).Background(st.input).AlignItems(ui.Center).Children(func() {
+		licon(c, "search", 12, pal.muted)
+		in := ui.TextInputBase(c, &o.query).Grow(1).Basis(0).Font(fontSans).FontSize(12).TextColor(pal.fg).
+			Placeholder(tr("查找，⏎ 下一处")).PlaceholderColor(pal.muted).Label(tr("在识别结果里查找"))
+		if in.Changed() {
+			o.setQuery(o.query)
+		}
+		if in.Submitted() {
+			o.nextFound()
+		}
+		if strings.TrimSpace(o.query) != "" {
+			count := tr("无匹配")
+			if n := len(o.found); n > 0 {
+				count = fmt.Sprintf("%d / %d", o.cur+1, n)
+			}
+			text(c, count, 10, 14, 500, pal.muted).FontFeatures("tnum").SingleLine().Shrink(0)
 		}
 	})
+}
+
+// ocrTake：结果文本框里选了一段就只取这段（partial = true），否则取全文。mygo 的文本框失焦后选区仍保留，点按钮时读得到。
+func ocrTake(ta ui.Element, all string) (take string, partial bool) {
+	sa, sb := ta.TextSelection()
+	rs := []rune(all)
+	sa, sb = max(0, min(sa, sb)), min(len(rs), max(sa, sb))
+	if sa < sb {
+		return string(rs[sa:sb]), true
+	}
+	return all, false
 }
 
 // isWebURL：能交给系统打开的网址。
@@ -175,12 +262,11 @@ func isWebURL(s string) bool {
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
-// shotOCRExtras：文字面板里的附加行——选择计数、二维码内容、复制为表格。
-func (a *app) shotOCRExtras(c *ui.Context, d *shotDisplay, pal shotPalette) {
+// shotOCRExtras：文字面板里的附加行——选择计数、二维码内容。hint 为未选行时的提示，copy 复制二维码内容。
+func (a *app) shotOCRExtras(c *ui.Context, d *shotDisplay, pal shotPalette, hint string, copy func(string)) {
 	o := d.ed.ocr
 	st := stok(c)
 	if len(o.lines) > 1 {
-		hint := tr("在选区里点选或拖框，只取其中几行")
 		if n := len(o.picked); n > 0 {
 			cnt := 0
 			for _, v := range o.picked {
@@ -203,7 +289,7 @@ func (a *app) shotOCRExtras(c *ui.Context, d *shotDisplay, pal shotPalette) {
 					openURL(q)
 				}
 			} else if shotTextButton(c, st, tr("复制内容"), false) {
-				a.copyShotText(q)
+				copy(q)
 			}
 		})
 	}

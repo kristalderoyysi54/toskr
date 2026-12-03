@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -310,8 +309,8 @@ func (a *app) pinMenu(c *ui.Context, m *ui.Menu, p *pinWin) {
 	if m.Item(tr("另存为图片…")).Chosen() {
 		go a.saveShotAs(p.png())
 	}
-	if m.Item(tr("识别文字并复制")).Chosen() {
-		go a.pinOCR(p)
+	if m.Item(tr("识别文字…")).Chosen() {
+		a.pinOCR(p)
 	}
 	m.Separator()
 	m.Submenu(tr("透明度"), func(sm *ui.Menu) {
@@ -336,26 +335,5 @@ func (a *app) pinMenu(c *ui.Context, m *ui.Menu, p *pinWin) {
 	}
 }
 
-// pinOCR：识别钉图文字并复制（不入库）。
-func (a *app) pinOCR(p *pinWin) {
-	lines, err := ocrImage(p.img)
-	texts := make([]string, len(lines))
-	for i, l := range lines {
-		texts[i] = l.Text
-	}
-	text := strings.Join(texts, "\n")
-	a.panel.Update(func() {
-		if err != nil || strings.TrimSpace(text) == "" {
-			a.showHUD("warn", tr("未识别到文字"))
-			return
-		}
-		a.sys.Write([]macos.Item{{macos.TypeString: []byte(text)}}, false)
-		n := 0
-		for _, r := range text {
-			if !unicode.IsSpace(r) {
-				n++
-			}
-		}
-		a.showHUD("ok", fmt.Sprintf(tr("已复制识别出的 %d 字"), n))
-	})
-}
+// pinOCR：钉图交给标注窗并直接识别文字——与图片编辑同一个结果面板（选行、查找、二维码、复制 / 发送 / 存入）。
+func (a *app) pinOCR(p *pinWin) { a.longToggleOCR(a.pinEdit(p)) }

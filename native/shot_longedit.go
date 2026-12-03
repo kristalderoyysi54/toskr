@@ -42,16 +42,26 @@ type longEditor struct {
 	crop     *shot.Rect // 裁剪框（图片 pt），nil = 整张
 	cropping bool
 	cropDrag *longCropDrag
+	ocrAt    shot.Rect // 识别文字时的范围（图片 pt）：行框按它定位
 	hover    ui.Cursor
 	z        float64 // 显示倍率（宽于窗口时等比缩小）
 	closed   bool
+
+	// cropRatio：锁定的宽高比（0 = 自由）；cropGuides：拖动中吸住的参考线（shot_cropbar.go）
+	cropRatio  float64
+	cropGuides shot.SnapGuides
 }
+
+// longEditFullW：顶栏 20 个按钮 + 最长尺寸标签（「99999 × 99999 · 99%」）一行放下的宽，新开窗口不窄于它；
+// 窄于它时次要操作（识别文字 / 识别敏感文字 / 圆角与阴影 / 另存为 / 存入分组）收进「⋯」，longEditMinW 是收起后仍放得下的最小宽。
+// 此前固定最小 680 / 640 又不收：小图打开时尺寸标签被挤成三行、右端 ✓ 被裁掉（用户 2026-12-02）。
+const longEditFullW, longEditMinW = 854, 712
 
 func (a *app) openLongEditor(img *image.RGBA, scale float64, display shot.Rect, origin longOrigin) *longEditor {
 	pxW, pxH := img.Rect.Dx(), img.Rect.Dy()
 	d := &shotDisplay{W: float64(pxW) / scale, H: float64(pxH) / scale, pxW: pxW, pxH: pxH, sx: scale, sy: scale, img: img, bm: ui.NewBitmap(img)}
 	le := &longEditor{d: d, origin: origin, z: 1}
-	winW := math.Min(math.Max(d.W+48, 680), display.W*0.9)
+	winW := math.Min(math.Max(d.W+48, longEditFullW), display.W*0.9)
 	winH := math.Min(math.Max(d.H+120, 400), display.H*0.85)
 	title := fmt.Sprintf(tr("长截屏 %d×%d"), pxW, pxH)
 	if origin.pin != nil {
@@ -60,7 +70,7 @@ func (a *app) openLongEditor(img *image.RGBA, scale float64, display shot.Rect, 
 		title = fmt.Sprintf(tr("标注图片 %d×%d"), pxW, pxH)
 	}
 	le.win = mygo.NewWindow(mygo.WindowOptions{
-		Title: title, Width: int(winW), Height: int(winH), UseContentSize: true, MinWidth: 640, MinHeight: 400, AlwaysOnTop: true, Hidden: true,
+		Title: title, Width: int(winW), Height: int(winH), UseContentSize: true, MinWidth: longEditMinW, MinHeight: 400, AlwaysOnTop: true, Hidden: true,
 		X: int(display.X + (display.W-winW)/2), Y: int(display.Y + (display.H-winH)/2),
 		Content: ui.View(func(c *ui.Context) { a.longEditorView(c, le) }),
 	})
@@ -162,6 +172,18 @@ func (a *app) longKeys(c *ui.Context, le *longEditor) {
 	if e.editing != nil || e.note != nil {
 		return
 	}
+	if e.ocr != nil && !e.sectionMenu { // 识别结果开着时只接管 Esc（先清查找词，再收起），其余交给结果里的输入框
+		if c.Shortcut(0, ui.KeyEscape) {
+			if e.ocr.fanOpen { // 先关「同时发到」，再清查找词，最后收起
+				e.ocr.fanOpen = false
+			} else if e.ocr.query != "" {
+				e.ocr.setQuery("")
+			} else {
+				e.ocr = nil
+			}
+		}
+		return
+	}
 	if !e.sectionMenu && e.pickedShape() != nil {
 		switch {
 		case c.Shortcut(0, ui.KeyBackspace) || c.Shortcut(0, ui.KeyDelete):
@@ -171,6 +193,9 @@ func (a *app) longKeys(c *ui.Context, le *longEditor) {
 			e.picked = nil
 			return
 		}
+	}
+	if !e.sectionMenu && le.longCropKeys(c) {
+		return
 	}
 	switch {
 	case c.Shortcut(0, ui.KeyEscape):
@@ -249,13 +274,8 @@ func (a *app) longInput(le *longEditor, ev ui.InputEvent) bool {
 		}
 		return true
 	case ui.InputPointerMove:
-		if g := le.cropDrag; g != nil {
-			if g.handle == "" { // 框内按下：整体平移，尺寸不变、贴边停住
-				next := shot.MoveRect(g.orig, x-g.x, y-g.y, d.W, d.H)
-				le.crop = &next
-			} else if next := shot.ResizeRect(g.orig, g.handle, x-g.x, y-g.y, d.W, d.H); next.W >= shot.LongMinCrop && next.H >= shot.LongMinCrop {
-				le.crop = &next
-			}
+		if le.cropDrag != nil {
+			le.cropDragTo(x, y)
 			return true
 		}
 		if e.editMove(d, x, y) {
@@ -287,7 +307,7 @@ func (a *app) longInput(le *longEditor, ev ui.InputEvent) bool {
 		if ev.Button != 0 {
 			return false
 		}
-		le.cropDrag = nil
+		le.cropDrag, le.cropGuides = nil, shot.SnapGuides{}
 		if e.editUp(d, x, y) {
 			return true
 		}
@@ -331,7 +351,12 @@ func (a *app) longEditorView(c *ui.Context, le *longEditor) {
 	}
 	fr := a.shotFrame()
 	W, H := c.Size()
-	le.z = math.Min(1, (float64(W)-32)/d.W)
+	pageW := float64(W) - 32
+	if e.ocr != nil {
+		pageW -= longOCRPanelW
+	}
+	le.z = math.Min(1, pageW/d.W)
+	narrow := float64(W) < longEditFullW
 	styleKind, styleInk, styleLv := a.shotStyleTarget(e)
 	showStyle := styleKind != "" && styleKind != shot.Spotlight
 	cr := le.cropRect()
@@ -362,9 +387,11 @@ func (a *app) longEditorView(c *ui.Context, le *longEditor) {
 				if e.scanning {
 					scanIcon = "loader-circle"
 				}
-				if a.shotButton(c, d, pal, "redact-scan", scanIcon, tr("识别敏感文字并打码"), false, e.scanning, nil).Clicked() && !e.scanning {
-					e.commitEditing()
-					a.redactScan(d, shot.Rect{W: d.W, H: d.H}, le.win)
+				if !narrow && a.shotButton(c, d, pal, "redact-scan", scanIcon, tr("识别敏感文字并打码"), false, e.scanning, nil).Clicked() && !e.scanning {
+					a.longRedactScan(le)
+				}
+				if !narrow && a.shotButton(c, d, pal, "ocr", "scan-text", tr("识别文字"), e.ocr != nil, false, nil).Clicked() {
+					a.longToggleOCR(le)
 				}
 				shotSep(c, pal)
 				if a.shotButton(c, d, pal, "undo", "undo-2", tr("撤销 ⌘Z"), false, len(e.hist.Undo) == 0, nil).Clicked() && len(e.hist.Undo) > 0 {
@@ -373,17 +400,23 @@ func (a *app) longEditorView(c *ui.Context, le *longEditor) {
 				if a.shotButton(c, d, pal, "redo", "redo-2", tr("重做 ⇧⌘Z"), false, len(e.hist.Redo) == 0, nil).Clicked() && len(e.hist.Redo) > 0 {
 					e.hist = shot.Redo(e.hist)
 				}
-				shotSep(c, pal)
-				a.shotFrameToggle(c, d, pal, fr)
-				ui.Spacer(c)
-				text(c, fmt.Sprintf("%d × %d", int(out.W), int(out.H)), 11, 16, 400, pal.muted).Font(fontMono).FontFeatures("tnum").Margin(0, 4, 0, 0)
-				if a.shotButton(c, d, pal, "saveas", "download", tr("另存为…"), false, false, nil).Clicked() {
-					a.longFinish(le, shotSaveAs, "")
-					return
+				if !narrow {
+					shotSep(c, pal)
+					a.shotFrameToggle(c, d, pal, fr)
 				}
-				if a.shotButton(c, d, pal, "section", "folder-input", tr("存入分组…"), e.sectionMenu, false, nil).Clicked() {
-					e.commitEditing()
-					e.sectionMenu = true
+				ui.Spacer(c)
+				text(c, longSizeLabel(out, le.z), 11, 16, 400, pal.muted).Font(fontMono).FontFeatures("tnum").SingleLine().Shrink(0).Margin(0, 4, 0, 0)
+				if narrow {
+					a.longMoreButton(c, le, pal)
+				} else {
+					if a.shotButton(c, d, pal, "saveas", "download", tr("另存为…"), false, false, nil).Clicked() {
+						a.longFinish(le, shotSaveAs, "")
+						return
+					}
+					if a.shotButton(c, d, pal, "section", "folder-input", tr("存入分组…"), e.sectionMenu, false, nil).Clicked() {
+						e.commitEditing()
+						e.sectionMenu = true
+					}
 				}
 				cancelTip := tr("取消 Esc")
 				doneTip := tr("完成 ⏎ · 长按选分组")
@@ -403,6 +436,9 @@ func (a *app) longEditorView(c *ui.Context, le *longEditor) {
 			if a.shotFrameOpen { // 滑块另起一行：窄窗里不再把右侧的尺寸与完成挤出去
 				ui.Row(c).Gap(8).Height(30).Padding(0, 6).AlignItems(ui.Center).Children(func() { a.shotFrameSliders(c, d, pal, fr) })
 			}
+			if le.cropping {
+				a.longCropRow(c, le, pal)
+			}
 			if showStyle {
 				a.shotStyleRow(c, d, pal, styleKind, styleInk, styleLv)
 			}
@@ -410,8 +446,13 @@ func (a *app) longEditorView(c *ui.Context, le *longEditor) {
 		if le.closed {
 			return
 		}
-		ui.Scroll(c).Grow(1).Background(muted).Children(func() {
-			ui.Row(c).Padding(16).Justify(ui.Center).Children(func() { a.longPage(c, le, pal, fr) })
+		ui.Row(c).Grow(1).Basis(0).AlignItems(ui.Stretch).Children(func() {
+			ui.Scroll(c).Grow(1).Basis(0).Background(muted).Children(func() {
+				ui.Row(c).Padding(16).Justify(ui.Center).Children(func() { a.longPage(c, le, pal, fr) })
+			})
+			if e.ocr != nil {
+				a.longOCRPanel(c, le, pal)
+			}
 		})
 	})
 	if le.closed {
@@ -426,6 +467,45 @@ func (a *app) longEditorView(c *ui.Context, le *longEditor) {
 	} else {
 		e.tip, e.tipHidden, e.tipSeen = "", "", false
 	}
+}
+
+// longSizeLabel：出图尺寸；图比窗口宽、缩小显示时接上显示比例（「1200 × 800 · 62%」），看到的不是原大小。
+func longSizeLabel(out shot.Rect, z float64) string {
+	s := fmt.Sprintf("%d × %d", int(out.W), int(out.H))
+	if z < 1 {
+		s += fmt.Sprintf(" · %d%%", max(1, int(math.Round(z*100))))
+	}
+	return s
+}
+
+func (a *app) longRedactScan(le *longEditor) {
+	le.d.ed.commitEditing()
+	a.redactScan(le.d, shot.Rect{W: le.d.W, H: le.d.H}, le.win)
+}
+
+// longMoreButton：窄窗时收起的次要操作。其中一项开着（识别结果 / 圆角滑块 / 分组列表）时「⋯」显示按下态。
+func (a *app) longMoreButton(c *ui.Context, le *longEditor, pal shotPalette) {
+	d, e := le.d, &le.d.ed
+	on := e.ocr != nil || a.shotFrameOpen || e.sectionMenu
+	a.shotButton(c, d, pal, "more", "ellipsis", tr("更多操作"), on, false, nil).Menu(func(m *ui.Menu) {
+		if m.Item(tr("识别文字")).Checked(e.ocr != nil).Chosen() {
+			a.longToggleOCR(le)
+		}
+		if m.Item(tr("识别敏感文字并打码")).Disabled(e.scanning).Chosen() && !e.scanning {
+			a.longRedactScan(le)
+		}
+		if m.Item(tr("圆角与阴影")).Checked(a.shotFrameOpen).Chosen() {
+			a.shotFrameOpen = !a.shotFrameOpen
+		}
+		m.Separator()
+		if m.Item(tr("另存为…")).Chosen() {
+			a.longFinish(le, shotSaveAs, "")
+		}
+		if m.Item(tr("存入分组…")).Chosen() {
+			e.commitEditing()
+			e.sectionMenu = true
+		}
+	})
 }
 
 func (a *app) longPage(c *ui.Context, le *longEditor, pal shotPalette, fr shotFrame) {
@@ -488,6 +568,7 @@ func (a *app) longPage(c *ui.Context, le *longEditor, pal shotPalette, fr shotFr
 				rectPath(&hole, f32(cr.X*z), f32(cr.Y*z), f32(cr.W*z), f32(cr.H*z), 0, true)
 				p.FillPath(&hole, ui.RGBA(0, 0, 0, 0.45))
 				p.Stroke(ui.Rect{X: f32(cr.X*z) - 1, Y: f32(cr.Y*z) - 1, W: f32(cr.W*z) + 2, H: f32(cr.H*z) + 2}, pal.primary, 0, 1)
+				le.paintCropGuides(p, r, pal.primary.Alpha(0.8))
 			}
 			if le.cropping {
 				for _, h := range shot.Handles {
@@ -504,17 +585,18 @@ func (a *app) longPage(c *ui.Context, le *longEditor, pal shotPalette, fr shotFr
 		if e.editing != nil {
 			a.shotTextEditor(c, d, z, pal.fg.Alpha(0.5))
 		}
+		a.longOCRLines(c, le)
 	})
 }
 
 // ---- 钉图：编辑标注 / 还原原图 ----
 
 // pinEdit：钉图交给长图标注窗编辑，✓ 写回。
-func (a *app) pinEdit(p *pinWin) {
+func (a *app) pinEdit(p *pinWin) *longEditor {
 	b := p.win.Bounds()
 	d := mygo.Screen.DisplayNearestPoint(mygo.Point{X: b.X + b.Width/2, Y: b.Y + b.Height/2})
 	disp := shot.Rect{X: float64(d.Bounds.X), Y: float64(d.Bounds.Y), W: float64(d.Bounds.Width), H: float64(d.Bounds.Height)}
-	a.openLongEditor(p.img, float64(p.img.Rect.Dx())/p.w, disp, longOrigin{pin: p})
+	return a.openLongEditor(p.img, float64(p.img.Rect.Dx())/p.w, disp, longOrigin{pin: p})
 }
 
 // pinReplace：标注后的图换进钉图（保留原图供「还原原图」），按原像素密度换算窗口大小。
