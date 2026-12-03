@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -129,6 +130,7 @@ func TestSendProfilesQuickSwitchAndPolicies(t *testing.T) {
 	if !tt.HasText("1 项处理完才能发送") {
 		t.Fatalf("要求逐项处理不应一键发原文 %v", tt.Texts())
 	}
+	tt.Advance(time.Second) // 对话框 / 弹层从触发处长开，播完再点
 	_ = tt.Click("一键保留原文")
 	tt.Frame()
 	before = len(sys.sent())

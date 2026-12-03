@@ -99,6 +99,7 @@ func TestPreflightBlocksUntilConfirmedAndRedacts(t *testing.T) {
 	if tt.HasText("发送") && !tt.HasText("1 项处理完才能发送") {
 		t.Fatalf("未处理前不能发送 %v", tt.Texts())
 	}
+	tt.Advance(time.Second) // 对话框 / 弹层从触发处长开，播完再点
 	_ = tt.Click("一键全部替换")
 	tt.Frame()
 	if !tt.HasText("已替换 1 处敏感内容，发往 Cursor · 默认") && !strings.Contains(strings.Join(tt.Texts(), "|"), "已替换 1 处敏感内容") {

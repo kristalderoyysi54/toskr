@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -141,6 +142,7 @@ func TestPreflightKeepPanelCheckbox(t *testing.T) {
 	a.checkSend(a.store.Notes())
 	tt.Frame()
 	tt.Frame()
+	tt.Advance(time.Second) // 对话框 / 弹层从触发处长开，播完再点
 	if r, ok := tt.Find("发送后保留面板"); !ok || r.W < 14 {
 		t.Fatalf("勾选框应可见 %v", r)
 	}

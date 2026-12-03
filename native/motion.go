@@ -18,6 +18,7 @@ var (
 	easeMInOut   = ui.CubicBezier(0.42, 0, 0.58, 1)   // motion "easeInOut"（只给 duration 的补间默认值）
 	easeMOut     = ui.CubicBezier(0, 0, 0.58, 1)      // motion "easeOut" = CSS ease-out（捕获闪烁）
 	easeCSS      = ui.CubicBezier(0.25, 0.1, 0.25, 1) // CSS ease（tw-animate-css 默认、dnd-kit）
+	easeExpand   = ui.CubicBezier(0.32, 0.72, 0, 1)   // 界面连续性规范：展开 / 收起的快起慢收
 
 	springSnappy  = ui.Animation{Spring: ui.SpringOptions{Stiffness: 480, Damping: 40}}             // 面板显隐、换页、详情正文
 	springControl = ui.Animation{Spring: ui.SpringOptions{Stiffness: 600, Damping: 42, Mass: 0.65}} // 页签胶囊、分段滑块、下划线
@@ -31,6 +32,7 @@ var (
 	tweenTw      = tw(150, easeTw)       // Tailwind 默认 transition
 	tweenKnob    = tw(180, easePop)      // 开关滑块
 	tweenSlow    = tw(280, easeStandard) // --duration-slow 280ms（笔记分组侧栏展开收起）
+	tweenExpand  = tw(260, easeExpand)   // 控件长出弹层 / 菜单（规范：桌面端取手机 350–500ms 的三分之二）
 )
 
 func tw(ms int, e ui.Easing) ui.Animation {
@@ -151,4 +153,174 @@ func foldChevronSized(c *ui.Context, collapsed bool, size float32, col ui.Color)
 	}
 	ic := ui.Box(c).Size(size, size).Center()
 	ic.AnimatePose(ui.Pose{Rotate: rot}, springControl).Children(func() { licon(c, "chevron-down", size, col) })
+}
+
+// rowFollow：列表里跟着别的行增删一起平移的块（分组槽、「已完成」行），与 rowTransition 同一弹簧，步调一致。
+var rowFollow = ui.ElementTransition{Animation: &springSnappy, Position: true}
+
+// rowTransition：列表行的连续过渡（界面连续性规范模式 h）：增删、排序、换组、搜索过滤时，每行从旧坐标移到新坐标、
+// 其余行平移腾位；换到别的分组 / 收件箱抽屉的行按卡片 ID 配对（Match），从原位置移过去，不是消失再出现。
+// scope 区分页面（笔记页 / 剪贴页同一张卡各算各的，换页时不互相配对）。
+// 进出场只给视口内的行（a.rowInView）：新出现的行在让位过半后淡入，删掉 / 滤掉的行原地淡出（快起慢收，前三成基本褪完）；
+// 窗口化在视口外 600pt 处构建 / 回收的行不做进出场，免得滚动时白造残影。只动 transform 与透明度，不动布局高度。
+func (a *app) rowTransition(scope, id string) ui.ElementTransition {
+	inView := a.rowInView
+	a.rowInView = false
+	t := ui.ElementTransition{Animation: &springSnappy, Position: true, Match: layoutID{"row-" + scope + "-" + id}}
+	if scope == "clip" && (a.clipSwapLive || a.clipNextArmed) {
+		t.Match = nil // 换视图：行跟着自己的分段整体滑入，不各自从旧视图的位置飞过来
+	}
+	if s, pid, ok := a.pfSheetSrc(); ok && s == scope && pid == id {
+		t.Match = nil // 预检对话框正从这一行长出来（pfSheetTransition）：配对身份让给对话框，免得同帧争用
+		a.rowsSeen.yielded = scope + "/" + id
+	}
+	seen := a.rowsSeen.mark(scope+"/"+id, 1) > 0
+	if !inView {
+		return t
+	}
+	t.Exit = &ui.Motion{Scale: 0.98}
+	if !seen {
+		t.Animation, t.Enter = &springRowIn, &ui.Motion{Scale: 0.98}
+	}
+	return t
+}
+
+// springRowIn：新行等其余行让位走过一半（springSnappy 约 290ms 走完）再淡入。
+var springRowIn = ui.Animation{Spring: springSnappy.Spring, Delay: 110 * time.Millisecond}
+
+// tileTransition：方格墙瓷砖（模式 h 的网格版）：同一行里横向平移；插入 / 删除让瓷砖换行时，不斜穿网格——
+// 从原行末尾向外滑出、从新一行开头滑进（删除时反过来：从行首滑出、从上一行末尾滑进）。
+// 退场方向在上一帧就得定：末列的瓷砖离开多半是被挤到下一行（向右滑出），首列的多半是补到上一行（向左），中间的是被删（原地淡出）。
+func (a *app) tileTransition(id string, row, col, cols int, step float32) ui.ElementTransition {
+	inView := a.rowInView
+	a.rowInView = false
+	t := ui.ElementTransition{Animation: &springSnappy, Position: true}
+	prev := a.rowsSeen.mark("tile/"+id, row+1) - 1
+	if !inView {
+		return t
+	}
+	switch {
+	case cols > 1 && col == cols-1:
+		t.Exit = &ui.Motion{X: step}
+	case cols > 1 && col == 0:
+		t.Exit = &ui.Motion{X: -step}
+	default:
+		t.Exit = &ui.Motion{Scale: 0.96}
+	}
+	switch {
+	case prev < 0: // 新来的
+		t.Animation, t.Enter = &springRowIn, &ui.Motion{Scale: 0.96}
+	case prev < row: // 从上一行被挤下来：从行首左侧滑进
+		t.Enter = &ui.Motion{X: -step}
+	case prev > row: // 从下一行补上来：从行尾右侧滑进
+		t.Enter = &ui.Motion{X: step}
+	}
+	return t
+}
+
+// rowSeen 记上一帧与本帧构建过的行 ID 及其所在的行号（+1；0 = 没构建）；主面板每帧开头 next 换代。
+// yielded 是本帧把配对身份让给预检对话框的行。
+type rowSeen struct {
+	prev, cur map[string]int
+	yielded   string
+}
+
+func (s *rowSeen) next() { s.prev, s.cur, s.yielded = s.cur, map[string]int{}, "" }
+
+// mark 记下本帧在 slot（≥1）构建了 id，返回它上一帧的 slot（0 = 上一帧没构建）。
+func (s *rowSeen) mark(id string, slot int) int {
+	if s.cur == nil {
+		s.cur = map[string]int{}
+	}
+	s.cur[id] = slot
+	return s.prev[id]
+}
+
+// staggerIn：展开类过渡里内容的淡入进度——面板走过一半（span/2）后，第 i 条再晚 25ms 起、120ms 淡满（模式 f）。
+// 减弱动态效果时不错开，整体 150ms 淡入。没走完时要下一帧。
+func staggerIn(c *ui.Context, openedAt time.Time, i int, span time.Duration) float32 {
+	if reduceMotionPref {
+		return 1
+	}
+	start, fade := span/2+time.Duration(i)*25*time.Millisecond, 120*time.Millisecond
+	if reduceMotion(c) {
+		start, fade = 0, 150*time.Millisecond
+	}
+	v := float32(c.Now().Sub(openedAt)-start) / float32(fade)
+	if v >= 1 {
+		return 1
+	}
+	c.AnimationFrame()
+	return max(v, 0)
+}
+
+// thumbRun：一组页签的选中胶囊这一次的移动（stretchThumb）。from / to 是窗口坐标里的起止框。
+type thumbRun struct {
+	sel      int
+	from, to ui.Rect
+	at       time.Time
+}
+
+// thumbSpan：胶囊移动时长（规范：选中胶囊手机 400–450ms，桌面取三分之二）。
+const thumbSpan = 280 * time.Millisecond
+
+// edges 返回 now 时胶囊的左右缘与高度压缩比例，done = 已到位。前缘（朝移动方向的一边）先走、后缘晚 20% 起步跟上，
+// 途中胶囊被拉长，拉得最长时高度压到 85%，到位恢复。
+func (r *thumbRun) edges(now time.Time) (left, right, squeeze float32, done bool) {
+	p := float32(now.Sub(r.at)) / float32(thumbSpan)
+	if p >= 1 || r.from == r.to {
+		return r.to.X, r.to.X + r.to.W, 0, true
+	}
+	clamp := func(v float32) float32 { return min(max(v, 0), 1) }
+	lead, trail := easeExpand(clamp(p/0.8)), easeExpand(clamp((p-0.2)/0.8))
+	lk, rk := trail, lead
+	if r.to.X < r.from.X { // 往左走：左缘是前缘
+		lk, rk = lead, trail
+	}
+	left = r.from.X + (r.to.X-r.from.X)*lk
+	right = r.from.X + r.from.W + (r.to.X+r.to.W-r.from.X-r.from.W)*rk
+	return left, right, 0.15 * clamp((lead-trail)/0.45), false
+}
+
+// stretchThumb：共享选中胶囊（连续性规范模式 g）——在选中的页签 tab 里（tab.Children 内调用）画一块绝对定位的胶囊，
+// 换选中时从旧页签的位置出发，前缘先走、后缘跟进、途中伸长并压扁一点，到位恢复；途中再换选中从当前帧接着走。
+// inset 是胶囊相对页签框的四边内缩；返回胶囊元素给调用方上色。
+func (a *app) stretchThumb(c *ui.Context, group string, sel int, tab ui.Element, inset float32) ui.Element {
+	l, r, dy := a.thumbEdges(c, group, sel, tab)
+	return ui.Box(c).Absolute().Left(inset + l).Right(inset + r).Top(inset + dy).Bottom(inset + dy).PassThrough()
+}
+
+// thumbEdges：胶囊此刻相对选中页签框左右缘的偏移（正数向内）与上下各压进去多少（见 stretchThumb）。
+func (a *app) thumbEdges(c *ui.Context, group string, sel int, tab ui.Element) (left, right, dy float32) {
+	if a.tabThumbs == nil {
+		a.tabThumbs = map[string]*thumbRun{}
+	}
+	return thumbEdgesIn(c, a.tabThumbs, group, sel, tab)
+}
+
+// segThumbs：设置窗等不经 app 的分段控件（segmented）的胶囊移动，按选项组区分。
+var segThumbs = map[string]*thumbRun{}
+
+func thumbEdgesIn(c *ui.Context, runs map[string]*thumbRun, group string, sel int, tab ui.Element) (left, right, dy float32) {
+	to := tab.LayoutBounds()
+	now := c.Now()
+	r := runs[group]
+	switch {
+	case r == nil || to.W <= 0:
+		r = &thumbRun{sel: sel, from: to, to: to, at: now}
+		runs[group] = r
+	case r.sel != sel:
+		l, rt, _, _ := r.edges(now)
+		r.from = ui.Rect{X: l, Y: r.to.Y, W: rt - l, H: r.to.H}
+		r.sel, r.at = sel, now
+	}
+	r.to = to
+	if reduceMotion(c) {
+		r.from = to
+	}
+	l, rt, sq, done := r.edges(now)
+	if !done {
+		c.AnimationFrame()
+	}
+	return l - to.X, to.X + to.W - rt, to.H * sq / 2
 }

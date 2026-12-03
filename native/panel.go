@@ -49,6 +49,11 @@ func (a *app) refreshPanelShadow() {
 }
 
 func (a *app) panelView(c *ui.Context) {
+	a.rowsSeen.next()
+	clear(a.rowRects) // 本帧重新记（detail_grow.go）
+	if !a.menuOpen {
+		a.menuOpenAt = time.Time{} // 下次打开重新错开淡入（panelMenu）
+	}
 	a.applyZoom(c)
 	registerFonts()
 	a.drainUpdates()
@@ -110,14 +115,22 @@ func (a *app) panelView(c *ui.Context) {
 		if a.searchOpen {
 			a.searchRow(c, k)
 		}
-		a.targetBar(c, k)
-		a.permissionBanner(c, k)
-		a.conflictBanner(c, k)
-		a.tabs(c, k)
-		if len(a.enterAsk) > 0 {
-			ui.Column(c).Margin(0, 12, 6, 12).Children(func() { a.enterAskBar(c) })
+		// 搜索行展开 / 收起时，下面的内容整体平移让位（搜索框从 🔍 所在的右上角长出，见 searchRow）。
+		// 只在开关搜索后的一小段时间里平移：别的顶部条（专注胶囊、横幅）出现时照旧直接让位——
+		// 平移中的页面区会暂时压在新出现的条上，挡住它的点击
+		if a.searchOpen != a.searchWas {
+			a.searchWas, a.searchFlipAt = a.searchOpen, c.Now()
 		}
-		a.focusCapsule(c, k)
+		ui.Column(c).Key("panel-top").Transition(a.searchPush(c, false)).Children(func() {
+			a.targetBar(c, k)
+			a.permissionBanner(c, k)
+			a.conflictBanner(c, k)
+			a.tabs(c, k)
+			if len(a.enterAsk) > 0 {
+				ui.Column(c).Margin(0, 12, 6, 12).Children(func() { a.enterAskBar(c) })
+			}
+			a.focusCapsule(c, k)
+		})
 		a.pageSlide(c, func(p int) { a.pageBody(c, k, p) })
 		a.hintsRow(c, k)
 		if a.page == pageNotes && a.noteSub == 0 { // 发送输入区只在笔记视图，与 Tauri 一致
@@ -199,7 +212,8 @@ func (a *app) pageSlide(c *ui.Context, build func(p int)) {
 	}
 	order := a.visiblePages() // 方向按页签的显示顺序（可拖动重排）
 	pos := func(p int) int { return slices.Index(order, p) }
-	ui.Box(c).Grow(1).Clip().Children(func() {
+	// 上面插入 / 收起搜索行时页面区平移并同步改高（与 panel-top 同一弹簧），底边贴着下方的提示行不露缝
+	ui.Box(c).Grow(1).Clip().Key("page-area").Transition(a.searchPush(c, true)).Children(func() {
 		for _, p := range []int{a.prevPage, a.page} {
 			if p < 0 || (p == a.page && p == a.prevPage) {
 				continue
@@ -215,6 +229,15 @@ func (a *app) pageSlide(c *ui.Context, build func(p int)) {
 			pg.AnimatePose(pose, springSnappy).Children(func() { build(p) })
 		}
 	})
+}
+
+// searchPush：开关搜索后 400ms 内顶部条与页面区随搜索行平移（resize 连高度一起）；其余时候只跟踪位置、不做动画
+// （过渡记录要逐帧存在，变化那一帧才有起点可补间）。
+func (a *app) searchPush(c *ui.Context, resize bool) ui.ElementTransition {
+	if c.Now().Sub(a.searchFlipAt) > 400*time.Millisecond {
+		return ui.ElementTransition{Colors: true}
+	}
+	return ui.ElementTransition{Animation: &springSnappy, Position: true, Size: resize}
 }
 
 func pageKey(p int) string { return "page-" + itoa(p) }
@@ -261,9 +284,9 @@ func (a *app) textTabsBadged(c *ui.Context, k tokens, labels []string, badges []
 							text(c, itoa(badges[i]), 10, 14, 600, k.danger).FontFeatures("tnum")
 						}
 					})
-					if on { // 共享布局下划线（layoutId content-subtab-line / reminders-subtab-line）
-						ui.Box(c).Absolute().Bottom(0).Left(8).Right(8).Height(2).Radius(1).Background(k.fg.Alpha(0.85)).PassThrough().
-							Transition(ui.ElementTransition{Match: layoutID{"subtab-line-" + labels[0]}, Animation: &springControl, Position: true, Size: true})
+					if on { // 共享下划线：换页签时从旧页签伸过来（stretchThumb，下划线只取它的左右缘）
+						l, r, _ := a.thumbEdges(c, "subtab-line-"+labels[0], i, b)
+						ui.Box(c).Absolute().Bottom(0).Left(8 + l).Right(8 + r).Height(2).Radius(1).Background(k.fg.Alpha(0.85)).PassThrough()
 					}
 				})
 				if b.Clicked() && !on {
@@ -281,6 +304,9 @@ func (a *app) textTabsBadged(c *ui.Context, k tokens, labels []string, badges []
 func (a *app) searchRow(c *ui.Context, k tokens) {
 	row := ui.Row(c).Height(30).Margin(0, 12, 6, 12).Padding(0, 10).Gap(6).Radius(rr(10)).Background(k.track).AlignItems(ui.Center)
 	k.th.SearchRow(row)
+	// 连续性规范模式 d：搜索框从标题栏 🔍 所在的右上角长出（缩放 + 下落），关闭时缩回去；下面的内容同一弹簧让位
+	row.Key("search-row").TransformOrigin(1, 0).Transition(ui.ElementTransition{Animation: &springSnappy, Position: true,
+		Enter: &ui.Motion{Y: -8, Scale: 0.9}, Exit: &ui.Motion{Y: -8, Scale: 0.9}})
 	row.Children(func() {
 		licon(c, "search", 12, k.muted)
 		if ui.TextInputBase(c, &a.query).Bind(&a.search).Grow(1).Font(fontSans).FontSize(12).Placeholder(tr("搜索卡片…")).Focus().Changed() {
@@ -321,16 +347,27 @@ func (a *app) panelMenu(c *ui.Context, k tokens) {
 		a.menuOpen, a.placementOpen = false, false
 		return
 	}
+	if a.menuOpenAt.IsZero() {
+		a.menuOpenAt = c.Now()
+	}
+	// 连续性规范模式 f：菜单从 ☰ 按钮所在的右上角长出来（右缘与按钮右缘对齐），面板不透明；条目等面板展开过半后
+	// 每条错开 25ms 淡入（staggerIn）。关闭时缩回那一角并淡出。菜单项悬停底色即时
 	menu := ui.Column(c).Absolute().Top(40).Right(40).Width(224).Padding(4).Radius(rr(10)).
-		// SimpleMenu：fade + zoom 0.95 → 1（自上缘展开），160ms ease-standard；关闭反向。菜单项悬停底色即时
-		Key("panel-menu").TransformOrigin(0.5, 0).Transition(ui.ElementTransition{Duration: 160 * time.Millisecond, Ease: easeStandard,
-		Enter: &ui.Motion{Scale: 0.95}, Exit: &ui.Motion{Scale: 0.95}})
+		Key("panel-menu").TransformOrigin(1, 0).Transition(ui.ElementTransition{Animation: &tweenExpand,
+		Enter: &ui.Motion{Scale: 0.3, Opacity: 1}, Exit: &ui.Motion{Scale: 0.3}})
 	if !floatEdge(menu, k) {
 		menu.Background(k.floatBtn.Alpha(0.95)).Border(1, k.floatBorder).
 			Shadow(0, 1, 2, 0, k.floatShadowA).Shadow(0, 6, 16, -4, k.floatShadowB).InsetShadow(0, 1, 0, 0, k.floatInset)
 	}
 	k.th.PanelMenu(menu)
-	label := func(s string) { text(c, s, 10, 14, 500, k.muted).Padding(4, 8) }
+	nth := 0
+	label := func(s string) { // 分节标题与条目一起错开淡入（不先于面板露出来）
+		l := text(c, s, 10, 14, 500, k.muted).Padding(4, 8)
+		if v := staggerIn(c, a.menuOpenAt, nth, tweenExpand.Duration); v < 1 {
+			l.Opacity(v)
+		}
+		nth++
+	}
 	sep := func() {
 		if k.th.MenuSeparator(c) {
 			return
@@ -339,6 +376,10 @@ func (a *app) panelMenu(c *ui.Context, k tokens) {
 	}
 	item := func(icon, s string, checked, radio bool, trail string, fn func()) {
 		row := ui.Row(c).Height(29).Padding(6, 8).Gap(8).Radius(rr(6)).AlignItems(ui.Center).Key("pm-" + s)
+		if v := staggerIn(c, a.menuOpenAt, nth, tweenExpand.Duration); v < 1 {
+			row.Opacity(v)
+		}
+		nth++
 		fg, dim := k.fg, k.muted
 		if row.Hovered() {
 			row.Background(k.track)

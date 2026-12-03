@@ -78,10 +78,13 @@ func (a *app) quickBadge(c *ui.Context, k tokens, idx int, top float32) {
 	if idx < 0 || idx >= 9 || c.Modifiers()&ui.Cmd == 0 || !held(macos.FlagCommand) {
 		return
 	}
-	bg, fg := ui.RGBA(0, 0, 0, 0.7), ui.RGB(255, 255, 255)
-	if k.dark {
-		bg, fg = ui.RGBA(255, 255, 255, 0.8), ui.RGB(0, 0, 0)
-	}
-	ui.Box(c).Absolute().Left(4).Top(top).Height(16).MinWidth(16).Padding(0, 4).Radius(3).Background(bg).Center().PassThrough().
-		Children(func() { text(c, "⌘"+itoa(idx+1), 10, 12, 600, fg) })
+	// 浮起的浅色小键帽（用户 2026-12-03：原来的近黑底太重）：浮层底 + 细描边 + 轻投影，⌘ 用次要色、数字用正文色；
+	// 按下 ⌘ 时从 0.9 放大淡入，松开反向
+	b := floatSurface(ui.Row(c).Absolute().Left(4).Top(top).Height(16).MinWidth(16).Padding(0, 4).Gap(1).Radius(rr(5)).AlignItems(ui.Center).PassThrough(), k).
+		Key("quick-badge").Label("⌘" + itoa(idx+1)).Transition(ui.ElementTransition{Duration: 120 * time.Millisecond, Ease: easeStandard,
+		Enter: &ui.Motion{Scale: 0.9}, Exit: &ui.Motion{Scale: 0.9}})
+	b.Children(func() {
+		text(c, "⌘", 9.5, 12, 500, k.muted)
+		text(c, itoa(idx+1), 10, 12, 600, k.fg).FontFeatures("tnum")
+	})
 }

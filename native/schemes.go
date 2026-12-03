@@ -312,10 +312,7 @@ func schemeSelect(c *ui.Context, k tokens, s settingsTokens, cur string, pick fu
 	if b.Clicked() {
 		schemeMenuOpen = !schemeMenuOpen
 	}
-	if !schemeMenuOpen {
-		return
-	}
-	popoverOf(c, b, &schemeMenuOpen, func() {
+	popoverOf(c, b, "scheme", &schemeMenuOpen, func() {
 		ui.Column(c).Width(160).Gap(2).Key("scheme-menu").Children(func() {
 			for i, name := range schemeNames {
 				on := i == idx

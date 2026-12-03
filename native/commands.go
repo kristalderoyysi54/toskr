@@ -268,7 +268,8 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 			items[i].run()
 		}
 	}
-	scrim := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(ui.RGBA(0, 0, 0, 0.15)).Key("cmd-scrim")
+	scrim := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(ui.RGBA(0, 0, 0, 0.15)).Key("cmd-scrim").
+		Transition(ui.ElementTransition{Duration: 180 * time.Millisecond, Ease: easeMInOut, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
 	if k.dark {
 		scrim.Background(ui.RGBA(0, 0, 0, 0.35))
 	}
@@ -276,7 +277,10 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 		a.cmdOpen = false
 	}
 	_, vh := c.Size()
-	fade := ui.ElementTransition{Duration: 120 * time.Millisecond, Ease: easeTw, Enter: &ui.Motion{Y: -4}}
+	// 连续性规范模式 d（桌面命令面板）：⌘K 键盘触发，面板自输入框所在的上缘落下并展开（180ms 快起慢收），Esc 原路收回；
+	// 输入时结果行从原位置平移到新位置，滤掉的淡出、新匹配的淡入，选中高亮块随 ↑↓ / 指针在行间滑动
+	fade := ui.ElementTransition{Duration: 180 * time.Millisecond, Ease: easeExpand, Enter: &ui.Motion{Y: -8, Scale: 0.98}, Exit: &ui.Motion{Y: -8, Scale: 0.98}}
+	rowMove := ui.ElementTransition{Duration: 180 * time.Millisecond, Ease: easeMInOut, Position: true, Enter: &ui.Motion{}, Exit: &ui.Motion{}}
 	floatSurface(ui.Column(c).Absolute().Left(12).Right(12).Top(56).MaxHeight(vh*0.7).Padding(6).Radius(12), k).
 		Key("cmd-palette").Transition(fade).Label(tr("命令面板")).Children(func() {
 		line := k.bandLine
@@ -325,22 +329,32 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 					text(c, tr("没有匹配的命令或卡片"), 11, 16, 400, k.muted).Padding(12, 8).TextAlign(ui.Center)
 				}
 				last := ""
+				y, curY, themed := float32(4), float32(-1), false
+				groups := map[string]bool{}
 				for i, it := range items {
 					if it.group != last {
 						last = it.group
-						text(c, tr(it.group), 10, 14, 500, k.muted).Padding(6, 8, 2, 8)
+						gk := "cmdg-" + it.group
+						if groups[gk] { // 同一组被隔开出现第二次：换个身份，免得重键
+							gk += "-" + itoa(i)
+						}
+						groups[gk] = true
+						text(c, tr(it.group), 10, 14, 500, k.muted).Padding(6, 8, 2, 8).Key(gk).Transition(rowMove)
+						y += 22
 					}
-					row := ui.Row(c).Height(26).Padding(0, 8).Gap(8).Radius(rr(6)).AlignItems(ui.Center).Key("cmd-" + it.id).Role(ui.RoleButton).Label(it.label)
+					row := ui.Row(c).Height(26).Padding(0, 8).Gap(8).Radius(rr(6)).AlignItems(ui.Center).Key("cmd-" + it.id).Role(ui.RoleButton).Label(it.label).
+						Transition(rowMove)
 					if row.Hovered() {
 						a.cmdCursor = i
 					}
 					fg, dim := k.fg, k.muted
 					if i == a.cmdCursor {
-						row.Background(k.pressed)
+						curY = y
 					}
 					if hl, ok := k.th.MenuItem(row, "command", i == a.cmdCursor); ok {
-						fg, dim = hl, hl
+						fg, dim, themed = hl, hl, true
 					}
+					y += 26
 					row.Children(func() {
 						text(c, it.label, 12, 18, 400, fg).SingleLine().Grow(1).Basis(0)
 						if it.hint != "" {
@@ -355,6 +369,10 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 					if row.Clicked() {
 						runAt(i)
 					}
+				}
+				if !themed && curY >= 0 { // 选中高亮块：一块，跟着选中行滑（主题自绘高亮时不画）
+					g := ui.Box(c).Absolute().Left(0).Right(0).Height(26).Radius(rr(6)).Background(k.pressed).PassThrough().Key("cmd-glide")
+					g.Top(g.AnimateTo("y", curY, springControl))
 				}
 			})
 		})

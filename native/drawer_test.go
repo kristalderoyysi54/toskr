@@ -91,6 +91,7 @@ func TestRecentDeliveryDrawer(t *testing.T) {
 	}
 	a.store.Add(store.Note{Section: store.SectionInbox, Text: "无关的一条"}) // 已发送的卡已折进「已完成」
 	tt.Frame()
+	tt.Advance(time.Second) // 等行的增删平移播完再点（动画途中下面的行还压在原位置上）
 	_ = tt.RightClick("无关的一条")
 	if m := fmt.Sprint(tt.Menu()); !strings.Contains(m, "保存为某次回复…") || strings.Contains(m, "回复关联") {
 		t.Fatalf("无溯源的卡只有「保存为某次回复…」%s", m)

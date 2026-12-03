@@ -227,9 +227,8 @@ func (a *app) tabStrip(c *ui.Context, k tokens) {
 				}
 				b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), 0.97)}, tweenControl)
 				b.Children(func() {
-					if sel { // 选中胶囊是共享布局指示器（layoutId page-tab-thumb）：换页时从旧页签滑过来
-						thumb := ui.Box(c).Absolute().Top(1).Left(1).Right(1).Bottom(1).Radius(rr(8)).Background(k.pill).Shadow(0, 1, 2, 0, k.pillShadow).
-							PassThrough().Transition(ui.ElementTransition{Match: layoutID{"page-tab-thumb"}, Animation: &springControl, Position: true, Size: true})
+					if sel { // 选中胶囊：换页时从旧页签伸过来（stretchThumb）
+						thumb := a.stretchThumb(c, "page-tab", i, b, 1).Radius(rr(8)).Background(k.pill).Shadow(0, 1, 2, 0, k.pillShadow)
 						if !k.dark {
 							thumb.InsetShadow(0, 1, 0, 0, k.pillHighlight)
 						}
@@ -410,6 +409,7 @@ func (a *app) notesList(c *ui.Context, k tokens) {
 				_, vh := c.Size()
 				margin := 600 + a.foldSpanNow(c)
 				a.vis = visWindow{top: a.noteScroll.Y - margin, bottom: a.noteScroll.Y + vh + margin}
+				a.visView = visWindow{top: a.noteScroll.Y, bottom: a.noteScroll.Y + vh}
 				y := float32(4)
 				if a.noteFilter != "" && a.noteFilter != doneFilter {
 					y += 26 + 8 // 筛选条
@@ -667,6 +667,11 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 	}
 	// 分组拖动排序（同 Tauri SectionGroup useSortable）：槽位不动、按它判断落点，内层平移让位
 	slot := ui.Column(c).Key("secslot-" + g.sec.ID)
+	if a.secSort.active == "" && !a.secJump { // 上面的分组增删行时整组跟着平移；分组拖动排序有自己的让位平移，那时不叠加
+		slot.Transition(rowFollow)
+	} else {
+		slot.Transition(ui.ElementTransition{Colors: true})
+	}
 	sortTrack(&a.secSort, slot, g.sec.ID)
 	shift := a.secSort.offset(a.secOrder, g.sec.ID, 8) // 让位目标：窗口化时连平移后的位置一起算可见
 	slot.Children(func() {
@@ -797,6 +802,7 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 					for i, n := range g.open {
 						rh := a.noteRowH(c, n)
 						a.rowFirst, a.rowSec, a.rowY = i == 0, g.sec.ID, rowY
+						a.rowInView = height < 0 || a.visView.has(y, rh) || a.visView.has(y+shift, rh)
 						if height >= 0 && !a.vis.has(y, rh) && !a.vis.has(y+shift, rh) && !a.chosen.Has(n.ID) && n.ID != a.rowDragLast {
 							skip += rh
 						} else {
@@ -823,7 +829,7 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 
 func (a *app) doneRow(c *ui.Context, k tokens, g noteGroup) {
 	open := a.doneOpen[g.sec.ID]
-	r := ui.Row(c).Height(18).Padding(2, 4).Gap(4).AlignItems(ui.Center).Key("done-" + g.sec.ID)
+	r := ui.Row(c).Height(18).Padding(2, 4).Gap(4).AlignItems(ui.Center).Key("done-" + g.sec.ID).Transition(rowFollow) // 上面的行增删时跟着平移
 	r.Children(func() {
 		foldChevronSized(c, !open, 10, k.muted)
 		text(c, tr("已完成 ")+itoa(len(g.done)), 10, 14, 400, k.muted)
@@ -834,6 +840,7 @@ func (a *app) doneRow(c *ui.Context, k tokens, g noteGroup) {
 	if open {
 		ui.Column(c).Gap(4).Key("done-body-" + g.sec.ID).Transition(foldTransition).Children(func() {
 			for _, n := range g.done {
+				a.rowInView = true
 				a.noteCard(c, k, n)
 			}
 		})
@@ -884,7 +891,8 @@ func (a *app) noteCard(c *ui.Context, k tokens, n store.Note) {
 	if a.rowDragLast == n.ID {
 		rowH = dragRowH
 	}
-	box := ui.Row(c).Radius(rr(9)).AlignItems(ui.Center).Key(n.ID)
+	box := ui.Row(c).Radius(rr(9)).AlignItems(ui.Center).Key(n.ID).Transition(a.rowTransition("notes", n.ID))
+	a.noteRowRect(c, n.ID, box)
 	if box.Dragging() || a.rowDragLast == n.ID || (a.rowSettle == n.ID && dragNow().Before(a.rowSettleUntil)) {
 		box.Height(box.AnimateTo("h", rowH, springControl)) // 拖起 / 放下时行高弹簧收放，下面的行跟着平滑让位
 	} else {

@@ -442,9 +442,8 @@ func (a *app) billWeekStrip(c *ui.Context, k tokens, now time.Time) {
 			fadeColor(cell, "bg", hoverBg, tweenTw) // 日格 colors 150ms
 			wcol, dcol = cell.AnimateColor("w", wcol, tweenTw), cell.AnimateColor("d", dcol, tweenTw)
 			cell.Children(func() {
-				if sel { // 选中块是共享布局指示器（layoutId bill-week-thumb，springControl）
-					ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(rr(10)).Background(s.primary).PassThrough().
-						Transition(ui.ElementTransition{Match: layoutID{"bill-week-thumb"}, Animation: &springControl, Position: true, Size: true})
+				if sel { // 选中块：换日时从旧日格伸过来（stretchThumb）
+					a.stretchThumb(c, "bill-week", i, cell, 0).Radius(rr(10)).Background(s.primary)
 				}
 				// 日格内容绝对定位、排在滑块之后（mygo 绝对定位元素压在流内兄弟之上）
 				ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(6, 2).Gap(4).AlignItems(ui.Center).Children(func() {

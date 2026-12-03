@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -53,7 +54,11 @@ var pfSheet bool
 // preflightDialog：竖栏面板的发送预检——整面板对话框：标题栏（概览 / 内容页签、关闭）+ 可滚正文 + 底部操作栏。
 func (a *app) preflightDialog(c *ui.Context) {
 	if len(a.pending) == 0 {
+		a.pfSheetAt = time.Time{}
 		return
+	}
+	if a.pfSheetAt.IsZero() {
+		a.pfSheetAt = c.Now()
 	}
 	pfSheet = true
 	defer func() { pfSheet = false }()
@@ -493,214 +498,218 @@ func (a *app) preflightBar(c *ui.Context) {
 	if len(p.items) == 0 {
 		tone = t.Accent
 	}
-	sheet := pfSheet
+	sheet, plainSheet := pfSheet, false
 	pfBox := ui.Column(c).Padding(10, 12).Gap(8).Radius(12).Background(tone.Alpha(0.12)).Border(1, tone.Alpha(0.45)).Key("preflight")
 	switch {
 	case k.th.PreflightFrame(pfBox, sheet): // 主题自己的容器样式
 	case sheet:
 		pfBox.Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(0).Gap(0).Radius(rr(14)).Background(sheetBg(c)).Border(1, k.floatBorder)
+		plainSheet = true
 	}
 	if sheet {
 		_ = pfBox.Clicked() // 吃掉落在空白处的点击，不漏给底下的列表
+		pfBox.Transition(a.pfSheetTransition())
 	}
 	pfBox.Children(func() {
-		head := func() {
-			if a.pfRehearsal { // 同 Tauri PreflightComposer safeRehearsal 标题与安全锁
-				text(c, tr("检查并粘贴"), 13, 18, 600, k.fg)
-				hint := tr("确认正文后，点下方「安全粘贴」。教程不会自动按回车。")
-				if len(p.items) > 0 {
-					hint = tr("点「一键全部替换」处理示例邮箱，检查正文后点「安全粘贴」。")
-				}
-				text(c, hint, 11, 16, 400, k.muted).Wrap()
-				text(c, tr("演练安全锁：只粘贴，不按回车"), 11, 16, 500, t.Success)
-			}
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				switch {
-				case len(p.items) == 0 && p.replaced > 0:
-					ui.Icon(c, iconCheck).FontSize(14).TextColor(t.Success)
-					ui.Text(c, fmt.Sprintf(tr("已替换 %d 处敏感内容，发往 %s · %s"), p.replaced, a.target.Name, profileName(r.Profile))).FontSize(12).Wrap().Grow(1)
-				case len(p.items) == 0: // 标题 + 单行副标题（长方案名不再把「方案」挤成单字换行）
-					ui.Column(c).Grow(1).Basis(0).Children(func() {
-						text(c, tr("发送前检查"), 12, 17, 600, k.fg).SingleLine()
-						tipOf(c, text(c, a.target.Name+" · "+profileName(r.Profile), 11, 16, 400, k.muted).SingleLine(), a.target.Name+" · "+profileName(r.Profile))
-					})
-				default:
-					ui.Icon(c, iconWarn).FontSize(14).TextColor(t.Warning)
-					ui.Text(c, tr("发送内容含敏感信息：")+pfSummary(p.items)).FontSize(12).Wrap().Grow(1)
-				}
-				if ghostIconButton(c, k, "pf-compare", "columns-2", tr("对比原文与将发送的内容"), 22, 13, false, true).Clicked() {
-					a.openPFCompare()
-				}
-				if ghostIconButton(c, k, "pf-rescan", "refresh-cw", tr("重新检测当前文本和原始图片"), 22, 13, false, true).Clicked() {
-					a.pfScan()
-					a.pfScanImages()
-					switch n := len(a.pf.items); {
-					case n > 0:
-						a.showHUD("info", fmt.Sprintf(tr("重新检测完成，发现 %d 项可能的敏感内容"), n))
-					default:
-						a.showHUD("ok", tr("重新检测完成，未发现敏感内容"))
+		a.pfSheetBody(c, plainSheet, func() {
+			head := func() {
+				if a.pfRehearsal { // 同 Tauri PreflightComposer safeRehearsal 标题与安全锁
+					text(c, tr("检查并粘贴"), 13, 18, 600, k.fg)
+					hint := tr("确认正文后，点下方「安全粘贴」。教程不会自动按回车。")
+					if len(p.items) > 0 {
+						hint = tr("点「一键全部替换」处理示例邮箱，检查正文后点「安全粘贴」。")
 					}
+					text(c, hint, 11, 16, 400, k.muted).Wrap()
+					text(c, tr("演练安全锁：只粘贴，不按回车"), 11, 16, 500, t.Success)
 				}
-			})
-		}
-		payload := func() {
-			if len(texts) > 0 {
-				a.pfSendOptions(c, k, r.Profile, both.noEnter)
-				a.pfFinalText(c, k)
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					switch {
+					case len(p.items) == 0 && p.replaced > 0:
+						ui.Icon(c, iconCheck).FontSize(14).TextColor(t.Success)
+						ui.Text(c, fmt.Sprintf(tr("已替换 %d 处敏感内容，发往 %s · %s"), p.replaced, a.target.Name, profileName(r.Profile))).FontSize(12).Wrap().Grow(1)
+					case len(p.items) == 0: // 标题 + 单行副标题（长方案名不再把「方案」挤成单字换行）
+						ui.Column(c).Grow(1).Basis(0).Children(func() {
+							text(c, tr("发送前检查"), 12, 17, 600, k.fg).SingleLine()
+							tipOf(c, text(c, a.target.Name+" · "+profileName(r.Profile), 11, 16, 400, k.muted).SingleLine(), a.target.Name+" · "+profileName(r.Profile))
+						})
+					default:
+						ui.Icon(c, iconWarn).FontSize(14).TextColor(t.Warning)
+						ui.Text(c, tr("发送内容含敏感信息：")+pfSummary(p.items)).FontSize(12).Wrap().Grow(1)
+					}
+					if ghostIconButton(c, k, "pf-compare", "columns-2", tr("对比原文与将发送的内容"), 22, 13, false, true).Clicked() {
+						a.openPFCompare()
+					}
+					if ghostIconButton(c, k, "pf-rescan", "refresh-cw", tr("重新检测当前文本和原始图片"), 22, 13, false, true).Clicked() {
+						a.pfScan()
+						a.pfScanImages()
+						switch n := len(a.pf.items); {
+						case n > 0:
+							a.showHUD("info", fmt.Sprintf(tr("重新检测完成，发现 %d 项可能的敏感内容"), n))
+						default:
+							a.showHUD("ok", tr("重新检测完成，未发现敏感内容"))
+						}
+					}
+				})
 			}
-		}
-		body := func() {
-			if len(p.items) > 0 {
-				a.pfDetails(c, k, e)
+			payload := func() {
+				if len(texts) > 0 {
+					a.pfSendOptions(c, k, r.Profile, both.noEnter)
+					a.pfFinalText(c, k)
+				}
 			}
-			a.pfAliasSection(c, k)
-			if len(p.images) > 0 && len(p.items) == 0 {
-				a.pfImageToggle(c, k)
+			body := func() {
+				if len(p.items) > 0 {
+					a.pfDetails(c, k, e)
+				}
+				a.pfAliasSection(c, k)
+				if len(p.images) > 0 && len(p.items) == 0 {
+					a.pfImageToggle(c, k)
+				}
+				a.pfImagesSection(c, k, policy)
 			}
-			a.pfImagesSection(c, k, policy)
-		}
-		actions := func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				cancel := func() {
-					if linkButton(c, k, "pf-cancel", tr("取消")) {
+			actions := func() {
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					cancel := func() {
+						if linkButton(c, k, "pf-cancel", tr("取消")) {
+							a.cancelPending()
+						}
+					}
+					if sheet { // 对话框底栏：取消在左，主操作在最右
+						cancel()
+					}
+					switch {
+					case both.needRaw != "":
+						label := tr("确认本次保留提示级原文")
+						switch {
+						case imgRaw && both.needRaw == "block":
+							label = tr("再次确认保留图中高风险原文")
+						case imgRaw:
+							label = tr("确认保留图中提示级原文")
+						case both.needRaw == "block":
+							label = tr("再次确认保留高风险原文")
+						}
+						if pfButton(c, k, "pf-raw", label, "", true, false) {
+							if imgRaw {
+								p.imgRaw = both.needRaw
+								for _, im := range p.images {
+									if im.status == "failed" {
+										im.rawOK = true
+									}
+								}
+							} else {
+								p.raw = both.needRaw
+							}
+						}
+					case both.canSend:
+						label := tr("发送")
+						if a.pfRehearsal {
+							label = tr("安全粘贴")
+						}
+						if pfButton(c, k, "pf-send", label, "", true, false) {
+							a.pfSend(both)
+						}
+					case slices.ContainsFunc(p.images, func(im *pfImage) bool { return im.status == "scanning" }):
+						ui.Text(c, tr("本地隐私检测中…")).FontSize(11).TextColor(t.TextMuted)
+					default:
+						ui.Text(c, fmt.Sprintf(tr("%d 项处理完才能发送"), both.unresolved)).FontSize(11).TextColor(t.TextMuted)
+					}
+					if !sheet {
+						cancel()
+					}
+				})
+			}
+			if sheet {
+				line := k.inputBorder
+				if l, ok := k.th.Line(); ok {
+					line = l
+				}
+				card := func(key string, fn func()) { // 分块卡：细边圆角；主题可改成蚀刻框
+					b := ui.Column(c).Padding(10).Gap(8).Radius(rr(10)).Border(1, line).Key("pfc-" + key)
+					if !k.th.Etched(b) {
+						b.Background(k.card.Alpha(0.6))
+					}
+					b.Children(fn)
+				}
+				if len(texts) == 0 {
+					p.tab = 0
+				}
+				ui.Row(c).Padding(10, 12).Gap(8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(line).Children(func() {
+					ui.Column(c).Grow(1).Basis(0).Children(func() {
+						text(c, tr("发送预检"), 13, 18, 600, k.fg).SingleLine()
+						text(c, tr("确认目标、内容与粘贴后动作"), 11, 16, 400, k.muted).SingleLine()
+					})
+					if len(texts) > 0 {
+						if v, ok := miniSegmented(c, k, itoa(p.tab), [][2]string{{"0", "概览"}, {"1", "内容"}}); ok {
+							p.tab = map[string]int{"0": 0, "1": 1}[v]
+						}
+					}
+					if ghostIconButton(c, k, "pf-close", "x", tr("关闭预检（Esc）"), 22, 14, false, true).Clicked() {
 						a.cancelPending()
 					}
-				}
-				if sheet { // 对话框底栏：取消在左，主操作在最右
-					cancel()
-				}
-				switch {
-				case both.needRaw != "":
-					label := tr("确认本次保留提示级原文")
-					switch {
-					case imgRaw && both.needRaw == "block":
-						label = tr("再次确认保留图中高风险原文")
-					case imgRaw:
-						label = tr("确认保留图中提示级原文")
-					case both.needRaw == "block":
-						label = tr("再次确认保留高风险原文")
-					}
-					if pfButton(c, k, "pf-raw", label, "", true, false) {
-						if imgRaw {
-							p.imgRaw = both.needRaw
-							for _, im := range p.images {
-								if im.status == "failed" {
-									im.rawOK = true
-								}
-							}
-						} else {
-							p.raw = both.needRaw
-						}
-					}
-				case both.canSend:
-					label := tr("发送")
-					if a.pfRehearsal {
-						label = tr("安全粘贴")
-					}
-					if pfButton(c, k, "pf-send", label, "", true, false) {
-						a.pfSend(both)
-					}
-				case slices.ContainsFunc(p.images, func(im *pfImage) bool { return im.status == "scanning" }):
-					ui.Text(c, tr("本地隐私检测中…")).FontSize(11).TextColor(t.TextMuted)
-				default:
-					ui.Text(c, fmt.Sprintf(tr("%d 项处理完才能发送"), both.unresolved)).FontSize(11).TextColor(t.TextMuted)
-				}
-				if !sheet {
-					cancel()
-				}
-			})
-		}
-		if sheet {
-			line := k.inputBorder
-			if l, ok := k.th.Line(); ok {
-				line = l
-			}
-			card := func(key string, fn func()) { // 分块卡：细边圆角；主题可改成蚀刻框
-				b := ui.Column(c).Padding(10).Gap(8).Radius(rr(10)).Border(1, line).Key("pfc-" + key)
-				if !k.th.Etched(b) {
-					b.Background(k.card.Alpha(0.6))
-				}
-				b.Children(fn)
-			}
-			if len(texts) == 0 {
-				p.tab = 0
-			}
-			ui.Row(c).Padding(10, 12).Gap(8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(line).Children(func() {
-				ui.Column(c).Grow(1).Basis(0).Children(func() {
-					text(c, tr("发送预检"), 13, 18, 600, k.fg).SingleLine()
-					text(c, tr("确认目标、内容与粘贴后动作"), 11, 16, 400, k.muted).SingleLine()
 				})
-				if len(texts) > 0 {
-					if v, ok := miniSegmented(c, k, itoa(p.tab), [][2]string{{"0", "概览"}, {"1", "内容"}}); ok {
-						p.tab = map[string]int{"0": 0, "1": 1}[v]
-					}
-				}
-				if ghostIconButton(c, k, "pf-close", "x", tr("关闭预检（Esc）"), 22, 14, false, true).Clicked() {
-					a.cancelPending()
-				}
-			})
-			ui.Scroll(c).Grow(1).Basis(0).Scrollbars(false).Children(func() {
-				ui.Column(c).Padding(12).Gap(10).Children(func() {
-					if p.tab == 1 { // 内容：可编辑的最终文本
-						a.pfFinalText(c, k)
-						return
-					}
-					card("check", func() {
-						head()
-						body()
-					})
-					if len(texts) == 0 {
-						return
-					}
-					card("target", func() {
-						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Box(c).Size(28, 28).Radius(rr(8)).Background(k.track).Center().Children(func() { licon(c, "app-window", 14, k.muted) })
-							ui.Column(c).Grow(1).Basis(0).Children(func() {
-								text(c, cmpOr(a.target.Name, tr("未识别目标")), 12, 17, 600, k.fg).SingleLine()
-								text(c, tr("可发送"), 10, 14, 400, k.muted)
+				ui.Scroll(c).Grow(1).Basis(0).Scrollbars(false).Children(func() {
+					ui.Column(c).Padding(12).Gap(10).Children(func() {
+						if p.tab == 1 { // 内容：可编辑的最终文本
+							a.pfFinalText(c, k)
+							return
+						}
+						card("check", func() {
+							head()
+							body()
+						})
+						if len(texts) == 0 {
+							return
+						}
+						card("target", func() {
+							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+								ui.Box(c).Size(28, 28).Radius(rr(8)).Background(k.track).Center().Children(func() { licon(c, "app-window", 14, k.muted) })
+								ui.Column(c).Grow(1).Basis(0).Children(func() {
+									text(c, cmpOr(a.target.Name, tr("未识别目标")), 12, 17, 600, k.fg).SingleLine()
+									text(c, tr("可发送"), 10, 14, 400, k.muted)
+								})
+								ui.Box(c).Padding(2, 6).Radius(rr(6)).Background(k.track).Children(func() { text(c, profileName(r.Profile), 10, 14, 500, k.fg).SingleLine() })
 							})
-							ui.Box(c).Padding(2, 6).Radius(rr(6)).Background(k.track).Children(func() { text(c, profileName(r.Profile), 10, 14, 500, k.fg).SingleLine() })
+							a.pfSendOptions(c, k, r.Profile, both.noEnter)
 						})
-						a.pfSendOptions(c, k, r.Profile, both.noEnter)
-					})
-					card("preview", func() { // 将要粘贴的内容：只读预览，「编辑」切到内容页
-						if !p.edited {
-							p.final = a.pfAssembled()
-						}
-						ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-							text(c, tr("将要粘贴的内容"), 11, 16, 600, k.fg).Grow(1)
-							text(c, fmt.Sprintf(tr("%d 字符"), utf8.RuneCountInString(p.final)), 10, 14, 400, k.muted).FontFeatures("tnum")
-							if linkButton(c, k, "pf-edit", tr("编辑")) {
-								p.tab = 1
+						card("preview", func() { // 将要粘贴的内容：只读预览，「编辑」切到内容页
+							if !p.edited {
+								p.final = a.pfAssembled()
 							}
+							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+								text(c, tr("将要粘贴的内容"), 11, 16, 600, k.fg).Grow(1)
+								text(c, fmt.Sprintf(tr("%d 字符"), utf8.RuneCountInString(p.final)), 10, 14, 400, k.muted).FontFeatures("tnum")
+								if linkButton(c, k, "pf-edit", tr("编辑")) {
+									p.tab = 1
+								}
+							})
+							text(c, p.final, 11, 16, 400, k.fg).Font(fontMono).Wrap().MaxLines(8).Padding(6, 8).Radius(rr(6)).Background(k.track)
 						})
-						text(c, p.final, 11, 16, 400, k.fg).Font(fontMono).Wrap().MaxLines(8).Padding(6, 8).Radius(rr(6)).Background(k.track)
 					})
 				})
-			})
-			ui.Row(c).Padding(8, 12).Gap(8).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(line).Children(func() {
-				text(c, both.reason, 11, 16, 400, k.amberText).SingleLine().Grow(1).Basis(0)
-				actions()
-			})
-			return
-		}
-		if a.hbar() { // 横栏（同 Tauri PreflightComposer horizontal）：左 0.9 概览 / 右 1.1 正文并排
-			ui.Row(c).Gap(8).AlignItems(ui.Stretch).Children(func() {
-				ui.Column(c).Grow(0.9).Basis(0).Gap(8).Children(func() {
-					head()
-					body()
+				ui.Row(c).Padding(8, 12).Gap(8).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(line).Children(func() {
+					text(c, both.reason, 11, 16, 400, k.amberText).SingleLine().Grow(1).Basis(0)
 					actions()
 				})
-				ui.Scroll(c).Grow(1.1).Basis(0).MaxHeight(180).Scrollbars(false).Children(func() {
-					ui.Column(c).Children(payload)
+				return
+			}
+			if a.hbar() { // 横栏（同 Tauri PreflightComposer horizontal）：左 0.9 概览 / 右 1.1 正文并排
+				ui.Row(c).Gap(8).AlignItems(ui.Stretch).Children(func() {
+					ui.Column(c).Grow(0.9).Basis(0).Gap(8).Children(func() {
+						head()
+						body()
+						actions()
+					})
+					ui.Scroll(c).Grow(1.1).Basis(0).MaxHeight(180).Scrollbars(false).Children(func() {
+						ui.Column(c).Children(payload)
+					})
 				})
-			})
-			return
-		}
-		head()
-		payload()
-		body()
-		actions()
+				return
+			}
+			head()
+			payload()
+			body()
+			actions()
+		})
 	})
 }
 
@@ -1052,4 +1061,45 @@ func init() { // 整面板预检新增文案的英文（已有的键不覆盖）
 			en[k] = v
 		}
 	}
+}
+
+// pfSheetSrc：竖栏预检对话框从哪一行长出来——待发的第一张卡在当前列表里的配对身份（rowTransition 的 scope + id）。
+func (a *app) pfSheetSrc() (scope, id string, ok bool) {
+	if len(a.pending) == 0 || a.hbar() {
+		return "", "", false
+	}
+	scope = "notes"
+	if a.page == pageClip {
+		scope = "clip"
+	}
+	return scope, a.pending[0].ID, true
+}
+
+// pfSheetTransition：连续性规范模式 b / c：预检对话框从被发送的那一行长成整面板（不透明，内容随框排开），
+// 行不在视口里（从详情窗、批量条、快捷键发）就从下方 12pt 淡入；关闭时向下收一点并淡出。
+func (a *app) pfSheetTransition() ui.ElementTransition {
+	t := ui.ElementTransition{Animation: &springSnappy, Exit: &ui.Motion{Y: 12, Scale: 0.97}}
+	scope, id, ok := a.pfSheetSrc()
+	key := scope + "/" + id
+	// 那一行上一帧在，且本帧要么没建、要么已把配对身份让出来（本帧先建了行、后才进预检时，它已用掉身份，只能淡入）
+	if ok && a.rowsSeen.prev[key] > 0 && (a.rowsSeen.cur[key] == 0 || a.rowsSeen.yielded == key) {
+		t.Match = layoutID{"row-" + scope + "-" + id}
+	} else {
+		t.Enter = &ui.Motion{Y: 12, Scale: 0.97}
+	}
+	return t
+}
+
+// pfSheetBody：竖栏对话框从行长开时，里面的内容等框走过一半再淡入（staggerIn），不在半路的小框里重排给人看；
+// 框本身保持不透明。主题自绘的容器（布局另有间距）与横栏内嵌区直接画。
+func (a *app) pfSheetBody(c *ui.Context, plain bool, body func()) {
+	if !plain {
+		body()
+		return
+	}
+	w := ui.Column(c).Grow(1)
+	if v := staggerIn(c, a.pfSheetAt, 0, 300*time.Millisecond); v < 1 {
+		w.Opacity(v)
+	}
+	w.Children(body)
 }

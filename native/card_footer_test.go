@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -25,6 +26,7 @@ func TestCardFooterParity(t *testing.T) {
 	ph := a.store.Settings().AliasEntities[0].Placeholder
 	m, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "请 " + ph + " 处理"})
 	tt.Frame()
+	tt.Advance(time.Second) // 等行的增删平移播完再点（动画途中下面的行还压在原位置上）
 	mustClick(t, tt, "含 1 处化名 · 点击恢复")
 	if got, _ := a.store.Note(m.ID); got.Text != "请 张三 处理" {
 		t.Fatalf("点击恢复化名 %q", got.Text)

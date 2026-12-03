@@ -22,11 +22,8 @@ func (a *app) openSectionColor(id string) {
 
 // sectionColorPopover：src 与打开菜单的位置一致时，在 anchor 下方弹出色板。
 func (a *app) sectionColorPopover(c *ui.Context, k tokens, s store.Section, anchor ui.Element, src string) {
-	if a.secColorPick != s.ID || a.secColorSrc != src {
-		return
-	}
-	open := true
-	popoverOf(c, anchor, &open, func() {
+	open := a.secColorPick == s.ID && a.secColorSrc == src
+	popoverOf(c, anchor, "seccolor-"+src+"-"+s.ID, &open, func() {
 		ui.Column(c).Gap(10).Padding(2).Key("seccolor-" + s.ID).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				text(c, tr("分组颜色"), 12, 17, 600, k.fg)
@@ -49,7 +46,7 @@ func (a *app) sectionColorPopover(c *ui.Context, k tokens, s store.Section, anch
 			})
 		})
 	})
-	if !open {
+	if !open && a.secColorPick == s.ID && a.secColorSrc == src {
 		a.secColorPick = ""
 	}
 }

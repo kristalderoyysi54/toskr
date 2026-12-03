@@ -263,6 +263,9 @@ func (a *app) taskBlock(c *ui.Context, k tokens, s settingsTokens, t store.Task,
 	focusing := a.focus != nil && a.focus.taskID == t.ID
 	blk := ui.Row(c).Absolute().Left(x).Top(top).Width(w).Height(h).Padding(3, 6, 3, 6).Gap(6).Radius(rr(8)).Background(k.card).Border(1, k.fg.Alpha(0.08)).AlignItems(ui.Start).Clip().
 		Key("tb-" + t.ID).Role(ui.RoleButton).Label(t.Text)
+	if m := a.taskFlyMatch(t.ID); m != nil { // 今天速记回车：时间块从速记框的位置长出来
+		blk.Transition(ui.ElementTransition{Animation: &springSnappy, Match: m})
+	}
 	hov := blk.Hovered()
 	elevated(blk, k, hov)
 	if focusing {

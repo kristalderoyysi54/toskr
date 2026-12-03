@@ -44,6 +44,9 @@ func (a *app) detailWorkArea() mygo.Rectangle {
 
 // rememberDetailSize：只记文字详情窗的尺寸；按图定尺寸的窗不记，图文卡看图中关窗记放大前的尺寸。
 func (a *app) rememberDetailSize(win *mygo.Window) {
+	if a.detailGrowingWin(win) { // 还在从卡片长开的半路：尺寸不是用户定的，不记
+		return
+	}
 	switch d := a.detail; {
 	case d.galleryBack != nil:
 		a.detailSize[0], a.detailSize[1] = d.galleryBack.Width, d.galleryBack.Height

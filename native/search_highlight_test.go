@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 )
 
 func TestSplitHighlight(t *testing.T) {
@@ -25,6 +26,7 @@ func TestSearchCountAndHighlight(t *testing.T) {
 	if !tt.HasText("周报草稿") {
 		t.Fatal("高亮后正文仍完整可读", tt.Texts())
 	}
+	tt.Advance(time.Second) // 搜索行刚长出来（淡入、下面的内容还在让位），播完再点关闭
 	if err := tt.Click("关闭搜索"); err != nil {
 		t.Fatal(err)
 	}

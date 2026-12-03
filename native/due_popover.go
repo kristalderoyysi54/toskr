@@ -63,11 +63,8 @@ func (a *app) dueTrigger(c *ui.Context, k tokens, t store.Task, now time.Time, s
 		}
 		open = a.dueOpenID == t.ID
 	}
-	if !open {
-		return
-	}
 	_, vh := c.Size()
-	popoverOf(c, anchor, &open, func() { // 高度钳到窗口的一半多一点，超出内滚（同 Tauri max-h available-height）
+	popoverOf(c, anchor, "due-"+t.ID, &open, func() { // 高度钳到窗口的一半多一点，超出内滚（同 Tauri max-h available-height）
 		ui.Scroll(c).Width(224).MaxHeight(max(260, vh*0.62)).Scrollbars(false).Children(func() {
 			ui.Column(c).Gap(4).Children(func() { a.duePopoverBody(c, k, t, now) })
 		})

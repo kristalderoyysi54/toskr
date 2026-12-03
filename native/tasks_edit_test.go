@@ -139,6 +139,7 @@ func TestTaskDuePopover(t *testing.T) {
 		t.Fatal(err, tt.Texts())
 	}
 	tt.Frame()
+	tt.Advance(time.Second) // 对话框 / 弹层从触发处长开，播完再点
 	for _, s := range []string{"30 分钟后", "下个周一 9:00", "设定该时间", "清除到期", "重复", "每天", "按计划日期", "结束", "永不", "提醒我", "到期时", "提前 1 天"} {
 		if !tt.HasText(s) {
 			t.Fatalf("弹层缺 %q：%v", s, tt.Texts())

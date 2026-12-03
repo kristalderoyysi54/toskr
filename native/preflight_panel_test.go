@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -25,6 +26,7 @@ func TestPreflightPerItemAndPolicies(t *testing.T) {
 		t.Fatalf("应命中 2 个邮箱 + 1 个密钥：%+v", a.pf.items)
 	}
 	// 逐项：替换第一个邮箱 → 同一原值的另一处也是同一占位符，编号稳定
+	tt.Advance(time.Second) // 对话框 / 弹层从触发处长开，播完再点
 	_ = tt.Click("逐项处理")
 	tt.Frame()
 	if !tt.HasText(core.MaskedPreview(mail)) {
@@ -97,6 +99,7 @@ func TestPreflightReplaceClickInList(t *testing.T) {
 	a.sys = &recSys{}
 	a.send([]store.Note{a.store.Notes()[0]})
 	tt.Frame()
+	tt.Advance(time.Second) // 对话框 / 弹层从触发处长开，播完再点
 	_ = tt.Click("逐项处理")
 	tt.Frame()
 	if err := tt.Click("替换为占位符"); err != nil {

@@ -296,7 +296,9 @@ type app struct {
 	clipView                           string    // 剪贴页视图：time | source | image
 	clipSwapAt                         time.Time // 剪贴视图切换时刻与方向（clipSwapIn）
 	clipSwapDX                         float32
-	noteSub                            int // 内容页子视图：subNotes / subSecret / subMessages
+	clipViewNext                       string // 点了还没换过去的视图（clipSwapStep）
+	clipNextArmed, clipSwapLive        bool   // 本帧按旧视图带退场构建 / 换视图后的进场窗口内
+	noteSub                            int    // 内容页子视图：subNotes / subSecret / subMessages
 	// 内容 → 消息
 	messages     []store.Message
 	msgFilter    string          // new | waiting | done
@@ -435,7 +437,21 @@ type app struct {
 	glideBg        ui.Color // 当前分组悬停浅底色（分组有颜色时用分组色；操作条遮罩按它合成）
 	dragPrevFile   string   // 拖出缩略图的跟手预览缓存
 	dragPrev       *image.RGBA
-	rowFirst       bool // 构建中的行是不是分组里的第一行（不画上分隔线）
+	rowFirst       bool                        // 构建中的行是不是分组里的第一行（不画上分隔线）
+	rowInView      bool                        // 构建中的行在视口内（只有它们做进出场淡入淡出，见 rowTransition）
+	visView        visWindow                   // 笔记列表视口（不含窗口化的预构建余量）
+	clipViewport   visWindow                   // 剪贴列表视口（同上）
+	rowsSeen       rowSeen                     // 上一帧 / 本帧构建过的行（判断行是不是新出现的）
+	taskFly        string                      // 刚从速记框回车建的任务（与速记框配对过渡，taskFlyMatch）
+	searchWas      bool                        // 上一帧搜索行开着（searchPush 判断刚开关）
+	menuOpenAt     time.Time                   // ☰ 菜单这次打开的时刻（条目错开淡入）
+	tabThumbs      map[string]*thumbRun        // 各组页签选中胶囊的移动（stretchThumb）
+	rowRects       map[string]ui.Rect          // 列表行在面板窗口里的位置（详情窗从这里长出来，detail_grow.go）
+	detailGrow     *winTween                   // 正从卡片长开的详情窗（detail_grow.go）
+	detailShrink   map[*mygo.Window]*shrinkRun // 正缩回卡片的详情窗
+	pfSheetAt      time.Time                   // 竖栏预检对话框这次出现的时刻（内容延后淡入）
+	searchFlipAt   time.Time
+	taskFlyAt      time.Time
 	kbFocus        bool // 当前焦点由键盘（方向键）移来：只有这时焦点行常显操作钮，鼠标点选的移走即隐藏
 }
 

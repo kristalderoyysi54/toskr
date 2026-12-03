@@ -415,9 +415,9 @@ func segmented(c *ui.Context, k tokens, sel *int, labels ...string) bool {
 				col = k.fg
 			}
 			b.Children(func() {
-				if on { // 共享布局滑块（layoutId ${groupName}-thumb，springControl）
-					thumb := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(rr(8)).Background(k.pill).Shadow(0, 1, 2, 0, k.pillShadow).PassThrough().
-						Transition(ui.ElementTransition{Match: layoutID{"seg-" + strings.Join(labels, "|")}, Animation: &springControl, Position: true, Size: true})
+				if on { // 共享选中滑块：换选项时从旧选项伸过来，前缘先走、后缘跟进（与面板页签同款，thumbEdgesIn）
+					l, r, dy := thumbEdgesIn(c, segThumbs, "seg-"+strings.Join(labels, "|"), i, b)
+					thumb := ui.Box(c).Absolute().Top(dy).Left(l).Right(r).Bottom(dy).Radius(rr(8)).Background(k.pill).Shadow(0, 1, 2, 0, k.pillShadow).PassThrough()
 					if !k.dark {
 						thumb.InsetShadow(0, 1, 0, 0, k.pillHighlight)
 					}

@@ -87,9 +87,12 @@ func (a *app) objectRow(c *ui.Context, k tokens, n store.Note) {
 	box.Background(box.AnimateColor("obj-sheet", sheet, tweenTw))
 	sepOn := !a.clipPrevLit && !out && !checked && a.clipRowY > 0
 	a.clipPrevLit = out || checked
+	move := a.rowTransition("clip", n.ID)      // 增删 / 过滤时行平移让位（模式 h）
 	if a.justCaptured(n) && !reduceMotion(c) { // 刚复制进来的这一行从 0 高展开（物件同时落进口袋，见 objectIn）
-		box.Transition(ui.ElementTransition{Duration: 260 * time.Millisecond, Ease: easeStandard, Enter: &ui.Motion{Collapse: true}})
+		move.Animation, move.Duration, move.Ease, move.Enter = nil, 260*time.Millisecond, easeStandard, &ui.Motion{Collapse: true}
 	}
+	box.Transition(move)
+	a.noteRowRect(c, n.ID, box)
 	shown, secret := a.shownNote(n, box.Pressed()) // 含凭据：正文打码，按住这一行显示原文（D1）
 	box.AnimatePose(ui.Pose{Scale: pressScale(box.Pressed(), 0.985)}, tweenControl)
 	box.ContextMenu(func(m *ui.Menu) {

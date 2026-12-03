@@ -184,7 +184,8 @@ func (a *app) addTaskDraft() {
 	if a.taskSub == 0 && t.DueAt.IsZero() { // 今天速记：没认出时间就用今天默认时间（同 TodayQuickAdd）
 		t.DueAt = todayDefaultDue(a.now())
 	}
-	a.store.AddTask(t)
+	added := a.store.AddTask(t)
+	a.taskFly, a.taskFlyAt = added.ID, a.now() // 速记框变形落成这条新任务（taskFlyMatch）
 	a.taskDraft, a.taskQuickOff = "", nil
 	if a.taskSub == 0 {
 		now := a.now()
@@ -296,6 +297,9 @@ func (a *app) taskQuickAdd(c *ui.Context, k tokens) {
 	box := ui.Row(c).Height(36).Margin(0, 12).Padding(8, 10).Gap(6).Radius(rr(14)).Background(k.track).Border(1, k.inputBorder).
 		InsetShadow(0, 1, 2, 0, k.insetShadow).AlignItems(ui.Center)
 	k.th.Well(box)
+	if strings.TrimSpace(a.taskDraft) != "" && a.taskFlyMatch("") == nil { // 有草稿：回车后新任务从速记框的位置与大小长到它的行（模式 h / b）
+		box.Transition(ui.ElementTransition{Colors: true, Match: layoutID{"task-quick"}})
+	}
 	box.Children(func() {
 		ph := tr("添加今天的任务，回车保存（") + todayDefaultDue(a.now()).Format("15:04") + tr(" 到期）…")
 		if a.taskSub == 1 {
@@ -727,6 +731,12 @@ func (a *app) taskRow(c *ui.Context, k tokens, t store.Task, now time.Time) {
 	done := t.Status == "done"
 	open := a.taskOpen == t.ID
 	card := ui.Column(c).Padding(6, 8).Radius(rr(10)).Border(1, ui.Transparent).Key("task-" + t.ID)
+	a.rowInView = true // 任务列表不做窗口化：行都在
+	move := a.rowTransition("tasks", t.ID)
+	if m := a.taskFlyMatch(t.ID); m != nil {
+		move.Match, move.Enter, move.Animation = m, nil, &springSnappy
+	}
+	card.Transition(move)
 	k.th.ListRow(card)
 	if !open {
 		card.Height(38)
@@ -978,4 +988,13 @@ func sectionTitle(sec store.Section) string {
 
 func (a *app) startTaskSecRename(sec store.Section) {
 	a.taskSecRename, a.taskSecName, a.taskSecFocus = sec.ID, sectionTitle(sec), true
+}
+
+// taskFlyMatch：刚从速记框回车建的任务（id）在 500ms 内与速记框共用这个配对身份——新行 / 时间块从速记框的位置长出来；
+// id 为空时问的是「正在飞」（速记框此时不再挂配对，免得反过来从新行飞回框里）。
+func (a *app) taskFlyMatch(id string) any {
+	if a.taskFly == "" || a.now().Sub(a.taskFlyAt) > 500*time.Millisecond || id != "" && id != a.taskFly {
+		return nil
+	}
+	return layoutID{"task-quick"}
 }

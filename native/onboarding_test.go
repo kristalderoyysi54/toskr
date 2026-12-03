@@ -156,6 +156,7 @@ func TestSafeRehearsalFlow(t *testing.T) {
 	if a.pfEvaluate(a.pfPolicy()).canSend {
 		t.Fatal("邮箱未处理前不能粘贴")
 	}
+	tt.Advance(time.Second) // 对话框 / 弹层从触发处长开，播完再点
 	mustClick(t, tt, "一键全部替换")
 	if !strings.Contains(a.pending[0].Text, "[EMAIL_01]") {
 		t.Fatal(a.pending[0].Text)
@@ -186,6 +187,7 @@ func TestRehearsalPauseSkip(t *testing.T) {
 	a, tt := testApp(t, "已有笔记")
 	a.startRehearsal("start")
 	tt.Frame()
+	tt.Advance(time.Second) // 等行的增删平移播完再点（动画途中下面的行还压在原位置上）
 	mustClick(t, tt, "稍后继续")
 	if !tt.HasText("教程已暂停") || a.onboarding().RehearsalStatus != store.RehearsalPaused {
 		t.Fatal(tt.Texts())
@@ -225,6 +227,7 @@ func TestMergeLesson(t *testing.T) {
 	if !tt.HasText("勾选这两张卡片") {
 		t.Fatal(tt.Texts())
 	}
+	tt.Advance(time.Second) // 等行的增删平移播完再点（动画途中下面的行还压在原位置上）
 	mustClick(t, tt, "帮我勾选")
 	tt.Frame()
 	if a.lesson.progress.step != 2 || !tt.HasText("一起发送") {

@@ -35,6 +35,8 @@ type detailState struct {
 	tagOn               bool
 	full                ui.ImageSource
 	enter               bool              // 正文待播进场（每次打开一条内容）
+	enterDelay          time.Duration     // 进场推迟多久（窗口从卡片长出来时等它展开过半）
+	leavingAt           time.Time         // 开始缩回卡片的时刻（正文淡出，shrinkDetail）
 	readSel             []ui.SelectedText // 阅读态的划词选区（上一帧）
 	editSel             [2]int            // 进编辑时要落的选区（rune 偏移，-1 = 无）
 	dblFrames           int               // 双击正文后再等几帧进编辑（等选词结果落进 readSel）
@@ -164,6 +166,7 @@ func (a *app) openDetail(n store.Note) {
 	p, same := a.pickPane(n.ID)
 	a.usePane(p)
 	if same && a.detailWin != nil {
+		a.cancelShrink(a.detailWin) // 正在缩回这一条：停下、原样留着
 		a.armDetailChrome(p, a.detailWin)
 		a.detailWin.Show()
 		a.detailWin.Focus()
@@ -210,9 +213,13 @@ func (a *app) openDetail(n store.Note) {
 		a.usePane(p)
 		a.detailAway = false
 	})
-	win.OnClose(func(*mygo.CloseEvent) {
+	win.OnClose(func(e *mygo.CloseEvent) {
 		if p.win != win && a.detailWin != win {
 			return // 已被换成新窗（Destroy 旧窗）
+		}
+		if a.shrinkDetail(p, win) { // 先缩回卡片，缩完自己再关一次（detail_grow.go）
+			e.PreventDefault()
+			return
 		}
 		a.usePane(p)
 		a.rememberDetailSize(win) // 记住用户拖过的尺寸，下次打开沿用（同 Tauri TEXT_PREVIEW_SIZED）
@@ -227,8 +234,16 @@ func (a *app) openDetail(n store.Note) {
 		}
 	})
 	a.armDetailChrome(p, win)
+	from, grow := a.detailGrowFrom(n.ID)
+	if grow {
+		a.detail.enterDelay = detailGrowSpan / 2 // 正文等窗口长开过半再淡入，不在半路的小窗里重排给人看
+		win.SetBounds(from)
+	}
 	win.Show()
 	win.Focus()
+	if grow {
+		a.growDetail(win, from, mygo.Rectangle{X: opts.X, Y: opts.Y, Width: opts.Width, Height: opts.Height})
+	}
 }
 
 func (a *app) saveDetail() {
@@ -300,6 +315,9 @@ func (a *app) saveImageNote() {
 
 func (a *app) detailView(c *ui.Context) {
 	a.applyZoom(c)
+	if v := a.detailLeaveFade(c); v < 1 { // 缩回卡片：正文先淡出，窗口外框接着缩（shrinkDetail）
+		c.Root().Opacity(v)
+	}
 	registerFonts()
 	k, s := tok(c), stok(c)
 	n, ok := a.detailNote()
@@ -880,11 +898,13 @@ func (a *app) detailBody(c *ui.Context, k tokens, s settingsTokens, n store.Note
 		top := a.detailBodyTop(k)
 		// 标签行 / 查找栏出现时正文顺滑让位
 		body.Padding(body.AnimateTo("top", top, tweenOverlay), 20, bottom, 20)
+		inAnim := springSnappy
 		if a.detail.enter { // 正文进场：opacity 0 → 1、y 6 → 0，springSnappy（Tauri motion.div key=gen）
 			body.Jump("in", 0)
 			a.detail.enter = false
+			inAnim.Delay, a.detail.enterDelay = a.detail.enterDelay, 0
 		}
-		in := body.AnimateTo("in", 1, springSnappy)
+		in := body.AnimateTo("in", 1, inAnim)
 		body.Opacity(min(in, 1)).Translate(0, 6*(1-in))
 		body.Children(func() {
 			switch {

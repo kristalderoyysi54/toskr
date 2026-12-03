@@ -206,7 +206,7 @@ func (a *app) inboxDrawerView(c *ui.Context, k tokens) {
 					a.rowGlide(c, k, g.sec.ID, ui.Color{}, false)
 					rowY := float32(secPad)
 					for i, n := range g.open {
-						a.rowFirst, a.rowSec, a.rowY = i == 0, g.sec.ID, rowY
+						a.rowFirst, a.rowSec, a.rowY, a.rowInView = i == 0, g.sec.ID, rowY, true
 						a.noteCard(c, k, n)
 						rowY += a.noteRowH(c, n)
 					}

@@ -80,6 +80,7 @@ func (a *app) clipBand(n store.Note) string {
 }
 
 func (a *app) clipPage(c *ui.Context, k tokens) {
+	a.clipSwapStep(c)
 	defer a.clipPickPopover(c, k)
 	defer a.clipRemindPopover(c, k)
 	defer a.objFlyOverlay(c, k)
@@ -94,6 +95,8 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 	list := a.clipList
 	_, vh := c.Size()
 	vis := visWindow{top: a.clipScroll.Y - 600, bottom: a.clipScroll.Y + vh + 600}
+	view := visWindow{top: a.clipScroll.Y, bottom: a.clipScroll.Y + vh} // 视口本身：只有这里面的行做进出场（rowTransition）
+	a.clipViewport = view
 	// 视图切换：外层不再整块重挂（之前连带切换器一起重建，滑块的共享布局动画断掉、新旧两层叠影）；
 	// 切换器原地保留滑块动画，分段标签与卡片列按切换方向淡入 + 横移（clipSwapIn）
 	ui.Column(c).Grow(1).Children(func() {
@@ -165,6 +168,7 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 							} else {
 								flush()
 								a.clipRowY = rowY
+								a.rowInView = view.has(y, h)
 								a.clipCard(c, k, n, lay)
 							}
 							y += h + gap
@@ -307,8 +311,11 @@ func (a *app) clipHeader(c *ui.Context, k tokens, label string, first bool, band
 		seg := ui.Row(c).Height(22).Padding(2).Radius(rr(10)).Background(k.track).InsetShadow(0, 1, 2, 0, k.insetShadow)
 		k.th.SegTrack(seg)
 		seg.Children(func() {
-			for _, v := range clipViews {
+			for vi, v := range clipViews {
 				sel := a.clipView == v.id
+				if a.clipViewNext != "" { // 点下去就换选中样式与滑块，内容在下两帧换（clipSwapStep）
+					sel = a.clipViewNext == v.id
+				}
 				b := ui.Box(c).Height(18).Padding(2, 6).Radius(rr(8)).Center().Key("cv-" + v.id)
 				w, col := 400, k.muted
 				if sel {
@@ -317,9 +324,9 @@ func (a *app) clipHeader(c *ui.Context, k tokens, label string, first bool, band
 					col = k.fg
 				}
 				b.Children(func() {
-					if sel { // Segmented xs：共享布局滑块，springControl
-						thumb := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(rr(8)).Background(k.pill).Shadow(0, 1, 2, 0, k.pillShadow).PassThrough().
-							Transition(ui.ElementTransition{Match: layoutID{"clip-view-thumb"}, Animation: &springControl, Position: true, Size: true})
+					if sel { // Segmented xs：共享选中滑块，从旧选项伸过来（stretchThumb）
+						thumb := a.stretchThumb(c, "clip-view", vi, b, 0).
+							Radius(rr(8)).Background(k.pill).Shadow(0, 1, 2, 0, k.pillShadow)
 						if !k.dark {
 							thumb.InsetShadow(0, 1, 0, 0, k.pillHighlight)
 						}
@@ -331,10 +338,8 @@ func (a *app) clipHeader(c *ui.Context, k tokens, label string, first bool, band
 				if b.Clicked() && !sel {
 					from := slices.IndexFunc(clipViews, func(x struct{ id, label string }) bool { return x.id == a.clipView })
 					to := slices.IndexFunc(clipViews, func(x struct{ id, label string }) bool { return x.id == v.id })
-					a.clipSwapAt, a.clipSwapDX = c.Now(), 10*sign(to-from)
-					a.clipView = v.id
-					a.selected = 0
-					a.reload()
+					a.clipSwapDX, a.clipViewNext, a.clipNextArmed = 24*sign(to-from), v.id, false
+					c.Invalidate()
 				}
 			}
 		})
@@ -402,7 +407,8 @@ func (a *app) clipCard(c *ui.Context, k tokens, n store.Note, layout string) {
 	}
 	focused := idx >= 0 && idx == a.selected && a.focusList && a.kbFocus // 同笔记行：鼠标点选后移走即隐藏操作钮
 	checked := a.chosen.Has(n.ID)
-	box := ui.Row(c).Height(32).Padding(0, 8).Gap(8).Radius(rr(6)).AlignItems(ui.Center).Key(n.ID)
+	box := ui.Row(c).Height(32).Padding(0, 8).Gap(8).Radius(rr(6)).AlignItems(ui.Center).Key(n.ID).Transition(a.rowTransition("clip", n.ID))
+	a.noteRowRect(c, n.ID, box)
 	hovered := box.Hovered()
 	a.bandHover(n.ID, hovered)
 	// 行底：悬停 / 键盘焦点 / 侧边速览正显示这一行时浮现（hover:bg-black/5，暗色 white/6）
@@ -667,8 +673,9 @@ func (a *app) clipGrid(c *ui.Context, k tokens, notes []store.Note, band string,
 				continue
 			}
 			ui.Row(c).Gap(gap).Key("grow-" + itoa(r)).Children(func() {
-				for _, n := range row {
-					a.clipTile(c, k, n, tile)
+				for col, n := range row {
+					a.rowInView = a.clipViewport.has(y, tile)
+					a.clipTile(c, k, n, tile, a.tileTransition(n.ID, r, col, allCols, tile+gap))
 				}
 			})
 		}
@@ -678,14 +685,14 @@ func (a *app) clipGrid(c *ui.Context, k tokens, notes []store.Note, band string,
 
 // clipTile：图片网格瓷砖（同 Tauri NoteCard strip grid）——无通栏、正方形、p-1.5，图片区居中等比；
 // 底行来源图标 + 尺寸，悬停淡出让位给 4 个操作钮。
-func (a *app) clipTile(c *ui.Context, k tokens, n store.Note, size float32) {
+func (a *app) clipTile(c *ui.Context, k tokens, n store.Note, size float32, move ui.ElementTransition) {
 	idx, ok := a.noteIdx[n.ID]
 	if !ok || a.page != pageClip {
 		idx = -1
 	}
 	checked := a.chosen.Has(n.ID)
 	focused := idx >= 0 && idx == a.selected && a.focusList
-	box := ui.Column(c).Size(size, size).Padding(6).Gap(4).Radius(rr(10)).Background(k.card).Key(n.ID)
+	box := ui.Column(c).Size(size, size).Padding(6).Gap(4).Radius(rr(10)).Background(k.card).Key(n.ID).Transition(move)
 	k.th.Card(box, checked)
 	hovered := box.Hovered()
 	a.bandHover(n.ID, hovered)
@@ -743,15 +750,35 @@ func (a *app) clipTile(c *ui.Context, k tokens, n store.Note, size float32) {
 	}
 }
 
-// clipSwapIn：剪贴视图切换后 400ms 内新挂载的分段头 / 卡片列按切换方向（往右切从右侧进）横移 10pt 淡入，
-// 180ms ease-standard；不做退场（旧内容直接让位，避免两层叠影）；平时新出现的分段（如新的一天）不带动效。
-func (a *app) clipSwapIn(c *ui.Context) ui.ElementTransition {
-	if a.clipSwapAt.IsZero() || c.Now().Sub(a.clipSwapAt) > 400*time.Millisecond {
-		return ui.ElementTransition{}
+// clipSwapStep：剪贴视图切换与顶部页签换页同款（用户 2026-12-03 指定，代替 2026-11-09 的「旧内容直接让位」）：
+// 新视图的分段从切换方向 24pt 外滑入淡入，旧视图的分段向反方向滑出淡出，springSnappy。
+// 旧分段的退场只能挂在它们还在的帧上，所以点下去后先整帧按旧视图带退场构建一次（armed），下一帧才真正换视图。
+func (a *app) clipSwapStep(c *ui.Context) {
+	if a.clipViewNext != "" {
+		if !a.clipNextArmed {
+			a.clipNextArmed = true
+			c.Invalidate()
+		} else {
+			a.clipView, a.clipViewNext, a.clipNextArmed = a.clipViewNext, "", false
+			a.clipSwapAt = c.Now()
+			a.selected = 0
+			a.reload()
+		}
 	}
+	a.clipSwapLive = !a.clipSwapAt.IsZero() && c.Now().Sub(a.clipSwapAt) < 400*time.Millisecond
+}
+
+// clipSwapIn：挂在分段头 / 卡片列 / 方格墙上的过渡。换视图前那一帧带退场，换后 400ms 内带进场；平时照旧（全部属性默认补间）。
+func (a *app) clipSwapIn(c *ui.Context) ui.ElementTransition {
 	dx := a.clipSwapDX
 	if reduceMotion(c) {
 		dx = 0
 	}
-	return ui.ElementTransition{Duration: 180 * time.Millisecond, Ease: easeStandard, Colors: true, Enter: &ui.Motion{X: dx}}
+	switch {
+	case a.clipNextArmed:
+		return ui.ElementTransition{Animation: &springSnappy, Exit: &ui.Motion{X: -dx}}
+	case a.clipSwapLive:
+		return ui.ElementTransition{Animation: &springSnappy, Position: true, Enter: &ui.Motion{X: dx}}
+	}
+	return ui.ElementTransition{}
 }
