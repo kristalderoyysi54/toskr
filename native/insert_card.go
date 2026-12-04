@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -204,6 +205,7 @@ func (a *app) insertIntoDraft(id, incoming string, imgs []store.ContentBlock) {
 				bs = append(bs, store.ContentBlock{Type: "text", Text: incoming})
 			}
 			d.blocks = append(bs, imgs...)
+			d.scroll.Y = math.MaxFloat32 // 追加在末尾、没有光标可跟：外层直接到底（容器排版时收进内容范围）
 		}
 		a.invalidateDetail()
 		return

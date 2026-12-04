@@ -53,21 +53,49 @@ func (a *app) markEditSelection(box ui.Rect) {
 
 // markTextSelection：按编辑器同字体同宽排版 src，取 rng 选区各行矩形（图文卡的每个文字块也走这里）。
 func (a *app) markTextSelection(box ui.Rect, src string, rng [2]int) {
-	g := &a.detail.sel
 	lo, hi := min(rng[0], rng[1]), max(rng[0], rng[1])
 	if lo == hi || box.W <= 0 {
 		return
 	}
-	if g.layout == nil || g.layoutSrc != src || g.layoutW != box.W {
-		g.layout = ui.ShapeText(src, ui.Font{Family: fontSans, Size: 13, Weight: 400, LineHeight: 21.125 / 13}, box.W)
-		g.layoutSrc, g.layoutW = src, box.W
-	}
+	l := a.editLayout(src, box.W)
 	r := []rune(src)
 	if hi > len(r) {
 		return
 	}
-	for _, rc := range g.layout.SelectionRects(ui.TextInputRange{Start: utf16Len(r[:lo]), End: utf16Len(r[:hi])}) {
+	for _, rc := range l.SelectionRects(ui.TextInputRange{Start: utf16Len(r[:lo]), End: utf16Len(r[:hi])}) {
 		a.markSel(ui.Rect{X: box.X + rc.X, Y: box.Y + rc.Y, W: rc.W, H: rc.H})
+	}
+}
+
+// editLayout：src 按编辑器同字体在宽 w 处的排版（按草稿 + 宽度缓存）。
+func (a *app) editLayout(src string, w float32) *ui.TextLayout {
+	g := &a.detail.sel
+	if g.layout == nil || g.layoutSrc != src || g.layoutW != w {
+		g.layout = ui.ShapeText(src, ui.Font{Family: fontSans, Size: 13, Weight: 400, LineHeight: 21.125 / 13}, w)
+		g.layoutSrc, g.layoutW = src, w
+	}
+	return g.layout
+}
+
+// revealEditCaret：编辑器随内容长高、只在自身内部滚动，外层详情滚动区不跟光标——面板添加进来 / 粘贴 / 打字到底部后
+// 光标会落到视口外或编辑坞下面。光标出了可见带（视口扣掉顶部标题栏、底部编辑坞）就把外层滚到刚好露出它。
+func (a *app) revealEditCaret(src string, caret int, box ui.Rect) {
+	view, top, bottom := a.detail.bodyView, a.detail.bodyInset[0], a.detail.bodyInset[1]
+	r := []rune(src)
+	if box.W <= 0 || view.H <= 0 || caret < 0 || caret > len(r) {
+		return
+	}
+	cr := a.editLayout(src, box.W).Caret(utf16Len(r[:caret]))
+	const pad = 12
+	y := box.Y - view.Y + a.detail.scroll.Y + cr.Y // 光标在滚动内容里的纵坐标
+	cur, to := a.detail.scroll.Y, a.detail.scroll.Y
+	if hi := y - top - pad; hi < cur {
+		to = hi
+	} else if lo := y + cr.H + pad + bottom - view.H; lo > cur {
+		to = lo
+	}
+	if to != cur {
+		a.detail.scroll.ScrollTo(0, max(0, to), springSnappy)
 	}
 }
 

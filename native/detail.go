@@ -42,6 +42,9 @@ type detailState struct {
 	editSel             [2]int            // 进编辑时要落的选区（rune 偏移，-1 = 无）
 	dblFrames           int               // 双击正文后再等几帧进编辑（等选词结果落进 readSel）
 	editRange           [2]int            // 编辑器当前选区（上一帧，rune 偏移）
+	blkSeen             bool              // 块编辑器已过进编辑那帧（之后光标变化才把外层滚到光标处）
+	bodyView            ui.Rect           // 本帧正文滚动区视口（窗口坐标，上一帧布局）
+	bodyInset           [2]float32        // 视口顶部被标题栏、底部被编辑坞压住的高度
 	title               string            // 编辑态标题草稿（同 Tauri draftTitle）
 	titleFocus          bool              // 上一帧标题框持有窗内焦点（窗口失焦也算）：面板里「添加到光标处」进标题而不是正文
 	titleRange          [2]int            // 标题框选区（rune 偏移）；titleSet 时为待落下的光标
@@ -950,6 +953,7 @@ func (a *app) detailBody(c *ui.Context, k tokens, s settingsTokens, n store.Note
 		}
 		body := ui.Column(c)
 		top := a.detailBodyTop(k)
+		a.detail.bodyView, a.detail.bodyInset = sc.Bounds(), [2]float32{top, bottom}
 		// 标签行 / 查找栏出现时正文顺滑让位
 		body.Padding(body.AnimateTo("top", top, tweenOverlay), 20, bottom, 20)
 		inAnim := springSnappy
@@ -1000,11 +1004,16 @@ func (a *app) detailBody(c *ui.Context, k tokens, s settingsTokens, n store.Note
 				ui.Box(c).FillWidth().Margin(5.85, 0, 0, 0).Key("detail-ta").Children(func() { // 外包一层：拖放插入光标画在编辑器同一坐标系
 					ta := ui.TextAreaBase(c, &a.detail.text).FillWidth().Lines(12, 1000).Font(fontSans).FontSize(13).
 						FixedLineHeight(21.125).TextColor(k.fg).AutoFocus().OnPaste(func(t string) bool { return a.pasteIntoDetail(n, t) }) // 只在进编辑时聚焦一次：每帧 Focus 会抢走标题输入框的焦点（标题输入不了）
+					placed := false
 					if sel := a.detail.editSel; sel[0] >= 0 { // 双击 / 划词进编辑 / 外部插入后：落在同一处（同 Tauri pendingSelectionRef）
 						ta.Focus().SetTextSelection(sel[0], sel[1])
-						a.detail.editSel = [2]int{-1, -1}
+						a.detail.editSel, placed = [2]int{-1, -1}, true
 					}
+					prev := a.detail.editRange
 					a.detail.editRange[0], a.detail.editRange[1] = ta.TextSelection()
+					if prev[0] >= 0 && (placed || prev != a.detail.editRange) { // 键入 / 粘贴 / 面板添加进来后：外层滚到光标处（进编辑那帧 prev = -1，不滚）
+						a.revealEditCaret(a.detail.text, a.detail.editRange[1], ta.Bounds())
+					}
 					a.markEditSelection(ta.Bounds())
 					if r, ok := a.detailDropZone(ta, n, a.detail.text, -1); ok {
 						dropCaret(c, r)
@@ -1913,7 +1922,7 @@ func (a *app) enterDetailEdit(n store.Note) {
 	a.saveDetail()
 	a.detail.edit, a.detail.pick, a.detail.text = true, false, n.Text
 	a.detail.blocks, a.detail.editPreview = nil, false
-	a.detail.blkActive, a.detail.blkRange, a.detail.blkSet = 0, [2]int{}, [3]int{}
+	a.detail.blkActive, a.detail.blkRange, a.detail.blkSet, a.detail.blkSeen = 0, [2]int{}, [3]int{}, false
 	a.detail.editSel = mapReadSelection(n.Text, a.detail.readSel)
 	a.detail.editRange = [2]int{-1, -1} // 光标未知：编辑器排出来后才有；外部插入按「追加到末尾」处理
 	if a.detail.editSel[0] < 0 {        // 没有划词选区：光标落在正文末尾（面板里点卡片添加进来时接在后面）

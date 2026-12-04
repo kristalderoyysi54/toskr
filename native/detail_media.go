@@ -275,15 +275,21 @@ func (a *app) detailBlocksEdit(c *ui.Context, k tokens, n store.Note) {
 				ta.AutoFocus() // 只聚焦一次，不抢标题框焦点
 			}
 			first = false
+			placed := false
 			if d.blkSet[0] == i+1 { // 工具条改写后 / 进编辑定位：选区落回这一块
 				ta.Focus().SetTextSelection(d.blkSet[1], d.blkSet[2])
-				d.blkSet = [3]int{}
+				d.blkSet, placed = [3]int{}, true
 			}
 			if ta.Focused() { // 同纯文字卡：当前块的选区驱动划词工具条（发送选中 / 复制 / 链接 / 粗斜体 / 段落格式 / 处理）
 				d.blkActive = i + 1
 			}
 			if d.blkActive == i+1 {
+				prev := d.blkRange
 				d.blkRange[0], d.blkRange[1] = ta.TextSelection()
+				if d.blkSeen && (placed || prev != d.blkRange) { // 同纯文字卡：键入 / 添加进来后外层滚到光标处，进编辑那帧不滚
+					a.revealEditCaret(b.Text, d.blkRange[1], ta.Bounds())
+				}
+				d.blkSeen = true
 				a.markTextSelection(ta.Bounds(), b.Text, d.blkRange)
 			}
 		}
