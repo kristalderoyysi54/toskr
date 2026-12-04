@@ -358,7 +358,7 @@ func (a *app) stripTasks() []store.Task {
 	if a.bar.taskFilter == doneFilter {
 		return b.done
 	}
-	flat := append(slices.Clone(b.overdue), b.sparks...)
+	flat := append(append(slices.Clone(b.overdue), b.stale...), b.sparks...)
 	for _, g := range b.groups {
 		flat = append(flat, g.tasks...)
 	}

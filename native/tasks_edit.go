@@ -77,6 +77,18 @@ func taskAsNote(t store.Task) store.Note {
 	return store.Note{ID: "task:" + t.ID, Text: strings.Join(parts, "\n\n")}
 }
 
+// tasksSent：任务发到对话成功后，还是待办的转为进行中（B5）。
+func (a *app) tasksSent(ids []string) {
+	for _, id := range ids {
+		if tid, ok := strings.CutPrefix(id, "task:"); ok {
+			if t, ok := a.taskByID(tid); ok && (t.Status == "todo" || t.Status == "") {
+				t.Status = "doing"
+				_ = a.store.UpdateTask(t)
+			}
+		}
+	}
+}
+
 func (a *app) openTaskEdit(t store.Task) {
 	if a.taskOpen != "" && a.taskOpen != t.ID {
 		a.commitTaskEdit()

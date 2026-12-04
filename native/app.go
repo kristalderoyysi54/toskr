@@ -293,12 +293,16 @@ type app struct {
 	taskCalDay                         time.Time
 	taskCalDraft                       string
 	taskCalHideTasks, taskCalHideBills bool
-	clipView                           string    // 剪贴页视图：time | source | image
-	clipSwapAt                         time.Time // 剪贴视图切换时刻与方向（clipSwapIn）
-	clipSwapDX                         float32
-	clipViewNext                       string // 点了还没换过去的视图（clipSwapStep）
-	clipNextArmed, clipSwapLive        bool   // 本帧按旧视图带退场构建 / 换视图后的进场窗口内
-	noteSub                            int    // 内容页子视图：subNotes / subSecret / subMessages
+	// 提醒页改版（会话态）：逐条处理
+	triage                      *triageState
+	taskChosen                  map[string]bool // 任务多选
+	taskAnchor                  string          // ⇧ 点击区间选择的锚点
+	clipView                    string          // 剪贴页视图：time | source | image
+	clipSwapAt                  time.Time       // 剪贴视图切换时刻与方向（clipSwapIn）
+	clipSwapDX                  float32
+	clipViewNext                string // 点了还没换过去的视图（clipSwapStep）
+	clipNextArmed, clipSwapLive bool   // 本帧按旧视图带退场构建 / 换视图后的进场窗口内
+	noteSub                     int    // 内容页子视图：subNotes / subSecret / subMessages
 	// 内容 → 消息
 	messages     []store.Message
 	msgFilter    string          // new | waiting | done
@@ -456,7 +460,7 @@ type app struct {
 }
 
 func newApp(sys core.System, st *store.Store) *app {
-	a := &app{sys: sys, store: st, page: pageNotes, prevPage: -1, section: store.SectionInbox, doneOpen: map[string]bool{}, bandOpen: map[string]bool{"overdue": true, "spark": true}, clipView: "time", billView: "week", billFilter: "upcoming", clock: time.Now, thumbs: newImgCache(thumbBudget), bigImgs: newImgCache(bigBudget), revealed: map[string]time.Time{}, secretOpening: map[string]bool{}, secretPlain: map[string]string{}, secretFx: map[string]time.Time{}, msgOpen: map[string]bool{}, msgChosen: map[string]bool{}, drawerMore: map[string]bool{}, linkSem: make(chan struct{}, 2), appIcons: map[string]ui.ImageSource{}, rowGlideLast: map[string]rowGlideAt{}, cardLayouts: map[cardKey]cardCached{}, detail: &detailState{}}
+	a := &app{sys: sys, store: st, page: pageNotes, prevPage: -1, section: store.SectionInbox, doneOpen: map[string]bool{}, bandOpen: map[string]bool{"overdue": true, "spark": true}, taskChosen: map[string]bool{}, clipView: "time", billView: "week", billFilter: "upcoming", clock: time.Now, thumbs: newImgCache(thumbBudget), bigImgs: newImgCache(bigBudget), revealed: map[string]time.Time{}, secretOpening: map[string]bool{}, secretPlain: map[string]string{}, secretFx: map[string]time.Time{}, msgOpen: map[string]bool{}, msgChosen: map[string]bool{}, drawerMore: map[string]bool{}, linkSem: make(chan struct{}, 2), appIcons: map[string]ui.ImageSource{}, rowGlideLast: map[string]rowGlideAt{}, cardLayouts: map[cardKey]cardCached{}, detail: &detailState{}}
 	liveApp = a
 	st0 := st.Settings() // 同 Tauri：输入框草稿与所选分组跨重启保留
 	a.draft = st0.DraftText
@@ -1165,6 +1169,9 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 			a.settleBand(err != nil, err == nil && check != core.CheckUnchanged && check != core.CheckNoCaret, enter && err == nil, undo)
 			if err == nil {
 				a.afterDelivered(ids, rehearsal)
+				if !rehearsal {
+					a.tasksSent(ids)
+				}
 			}
 			a.out = prev
 			a.fanoutDelivered(err == nil) // 多目标发送：接着发下一个

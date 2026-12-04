@@ -551,6 +551,10 @@ func (a *app) panelKeys(c *ui.Context) {
 			a.remindPick = ""
 		case a.triageOn: // 逐条整理浮层
 			a.triageOn = false
+		case a.triage != nil && a.page == pageTasks: // 任务逐条处理
+			a.endTriage()
+		case len(a.taskChosen) > 0 && a.page == pageTasks: // 任务多选
+			a.clearTaskChosen()
 		case a.billForm.open: // 盖住面板的对话框先退（同 Tauri Dialog Esc）
 			a.billForm = billForm{}
 		case a.billAnalytics:

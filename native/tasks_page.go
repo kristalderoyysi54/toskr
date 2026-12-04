@@ -25,8 +25,8 @@ var (
 // ---- 纯逻辑（与 Tauri lib/tasks.ts 同口径） ----
 
 type taskBuckets struct {
-	overdue, sparks, done []store.Task
-	groups                []taskGroup
+	overdue, stale, sparks, done []store.Task // stale：逾期超过 staleDays 天的积压
+	groups                       []taskGroup
 }
 
 type taskGroup struct {
@@ -34,7 +34,12 @@ type taskGroup struct {
 	tasks []store.Task
 }
 
-// bucketTasks：逾期未完成一律进「已到期」，闪念进「灵感」，其余按分组（孤儿归收集箱）。
+// staleDays：逾期超过几天算「积压」——灰色、默认折叠、不计入页签红色徽标（B2）。
+const staleDays = 7
+
+func staleCutoff(now time.Time) time.Time { return now.AddDate(0, 0, -staleDays) }
+
+// bucketTasks：逾期未完成进「已到期」（超过 staleDays 天的进「积压」），闪念进「灵感」，其余按分组（孤儿归收集箱）。
 func bucketTasks(tasks []store.Task, secs []store.Section, now time.Time) taskBuckets {
 	var b taskBuckets
 	by := map[string][]store.Task{}
@@ -42,6 +47,8 @@ func bucketTasks(tasks []store.Task, secs []store.Section, now time.Time) taskBu
 		switch {
 		case t.Status == "done":
 			b.done = append(b.done, t)
+		case !t.DueAt.IsZero() && t.DueAt.Before(staleCutoff(now)):
+			b.stale = append(b.stale, t)
 		case !t.DueAt.IsZero() && !t.DueAt.After(now):
 			b.overdue = append(b.overdue, t)
 		case t.Spark:
@@ -55,6 +62,7 @@ func bucketTasks(tasks []store.Task, secs []store.Section, now time.Time) taskBu
 		}
 	}
 	slices.SortStableFunc(b.overdue, func(x, y store.Task) int { return x.DueAt.Compare(y.DueAt) })
+	slices.SortStableFunc(b.stale, func(x, y store.Task) int { return x.DueAt.Compare(y.DueAt) })
 	slices.SortStableFunc(b.sparks, func(x, y store.Task) int { return y.CreatedAt.Compare(x.CreatedAt) })
 	slices.SortStableFunc(b.done, func(x, y store.Task) int { return doneAt(y).Compare(doneAt(x)) })
 	for _, s := range secs {
@@ -71,7 +79,7 @@ func doneAt(t store.Task) time.Time {
 }
 
 type todayAgenda struct {
-	earlier, timeline           []store.Task
+	earlier, stale, timeline    []store.Task // stale：往日未完成里超过 staleDays 天的
 	pending, doneToday, overdue int
 }
 
@@ -87,6 +95,8 @@ func agendaFor(tasks []store.Task, now time.Time) todayAgenda {
 		case t.DueAt.IsZero():
 		case !t.DueAt.Before(start) && t.DueAt.Before(end):
 			a.timeline = append(a.timeline, t)
+		case t.DueAt.Before(staleCutoff(now)) && t.Status != "done":
+			a.stale = append(a.stale, t)
 		case t.DueAt.Before(start) && t.Status != "done":
 			a.earlier = append(a.earlier, t)
 		}
@@ -212,8 +222,12 @@ func (a *app) taskSubBody(c *ui.Context, k tokens, now time.Time) {
 		a.billsPage(c, k)
 		return
 	}
-	a.taskQuickAdd(c, k)
-	a.taskQuickChips(c, k)
+	if a.taskSub == 1 && len(a.taskChosen) > 0 { // 多选时批量条整行接管速记框
+		a.taskBulkBar(c, k)
+	} else {
+		a.taskQuickAdd(c, k)
+		a.taskQuickChips(c, k)
+	}
 	if a.taskSub == 1 {
 		a.taskDraftPreview(c, k)
 	}
@@ -238,6 +252,8 @@ func (a *app) taskSubBody(c *ui.Context, k tokens, now time.Time) {
 			tsc.Children(func() {
 				ui.Column(c).Padding(4, padR, 8, 14).Gap(12).Children(func() {
 					switch {
+					case a.triage != nil:
+						a.triageView(c, k, now)
 					case a.taskSub == 0:
 						a.todayView(c, k, now)
 					default:
@@ -279,6 +295,7 @@ func (a *app) taskSubtabs(c *ui.Context, k tokens) {
 			if a.taskCalOn {
 				cl = tr("隐藏任务日历")
 			}
+			a.taskViewButton(c, k)
 			if a.toggleIconButton(c, k, "list-filter", fl, a.taskFilterOn) {
 				a.taskFilterOn = !a.taskFilterOn
 				a.taskFilter = taskFilter{} // 关闭即清空条件（会话态，不记忆）
@@ -402,7 +419,7 @@ func (a *app) todayView(c *ui.Context, k tokens, now time.Time) {
 		})
 	}()
 	defer a.unscheduledSection(c, k, now) // 时间轴之后：没排时间的待办，可拖进时间轴
-	if len(ag.earlier) == 0 && len(ag.timeline) == 0 && len(events) == 0 && len(dueBills) == 0 && len(a.unscheduledTasks()) == 0 {
+	if len(ag.earlier) == 0 && len(ag.timeline) == 0 && len(events) == 0 && len(dueBills) == 0 && len(a.unscheduledTasks()) == 0 && len(ag.stale) == 0 {
 		a.emptyState(c, k, "calendar-check", tr("今天没有安排"), tr("在上方记下今天要做的事，或在任务的到期弹层里把它排到今天。"))
 		return
 	}
@@ -412,11 +429,20 @@ func (a *app) todayView(c *ui.Context, k tokens, now time.Time) {
 				text(c, tr("往日未完成"), 11, 16, 600, k.danger).LetterSpacing(0.88)
 				countBadge(c, len(ag.earlier), k.danger, k.danger.Alpha(0.1))
 				ui.Spacer(c)
+				a.triageLink(c, k, "earlier", ag.earlier, triageThreshold)
 				a.postponeAll(c, k, ag.earlier)
 			})
 			for _, t := range ag.earlier {
 				a.taskRow(c, k, t, now)
 			}
+		})
+	}
+	if len(ag.stale) > 0 { // 积压：一行灰色区头，逐条处理（不铺开、不标红）
+		ui.Row(c).Height(16).Padding(0, 4, 0, 2).Gap(4).AlignItems(ui.Center).Key("today-stale").Children(func() {
+			text(c, fmt.Sprintf(tr("积压 · 超过 %d 天"), staleDays), 11, 16, 600, k.muted).LetterSpacing(0.88)
+			countBadge(c, len(ag.stale), k.muted, k.track)
+			ui.Spacer(c)
+			a.triageLink(c, k, "today-stale", ag.stale, 1)
 		})
 	}
 	// 全天日程在轴顶；其余日程与任务排进按小时画格的时间轴（today_blocks.go）
@@ -513,34 +539,16 @@ func (a *app) taskListView(c *ui.Context, k tokens, now time.Time) {
 	if len(b.overdue) > 0 {
 		a.smartBand(c, k, "overdue", tr("已到期"), "", k.danger, k.danger.Alpha(0.1), b.overdue, now, true)
 	}
+	if len(b.stale) > 0 { // 积压：灰色、默认折叠
+		a.smartBand(c, k, "stale", fmt.Sprintf(tr("积压 · 超过 %d 天"), staleDays), "", k.muted, k.track, b.stale, now, true)
+	}
 	if len(b.sparks) > 0 {
 		a.smartBand(c, k, "spark", tr("灵感"), "lightbulb", k.violetText, k.violetIcon.Alpha(0.1), b.sparks, now, false)
 	}
-	// 任务分组拖动排序（同笔记分组）：按住区头拿起，其余分组平移让位，松手落进空位
-	list := ui.Column(c).Gap(12).Key("tsec-list")
-	sortListBegin[tsecDrag](&a.tsecSort, list, &a.tsecJump, &a.tsecSeen, func(from, to string) {
-		_ = a.store.ReorderTaskSection(from, to)
-		a.reload()
-		b = bucketTasks(a.listTasks(), a.store.TaskSections(), now)
-	})
-	a.tsecOrder = a.tsecOrder[:0]
-	for _, g := range b.groups {
-		a.tsecOrder = append(a.tsecOrder, g.sec.ID)
-	}
-	list.Children(func() {
-		for _, g := range b.groups {
-			a.taskSection(c, k, g, now)
-		}
-	})
-	sortListEnd(&a.tsecSort, a.tsecSeen)
-	nb := ui.Row(c).Height(24).Margin(0, 0, 0, 8).Padding(4, 6).Gap(4).Radius(rr(8)).AlignItems(ui.Center).AlignSelf(ui.Start)
-	nc := hoverLink(nb, k)
-	nb.Children(func() {
-		licon(c, "plus", 12, nc)
-		text(c, tr("新建分组"), 11, 16, 400, nc)
-	})
-	if nb.Clicked() {
-		a.store.AddTaskSection(fmt.Sprintf(tr("分组 %d"), len(a.store.TaskSections()))) // 同 Tauri addTaskSection 默认名
+	if a.taskViewMode() != "" { // 按时间 / 优先级分段（B3）
+		a.taskBucketsView(c, k, b, now)
+	} else {
+		a.taskGroupsView(c, k, &b, now)
 	}
 	if len(b.done) > 0 {
 		open := a.bandOpen["done"]
@@ -577,6 +585,38 @@ func (a *app) listTasks() []store.Task {
 	return out
 }
 
+// taskGroupsView：按分组画（可拖动区头排序）+「新建分组」。
+func (a *app) taskGroupsView(c *ui.Context, k tokens, bp *taskBuckets, now time.Time) {
+	b := *bp
+	// 任务分组拖动排序（同笔记分组）：按住区头拿起，其余分组平移让位，松手落进空位
+	list := ui.Column(c).Gap(12).Key("tsec-list")
+	sortListBegin[tsecDrag](&a.tsecSort, list, &a.tsecJump, &a.tsecSeen, func(from, to string) {
+		_ = a.store.ReorderTaskSection(from, to)
+		a.reload()
+		b = bucketTasks(a.listTasks(), a.store.TaskSections(), now)
+	})
+	a.tsecOrder = a.tsecOrder[:0]
+	for _, g := range b.groups {
+		a.tsecOrder = append(a.tsecOrder, g.sec.ID)
+	}
+	list.Children(func() {
+		for _, g := range b.groups {
+			a.taskSection(c, k, g, now)
+		}
+	})
+	sortListEnd(&a.tsecSort, a.tsecSeen)
+	nb := ui.Row(c).Height(24).Margin(0, 0, 0, 8).Padding(4, 6).Gap(4).Radius(rr(8)).AlignItems(ui.Center).AlignSelf(ui.Start)
+	nc := hoverLink(nb, k)
+	nb.Children(func() {
+		licon(c, "plus", 12, nc)
+		text(c, tr("新建分组"), 11, 16, 400, nc)
+	})
+	if nb.Clicked() {
+		a.store.AddTaskSection(fmt.Sprintf(tr("分组 %d"), len(a.store.TaskSections()))) // 同 Tauri addTaskSection 默认名
+	}
+	*bp = b
+}
+
 // smartBand 是跨分组横切的智能区（已到期红 / 灵感紫），区头可点击折叠。
 func (a *app) smartBand(c *ui.Context, k tokens, key, title, icon string, fg, badgeBg ui.Color, tasks []store.Task, now time.Time, postpone bool) {
 	open := a.bandOpen[key]
@@ -597,7 +637,11 @@ func (a *app) smartBand(c *ui.Context, k tokens, key, title, icon string, fg, ba
 			if h.Clicked() {
 				a.bandOpen[key] = !open
 			}
+			if key == "spark" {
+				a.sparkReviewLink(c, k, tasks, now)
+			}
 			if postpone {
+				a.triageLink(c, k, key, tasks, map[bool]int{true: 1, false: triageThreshold}[key == "stale"])
 				a.postponeAll(c, k, tasks)
 			}
 		})
@@ -773,11 +817,14 @@ func (a *app) taskRow(c *ui.Context, k tokens, t store.Task, now time.Time) {
 	hovered := card.Hovered()
 	lifted(card, k, hovered) // TaskRow：悬停抬起，150ms
 	card.ContextMenu(func(m *ui.Menu) { a.taskMenu(c, m, t) })
-	if !open && !done { // 拖拽排序：放到另一行 = 插到它前面（可跨分组）；放到分组头 = 移到该组末尾。已完成不能拖（同 Tauri useSortable disabled）
+	if !open && !done && (a.taskSub != 1 || a.taskViewMode() == "") { // 拖拽排序：放到另一行 = 插到它前面（可跨分组）；放到分组头 = 移到该组末尾。已完成不能拖（同 Tauri useSortable disabled）；按时间 / 优先级视图不拖
 		card.Drag(taskDrag{id: t.ID})
 	}
-	if card.Clicked() && !open { // 同 Tauri TaskRow：整行点击展开编辑（子按钮自己先吃掉点击）；展开态也登记可点，行内空白不算「行外」
+	if card.Clicked() && !open && !a.taskChooseClick(t.ID, card.ClickModifiers()) { // 同 Tauri TaskRow：整行点击展开编辑（子按钮自己先吃掉点击）；展开态也登记可点，行内空白不算「行外」；⌘ / ⇧ / 多选中 = 勾选
 		a.openTaskEdit(t)
+	}
+	if a.taskChosen[t.ID] && a.taskSub == 1 {
+		card.Background(stok(c).primary.Alpha(0.07)).Border(1.5, stok(c).primary.Alpha(0.6))
 	}
 	dropOver := false
 	if d, ok := ui.DragOver[taskDrag](card); ok && d.id != t.ID && !d.resize {
@@ -861,7 +908,7 @@ func (a *app) taskRow(c *ui.Context, k tokens, t store.Task, now time.Time) {
 				if done {
 					title.TextColor(k.muted).Strikethrough()
 				}
-				if title.Clicked() {
+				if title.Clicked() && !a.taskChooseClick(t.ID, title.ClickModifiers()) {
 					a.openTaskEdit(t)
 				}
 			}
@@ -882,8 +929,15 @@ func (a *app) taskRow(c *ui.Context, k tokens, t store.Task, now time.Time) {
 					text(c, fmt.Sprintf("%d/%d", d, n), 10, 14, 400, k.muted)
 				})
 			}
+			a.taskSourceChip(c, k, t)
+			if t.Spark && !done && sparkAge(t, now) >= sparkStaleDays { // B8：放久了的灵感标天数
+				text(c, fmt.Sprintf(tr("放了 %d 天"), sparkAge(t, now)), 10, 14, 400, k.muted).Padding(1, 5).Radius(5).Background(k.track).Shrink(0)
+			}
 			if !open { // 同 Tauri：有到期是紧迫色 chip（已完成也显示），没有时悬停露出「⏰ 到期」；展开态挪到编辑区常显
 				a.dueTrigger(c, k, t, now, hovered)
+			}
+			if !done && !t.Spark && ghostIconButton(c, k, "tsend-"+t.ID, "send", tr("发到对话（标题、备注与检查项）；发出后转为进行中"), 16, 12, false, hovered).Clicked() { // B5
+				a.send([]store.Note{taskAsNote(t)})
 			}
 			if ghostIconButton(c, k, "tdel-"+t.ID, "trash-2", tr("删除任务"), 16, 12, true, hovered).Clicked() {
 				if removed, pos, ok := a.store.DeleteTask(t.ID); ok {
@@ -983,8 +1037,8 @@ func nextMonday(base time.Time) time.Time {
 // overdueCount 用于「任务」页签的红色计数徽标。
 func (a *app) overdueCount() int {
 	now, n := a.now(), 0
-	for _, t := range a.tasks {
-		if t.Status != "done" && !t.DueAt.IsZero() && !t.DueAt.After(now) {
+	for _, t := range a.tasks { // 积压（逾期超过 staleDays 天）不计入（用户 2026-12-04 指定）
+		if t.Status != "done" && !t.DueAt.IsZero() && !t.DueAt.After(now) && !t.DueAt.Before(staleCutoff(now)) {
 			n++
 		}
 	}

@@ -147,3 +147,173 @@ func rdIsSaturated(img *image.RGBA, x, y int) bool {
 	mx, mn := max(c.R, c.G, c.B), min(c.R, c.G, c.B)
 	return int(mx)-int(mn) > 60
 }
+
+// B1：逐条处理——数字键决定去向，Esc 结束，一次撤销整批。
+func TestRDTriage(t *testing.T) {
+	a, tt, id := rdSeed(t)
+	a.taskSub = 1
+	tt.Frame()
+	a.startTriage([]string{id.lease, id.car})
+	tt.Frame()
+	if !tt.HasText("续签房租合同") || !tt.HasText("1 / 2") {
+		t.Fatalf("%v", tt.Texts())
+	}
+	rdShot(t, a, "rd-triage", 520)
+	tt.Key(0, ui.Key2)
+	tt.Frame()
+	got, _ := a.taskByID(id.lease)
+	if !got.DueAt.Equal(dayStart(rdNow).AddDate(0, 0, 1).Add(9 * time.Hour)) {
+		t.Fatalf("2 = 明天 9:00：%v", got.DueAt)
+	}
+	tt.Key(0, ui.Key5)
+	tt.Frame()
+	if _, ok := a.taskByID(id.car); ok {
+		t.Fatal("5 = 删除")
+	}
+	if a.triage != nil || a.hudText != "已处理 2 个任务" {
+		t.Fatalf("处理完应结束并提示 %q", a.hudText)
+	}
+	a.hudUndo()
+	if _, ok := a.taskByID(id.car); !ok {
+		t.Fatal("撤销应恢复删除的任务")
+	}
+	if back, _ := a.taskByID(id.lease); back.DueAt.Equal(got.DueAt) {
+		t.Fatal("撤销应恢复改过的到期")
+	}
+}
+
+// B2：逾期超过 7 天进灰色「积压」，不计入页签徽标。
+func TestRDStaleBacklog(t *testing.T) {
+	a, tt, _ := rdSeed(t)
+	old := a.store.AddTask(store.Task{Text: "三周前的事", DueAt: rdNow.AddDate(0, 0, -21)})
+	a.reload()
+	if n := a.overdueCount(); n != 2 {
+		t.Fatalf("徽标只计 7 天内逾期，应为 2，实际 %d", n)
+	}
+	a.taskSub = 1
+	tt.Frame()
+	if !tt.HasText("积压 · 超过 7 天") || tt.HasText("三周前的事") {
+		t.Fatalf("积压区应默认折叠 %v", tt.Texts())
+	}
+	a.taskSub = 0
+	tt.Frame()
+	if !tt.HasText("积压 · 超过 7 天") || tt.HasText("三周前的事") {
+		t.Fatalf("今天页积压只给一行 %v", tt.Texts())
+	}
+	ag := agendaFor(a.tasks, rdNow)
+	if len(ag.stale) != 1 || ag.stale[0].ID != old.ID || len(ag.earlier) != 2 {
+		t.Fatalf("%d %d", len(ag.stale), len(ag.earlier))
+	}
+}
+
+// B3：按时间 / 优先级视图（记住选择）。
+func TestRDTaskViews(t *testing.T) {
+	a, tt, _ := rdSeed(t)
+	a.taskSub = 1
+	a.setTaskViewMode("time")
+	tt.Frame()
+	for _, s := range []string{"今天", "明天", "7 天内", "无期限"} {
+		if !tt.HasText(s) {
+			t.Fatalf("按时间缺 %q %v", s, tt.Texts())
+		}
+	}
+	if tt.HasText("新建分组") {
+		t.Fatal("按时间视图不出「新建分组」")
+	}
+	rdShot(t, a, "rd-view-time", 900)
+	a.setTaskViewMode("priority")
+	tt.Frame()
+	if !tt.HasText("高优先级") || !tt.HasText("无优先级") {
+		t.Fatalf("%v", tt.Texts())
+	}
+	segs := priorityBuckets([]store.Task{{Text: "a", Priority: "low"}, {Text: "b", Priority: "high"}, {Text: "c"}})
+	if segs[0].tasks[0].Text != "b" || segs[2].tasks[0].Text != "a" || segs[3].tasks[0].Text != "c" {
+		t.Fatalf("%+v", segs)
+	}
+}
+
+// B4：⌘ 点击多选 → 批量条接管 → 批量完成 → 一次撤销。
+func TestRDBulkSelect(t *testing.T) {
+	a, tt, id := rdSeed(t)
+	a.taskSub = 1
+	tt.Frame()
+	_ = tt.ClickWith(ui.Cmd, "回复设计评审意见")
+	tt.Frame()
+	_ = tt.Click("健身 45 分钟") // 已有选中时单击也是勾选
+	tt.Frame()
+	if len(a.taskChosen) != 2 || !tt.HasText("已选 2 个") {
+		t.Fatalf("%v %v", a.taskChosen, tt.Texts())
+	}
+	if a.taskOpen != "" {
+		t.Fatal("多选时不应展开编辑")
+	}
+	rdShot(t, a, "rd-bulk", 600)
+	if err := tt.Click("完成"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	r, _ := a.taskByID(id.review)
+	if r.Status != "done" || len(a.taskChosen) != 0 || a.hudText != "已完成 2 个任务" {
+		t.Fatalf("%v %v %q", r.Status, a.taskChosen, a.hudText)
+	}
+	n := len(a.store.Tasks())
+	a.hudUndo()
+	if r, _ := a.taskByID(id.review); r.Status == "done" {
+		t.Fatal("撤销应恢复")
+	}
+	if g, _ := a.taskByID(id.gym); g.Recurrence != "weekdays" || len(a.store.Tasks()) != n-1 {
+		t.Fatalf("撤销应删掉重复任务生成的下一期并恢复重复规则 %q %d→%d", g.Recurrence, n, len(a.store.Tasks()))
+	}
+}
+
+// B5 / B6 / B8：发送后转进行中；来源小标；放久的灵感。
+func TestRDSendSourceSpark(t *testing.T) {
+	a, tt, id := rdSeed(t)
+	a.tasksSent([]string{"task:" + id.review, "n1"})
+	if r, _ := a.taskByID(id.review); r.Status != "doing" {
+		t.Fatal("发送成功后应转进行中")
+	}
+	src := a.store.AddTask(store.Task{Text: "看下这篇文章", SourceApp: "Safari", SourceURL: "https://example.com/a"})
+	sp := a.store.AddTask(store.Task{Text: "老灵感", Spark: true})
+	sp.CreatedAt = rdNow.AddDate(0, 0, -16)
+	_ = a.store.UpdateTask(sp)
+	a.reload()
+	a.taskSub = 1
+	tt.Frame()
+	for _, s := range []string{"Safari", "放了 16 天", "1 条已放 14 天以上 · 回顾"} {
+		if !tt.HasText(s) {
+			t.Fatalf("缺 %q %v", s, tt.Texts())
+		}
+	}
+	_ = src
+	_ = tt.Click("1 条已放 14 天以上 · 回顾")
+	tt.Frame()
+	tt.Key(0, ui.Key4) // 不设期限 = 转为待办
+	tt.Frame()
+	if g, _ := a.taskByID(sp.ID); g.Spark {
+		t.Fatal("回顾里定了去向的灵感应转为待办")
+	}
+}
+
+// D5：t / m / w 改到期，1–4 优先级，g 换分组。
+func TestRDQuickKeys(t *testing.T) {
+	a, tt, id := rdSeed(t)
+	a.taskSub = 1
+	a.taskFocus = id.shots
+	tt.Frame()
+	tt.Key(0, ui.KeyM)
+	tt.Frame()
+	if g, _ := a.taskByID(id.shots); !g.DueAt.Equal(dayStart(rdNow).AddDate(0, 0, 1).Add(9 * time.Hour)) {
+		t.Fatalf("m = 明天 9:00：%v", g.DueAt)
+	}
+	tt.Key(0, ui.Key1)
+	tt.Frame()
+	if g, _ := a.taskByID(id.shots); g.Priority != "high" {
+		t.Fatal("1 = 高")
+	}
+	tt.Key(0, ui.KeyG)
+	tt.Frame()
+	if g, _ := a.taskByID(id.shots); g.Section != id.life {
+		t.Fatalf("g = 下一个分组：%q", g.Section)
+	}
+}
