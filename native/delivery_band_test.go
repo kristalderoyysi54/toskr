@@ -54,3 +54,36 @@ func TestCardTextDragOutKeepsClick(t *testing.T) {
 		t.Fatalf("点正文应选中卡片 chosen=%v", a.chosen.Len())
 	}
 }
+
+// 笔记页舒适行：发送状态带在底缘、悬停给它续停留期间，头行的操作条照常出现可点，且不与底缘回执重叠。
+func TestNoteRowToolbarWithDeliveryBand(t *testing.T) {
+	a, tt := testApp(t, "第一条笔记", "第二条笔记")
+	n := a.store.Notes()[0]
+	r, ok := tt.Find(n.Text)
+	if !ok {
+		t.Fatal(tt.Texts())
+	}
+	a.beginBand([]string{n.ID})
+	a.settleBand(false, true, false, nil)
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if p := shotPath("note-row-band-hover-light.png"); p != "" {
+		save(t, p, tt.Image())
+	}
+	b, ok := tt.Find("模糊内容")
+	lbl, ok2 := tt.Find("✓ 已粘贴 · 未按回车")
+	if !ok || !ok2 {
+		t.Fatalf("操作条与回执都该在：acts=%v band=%v", ok, ok2)
+	}
+	if b.Y+b.H > lbl.Y {
+		t.Fatalf("操作条在头行、回执在底缘，不重叠：%v %v", b, lbl)
+	}
+	if err := tt.Click("模糊内容"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := a.store.Note(n.ID); !got.Blur {
+		t.Fatal("状态带期间操作条可点")
+	}
+}

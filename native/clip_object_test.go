@@ -663,3 +663,35 @@ func TestNotePeekHover(t *testing.T) {
 		t.Fatal("换页应收起")
 	}
 }
+
+// 发过的行底缘挂着发送状态带（物件行是无文字的细带）时，悬停照常出操作条——此前带在就隐藏，而悬停又给带续停留，指针不离开就永远看不到按钮。
+func TestObjectRowActsWithDeliveryBand(t *testing.T) {
+	a, tt, notes := objFixture(t, 380)
+	id := notes["text"].ID
+	r, ok := tt.Find("下午的评审改到 4 点，会议室换成 3F。\n剪贴板那块记得演示新列表。")
+	if !ok {
+		t.Fatal(tt.Texts())
+	}
+	a.beginBand([]string{id})
+	a.settleBand(false, true, false, nil)
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if a.bandFor(id) == nil {
+		t.Fatal("状态带应还在")
+	}
+	if p := shotPath("object-row-band-hover-light.png"); p != "" {
+		save(t, p, tt.Image())
+	}
+	b, ok := tt.Find("置顶（固定不清理）")
+	if !ok || b.Y < r.Y || b.Y > r.Y+60 {
+		t.Fatalf("悬停行的操作条应出现：%v %v", b, ok)
+	}
+	if err := tt.Click("置顶（固定不清理）"); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := a.store.Note(id); !n.Kept {
+		t.Fatal("状态带期间操作条可点")
+	}
+}

@@ -123,8 +123,9 @@ func (a *app) objectRow(c *ui.Context, k tokens, n store.Note) {
 			a.plainRowMarks(c, k, n, box)
 		}
 		// 操作条同笔记页：浮起的胶囊（图标钮 22），悬停 / 焦点时从右侧滑入淡显，挂在行底元数据行的右端；
-		// 一直构建、不显示时不接输入（收下钮挂着右键菜单，菜单选择下一帧才送达）；发送状态带在底缘时让位
-		a.objectActs(c, k, n, (hovered || focused) && a.bandFor(n.ID) == nil, padR-4)
+		// 一直构建、不显示时不接输入（收下钮挂着右键菜单，菜单选择下一帧才送达）。发送状态带在这里是无文字细带，不让位：
+		// 悬停会给带续停留，让位等于指针不离开就永远看不到操作条
+		a.objectActs(c, k, n, hovered || focused, padR-4)
 		a.cardOverlays(c, k, n, false, true) // 勾选不画选中柔光：主色浅底已经标出（同笔记页）
 		a.quickBadge(c, k, idx, 6)
 	})
