@@ -108,7 +108,7 @@ func (a *app) showHUDForce(kind, text string) {
 		a.hudStreak = 1
 	}
 	if onScreen && a.hudKind != "" {
-		a.hudGhost, a.hudGhostAt = &hudBubble{kind: a.hudKind, text: a.hudText, actionable: a.hudActionable(), undo: a.hudUndo != nil, due: a.hudDue, file: a.hudFile, count: a.hudStreakOf(a.hudKind), src: a.hudSrc, tag: a.hudTag, resend: a.hudResendTo}, time.Time{}
+		a.hudGhost, a.hudGhostAt = &hudBubble{kind: a.hudKind, text: a.hudText, actionable: a.hudActionable(), undo: a.hudUndo != nil, due: a.hudDue, file: a.hudFile, count: a.hudStreakOf(a.hudKind), src: a.hudSrc, tag: a.hudTag, resend: a.hudResendTo, replace: a.hudReplaceTo}, time.Time{}
 	} else {
 		a.hudGhost, a.hudLogoAt = nil, time.Time{}
 	}
@@ -116,6 +116,7 @@ func (a *app) showHUDForce(kind, text string) {
 	a.hudKind, a.hudText, a.hudUndo, a.hudHover, a.hudTarget, a.hudDue = kind, text, nil, false, "", nil
 	a.hudSrc, a.hudTag, a.hudFile = "", "", nil
 	a.hudResend, a.hudResendTo = nil, ""
+	a.hudReplace, a.hudReplaceTo = nil, ""
 	a.hudGen++
 	gen := a.hudGen
 	if a.hud == nil {
@@ -212,6 +213,7 @@ type hudBubble struct {
 	src, tag   string           // 捕获气泡：来源应用 bundle、内容类型小标
 	file       []fileSuggestion // 捕获气泡：可直接归到的分组
 	resend     string           // 「添加到卡片」气泡：可改发到的目标应用名
+	replace    string           // 捕获气泡：几乎相同的旧卡预览（可用新内容替换它）
 }
 
 // captureTag：捕获气泡预览前的类型小标——纯文本不标，其余同卡片通栏（图文 ×N / 图片 / 链接 / 语言名）。
@@ -255,7 +257,7 @@ func (a *app) hudView(c *ui.Context) {
 	registerFonts()
 	c.Root().Background(ui.Transparent)
 	reduce := reduceMotion(c)
-	cur := hudBubble{kind: a.hudKind, text: a.hudText, actionable: a.hudActionable(), undo: a.hudUndo != nil, due: a.hudDue, file: a.hudFile, count: a.hudStreakOf(a.hudKind), src: a.hudSrc, tag: a.hudTag, resend: a.hudResendTo}
+	cur := hudBubble{kind: a.hudKind, text: a.hudText, actionable: a.hudActionable(), undo: a.hudUndo != nil, due: a.hudDue, file: a.hudFile, count: a.hudStreakOf(a.hudKind), src: a.hudSrc, tag: a.hudTag, resend: a.hudResendTo, replace: a.hudReplaceTo}
 	// 进场：opacity 0 → 1、y 10 → 0、scale 0.982 → 1（160ms ease-standard）；离场叠乘 opacity → 0、scale → 0.96
 	e := easeStandard(a.hudProgress(c, &a.hudAt, 160*time.Millisecond))
 	op, dy, sc := e, 10*(1-e), 0.982+0.018*e
@@ -435,6 +437,9 @@ func (a *app) hudBubbleView(c *ui.Context, b hudBubble, ghostMs float32) {
 		if b.resend != "" {
 			a.hudResendAction(c, ink, b.resend, ghost)
 		}
+		if b.replace != "" {
+			a.hudReplaceAction(c, ink, b.replace, ghost)
+		}
 	})
 	// 尾巴：22×13 固定几何，从气泡右下弯向 logo
 	ui.Row(c).FillWidth().Height(12).Margin(-1, 0, 0, 0).Justify(ui.End).Padding(0, 14, 0, 0).Opacity(tailOp).Children(func() {
@@ -481,7 +486,7 @@ func vibrancyFor(glassSetting string) mygo.Vibrancy {
 
 // hudBubbleH：气泡区高度（光标在其中时关闭鼠标穿透）；到期气泡多一行操作钮。
 func (a *app) hudBubbleH() int {
-	if len(a.hudDue) > 0 || len(a.hudFile) > 0 || a.hudResendTo != "" {
+	if len(a.hudDue) > 0 || len(a.hudFile) > 0 || a.hudResendTo != "" || a.hudReplaceTo != "" {
 		return 88
 	}
 	return 60

@@ -17,6 +17,7 @@ func (Mac) SelectedText() (macos.Selection, string)      { return macos.Selected
 func (Mac) ChangeCount() int                             { return macos.ChangeCount() }
 func (Mac) Types() []string                              { return macos.Types() }
 func (Mac) ReadSourceURL() string                        { return macos.ReadSourceURL() }
+func (Mac) WindowDocument(pid int32) (string, string)    { return macos.FocusedWindowDocument(pid) }
 func (Mac) ReadString() (string, string)                 { return macos.ReadString() }
 func (Mac) Snapshot() []macos.Item                       { return macos.Snapshot() }
 func (Mac) Write(items []macos.Item, transient bool) int { return macos.Write(items, transient) }

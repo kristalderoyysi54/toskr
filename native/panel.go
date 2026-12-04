@@ -321,6 +321,7 @@ func (a *app) searchRow(c *ui.Context, k tokens) {
 			a.reload()
 		}
 	})
+	a.searchHints(c, k) // 过滤词 / 标签联想
 }
 
 // listMenuInfo：当前页的列表操作——能否切紧凑、有几条已完成可清、是不是笔记分组列表。

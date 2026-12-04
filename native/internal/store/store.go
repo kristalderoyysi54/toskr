@@ -53,9 +53,11 @@ type Note struct {
 	LinkIcon    string            `json:"linkIcon,omitempty"`
 	CodeLang    string            `json:"codeLang,omitempty"`
 	UpdatedAt   time.Time         `json:"updatedAt,omitzero"`
-	Provenance  *Provenance       `json:"provenance,omitempty"` // 回复笔记：来自哪次发送
-	MergedFrom  int               `json:"mergedFrom,omitempty"` // 合并出来的卡：由几条合成（0 = 不是合并卡；此前合并的旧卡没有记）
-	SavedTo     string            `json:"savedTo,omitempty"`    // 剪贴卡「收下」后指向内容页里的那份副本（原卡留在剪贴页、不再按保留时长清理）
+	Provenance  *Provenance       `json:"provenance,omitempty"`  // 回复笔记：来自哪次发送
+	MergedFrom  int               `json:"mergedFrom,omitempty"`  // 合并出来的卡：由几条合成（0 = 不是合并卡；此前合并的旧卡没有记）
+	SavedTo     string            `json:"savedTo,omitempty"`     // 剪贴卡「收下」后指向内容页里的那份副本（原卡留在剪贴页、不再按保留时长清理）
+	SourceURL   string            `json:"sourceUrl,omitempty"`   // 捕获时所在网页（浏览器复制带的来源地址 / 窗口文档地址）
+	SourceTitle string            `json:"sourceTitle,omitempty"` // 该网页的标题（窗口标题）
 }
 
 // ContentBlock 是富卡的权威内容块（同 Tauri NoteContentBlock）：文字或图片。
@@ -280,7 +282,7 @@ func evaluationDefaults() Settings {
 // SchemaVersion：数据文件的格式版本。两种身份（迭代期 / 正式版）可能读写同一份数据，而反序列化会丢掉不认识的字段——
 // 旧版本一保存，新版本写的字段就没了。所以读到比自己新的版本一律只读（ErrNewer）。
 // 给持久化的结构体增删字段时把它 +1（schema_test.go 的字段指纹会在忘了改时失败）。
-const SchemaVersion = 7
+const SchemaVersion = 8
 
 type snapshot struct {
 	Version      int            `json:"version"`
@@ -872,20 +874,6 @@ func (s *Store) SetSettings(st Settings) error {
 }
 
 // Search 在全部笔记中做不区分大小写的子串匹配。
-func Search(notes []Note, q string) []Note {
-	q = strings.ToLower(strings.TrimSpace(q))
-	if q == "" {
-		return notes
-	}
-	var out []Note
-	for _, n := range notes {
-		if strings.Contains(strings.ToLower(n.Text), q) || strings.Contains(strings.ToLower(n.SourceApp), q) {
-			out = append(out, n)
-		}
-	}
-	return out
-}
-
 func (s *Store) notify() {
 	s.mu.Lock()
 	fns := slices.Clone(s.onChange)

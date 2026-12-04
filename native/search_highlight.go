@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/toskr/native/internal/store"
 )
 
 // 搜索命中高亮（同 Tauri NoteCard splitHighlight：琥珀底 mark，大小写不敏感）。
@@ -14,7 +16,7 @@ type hlSeg struct {
 }
 
 func splitHighlight(s, q string) []hlSeg {
-	q = strings.TrimSpace(q)
+	q = strings.TrimSpace(store.SearchFreeText(q)) // 过滤词（app: / #标签 / 已发送…）不参与高亮
 	if q == "" {
 		return []hlSeg{{s, false}}
 	}

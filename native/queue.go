@@ -634,7 +634,7 @@ func (a *app) menuEntry(c *ui.Context, m *ui.Menu, id string, n store.Note, mult
 			label = tr("取消模糊")
 		}
 		if m.Item(label).Chosen() {
-			_ = a.store.SetBlur(n.ID, !n.Blur)
+			a.toggleBlur(n)
 		}
 	case "rename":
 		if single && m.Item(tr("重命名…")).Chosen() {

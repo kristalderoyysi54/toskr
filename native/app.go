@@ -377,7 +377,16 @@ type app struct {
 	hudFile          []fileSuggestion // 捕获气泡上的去向（点一下把刚捕获的那条归过去）
 	hudResend        func()           // 「添加到卡片」气泡上的「改发到 <目标>」：撤销添加并照常外发
 	hudResendTo      string           // 改发目标的应用名（气泡钮文字）
+	hudReplace       func()           // 捕获气泡「替换相似旧卡」
+	hudReplaceTo     string           // 相似旧卡的预览（气泡钮文字）
 	detailAway       bool             // 详情窗开着时用户点去了别的应用（Toskr 没有键盘窗口）：面板里发剪贴卡改回外发，详情窗重新获焦后清除
+
+	logHits   map[string]logHit         // 报错卡判定缓存（按原文）
+	lastSent  map[string]store.Delivery // 每张卡最近一次成功发送（reload 时由发送记录重建）
+	sentTo    map[string]map[string]int // 目标应用 bundle → 卡 → 发往它的次数
+	quickBase []store.Note              // 常用区手动顺序（a.quick 是按当前目标重排后的）
+	quickFor  string                    // a.quick 是按哪个目标排的
+	quickPos  map[string]int            // 卡在常用区的位置（从 1 起）
 
 	// 设置窗编辑态
 	setModifier                         int
@@ -542,7 +551,11 @@ func (a *app) reload() {
 	}
 	a.refreshInboxSuggestions(all)
 	st := a.store.Settings()
-	a.quick = quickNotes(all, st.QuickOrder)
+	a.indexDeliveries()
+	a.quickBase = quickNotes(all, st.QuickOrder)
+	a.blurBySection(a.quickBase)
+	a.quickFor = "\x00" // 让 syncQuickTarget 按当前目标重排
+	a.syncQuickTarget()
 	reduceMotionPref = st.ReduceMotion
 	a.noteIdx = make(map[string]int, len(a.notes))
 	for i, n := range a.notes {
@@ -775,8 +788,14 @@ func (a *app) onTrigger() {
 			}
 			return
 		}
+		srcURL, srcTitle := capturePageSource(a.sys, front.PID, got.SourceURL)
 		note, dup, err := a.store.Add(store.Note{Section: a.captureSection(), Text: got.Text, HTML: got.HTML, Blocks: blocks,
-			SourceApp: front.Name, BundleID: front.BundleID})
+			SourceApp: front.Name, BundleID: front.BundleID, SourceURL: srcURL, SourceTitle: srcTitle})
+		var similar store.Note
+		hasSimilar := false
+		if err == nil && !dup {
+			similar, hasSimilar = store.SimilarNote(a.store.Notes(), note)
+		}
 		diag.Push("捕获: %d 字符 来自 %s dup=%v %dms", len([]rune(got.Text)), front.BundleID, dup, time.Since(started).Milliseconds())
 		a.panel.Update(func() {
 			a.target = front
@@ -808,7 +827,11 @@ func (a *app) onTrigger() {
 			})
 			a.hudTarget = note.ID
 			a.hudSrc, a.hudTag = front.BundleID, captureTag(note)
-			a.hudOfferFile(note)
+			if hasSimilar {
+				a.hudOfferReplace(similar, note)
+			} else {
+				a.hudOfferFile(note)
+			}
 		})
 	}()
 }

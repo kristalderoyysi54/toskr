@@ -62,3 +62,19 @@ func copyAttr(el uintptr, name string) uintptr {
 	}
 	return out
 }
+
+// FocusedWindowDocument 读取 pid 焦点窗口的标题与 AXDocument（Safari 等给出当前网页地址，文档类应用给出文件地址）。需辅助功能授权。
+func FocusedWindowDocument(pid int32) (title, doc string) {
+	loadLocate()
+	app := axUIElementCreateApplication(pid)
+	if app == 0 {
+		return
+	}
+	defer CFRelease(app)
+	win := copyAttr(app, "AXFocusedWindow")
+	if win == 0 {
+		return
+	}
+	defer CFRelease(win)
+	return elString(win, "AXTitle"), elString(win, "AXDocument")
+}

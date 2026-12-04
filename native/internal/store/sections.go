@@ -18,6 +18,7 @@ type Section struct {
 	KeepAfterSend bool   `json:"keepAfterSend,omitempty"` // 发送后不标记完成（提示词库等）
 	Sort          string `json:"sort,omitempty"`          // 组内未完成卡的顺序："" 手动 | SortSent 发送最多 | SortRecent 最近发送
 	SortBySent    bool   `json:"sortBySent,omitempty"`    // 旧字段（11-12 迭代版短暂使用）：加载时并入 Sort
+	Blur          bool   `json:"blur,omitempty"`          // 默认模糊：组内卡片一律按模糊显示（卡片自己的设置不变，移出该组即恢复）
 }
 
 const TaskInbox = "task-inbox"

@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -45,19 +47,50 @@ func (a *app) openProvenanceSource(n store.Note) {
 	}
 }
 
-// sentChip：发过的卡——绿色小勾 + 次数（状态色只落在这枚小标上）。
+// sentChip：发过的卡。最近 1 小时内发的是绿色「✓ 刚发送 → 目标」（状态色只落在这枚小标上）；
+// 更早的退成灰字「×N · → 目标 · 多久前」——提示词库这类反复发的组不再整组挂绿。
 func (a *app) sentChip(c *ui.Context, k tokens, n store.Note) {
 	cnt := n.SendCount
 	if cnt == 0 {
 		return
 	}
-	label := tr("已发送")
-	if cnt > 1 {
-		label += " ×" + itoa(cnt)
+	at, to := a.lastSentAt(n)
+	now := a.now()
+	tip := fmt.Sprintf(tr("已发送 %d 次"), cnt)
+	if to != "" {
+		tip += " · " + fmt.Sprintf(tr("上次发到 %s"), to)
 	}
-	ui.Row(c).Height(16).Padding(0, 5, 0, 4).Gap(3).Radius(5).Background(k.ok.Alpha(0.14)).AlignItems(ui.Center).Shrink(0).Label(label).Children(func() {
-		licon(c, "check", 10, k.ok)
-		text(c, label, 10, 14, 500, k.ok).SingleLine()
+	if !at.IsZero() {
+		tip += " · " + at.Format("01-02 15:04")
+	}
+	if !at.IsZero() && now.Sub(at) < time.Hour {
+		label := tr("刚发送")
+		if cnt > 1 {
+			label += " ×" + itoa(cnt)
+		}
+		if to != "" {
+			label += " → " + to
+		}
+		tipOf(c, ui.Row(c).Height(16).Padding(0, 5, 0, 4).Gap(3).Radius(5).Background(k.ok.Alpha(0.14)).AlignItems(ui.Center).Shrink(1).Label(label), tip).Children(func() {
+			licon(c, "check", 10, k.ok)
+			text(c, label, 10, 14, 500, k.ok).SingleLine().Shrink(1)
+		})
+		return
+	}
+	parts := []string{tr("已发送")}
+	if cnt > 1 {
+		parts[0] = "×" + itoa(cnt)
+	}
+	if to != "" {
+		parts = append(parts, "→ "+to)
+	}
+	if !at.IsZero() {
+		parts = append(parts, ago(at, now))
+	}
+	label := strings.Join(parts, " · ")
+	tipOf(c, ui.Row(c).Height(16).Gap(3).AlignItems(ui.Center).Shrink(1).Label(label), tip).Children(func() {
+		licon(c, "send", 10, k.muted)
+		text(c, label, 10, 14, 400, k.muted).SingleLine().Shrink(1)
 	})
 }
 
@@ -101,13 +134,13 @@ func (a *app) cardFooterLeadOpt(c *ui.Context, k tokens, n store.Note, withSourc
 		case n.SourceApp != "" && withSource:
 			text(c, tr("来自 ")+n.SourceApp, 10, 14, 400, k.muted).SingleLine().Shrink(1)
 		}
+		a.sourceChip(c, k, n)
 		for i, t := range n.Tags {
 			if i == 3 {
 				text(c, fmt.Sprintf("+%d", len(n.Tags)-3), 10, 14, 400, k.muted).Shrink(0)
 				break
 			}
-			ui.Row(c).Height(16).Padding(0, 4).Radius(3).Background(k.track).InsetShadow(0, 1, 2, 0, k.insetShadow).AlignItems(ui.Center).MaxWidth(80).Shrink(0).
-				Children(func() { text(c, "#"+t, 10, 14, 400, k.muted).SingleLine() })
+			a.tagChip(c, k, n, t) // 点标签 = 只看此标签
 		}
 	})
 }

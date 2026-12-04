@@ -39,7 +39,9 @@ type cardLayout struct {
 	strip      bool    // 多图：大图下面有一排小缩略
 	capH       float32 // 这一行的高度上限
 	foot       bool    // 有状态行
-	titleFirst bool    // 头行写自定义标题 / 链接标题（否则写类型）
+	titleFirst bool    // 头行写自定义标题 / 链接标题 / 首句标题（否则写类型）
+	auto       string  // 没起标题的长文：取第一句作的显示标题（正文从下一句起）
+	log        bool    // 报错卡：头行「报错」小标、正文等宽
 	r          float32 // 列表字号倍率（Settings.ListScale）：正文、头行标题与它们的行高按它放大
 	headH      float32 // 头行高（cardHeadH × r）
 }
@@ -66,7 +68,7 @@ func cardBodyFull(n store.Note) string {
 func (a *app) cardHasFoot(n store.Note) bool {
 	_, sug := a.inboxSug[n.ID]
 	return (sug && n.Section == store.SectionInbox) || n.Kept || n.SendCount > 0 || a.aiBusy == n.ID ||
-		n.Provenance != nil || len(n.Tags) > 0 || a.aliasCount(n) > 0
+		n.Provenance != nil || len(n.Tags) > 0 || a.aliasCount(n) > 0 || n.SourceURL != "" && n.Kind != "link" || a.isLog(n)
 }
 
 // cardKey / cardCached：排版缓存按「卡 + 宽」取，命中再比原文 / 标题 / 图片数——Go 比较同一份字符串
@@ -97,9 +99,13 @@ func (a *app) cardLayoutOf(c *ui.Context, n store.Note) cardLayout {
 		return cardFinish(l)
 	}
 	body := cardBody(n)
-	l := cardLayout{body: body, lineH: lsz(r, cardLineH), titleFirst: strings.TrimSpace(n.Title) != "" || n.LinkTitle != "", r: r, headH: lsz(r, cardHeadH)}
+	l := cardLayout{body: body, lineH: lsz(r, cardLineH), titleFirst: strings.TrimSpace(n.Title) != "" || n.LinkTitle != "", r: r, headH: lsz(r, cardHeadH), log: a.isLog(n)}
+	if t, rest, ok := autoTitle(n); ok {
+		l.auto, l.body, l.titleFirst = t, rest, true
+	}
+	mono := isCode(n) || l.log
 	baseLineH := float32(cardLineH)
-	if isCode(n) {
+	if mono {
 		l.lineH, baseLineH = lsz(r, cardCodeH), cardCodeH
 	}
 	files := n.MediaFiles()
@@ -123,7 +129,7 @@ func (a *app) cardLayoutOf(c *ui.Context, n store.Note) cardLayout {
 	if l.body != "" && w > 40 {
 		sp := ui.Span{Text: l.body, Size: lsz(r, 12)}
 		one := ui.Span{Text: "国", Size: lsz(r, 12)}
-		if isCode(n) {
+		if mono {
 			sp.Font, sp.Size, one.Font, one.Size = fontMono, lsz(r, 11), fontMono, lsz(r, 11)
 		}
 		_, th := c.MeasureText(w, sp)
@@ -201,7 +207,7 @@ func (a *app) cardRow(c *ui.Context, k tokens, n store.Note, l cardLayout, activ
 			a.cardHead(c, k, n, l, active)
 			if l.lines > 0 {
 				ui.Column(c).Margin(4, 0, 0, 0).Height(float32(l.lines) * l.lineH).Clip().Children(func() {
-					if isCode(n) {
+					if isCode(n) || l.log {
 						a.codeText(c, k, n, l)
 						return
 					}
@@ -217,12 +223,15 @@ func (a *app) cardRow(c *ui.Context, k tokens, n store.Note, l cardLayout, activ
 					a.aiBusyMark(c, k, n.ID)
 					if a.bandFor(n.ID) == nil {
 						if n.Kept {
-							tipOf(c, liconFilled(c, "star", 11, amber400).Shrink(0), tr("常用"))
+							a.keptMark(c, k, n)
 						}
 						a.inboxSugChip(c, k, n)
 						a.sentChip(c, k, n)
 					}
 					a.cardFooterLeadOpt(c, k, n, false)
+					if l.log && a.bandFor(n.ID) == nil && footLinkButton(c, k, "explain-"+n.ID, "sparkles", tr("发给 AI 解释"), tr("套上「解释这个报错」的提示发到当前目标"), stok(c).primary) {
+						a.sendT([]store.Note{n}, explainLogPrompt())
+					}
 				})
 			}
 		})
@@ -235,17 +244,27 @@ func (a *app) cardHead(c *ui.Context, k tokens, n store.Note, l cardLayout, acti
 		if a.cardInlineInputOn(c, k, n, k.fg) {
 			return
 		}
-		if l.titleFirst {
+		lead := true // 头行左段有东西：来源前加「·」
+		switch {
+		case l.titleFirst:
 			t := strings.TrimSpace(n.Title)
 			if t == "" {
-				t = n.LinkTitle
+				t = cmpOr(n.LinkTitle, l.auto)
 			}
 			doneText(highlightText(c, k, t, a.query, lsz(l.r, 12.5), l.headH, k.fg).FontWeight(600).SingleLine().Shrink(1), k, n)
-		} else {
-			text(c, cardTitle(n), lsz(l.r, 11), l.headH, 600, k.muted).SingleLine().Shrink(0)
+		case l.log:
+			logChip(c, k)
+		case headLabel(n) != "": // 纯文字卡不写「文本」（左侧小图标已表明）
+			text(c, headLabel(n), lsz(l.r, 11), l.headH, 600, k.muted).SingleLine().Shrink(0)
+		default:
+			lead = false
 		}
 		if n.SourceApp != "" { // 来源、时间是元数据：字号不随列表字号变
-			text(c, "· "+n.SourceApp, 11, l.headH, 400, k.muted).SingleLine().Shrink(1)
+			src := n.SourceApp
+			if lead {
+				src = "· " + src
+			}
+			text(c, src, 11, l.headH, 400, k.muted).SingleLine().Shrink(1)
 		}
 		ui.Box(c).Grow(1)
 		t := text(c, ago(n.CreatedAt, a.now()), 10.5, l.headH, 400, k.muted).SingleLine().Shrink(0).Key("row-time")

@@ -139,6 +139,7 @@ func (a *app) quickMoveOut(id, sec, before string) {
 // quickStrip：常用区（同 Arc 的常用书签格）。每行 3 个等分宽度，最多露出 3 行，更多的在区内纵向滚动（不显示滚动条，上下缘的行渐隐）。
 // 点一下发送；拖动换位置；列表里的卡拖进来 = 设为常用；方块拖到分组头 / 分组里的行上 = 取消常用并移入该组。
 func (a *app) quickStrip(c *ui.Context, k tokens) {
+	a.syncQuickTarget() // 换了目标：按发往它的次数重排
 	ids := noteIDs(a.quick)
 	qs := &a.quickSort
 	wrap := ui.Box(c).Height(a.quickStripHeight()).FillWidth().Key("quick-strip")

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -62,7 +63,7 @@ func TestCompactRowTitle(t *testing.T) {
 }
 
 // 笔记卡信息层级（同 Tauri NoteCard）：通栏写自定义标题或类型；页脚常驻——左来源 / 标签 / 状态，右时间；
-// 发过的卡带「已发送 ×N」，失败的发送不计数。
+// 发过的卡带发送次数，失败的发送不计数。
 func TestNoteCardHeaderHierarchy(t *testing.T) {
 	a, tt := testApp(t)
 	plain, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "一段纯文本", SourceApp: "Microsoft Remote Desktop Beta"})
@@ -75,13 +76,16 @@ func TestNoteCardHeaderHierarchy(t *testing.T) {
 	_ = a.store.SetTags(plain.ID, []string{"报告", "周会", "复盘", "归档"})
 	a.reload()
 	tt.Frame()
-	for _, s := range []string{"文本", "周五对比报告", "· Cursor", "· Arc", "已发送 ×12", "刚刚", "#报告", "+1"} {
+	for _, s := range []string{"周五对比报告", "· Cursor", "· Arc", "×12", "刚刚", "#报告", "+1"} { // 发送次数：没有发送时间的旧计数是灰字「×N」（笔记页改版 F3）
 		if !tt.HasText(s) {
 			t.Fatalf("缺 %q %v", s, tt.Texts())
 		}
 	}
-	if _, ok := tt.Find("Microsoft Remote Desktop Beta"); ok {
-		t.Fatalf("来源不上通栏 %v", tt.Texts())
+	if slices.Contains(tt.Texts(), "文本") {
+		t.Fatalf("纯文字卡通栏不写「文本」（笔记页改版 F2）%v", tt.Texts())
+	}
+	if !slices.Contains(tt.Texts(), "Microsoft Remote Desktop Beta") { // 没有类型字时来源前不加「·」
+		t.Fatalf("纯文字卡通栏直接写来源 %v", tt.Texts())
 	}
 	if n, _ := a.store.Note(bare.ID); n.SendCount != 0 {
 		t.Fatal("失败的发送不计数")

@@ -58,7 +58,7 @@ func (s *Store) ConvertToTask(id, title string, checklist []string) (Task, Note,
 			return false
 		}
 		n, pos = s.notes[i], i
-		t = Task{ID: "task-" + newID(), Text: n.Text, Status: "todo", Priority: "none", CreatedAt: time.Now(), SourceApp: n.SourceApp, SourceURL: n.URL}
+		t = Task{ID: "task-" + newID(), Text: n.Text, Status: "todo", Priority: "none", CreatedAt: time.Now(), SourceApp: n.SourceApp, SourceURL: cmpOr(n.URL, n.SourceURL)}
 		if strings.TrimSpace(title) != "" {
 			t.Text = strings.TrimSpace(title)
 			if t.Text != strings.TrimSpace(n.Text) {
@@ -84,6 +84,18 @@ func (s *Store) UndoConvert(t Task, n Note, pos int) error {
 		if s.index(n.ID) < 0 {
 			s.notes = slices.Insert(s.notes, min(max(pos, 0), len(s.notes)), n)
 		}
+		return true
+	})
+}
+
+// SetSource 记下捕获时的来源网页（只填空缺：已有的不覆盖）。组织类信息，不打 updatedAt。
+func (s *Store) SetSource(id, url, title string) error {
+	return s.mutate(func() bool {
+		i := s.index(id)
+		if i < 0 || url == "" || s.notes[i].SourceURL != "" {
+			return false
+		}
+		s.notes[i].SourceURL, s.notes[i].SourceTitle = url, strings.TrimSpace(title)
 		return true
 	})
 }

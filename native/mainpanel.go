@@ -267,6 +267,7 @@ func (a *app) tabStrip(c *ui.Context, k tokens) {
 // groups 重建笔记页的分组块（剪贴板分组只在「剪贴」页出现）。
 func (a *app) groups() []noteGroup {
 	all := store.Search(a.store.Notes(), a.query)
+	a.blurBySection(all) // 分组默认模糊：显示用副本按模糊画
 	var out []noteGroup
 	for _, s := range a.store.Sections() {
 		if s.ID == store.SectionClipboard || (a.noteFilter != "" && a.noteFilter != doneFilter && s.ID != a.noteFilter) {
@@ -727,8 +728,13 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 					_ = a.store.UpdateSection(g.sec)
 				}
 				a.sectionHeadName(c, k, g.sec)
-				if g.sec.KeepAfterSend {
-					tipOf(c, liconFilled(c, "star", 10, k.muted), tr("发送后保留"))
+				if g.sec.KeepAfterSend { // 文字小胶囊（原灰星与卡上「常用」的星撞了意思）
+					tipOf(c, ui.Row(c).Height(15).Padding(0, 5).Radius(4).Background(k.track).AlignItems(ui.Center).Shrink(0).Children(func() {
+						text(c, tr("发后保留"), 9.5, 13, 500, k.muted).SingleLine()
+					}), tr("发送后不标完成，留在组里反复用"))
+				}
+				if g.sec.Blur {
+					tipOf(c, licon(c, "eye-off", 10, k.muted), tr("默认模糊"))
 				}
 				for _, o := range sectionSorts {
 					if o.icon != "" && g.sec.Sort == o.id {
@@ -738,7 +744,6 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 				if g.sec.ID != store.SectionInbox && a.store.Settings().CaptureSection == g.sec.ID {
 					tipOf(c, licon(c, "arrow-down-to-line", 10, k.muted), tr("捕获目标"))
 				}
-				total := len(g.open) + len(g.done)
 				ui.Box(c).Grow(1)
 				if head.Hovered() || a.secMenuOpen == g.sec.ID { // 同 Tauri：悬停出「…」分组操作
 					mb := ghostIconButton(c, k, "secmore-"+g.sec.ID, "ellipsis", tr("分组操作"), 18, 12, false, true)
@@ -754,7 +759,12 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 					a.inboxHeadActions(c, k, g)
 				}
 				// 条数贴最右对齐（用户 2026-11-17）：各组数字一列对齐；等宽数字、最小宽度保证个位 / 两位数右缘齐
-				text(c, itoa(total), 10.5, 14, 500, k.muted).Font(fontMono).TextAlign(ui.End).MinWidth(18).Shrink(0).Key("sec-count")
+				// 只数没完成的（已完成在组底「已完成 N」里）；全做完了画 ✓
+				if len(g.open) == 0 && len(g.done) > 0 {
+					tipOf(c, ui.Row(c).MinWidth(18).Height(14).Justify(ui.End).AlignItems(ui.Center).Shrink(0).Key("sec-count").Children(func() { licon(c, "check", 11, k.muted) }), tr("都已完成"))
+				} else {
+					text(c, itoa(len(g.open)), 10.5, 14, 500, k.muted).Font(fontMono).TextAlign(ui.End).MinWidth(18).Shrink(0).Key("sec-count")
+				}
 			})
 			if collapsed {
 				return
@@ -1172,12 +1182,23 @@ const flashDur = 1800 * time.Millisecond
 
 // compactCard 是紧凑密度的单行卡（Tauri cardDensity=compact：40 高，左侧拖拽把手，单行省略，悬停操作钮垂直居中）。
 func (a *app) compactCard(c *ui.Context, k tokens, n store.Note, hovered, active bool) {
-	ui.Box(c).Size(18, 18).Margin(0, 0, 0, 4).Padding(2).Opacity(0.6).Children(func() { licon(c, "grip-vertical", 14, k.muted.Alpha(0.5)) })
-	ui.Row(c).Grow(1).Basis(0).Padding(0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
-		if !(n.Kind == "link" && a.favicon(n.LinkIcon) != nil) {
-			a.sourceIcon(c, n, listIcon) // 来源图标与其他列表同尺寸（用户 2026-12-01 统一）
+	// 行首：平时是来源 / 类型小图标，悬停可拖时换成拖动把手（用户 2026-12-04 G3：一列把手连成竖纹比内容还显眼）。
+	// 只是画法，拖动源是整行（不另设命中区）
+	grip := hovered && !n.Done && a.page == pageNotes && a.query == ""
+	ui.Box(c).Size(18, 18).Margin(0, 0, 0, 4).Center().Shrink(0).PassThrough().Children(func() {
+		if grip {
+			licon(c, "grip-vertical", 14, k.muted.Alpha(0.7))
+			return
 		}
+		a.listLeadAt(c, k, n, listIcon) // 来源图标与其他列表同尺寸（用户 2026-12-01 统一）
+	})
+	ui.Row(c).Grow(1).Basis(0).Padding(0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
 		line := strings.Join(strings.Fields(previewCap(n.Text)), " ")
+		title := strings.TrimSpace(n.Title)
+		if t, rest, ok := autoTitle(n); ok { // 没起标题的长文：第一句当标题（只显示）
+			title, line = t, strings.Join(strings.Fields(rest), " ")
+		}
+		log := a.isLog(n)
 		if n.Blur {
 			line = ""
 		}
@@ -1195,29 +1216,37 @@ func (a *app) compactCard(c *ui.Context, k tokens, n store.Note, hovered, active
 			}
 		}
 		if n.Kind == "link" && !n.Blur {
-			a.linkFavicon(c, n, 16)
+			if a.appIcon(n.BundleID) != nil { // 没有来源图标时站标已在行首
+				a.linkFavicon(c, n, 16)
+			}
 			if n.LinkTitle != "" {
 				line = n.LinkTitle
 			}
 		}
-		r := a.store.Settings().ListScale() // 列表字号：主文字放大（行高 40 放得下 16 号）
+		r := a.store.Settings().ListScale()                // 列表字号：主文字放大（行高 40 放得下 16 号）
 		a.marqueeLine(c, n.ID, active, func() ui.Element { // 悬停行文字溢出时跑马灯（同 Tauri MarqueeLine）
-			switch title := strings.TrimSpace(n.Title); {
+			switch {
 			case title != "" && !n.Blur: // 同 Tauri CompactRow：命名过的卡「标题 — 摘要」，摘要淡色
 				spans := []ui.Span{{Text: title, Weight: 500, Color: k.fg}}
 				if line != "" {
 					spans = append(spans, ui.Span{Text: " — " + line, Color: k.muted})
 				}
 				return doneText(ui.RichText(c, spans...).Font(fontSans).FontSize(lsz(r, 11)).FixedLineHeight(lsz(r, 16)), k, n)
-			case isCode(n):
+			case isCode(n) || log:
 				return doneText(highlightText(c, k, line, a.query, lsz(r, 10.5), lsz(r, 15), k.fg).Font(fontMono), k, n)
 			}
 			return doneText(highlightText(c, k, line, a.query, lsz(r, 11), lsz(r, 16), k.fg), k, n)
 		})
 		if !hovered { // 尾部元数据，悬停让位给操作钮
 			a.inboxSugChip(c, k, n) // 收件箱：建议分组
+			switch {
+			case log:
+				logChip(c, k)
+			case isCode(n) && !n.Blur:
+				text(c, fmt.Sprintf(tr("%d 行"), codeLines(n)), 10, 14, 400, k.muted).Shrink(0)
+			}
 			if n.Kept {
-				liconFilled(c, "star", 12, amber400).Shrink(0)
+				a.keptMark(c, k, n)
 			}
 			if n.Provenance != nil {
 				tipOf(c, licon(c, "link-2", 12, stok(c).primary).Shrink(0), tr("来自发送结果"))
@@ -1291,7 +1320,7 @@ func (a *app) noteActions(c *ui.Context, k tokens, n store.Note, mk func(key, ic
 				case "pencil":
 					a.editInDetail(n)
 				case "eye-off", "eye":
-					_ = a.store.SetBlur(n.ID, !n.Blur)
+					a.toggleBlur(n)
 				case "trash-2":
 					a.deleteSelfOrChosen(n)
 				}
@@ -1303,7 +1332,7 @@ func (a *app) noteActions(c *ui.Context, k tokens, n store.Note, mk func(key, ic
 // codeText：卡面代码着色（同 Tauri 卡面 highlightCode，只算可见头部 600 字节）。
 // codeText：代码卡卡面着色；搜索时让位给命中高亮（同 Tauri note.codeLang && !query），完成态弱化。
 func (a *app) codeText(c *ui.Context, k tokens, n store.Note, l cardLayout) {
-	if a.query != "" {
+	if a.query != "" || n.CodeLang == "" { // 报错卡（不是代码）同样等宽、不着色
 		doneText(highlightText(c, k, n.Text, a.query, lsz(l.r, 11), l.lineH, k.fg).Font(fontMono).Wrap().MaxLines(l.lines), k, n)
 		return
 	}

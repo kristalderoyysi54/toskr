@@ -43,7 +43,7 @@ func TestPeekFrame(t *testing.T) {
 
 // 紧凑行：指针移入认领悬停（驱动跑马灯），滚动把行送到静止指针下不算；溢出文字滚动。
 func TestCompactRowHoverMarquee(t *testing.T) {
-	long := strings.Repeat("很长的一行文字用来测试跑马灯滚动效果，", 6)
+	long := strings.TrimSpace(strings.Repeat("很长的一行文字用来测试跑马灯滚动效果 ", 6)) // 不带标点：免得首句被取作标题（笔记页改版 B1）
 	a, tt := testApp(t, long, "第二条")
 	st := a.store.Settings()
 	st.CardDensity = "compact"
