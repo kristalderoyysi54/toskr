@@ -509,7 +509,7 @@ func (a *app) taskListView(c *ui.Context, k tokens, now time.Time) {
 		a.emptyState(c, k, "list-todo", tr("还没有任务"), tr("在上方速记框记下待办，点 💡 切换闪念模式记灵感。"))
 		return
 	}
-	b := bucketTasks(a.tasks, a.store.TaskSections(), now)
+	b := bucketTasks(a.listTasks(), a.store.TaskSections(), now)
 	if len(b.overdue) > 0 {
 		a.smartBand(c, k, "overdue", tr("已到期"), "", k.danger, k.danger.Alpha(0.1), b.overdue, now, true)
 	}
@@ -521,7 +521,7 @@ func (a *app) taskListView(c *ui.Context, k tokens, now time.Time) {
 	sortListBegin[tsecDrag](&a.tsecSort, list, &a.tsecJump, &a.tsecSeen, func(from, to string) {
 		_ = a.store.ReorderTaskSection(from, to)
 		a.reload()
-		b = bucketTasks(a.tasks, a.store.TaskSections(), now)
+		b = bucketTasks(a.listTasks(), a.store.TaskSections(), now)
 	})
 	a.tsecOrder = a.tsecOrder[:0]
 	for _, g := range b.groups {
@@ -560,6 +560,21 @@ func (a *app) taskListView(c *ui.Context, k tokens, now time.Time) {
 			})
 		}
 	}
+}
+
+// listTasks：任务页列表要排的任务。开着月历时选中日的任务已在月历下方列出，列表里不再重复。
+func (a *app) listTasks() []store.Task {
+	if !a.taskCalOn || a.taskCalHideTasks || a.taskCalDay.IsZero() {
+		return a.tasks
+	}
+	out := make([]store.Task, 0, len(a.tasks))
+	for _, t := range a.tasks {
+		if !t.DueAt.IsZero() && dayStart(t.DueAt).Equal(a.taskCalDay) {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
 }
 
 // smartBand 是跨分组横切的智能区（已到期红 / 灵感紫），区头可点击折叠。
@@ -708,13 +723,10 @@ func (a *app) taskSection(c *ui.Context, k tokens, g taskGroup, now time.Time) {
 					}
 				})
 			})
-			if collapsed {
+			if collapsed || len(g.tasks) == 0 { // 空分组只留区头（区头本身就是拖放落点）
 				return
 			}
 			ui.Column(c).Gap(4).Key("tsecbody-" + g.sec.ID).Transition(foldTransition).Children(func() {
-				if len(g.tasks) == 0 {
-					text(c, tr("此分组为空"), 11, 16, 400, k.muted).Padding(8, 0).TextAlign(ui.Center).FillWidth()
-				}
 				for _, t := range g.tasks {
 					a.taskRow(c, k, t, now)
 				}

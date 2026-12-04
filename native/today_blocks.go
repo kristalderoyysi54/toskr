@@ -278,6 +278,9 @@ func (a *app) taskBlock(c *ui.Context, k tokens, s settingsTokens, t store.Task,
 		blk.Drag(taskDrag{id: t.ID})
 	}
 	blk.Children(func() {
+		if col, ok := priorityColor(k, t.Priority); ok && !done { // 左缘优先级色（同列表行的色条）
+			ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(3).Background(col).PassThrough().Key("tbp-" + t.ID)
+		}
 		dot := ui.Box(c).Size(16, 16).Center().Key("tbd-" + t.ID).Role(ui.RoleButton).Label(tr("完成") + " " + t.Text)
 		dot.Children(func() {
 			if done {
@@ -298,7 +301,11 @@ func (a *app) taskBlock(c *ui.Context, k tokens, s settingsTokens, t store.Task,
 				title.TextColor(k.muted).Strikethrough()
 			}
 			if h >= 38 {
-				text(c, hm(b.start)+"–"+hm(b.end), 10, 14, 400, k.muted).SingleLine()
+				meta := hm(b.start) + "–" + hm(b.end)
+				if d, n := checklistProgress(t); n > 0 {
+					meta += fmt.Sprintf(" · %d/%d", d, n)
+				}
+				text(c, meta, 10, 14, 400, k.muted).SingleLine()
 			}
 		})
 		switch {
@@ -320,6 +327,29 @@ func (a *app) taskBlock(c *ui.Context, k tokens, s settingsTokens, t store.Task,
 	if blk.Clicked() {
 		a.openTaskEdit(t)
 	}
+}
+
+// priorityColor：优先级色（无优先级时 ok 为 false）。
+func priorityColor(k tokens, p string) (ui.Color, bool) {
+	switch p {
+	case "high":
+		return k.danger, true
+	case "mid":
+		return k.amberBar, true
+	case "low":
+		return k.tealBar, true
+	}
+	return ui.Transparent, false
+}
+
+// checklistProgress：检查项已勾 / 总数。
+func checklistProgress(t store.Task) (done, n int) {
+	for _, it := range t.Checklist {
+		if it.Done {
+			done++
+		}
+	}
+	return done, len(t.Checklist)
 }
 
 // scheduleTask：把任务排到 at（保留时长）。可撤销。

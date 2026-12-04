@@ -13,7 +13,7 @@ import (
 
 // taskNavIDs：与列表同序的可见任务（折叠的分组 / 智能区不算）。
 func (a *app) taskNavIDs(now time.Time) []string {
-	b := bucketTasks(a.tasks, a.store.TaskSections(), now)
+	b := bucketTasks(a.listTasks(), a.store.TaskSections(), now)
 	var ids []string
 	add := func(ts []store.Task) {
 		for _, t := range ts {

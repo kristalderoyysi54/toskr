@@ -210,11 +210,12 @@ func (a *app) taskCalendar(c *ui.Context, k tokens, now time.Time) {
 							day := gridStart.AddDate(0, 0, r*7+col)
 							in := !day.Before(first) && day.Before(end)
 							sel := day.Equal(a.taskCalDay)
-							pending := 0
+							pending, late := 0, false
 							if !a.taskCalHideTasks {
 								for _, t := range byDay[day] {
 									if t.Status != "done" {
 										pending++
+										late = late || !t.DueAt.After(now)
 									}
 								}
 							}
@@ -242,7 +243,7 @@ func (a *app) taskCalendar(c *ui.Context, k tokens, now time.Time) {
 								text(c, itoa(day.Day()), 11, 16, weight, fg).FontFeatures("tnum")
 								ui.Row(c).Height(8).Gap(2).AlignItems(ui.Center).Children(func() {
 									if pending > 0 {
-										pbg, pfg := k.danger.Alpha(0.8), gray(1, 1)
+										pbg, pfg := calPendingColors(k, late)
 										if sel {
 											pbg, pfg = gray(0.985, 0.9), s.primary
 										}
@@ -313,6 +314,14 @@ func (a *app) taskCalendar(c *ui.Context, k tokens, now time.Time) {
 			})
 		}
 	})
+}
+
+// calPendingColors：月历日格待办胶囊——含已过期未完成的日子用危险色，其余中性灰（红色只表示逾期）。
+func calPendingColors(k tokens, late bool) (bg, fg ui.Color) {
+	if late {
+		return k.danger.Alpha(0.8), gray(1, 1)
+	}
+	return k.muted.Alpha(0.22), k.fg.Alpha(0.75)
 }
 
 func (a *app) addTaskForDay(today time.Time) bool {
