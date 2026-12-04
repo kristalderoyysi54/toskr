@@ -173,6 +173,9 @@ func (a *app) billTrend(c *ui.Context, k tokens, cur string, now time.Time) {
 			a.billRunway(c, k, charges, now, cv, amount)
 		}
 		for _, in := range insights {
+			if in.kind == "first" { // 首次扣款已在列表行里标出（C1 / F2b：不再重复一行）
+				continue
+			}
 			a.billInsightRow(c, k, in)
 		}
 	})

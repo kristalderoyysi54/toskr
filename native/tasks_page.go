@@ -941,7 +941,8 @@ func (a *app) taskRow(c *ui.Context, k tokens, t store.Task, now time.Time) {
 			if t.Spark && !done && sparkAge(t, now) >= sparkStaleDays { // B8：放久了的灵感标天数
 				text(c, fmt.Sprintf(tr("放了 %d 天"), sparkAge(t, now)), 10, 14, 400, k.muted).Padding(1, 5).Radius(5).Background(k.track).Shrink(0)
 			}
-			if !open { // 同 Tauri：有到期是紧迫色 chip（已完成也显示），没有时悬停露出「⏰ 到期」；展开态挪到编辑区常显
+			a.taskRemindMark(c, k, t) // D2
+			if !open {                // 同 Tauri：有到期是紧迫色 chip（已完成也显示），没有时悬停露出「⏰ 到期」；展开态挪到编辑区常显
 				a.dueTrigger(c, k, t, now, hovered)
 			}
 			if !done && !t.Spark && ghostIconButton(c, k, "tsend-"+t.ID, "send", tr("发到对话（标题、备注与检查项）；发出后转为进行中"), 16, 12, false, hovered).Clicked() { // B5

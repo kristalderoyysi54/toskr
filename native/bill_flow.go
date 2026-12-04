@@ -65,6 +65,7 @@ type billForm struct {
 	cycle     int
 	due       time.Time
 	start     time.Time
+	trial     time.Time // 免费试用至（C3）
 	repayDay  string
 	method    string
 	remind    []int
@@ -80,7 +81,7 @@ func (a *app) openBillForm(b *store.Bill) {
 		f.name, f.method, f.remind, f.note, f.catalog = b.Name, b.PayMethod, slices.Clone(b.RemindDays), b.Note, b.CatalogID
 		f.currency, f.category = cmpOr(b.Currency, f.currency), cmpOr(b.Category, "other")
 		f.cycle = max(0, slices.Index(cycleNames, b.Cycle))
-		f.due, f.start, f.repayDay = b.NextDueAt, b.StartedAt, itoa(b.NextDueAt.Day())
+		f.due, f.start, f.repayDay, f.trial = b.NextDueAt, b.StartedAt, itoa(b.NextDueAt.Day()), b.TrialUntil
 		if b.Amount != 0 || b.Kind != "creditCard" { // 同 Tauri：订阅金额 0 显示 "0"（信用卡 0 = 留空只提醒）
 			f.amount = fmtAmount(b.Amount)
 		}
@@ -399,6 +400,20 @@ func (a *app) billConfirm(c *ui.Context, k tokens, s settingsTokens) {
 				formField(c, k, tr("下次续费日"), func() {
 					ui.Row(c).Children(func() { ui.DateInput(c, &f.due).FontSize(12).Label(tr("下次续费日")) })
 				})
+				formField(c, k, tr("免费试用至（可选）"), func() { // C3：结束前 1 天和当天各提醒一次
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						if f.trial.IsZero() {
+							if smallButton(c, k, "plus", tr("设置试用截止日")) {
+								f.trial = dayStart(a.now()).AddDate(0, 0, 7)
+							}
+							return
+						}
+						ui.DateInput(c, &f.trial).FontSize(12).Label(tr("免费试用至"))
+						if a.iconButton(c, k, "x", 20, 12, tr("清除试用截止日")) {
+							f.trial = time.Time{}
+						}
+					})
+				})
 				formField(c, k, tr("开始日期（可选，自动补记开始以来的往期消费）"), func() {
 					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 						if f.start.IsZero() {
@@ -510,6 +525,10 @@ func (a *app) saveBillForm() {
 			return
 		}
 		b.Kind, b.Cycle, b.NextDueAt, b.Category, b.StartedAt = "subscription", cycleNames[f.cycle], dayStart(f.due), f.category, f.start
+		b.TrialUntil = time.Time{}
+		if !f.trial.IsZero() {
+			b.TrialUntil = dayStart(f.trial)
+		}
 		if !b.StartedAt.IsZero() {
 			b.StartedAt = dayStart(b.StartedAt)
 		}

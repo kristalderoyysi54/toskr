@@ -32,7 +32,10 @@ func (a *app) trayState() string {
 	return "normal"
 }
 
-// trayTitle：图标旁的下一个到期时间（设置里开启；今天内的未完成任务，没有则为空）。
+// trayNamedWithin：下一件事在几分钟内时，菜单栏标题带上名字与倒计时。
+const trayNamedWithin = 60
+
+// trayTitle：图标旁的下一个到期时间（设置里开启；今天内的未完成任务与日历日程，没有则为空）；一小时内显示「名字 · N′」。
 func (a *app) trayTitle() string {
 	if a.focus != nil { // 专注中：剩余分钟（不受「显示下一个到期」开关影响）
 		return fmt.Sprintf(tr("专注 %d 分"), a.focusLeft())
@@ -43,16 +46,27 @@ func (a *app) trayTitle() string {
 	now := a.now()
 	end := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
 	var next time.Time
-	for _, t := range a.tasks {
-		if t.Status == "done" || t.DueAt.IsZero() || !t.DueAt.After(now) || !t.DueAt.Before(end) {
-			continue
+	title := ""
+	consider := func(at time.Time, name string) {
+		if at.After(now) && at.Before(end) && (next.IsZero() || at.Before(next)) {
+			next, title = at, name
 		}
-		if next.IsZero() || t.DueAt.Before(next) {
-			next = t.DueAt
+	}
+	for _, t := range a.tasks {
+		if t.Status != "done" && !t.DueAt.IsZero() {
+			consider(t.DueAt, firstLine(t.Text))
+		}
+	}
+	for _, e := range a.todayEvents(now) { // D1：日历日程也算
+		if !e.AllDay {
+			consider(time.UnixMilli(e.StartMs), cmpOr(e.Title, tr("（无标题）")))
 		}
 	}
 	if next.IsZero() {
 		return ""
+	}
+	if mins := int(math.Ceil(next.Sub(now).Minutes())); mins <= trayNamedWithin && title != "" { // 一小时内：带上名字与倒计时
+		return fmt.Sprintf(tr("%s · %d′"), clipRunes(title, 10), mins)
 	}
 	return next.Format("15:04")
 }

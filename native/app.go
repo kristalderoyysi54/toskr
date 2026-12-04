@@ -341,6 +341,9 @@ type app struct {
 	billAnalytics bool
 	paying        string // 正在「标记已还」的账单
 	payAmount     string
+	periodEdit    string // 正在填「本期金额」的信用卡（C4）
+	periodAmount  string
+	billJump      bool            // 周 / 月格点了某天：列表滚到该天的第一笔
 	bandOpen      map[string]bool // 智能区 / 分组折叠（已到期、灵感、已完成）
 	taskIn        ui.Handle
 	taskSel       int

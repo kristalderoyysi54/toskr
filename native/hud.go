@@ -577,9 +577,9 @@ func (a *app) hudResendNow() {
 	fn()
 }
 
-// hudDueActions：任务到期气泡里的「完成 · 10 分钟后 · 1 小时后」（批量时为「全部…」，没有完成）。
+// hudDueActions：任务到期气泡里的「完成 · 10 分钟后 · 1 小时后 · 今晚 20:00 · 明早 9:00」（批量时为「全部…」，没有完成；已过的时刻不给）。
 func (a *app) hudDueActions(c *ui.Context, ink ui.Color, ids []string, ghost bool) {
-	ui.Row(c).Margin(5, 0, 0, 0).Gap(4).Children(func() {
+	ui.Row(c).Margin(5, 0, 0, 0).Gap(4).Wrap().Children(func() {
 		btn := func(key, label string) bool {
 			b := ui.Row(c).Height(20).Padding(0, 7).Radius(rr(6)).Border(1, ink.Alpha(0.25)).AlignItems(ui.Center).Key("hd-" + key).Role(ui.RoleButton).Label(label)
 			if b.Hovered() {
@@ -603,7 +603,57 @@ func (a *app) hudDueActions(c *ui.Context, ink ui.Color, ids []string, ghost boo
 				a.hudDueAction(ids, "snooze", o.min)
 			}
 		}
+		for _, o := range dueLaterOptions(a.now()) { // D3：推到今晚 / 明早
+			label := tr(o.label)
+			if len(ids) > 1 {
+				label = fmt.Sprintf(tr("全部%s"), label)
+			}
+			if btn(o.key, label) {
+				a.hudDueTo(ids, o.at)
+			}
+		}
 	})
+}
+
+// dueLaterOptions：到期气泡里「今晚 20:00」「明早 9:00」（今晚已过 19:30 就不给今晚）。
+func dueLaterOptions(now time.Time) []struct {
+	key, label string
+	at         time.Time
+} {
+	day := dayStart(now)
+	var out []struct {
+		key, label string
+		at         time.Time
+	}
+	if tonight := day.Add(eveningHour * time.Hour); tonight.Sub(now) >= 30*time.Minute {
+		out = append(out, struct {
+			key, label string
+			at         time.Time
+		}{"tonight", "今晚 20:00", tonight})
+	}
+	out = append(out, struct {
+		key, label string
+		at         time.Time
+	}{"morning", "明早 9:00", day.AddDate(0, 0, 1).Add(9 * time.Hour)})
+	return out
+}
+
+// hudDueTo：把仍未完成的到期任务推到 at（清掉已提醒标记）。
+func (a *app) hudDueTo(ids []string, at time.Time) {
+	a.dismissHUD()
+	n := 0
+	for _, t := range a.store.Tasks() {
+		if t.Status != "done" && slices.Contains(ids, t.ID) {
+			t.DueAt, t.RemindedAt, t.EarlyReminded = at, time.Time{}, nil
+			_ = a.store.UpdateTask(t)
+			n++
+		}
+	}
+	if n == 0 {
+		a.showHUD("info", tr("任务已处理或已删除"))
+		return
+	}
+	a.showHUD("ok", fmt.Sprintf(tr("已推迟到 %s"), dueBadge(at, a.now())))
 }
 
 // hudDueAction 同 Tauri HUD_DUE_ACTION：只处理仍未完成的任务；完成走 setTaskStatus（重复任务会生成下一期）。

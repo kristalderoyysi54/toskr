@@ -4,6 +4,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -430,5 +431,84 @@ func TestRDQuickKeys(t *testing.T) {
 	tt.Frame()
 	if g, _ := a.taskByID(id.shots); g.Section != id.life {
 		t.Fatalf("g = 下一个分组：%q", g.Section)
+	}
+}
+
+// C1 / F2b / C2 / C3 / C4：订阅页单列表、还在用吗、试用倒计时、本期金额。
+func TestRDBillsPage(t *testing.T) {
+	a, tt, _ := rdSeed(t)
+	day := dayStart(rdNow)
+	trial := a.store.AddBill(store.Bill{Kind: "subscription", Name: "Duolingo", Amount: 88, Cycle: "yearly", NextDueAt: day.AddDate(0, 0, 1), TrialUntil: day.AddDate(0, 0, 1), Status: "active"})
+	a.reload()
+	a.taskSub = 2
+	tt.SetSize(360, 1100)
+	tt.Frame()
+	tt.Frame()
+	if n := rdCount(tt, "Netflix"); n != 1 {
+		t.Fatalf("Netflix 应只出现 1 次，实际 %d %v", n, tt.Texts())
+	}
+	for _, s := range []string{"今天 · 1 笔", "7 天内", "30 天内", "还在用吗？", "试用剩 1 天", "填本期金额", "首次扣款", "≈¥3280"} {
+		if !tt.HasText(s) {
+			t.Fatalf("缺 %q %v", s, tt.Texts())
+		}
+	}
+	rdShot(t, a, "rd-bills2", 1100)
+	if err := tt.Click("还在用"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	nf := a.bills[slices.IndexFunc(a.bills, func(b store.Bill) bool { return b.Name == "Netflix" })]
+	if !sameDay(nf.KeptFor, nf.NextDueAt) {
+		t.Fatal("还在用：记下这一期")
+	}
+	if err := tt.Click("填本期金额"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	a.periodAmount = "2999.5"
+	if err := tt.Click("保存"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	card := a.bills[slices.IndexFunc(a.bills, func(b store.Bill) bool { return b.Kind == "creditCard" })]
+	if card.Amount != 2999.5 || !sameDay(card.PeriodFor, card.NextDueAt) || tt.HasText("填本期金额") {
+		t.Fatalf("%+v", card)
+	}
+	rs := a.store.BillsToRemind(rdNow)
+	if !slices.ContainsFunc(rs, func(r store.BillReminder) bool { return r.Trial && r.Days == 1 && r.Bill.ID == trial.ID }) {
+		t.Fatalf("试用结束前一天应提醒 %+v", rs)
+	}
+}
+
+// D1 / D2 / D3：菜单栏下一件事、行上提醒标记、到期气泡推到今晚 / 明早。
+func TestRDReminderChain(t *testing.T) {
+	a, tt, id := rdSeed(t)
+	a.patchSettings(func(x *store.Settings) { x.TrayNextDue = true })
+	if got := a.trayTitle(); got != "产品周会 · 30′" {
+		t.Fatalf("一小时内带名字与倒计时：%q", got)
+	}
+	a.calEvents = nil
+	if got := a.trayTitle(); got != "16:30" {
+		t.Fatalf("一小时外只给时刻：%q", got)
+	}
+	offs := []int{15, 0}
+	r, _ := a.taskByID(id.review)
+	r.ReminderOffsets = &offs
+	_ = a.store.UpdateTask(r)
+	a.reload()
+	a.taskSub = 1
+	tt.Frame()
+	if !tt.HasText("提前 15 分") {
+		t.Fatalf("%v", tt.Texts())
+	}
+	if o := dueLaterOptions(rdNow); len(o) != 2 || o[0].key != "tonight" {
+		t.Fatalf("%+v", o)
+	}
+	if o := dueLaterOptions(time.Date(2026, 12, 4, 19, 45, 0, 0, time.Local)); len(o) != 1 || o[0].key != "morning" {
+		t.Fatalf("19:45 不再给今晚 %+v", o)
+	}
+	a.hudDueTo([]string{id.review}, dayStart(rdNow).Add(20*time.Hour))
+	if g, _ := a.taskByID(id.review); !g.DueAt.Equal(dayStart(rdNow).Add(20 * time.Hour)) {
+		t.Fatalf("%v", g.DueAt)
 	}
 }

@@ -97,7 +97,7 @@ func TestBillInsightView(t *testing.T) {
 		v.SetDark(dark)
 		v.Frame()
 		v.Frame()
-		for _, s := range []string{"近 6 个月消费", "较上月 +", "折合每年", "娱乐", "云存储", "其他", "未来 30 天", "7 笔，合计 ¥223", "视频会员 涨价了", "+¥8", "设计工具 首次扣款还剩 5 天"} {
+		for _, s := range []string{"近 6 个月消费", "较上月 +", "折合每年", "娱乐", "云存储", "其他", "未来 30 天", "7 笔，合计 ¥223", "视频会员 涨价了", "+¥8", "首次扣款"} { // 首次扣款改标在列表行（提醒页改版 F2b），洞察行只留涨价
 			if !v.HasText(s) {
 				t.Fatalf("缺 %q %v", s, v.Texts())
 			}

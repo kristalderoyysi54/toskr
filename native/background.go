@@ -73,9 +73,17 @@ func (a *app) remind(now time.Time) {
 		a.remindTasks(due, now)
 	}
 	for _, r := range a.store.BillsToRemind(now) {
-		body := fmt.Sprintf(tr("%s %s · %d 天后到期"), r.Bill.Name, money(a.store.Settings().Currency, r.Bill.Amount), r.Days)
-		if r.Days == 0 {
-			body = fmt.Sprintf(tr("%s %s · 今天到期"), r.Bill.Name, money(a.store.Settings().Currency, r.Bill.Amount))
+		amt := money(billCur(r.Bill, a.store.Settings().Currency), r.Bill.Amount)
+		body := fmt.Sprintf(tr("%s %s · %d 天后到期"), r.Bill.Name, amt, r.Days)
+		switch {
+		case r.Trial && r.Days == 0:
+			body = fmt.Sprintf(tr("%s 免费试用今天结束，之后自动扣 %s；不用了记得取消"), r.Bill.Name, amt)
+		case r.Trial:
+			body = fmt.Sprintf(tr("%s 免费试用明天结束，之后自动扣 %s；不用了记得取消"), r.Bill.Name, amt)
+		case r.Days == 0:
+			body = fmt.Sprintf(tr("%s %s · 今天到期"), r.Bill.Name, amt)
+		case r.Bill.Kind == "subscription":
+			body += tr(" · 还在用吗？点开处理")
 		}
 		a.notify("bill-"+r.Bill.ID, tr("账单提醒"), body)
 	}
@@ -91,7 +99,15 @@ func (a *app) notify(id, title, body string) {
 
 var sysNotify = func(a *app, id, title, body string) error { // 测试替换
 	n := mygo.NewNotification(mygo.NotificationOptions{ID: id, Title: title, Body: body, Group: "toskr-reminders"})
-	n.OnClick(func() { a.panel.Update(a.showPanel) })
+	n.OnClick(func() {
+		a.panel.Update(func() {
+			if strings.HasPrefix(id, "bill-") && a.store.Settings().SubscriptionsEnabled { // 账单提醒：直接打开订阅子页处理
+				a.switchPage(pageTasks)
+				a.taskSub = 2
+			}
+			a.showPanel()
+		})
+	})
 	return n.Show()
 }
 

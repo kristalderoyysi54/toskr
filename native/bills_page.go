@@ -188,35 +188,25 @@ func (a *app) billsPage(c *ui.Context, k tokens) {
 					a.billWeekStrip(c, k, now)
 				}
 			})
+			// 选中日不再单列一块（C1 / F2b）：列表里高亮该日的账单并滚过去，右侧给一行说明
 			ui.Column(c).Children(func() {
-				label := monthDay(a.billDay)
-				switch int(math.Round(a.billDay.Sub(dayStart(now)).Hours() / 24)) {
-				case 0:
-					label = tr("今天 · ") + label
-				case 1:
-					label = tr("明天 · ") + label
-				}
-				text(c, label, 10, 14, 400, k.muted).Padding(0, 4, 2, 4)
-				var day []store.Bill
-				for _, b := range a.bills {
-					if len(billOccurrences(b, a.billDay, a.billDay.AddDate(0, 0, 1))) > 0 {
-						day = append(day, b)
-					}
-				}
-				if len(day) == 0 {
-					text(c, tr("当日没有到期账单"), 11, 16, 400, k.muted).Padding(8, 0).TextAlign(ui.Center).FillWidth()
-				}
-				ui.Column(c).Gap(2).Children(func() {
-					for _, b := range day {
-						a.billRow(c, k, b, cur, now, "day")
-					}
-				})
-			})
-			ui.Column(c).Children(func() {
-				ui.Row(c).Padding(0, 4, 4, 4).Children(func() {
+				ui.Row(c).Padding(0, 4, 4, 4).Gap(6).AlignItems(ui.Center).Children(func() {
 					if v, ok := miniSegmented(c, k, a.billFilter, [][2]string{{"upcoming", "即将到期"}, {"all", "全部"}}); ok {
 						a.billFilter = v
 					}
+					label := monthDay(a.billDay)
+					switch int(math.Round(a.billDay.Sub(dayStart(now)).Hours() / 24)) {
+					case 0:
+						label = tr("今天")
+					case 1:
+						label = tr("明天")
+					}
+					n := len(a.billsOnDay(a.billDay))
+					hint := fmt.Sprintf(tr("%s · %d 笔"), label, n)
+					if n == 0 {
+						hint = fmt.Sprintf(tr("%s 没有到期"), label)
+					}
+					text(c, hint, 10, 14, 400, k.muted).SingleLine().Grow(1).Basis(0).TextAlign(ui.End)
 				})
 				a.swapView(ui.Column(c), "bill-filter", map[string]int{"upcoming": 0, "all": 1}[a.billFilter]).Children(func() { a.billList(c, k, cur, now) })
 			})
@@ -225,12 +215,82 @@ func (a *app) billsPage(c *ui.Context, k tokens) {
 	})
 }
 
-func (a *app) billList(c *ui.Context, k tokens, cur string, now time.Time) {
-	list := billsDueWithin(a.bills, now, 7)
-	if a.billFilter == "all" {
-		list = slices.Clone(a.bills)
-		slices.SortStableFunc(list, compareBills)
+// billsOnDay：某天有一期到期的账单。
+func (a *app) billsOnDay(day time.Time) []store.Bill {
+	var out []store.Bill
+	for _, b := range a.bills {
+		if len(billOccurrences(b, day, day.AddDate(0, 0, 1))) > 0 {
+			out = append(out, b)
+		}
 	}
+	return out
+}
+
+// billUpcomingSegs（C1）：即将到期按 今天（含逾期）/ 7 天内 / 30 天内 分段；选中日的账单即使在 30 天外也并进来。
+func (a *app) billUpcomingSegs(now time.Time) []struct {
+	title string
+	items []store.Bill
+} {
+	segs := []struct {
+		title string
+		items []store.Bill
+	}{{title: "今天"}, {title: "7 天内"}, {title: "30 天内"}}
+	list := billsDueWithin(a.bills, now, 30)
+	for _, b := range a.billsOnDay(a.billDay) {
+		if !slices.ContainsFunc(list, func(x store.Bill) bool { return x.ID == b.ID }) {
+			list = append(list, b)
+		}
+	}
+	slices.SortStableFunc(list, compareBills)
+	today := dayStart(now)
+	for _, b := range list {
+		d := int(math.Round(dayStart(b.NextDueAt).Sub(today).Hours() / 24))
+		switch {
+		case d <= 0:
+			segs[0].items = append(segs[0].items, b)
+		case d < 7:
+			segs[1].items = append(segs[1].items, b)
+		default:
+			segs[2].items = append(segs[2].items, b)
+		}
+	}
+	return segs
+}
+
+func (a *app) billList(c *ui.Context, k tokens, cur string, now time.Time) {
+	defer func() { a.billJump = false }() // 选中日没有可滚到的行时也别留到下次
+	if a.billFilter != "all" {
+		segs := a.billUpcomingSegs(now)
+		if len(segs[0].items)+len(segs[1].items)+len(segs[2].items) == 0 {
+			text(c, tr("未来 30 天没有到期账单"), 11, 16, 400, k.muted).Padding(8, 0).TextAlign(ui.Center).FillWidth()
+			return
+		}
+		ui.Column(c).Gap(2).Children(func() {
+			for _, g := range segs {
+				if len(g.items) == 0 {
+					continue
+				}
+				ui.Column(c).Key("bseg-" + g.title).Children(func() {
+					sum := map[string]float64{}
+					for _, b := range g.items {
+						sum[billCur(b, cur)] += b.Amount
+					}
+					ui.Row(c).Padding(4, 6, 2, 6).Gap(6).Children(func() {
+						text(c, tr(g.title), 10, 14, 500, k.muted)
+						text(c, fmt.Sprintf(tr("%d 笔 · %s"), len(g.items), fmtCurTotals(sum, cur)), 10, 14, 400, k.muted.Alpha(0.8)).SingleLine()
+					})
+					ui.Column(c).Gap(2).Children(func() {
+						for _, b := range g.items {
+							a.billRow(c, k, b, cur, now, "list")
+						}
+					})
+				})
+			}
+		})
+		return
+	}
+	list := slices.Clone(a.bills)
+	slices.SortStableFunc(list, compareBills)
 	if len(list) == 0 {
 		empty := tr("未来 7 天没有到期账单")
 		if a.billFilter == "all" {
@@ -281,6 +341,13 @@ func (a *app) billRow(c *ui.Context, k tokens, b store.Bill, cur string, now tim
 	inactive := b.Status != "active"
 	paid := store.CardPaidForCurrentCycle(b, now)
 	row := ui.Column(c).Padding(6).Radius(rr(10)).Key(scope + "-" + b.ID)
+	if scope == "list" && len(billOccurrences(b, a.billDay, a.billDay.AddDate(0, 0, 1))) > 0 { // 周 / 月格选中的那天：描边并滚过去（C1）
+		row.Border(1.5, stok(c).primary.Alpha(0.55))
+		if a.billJump {
+			row.ScrollIntoView()
+			a.billJump = false
+		}
+	}
 	hovered := row.Hovered()
 	rowBg := ui.Transparent
 	if hovered {
@@ -300,7 +367,14 @@ func (a *app) billRow(c *ui.Context, k tokens, b store.Bill, cur string, now tim
 					sub = fmt.Sprintf(tr("每月 %d 日还款"), b.NextDueAt.Day())
 				}
 				if b.Amount != 0 {
-					sub += " · " + money(cur, b.Amount)
+					amt := money(cur, b.Amount)
+					if cardPeriodPending(b, now) { // 本期金额还没填：先按上期预估
+						amt = "≈" + amt
+					}
+					sub += " · " + amt
+				}
+				if b.Kind == "subscription" && !inactive && len(b.History) == 0 && b.TrialDays(now) < 0 {
+					sub += " · " + tr("首次扣款")
 				}
 				if b.PayMethod != "" {
 					sub += " · " + b.PayMethod
@@ -330,6 +404,20 @@ func (a *app) billRow(c *ui.Context, k tokens, b store.Bill, cur string, now tim
 				text(c, fmt.Sprintf(tr("已还 · 下期 %d/%d"), b.NextDueAt.Month(), b.NextDueAt.Day()), 10, 14, 400, k.ok).Padding(1, 4).Radius(rr(6)).Background(k.ok.Alpha(0.1))
 				return
 			}
+			if td := b.TrialDays(now); td >= 0 { // C3：试用期内行尾给试用倒计时
+				label := fmt.Sprintf(tr("试用剩 %d 天"), td)
+				if td == 0 {
+					label = tr("试用今天结束")
+				}
+				billChip(c, k, "btrial-"+b.ID, label, false)
+				return
+			}
+			if cardPeriodPending(b, now) && a.periodEdit != b.ID && billChip(c, k, "bperiod-"+b.ID, tr("填本期金额"), true) { // C4
+				a.periodEdit, a.periodAmount = b.ID, ""
+				if b.Amount != 0 {
+					a.periodAmount = fmtAmount(b.Amount)
+				}
+			}
 			label, tone := billDueBadge(b, now)
 			badge := text(c, label, 10, 14, 400, k.muted).Padding(1, 4).Radius(rr(6))
 			switch tone {
@@ -339,6 +427,12 @@ func (a *app) billRow(c *ui.Context, k tokens, b store.Bill, cur string, now tim
 				badge.TextColor(k.amberText).Background(k.amberBar.Alpha(0.15))
 			}
 		})
+		if a.periodEdit == b.ID {
+			a.billPeriodEditor(c, k, b, cur)
+		}
+		if scope != "cal" && keepAsk(b, now) { // C2：扣费前问一句
+			a.billKeepStrip(c, k, b, cur)
+		}
 		if a.paying == b.ID {
 			ui.Row(c).Margin(6, 0, 0, 32).Gap(6).AlignItems(ui.Center).Children(func() {
 				text(c, tr("本期实付"), 10, 14, 400, k.muted)
@@ -466,7 +560,7 @@ func (a *app) billWeekStrip(c *ui.Context, k tokens, now time.Time) {
 				})
 			})
 			if cell.Clicked() {
-				a.billDay = day
+				a.billDay, a.billJump = day, true
 			}
 		}
 	})
@@ -549,7 +643,7 @@ func (a *app) billMonthGrid(c *ui.Context, k tokens, now time.Time) {
 							}
 						})
 						if cell.Clicked() {
-							a.billDay = day
+							a.billDay, a.billJump = day, true
 						}
 					}
 				})
