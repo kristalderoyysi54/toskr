@@ -144,6 +144,7 @@ type Settings struct {
 	// 与 Tauri 一致的可选功能域（默认关闭）：订阅进「提醒」页第三个子视图，秘文进「内容」页
 	SubscriptionsEnabled bool   `json:"subscriptionsEnabled"`
 	BillView             string `json:"billView,omitempty"` // 订阅页「周 / 月」视图记忆（同 Tauri localStorage）
+	TaskView             string `json:"taskView,omitempty"` // 任务页列表视图记忆："" = 按分组 | time | priority
 	SecretEnabled        bool   `json:"secretEnabled"`
 	// 面板菜单「位置与停靠」：CompanionOff 关闭跟随应用；FreeMove 不再自动贴屏幕右缘
 	SecretKeys         []SecretKey `json:"secretKeys,omitempty"`
@@ -279,7 +280,7 @@ func evaluationDefaults() Settings {
 // SchemaVersion：数据文件的格式版本。两种身份（迭代期 / 正式版）可能读写同一份数据，而反序列化会丢掉不认识的字段——
 // 旧版本一保存，新版本写的字段就没了。所以读到比自己新的版本一律只读（ErrNewer）。
 // 给持久化的结构体增删字段时把它 +1（schema_test.go 的字段指纹会在忘了改时失败）。
-const SchemaVersion = 6
+const SchemaVersion = 7
 
 type snapshot struct {
 	Version      int            `json:"version"`

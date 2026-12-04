@@ -58,7 +58,7 @@ func (s *Store) ConvertToTask(id, title string, checklist []string) (Task, Note,
 			return false
 		}
 		n, pos = s.notes[i], i
-		t = Task{ID: "task-" + newID(), Text: n.Text, Status: "todo", Priority: "none", CreatedAt: time.Now()}
+		t = Task{ID: "task-" + newID(), Text: n.Text, Status: "todo", Priority: "none", CreatedAt: time.Now(), SourceApp: n.SourceApp, SourceURL: n.URL}
 		if strings.TrimSpace(title) != "" {
 			t.Text = strings.TrimSpace(title)
 			if t.Text != strings.TrimSpace(n.Text) {

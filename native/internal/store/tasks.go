@@ -39,6 +39,9 @@ type Task struct {
 	AppleTitle        *string `json:"appleTitle,omitempty"`        // 三方比较基准（nil = 还没有）
 	AppleNotes        *string `json:"appleNotes,omitempty"`
 	AppleDue          *string `json:"appleDue,omitempty"`
+	// 来源（笔记 / 剪贴卡转来时记下；消息转来的走 Message.LinkedTaskID 反查）
+	SourceApp string `json:"sourceApp,omitempty"`
+	SourceURL string `json:"sourceUrl,omitempty"`
 }
 
 // TaskReminderOffsetOptions 同 Tauri TASK_REMINDER_OFFSET_OPTIONS（分钟）。

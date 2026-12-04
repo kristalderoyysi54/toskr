@@ -28,6 +28,29 @@ type Bill struct {
 	StartedAt     time.Time `json:"startedAt,omitzero"`
 	CreatedAt     time.Time `json:"createdAt,omitzero"`
 	CatalogID     string    `json:"catalogId,omitempty"`
+	// 免费试用截止日（含当天）：之前不算扣款，结束前提醒（原生版新增）
+	TrialUntil time.Time `json:"trialUntil,omitzero"`
+	// 信用卡本期账单金额（每期不同）：PeriodFor 是它对应的到期日；与 NextDueAt 不同期即视为「待填」
+	PeriodAmount float64   `json:"periodAmount,omitempty"`
+	PeriodFor    time.Time `json:"periodFor,omitzero"`
+	// 扣费前「还在用」确认过的那一期（= 当时的 NextDueAt）：同一期不再问
+	KeptFor time.Time `json:"keptFor,omitzero"`
+}
+
+// trialRemindKey：试用结束前提醒档在 Reminded 里的记法（与扣款提醒档的非负天数区分）。
+func trialRemindKey(days int) int { return -100 - days }
+
+// TrialDays：距试用结束还有几天（含当天为 0）；没有试用或已结束返回 -1。
+func (b Bill) TrialDays(now time.Time) int {
+	if b.TrialUntil.IsZero() {
+		return -1
+	}
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	end := time.Date(b.TrialUntil.Year(), b.TrialUntil.Month(), b.TrialUntil.Day(), 0, 0, 0, 0, now.Location())
+	if end.Before(today) {
+		return -1
+	}
+	return int(end.Sub(today).Hours()/24 + 0.5)
 }
 
 type Payment struct {
@@ -173,6 +196,12 @@ func (s *Store) BillsToRemind(now time.Time) []BillReminder {
 					out = append(out, BillReminder{Bill: *b, Days: d})
 				}
 			}
+			if td := b.TrialDays(now); td == 0 || td == 1 { // 试用结束前 1 天与当天各提醒一次
+				if k := trialRemindKey(td); !slices.Contains(b.Reminded, k) {
+					b.Reminded = append(b.Reminded, k)
+					out = append(out, BillReminder{Bill: *b, Days: td, Trial: true})
+				}
+			}
 		}
 		return len(out) > 0
 	})
@@ -180,8 +209,9 @@ func (s *Store) BillsToRemind(now time.Time) []BillReminder {
 }
 
 type BillReminder struct {
-	Bill Bill
-	Days int
+	Bill  Bill
+	Days  int
+	Trial bool // 试用结束提醒（Days = 距试用结束天数）
 }
 
 func AdvanceCycle(t time.Time, cycle string) time.Time {
