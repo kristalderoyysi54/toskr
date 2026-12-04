@@ -24,7 +24,7 @@ var ( // 测试替换
 	calAsync   = func(f func()) { go f() }
 )
 
-// refreshCalendar 后台取今天的日程（关掉时清空），回主线程写入。
+// refreshCalendar 后台取今天起几天的日程（关掉时清空），回主线程写入。
 func (a *app) refreshCalendar() {
 	on := a.store.Settings().CalendarOn
 	calAsync(func() {
@@ -34,7 +34,7 @@ func (a *app) refreshCalendar() {
 			status = calStatus()
 			if status == "granted" {
 				day := dayStart(time.Now())
-				evs = calEvents(day.UnixMilli(), day.AddDate(0, 0, 1).UnixMilli())
+				evs = calEvents(day.UnixMilli(), day.AddDate(0, 0, upcomingDays+1).UnixMilli()) // 今天 + 之后几天（今天页「即将」的全天日程）
 			}
 		}
 		a.onMain(func() { a.calEvents, a.calStatus = evs, status })

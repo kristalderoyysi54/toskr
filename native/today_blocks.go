@@ -122,37 +122,65 @@ func (a *app) todayBlocks(tl []store.Task, events []macos.CalendarEvent, now tim
 	return layoutBlocks(bs)
 }
 
-// todayStatsLine：三块统计压成一行文字（逾期用危险色，只落在那几个字上）。
+// todayStatsLine（A2）：统计压成一行可点的计数（逾期 / 扣款点了滚到对应区）+ 今天完成进度。
 func (a *app) todayStatsLine(c *ui.Context, k tokens, ag todayAgenda, bills, events int, st store.Settings) {
-	// 同 Tauri TodayPage 的 Stat 格：待办 / 已完成 / 已逾期（有逾期时数字转红），开了订阅 / 日历再加扣款 / 日程
 	type stat struct {
-		n     int
-		label string
-		red   bool
+		n          int
+		label, jmp string
+		red        bool
 	}
-	stats := []stat{{ag.pending, "待办", false}, {ag.doneToday, "已完成", false}, {ag.overdue, "已逾期", ag.overdue > 0}}
+	stats := []stat{{ag.pending, "待办", "", false}, {ag.doneToday, "已完成", "", false}, {ag.overdue, "已逾期", "earlier", ag.overdue > 0}}
 	if st.SubscriptionsEnabled {
-		stats = append(stats, stat{bills, "扣款", false})
+		stats = append(stats, stat{bills, "扣款", "bills", false})
 	}
 	if st.CalendarOn {
-		stats = append(stats, stat{events, "日程", false})
+		stats = append(stats, stat{events, "日程", "", false})
 	}
-	ui.Row(c).Gap(6).AlignItems(ui.Stretch).Key("today-stats").Children(func() {
-		for _, x := range stats {
-			tile := ui.Column(c).Grow(1).Basis(0).Padding(4, 8).Radius(rr(10)).Background(k.track).InsetShadow(0, 1, 2, 0, k.insetShadow).Key("stat-" + x.label)
-			tile.Children(func() {
-				col := k.fg
+	ui.Column(c).Gap(5).Key("today-stats").Children(func() {
+		ui.Row(c).Gap(2).Wrap().AlignItems(ui.Center).Children(func() {
+			for _, x := range stats {
+				b := ui.Row(c).Height(20).Padding(0, 5).Gap(3).Radius(rr(6)).AlignItems(ui.Center).Key("stat-" + x.label)
+				col, lc := k.fg, k.muted
 				if x.red {
-					col = k.danger
+					col, lc = k.danger, k.danger
 				}
-				text(c, itoa(x.n), 13, 18, 600, col).FontFeatures("tnum").SingleLine()
-				text(c, tr(x.label), 10, 14, 400, k.muted).SingleLine()
+				jump := x.jmp != "" && x.n > 0
+				if jump {
+					b.Role(ui.RoleButton).Label(fmt.Sprintf(tr("查看%s"), tr(x.label)))
+					if b.Hovered() {
+						b.Background(k.track)
+					}
+				}
+				b.Children(func() {
+					text(c, itoa(x.n), 12, 16, 600, col).FontFeatures("tnum").SingleLine()
+					text(c, tr(x.label), 11, 16, 400, lc).SingleLine()
+					if jump {
+						licon(c, "chevron-right", 10, lc)
+					}
+				})
+				if jump && b.Clicked() {
+					a.todayJump = x.jmp
+					if x.jmp == "earlier" && len(ag.earlier) == 0 {
+						a.todayJump = "grid" // 逾期都在今天的时间轴上
+					}
+				}
+			}
+		})
+		if total := ag.doneToday + ag.pending; total > 0 {
+			pct := float32(ag.doneToday) / float32(total)
+			ui.Row(c).Padding(0, 5).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Grow(1).Height(3).Radius(1.5).Background(k.track).Children(func() {
+					ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).WidthPercent(pct * 100).Radius(1.5).Background(k.tealBar)
+				})
+				text(c, fmt.Sprintf(tr("今天完成 %d/%d"), ag.doneToday, total), 10, 14, 400, k.muted).FontFeatures("tnum").Shrink(0)
 			})
 		}
 	})
 }
 
 // dayGrid：小时网格 + 时间块 + 现在线 + 空档；处理拖入排期与拖下沿改时长。
+// 连续 collapseRun 小时以上没有安排（且不含现在）的时段折成一行「空闲」，点开或拖动时展开（A3）；
+// 之后的空档里推荐放得下的未排期任务（A4）。
 func (a *app) dayGrid(c *ui.Context, k tokens, bs []dayBlock, now time.Time) {
 	s := stok(c)
 	day := dayStart(now)
@@ -162,42 +190,88 @@ func (a *app) dayGrid(c *ui.Context, k tokens, bs []dayBlock, now time.Time) {
 		first, last = min(first, b.start/60), max(last, (b.end+59)/60)
 	}
 	first, last = max(0, first), min(24, max(last, first+4))
-	hh := float32(min(hourH, max(26, 360/float64(last-first)))) // 跨度大（如只有一条 20:00 的任务）时压缩每小时的高度，整条轴不超过约 360pt
-	y := func(m int) float32 { return float32(m-first*60) / 60 * hh }
-	grid := ui.Box(c).FillWidth().Height(float32(last-first)*hh+8).Margin(6, 0, 0, 0).Key("day-grid").Label(tr("今天的时间轴"))
-	// 指针落点 → 分钟（15 分钟一档）
+	grid := ui.Box(c).FillWidth().Margin(6, 0, 0, 0).Key("day-grid").Label(tr("今天的时间轴"))
+	a.jumpTarget(grid, "grid")
+	overD, over := ui.DragOver[taskDrag](grid)
+	dropD, dropped := ui.Drop[taskDrag](grid)
+	runs := collapsedRuns(bs, first, last, nowMin)
+	if a.todayGridFull || over || dropped {
+		runs = nil
+	}
+	m := newHourMap(first, last, runs)
+	hh := m.hh
+	y := m.y
+	grid.Height(m.height() + 8)
+	// 指针落点 → 分钟（15 分钟一档；拖动时不折叠，按线性换算）
 	_, py, _ := c.Root().PointerPosition()
 	at := first*60 + int(math.Round(float64(py-grid.Bounds().Y)/float64(hh)*4))*15
 	at = min(max(at, first*60), last*60-15)
 	preview, previewTo := -1, -1
-	if d, ok := ui.DragOver[taskDrag](grid); ok && d.id != "" {
+	if over && overD.id != "" {
 		preview = at
-		if t, ok := a.taskByID(d.id); ok && d.resize {
+		if t, ok := a.taskByID(overD.id); ok && overD.resize {
 			preview, previewTo = minuteOf(t.DueAt, day), max(at+15, minuteOf(t.DueAt, day)+15)
 		}
 	}
-	if d, ok := ui.Drop[taskDrag](grid); ok {
-		if t, ok := a.taskByID(d.id); ok && d.resize {
+	if dropped {
+		if t, ok := a.taskByID(dropD.id); ok && dropD.resize {
 			a.setTaskDuration(t, max(15, at+15-minuteOf(t.DueAt, day)))
 		} else if ok {
-			a.scheduleTask(d.id, day.Add(time.Duration(at)*time.Minute))
+			a.scheduleTask(dropD.id, day.Add(time.Duration(at)*time.Minute))
 		}
 	}
 	grid.Children(func() {
 		for h := first; h <= last; h++ {
+			if m.hidden(h) {
+				continue
+			}
 			ui.Box(c).Absolute().Left(blockGutter).Right(0).Top(y(h * 60)).Height(1).Background(k.fg.Alpha(0.07)).Key("hl-" + itoa(h))
 			text(c, fmt.Sprintf("%02d:00", h%24), 10, 14, 400, k.muted).Absolute().Left(0).Top(y(h*60) - 7).Width(blockGutter - 8).TextAlign(ui.End).Key("ht-" + itoa(h))
 		}
+		for _, r := range runs { // 折起的空闲时段：一行虚线条，点开展开整条轴
+			top := y(r[0]*60) + 2
+			band := ui.Row(c).Absolute().Left(blockGutter).Right(0).Top(top).Height(collapsedH-4).Radius(rr(6)).Border(1, k.fg.Alpha(0.12)).BorderStyle(ui.BorderDashed).
+				Padding(0, 8).Gap(4).AlignItems(ui.Center).Key(fmt.Sprintf("idle-%d", r[0])).Role(ui.RoleButton).Label(tr("展开空闲时段"))
+			lc := hoverLink(band, k)
+			band.Children(func() {
+				text(c, fmt.Sprintf(tr("空闲 %s–%s"), hm(r[0]*60), hm(r[1]*60)), 10, 14, 400, lc).Grow(1)
+				licon(c, "chevron-down", 10, lc)
+			})
+			if band.Clicked() {
+				a.todayGridFull = true
+			}
+		}
 		for _, g := range freeGaps(bs, nowMin, 30) { // 之后的空档
-			if g[1] > last*60 {
+			if g[1] > last*60 || m.overlapsRun(g[0], g[1]) {
 				continue
 			}
 			gy, gh := y(g[0])+2, y(g[1])-y(g[0])-4
 			if gh < 20 {
 				continue
 			}
-			ui.Box(c).Absolute().Left(blockGutter).Right(0).Top(gy).Height(gh).Radius(rr(8)).Border(1, k.fg.Alpha(0.14)).BorderStyle(ui.BorderDashed).Center().
-				PassThrough().Key("gap-" + itoa(g[0])).Children(func() { text(c, fmt.Sprintf(tr("空档 %d 分钟"), g[1]-g[0]), 10, 14, 400, k.muted) })
+			label := fmt.Sprintf(tr("空档 %d 分钟"), g[1]-g[0])
+			cands := a.gapCandidates(g[1] - g[0])
+			box := ui.Row(c).Absolute().Left(blockGutter).Right(0).Top(gy).Height(gh).Radius(rr(8)).Border(1, k.fg.Alpha(0.14)).BorderStyle(ui.BorderDashed).
+				Padding(0, 8).AlignItems(ui.Center).PassThrough().Key("gap-" + itoa(g[0]))
+			if len(cands) == 0 {
+				box.Justify(ui.Center)
+			}
+			box.Children(func() { text(c, label, 10, 14, 400, k.muted) })
+			if len(cands) > 0 && !over { // 推荐放入：链接单独一层（空档框本身让拖放穿透）
+				t := cands[0]
+				put := ui.Row(c).Absolute().Right(6).Top(gy+gh/2-9).Height(18).Padding(0, 6).Radius(rr(6)).AlignItems(ui.Center).
+					Key("gapput-" + itoa(g[0])).Role(ui.RoleButton).Label(fmt.Sprintf(tr("放入「%s」"), t.Text))
+				pc := hoverLink(put, k)
+				if !put.Hovered() {
+					pc = s.primary
+				}
+				put.Children(func() {
+					text(c, fmt.Sprintf(tr("放入「%s」"), clipRunes(firstLine(t.Text), 8)), 10, 14, 500, pc).SingleLine()
+				})
+				if put.Clicked() {
+					a.scheduleTask(t.ID, day.Add(time.Duration(g[0])*time.Minute))
+				}
+			}
 		}
 		avail := grid.Bounds().W - blockGutter
 		for i := range bs {
@@ -226,6 +300,113 @@ func (a *app) dayGrid(c *ui.Context, k tokens, bs []dayBlock, now time.Time) {
 			ui.Box(c).Absolute().Left(blockGutter-7).Top(y(nowMin)-3.5).Size(7, 7).Radius(3.5).Background(k.danger).PassThrough().Key("now-dot")
 		}
 	})
+}
+
+const (
+	collapseRun = 2  // 连续几小时空闲才折叠
+	collapsedH  = 22 // 折叠行高
+)
+
+// collapsedRuns：[first, last) 里连续 ≥ collapseRun 小时、没有任何块相交且不含现在的整点时段，[起始小时, 结束小时)。
+func collapsedRuns(bs []dayBlock, first, last, nowMin int) [][2]int {
+	var runs [][2]int
+	start := -1
+	flush := func(h int) {
+		if start >= 0 && h-start >= collapseRun {
+			runs = append(runs, [2]int{start, h})
+		}
+		start = -1
+	}
+	for h := first; h < last; h++ {
+		h0, h1 := h*60, h*60+60
+		empty := !(nowMin >= h0 && nowMin < h1)
+		for _, b := range bs {
+			if b.start < h1 && b.end > h0 {
+				empty = false
+				break
+			}
+		}
+		if empty {
+			if start < 0 {
+				start = h
+			}
+		} else {
+			flush(h)
+		}
+	}
+	flush(last)
+	return runs
+}
+
+// hourMap：分钟 → 纵坐标；折叠时段整段只占 collapsedH。
+type hourMap struct {
+	first, last int
+	hh          float32
+	runs        [][2]int
+}
+
+func newHourMap(first, last int, runs [][2]int) hourMap {
+	vis := last - first
+	for _, r := range runs {
+		vis -= r[1] - r[0]
+	}
+	// 跨度大（如只有一条 20:00 的任务）时压缩每小时的高度，整条轴不超过约 360pt
+	hh := float32(min(hourH, max(26, 360/float64(max(vis, 1)))))
+	return hourMap{first, last, hh, runs}
+}
+
+func (m hourMap) y(min int) float32 {
+	var y float32
+	for h := m.first; h < m.last; h++ {
+		h0 := h * 60
+		if min < h0 {
+			break
+		}
+		if r, ok := m.runAt(h); ok {
+			if h == r[0] {
+				if min < r[1]*60 {
+					return y + collapsedH*float32(min-h0)/float32((r[1]-r[0])*60)
+				}
+				y += collapsedH
+			}
+			continue
+		}
+		if min < h0+60 {
+			return y + float32(min-h0)/60*m.hh
+		}
+		y += m.hh
+	}
+	return y
+}
+
+func (m hourMap) height() float32 { return m.y(m.last * 60) }
+
+func (m hourMap) runAt(h int) ([2]int, bool) {
+	for _, r := range m.runs {
+		if h >= r[0] && h < r[1] {
+			return r, true
+		}
+	}
+	return [2]int{}, false
+}
+
+// hidden：整点 h 落在折叠时段内部（不画刻度）。
+func (m hourMap) hidden(h int) bool {
+	for _, r := range m.runs {
+		if h > r[0] && h < r[1] {
+			return true
+		}
+	}
+	return false
+}
+
+func (m hourMap) overlapsRun(from, to int) bool {
+	for _, r := range m.runs {
+		if from < r[1]*60 && to > r[0]*60 {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *app) eventBlock(c *ui.Context, k tokens, e macos.CalendarEvent, x, top, w, h float32) {

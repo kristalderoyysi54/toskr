@@ -293,7 +293,11 @@ type app struct {
 	taskCalDay                         time.Time
 	taskCalDraft                       string
 	taskCalHideTasks, taskCalHideBills bool
-	// 提醒页改版（会话态）：逐条处理
+	// 提醒页改版（会话态）：今天页跳转目标、「下一个」卡换一个的次数、晚间收尾卡关掉的那天、时间轴展开空闲、逐条处理
+	todayJump                   string
+	todayNextSkip               int
+	eveningOffDay               time.Time
+	todayGridFull               bool
 	triage                      *triageState
 	taskChosen                  map[string]bool // 任务多选
 	taskAnchor                  string          // ⇧ 点击区间选择的锚点

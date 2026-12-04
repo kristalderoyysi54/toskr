@@ -402,7 +402,13 @@ func (a *app) todayView(c *ui.Context, k tokens, now time.Time) {
 	if st.SubscriptionsEnabled {
 		nBills = billsDueToday(a.store.Bills(), now)
 	}
+	upcoming := a.upcomingAllDay(now)
 	a.todayStatsLine(c, k, ag, nBills, len(events), st)
+	if a.eveningCardOn(ag, now) {
+		a.eveningCard(c, k, ag, now)
+	} else {
+		a.todayNowCard(c, k, ag, events, now)
+	}
 	var dueBills []store.Bill
 	if st.SubscriptionsEnabled {
 		dueBills = todayBills(a.store.Bills(), now)
@@ -411,7 +417,9 @@ func (a *app) todayView(c *ui.Context, k tokens, now time.Time) {
 		if len(dueBills) == 0 {
 			return
 		}
-		ui.Column(c).Gap(2).Key("today-bills").Children(func() {
+		col := ui.Column(c).Gap(2).Key("today-bills")
+		a.jumpTarget(col, "bills")
+		col.Children(func() {
 			text(c, tr("今天扣款"), 11, 16, 600, k.muted).LetterSpacing(0.88).Padding(0, 0, 0, 2)
 			for _, b := range dueBills {
 				a.billRow(c, k, b, st.Currency, now, "today")
@@ -419,12 +427,14 @@ func (a *app) todayView(c *ui.Context, k tokens, now time.Time) {
 		})
 	}()
 	defer a.unscheduledSection(c, k, now) // 时间轴之后：没排时间的待办，可拖进时间轴
-	if len(ag.earlier) == 0 && len(ag.timeline) == 0 && len(events) == 0 && len(dueBills) == 0 && len(a.unscheduledTasks()) == 0 && len(ag.stale) == 0 {
+	if len(ag.earlier) == 0 && len(ag.timeline) == 0 && len(events) == 0 && len(dueBills) == 0 && len(a.unscheduledTasks()) == 0 && len(upcoming) == 0 && len(ag.stale) == 0 {
 		a.emptyState(c, k, "calendar-check", tr("今天没有安排"), tr("在上方记下今天要做的事，或在任务的到期弹层里把它排到今天。"))
 		return
 	}
 	if len(ag.earlier) > 0 {
-		ui.Column(c).Gap(4).Children(func() {
+		ec := ui.Column(c).Gap(4).Key("today-earlier")
+		a.jumpTarget(ec, "earlier")
+		ec.Children(func() {
 			ui.Row(c).Height(16).Padding(0, 4, 0, 2).Gap(4).AlignItems(ui.Center).Children(func() {
 				text(c, tr("往日未完成"), 11, 16, 600, k.danger).LetterSpacing(0.88)
 				countBadge(c, len(ag.earlier), k.danger, k.danger.Alpha(0.1))
@@ -452,13 +462,11 @@ func (a *app) todayView(c *ui.Context, k tokens, now time.Time) {
 			allDay = append(allDay, e)
 		}
 	}
+	allDay = append(allDay, upcoming...) // 之后几天的全天日程跟在今天的后面（左侧标「明天」/ 周几）
 	if len(allDay) > 0 {
 		ui.Column(c).Gap(4).Children(func() {
 			for _, e := range allDay {
-				ui.Row(c).Gap(6).AlignItems(ui.Start).Key("ad-" + e.ID).Children(func() {
-					text(c, tr("全天"), 10, 14, 400, k.muted).Width(44).Padding(8, 0, 0, 0).TextAlign(ui.End)
-					a.eventRow(c, k, e)
-				})
+				a.allDayRow(c, k, e, allDayLabel(e, now))
 			}
 		})
 	}

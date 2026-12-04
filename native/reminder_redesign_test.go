@@ -148,6 +148,121 @@ func rdIsSaturated(img *image.RGBA, x, y int) bool {
 	return int(mx)-int(mn) > 60
 }
 
+// A1 / A2：下一个卡 + 一行统计；开始专注。
+func TestRDTodayNextAndStats(t *testing.T) {
+	a, tt, id := rdSeed(t)
+	a.taskSub = 0
+	tt.Frame()
+	for _, s := range []string{"下一个 · 30 分钟后", "15:00 产品周会", "有 30 分钟空档，可以做「整理截图标注需求」", "今天完成 1/3", "已逾期", "扣款"} {
+		if !tt.HasText(s) {
+			t.Fatalf("缺 %q %v", s, tt.Texts())
+		}
+	}
+	rdShot(t, a, "rd-today", 1000)
+	if err := tt.Click("开始专注 30 分钟"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.focus == nil || a.focus.taskID != id.shots {
+		t.Fatal("应开始专注「整理截图标注需求」")
+	}
+	if tt.HasText("15:00 产品周会") && tt.HasText("下一个 · 30 分钟后") {
+		t.Fatal("专注中不再显示「下一个」卡")
+	}
+}
+
+// A3 / A4：长段空闲折叠，点开展开；空档里推荐放入。
+func TestRDGridCollapseAndGapPut(t *testing.T) {
+	a, tt := testApp(t)
+	now := rdNow
+	day := dayStart(now)
+	a.clock = func() time.Time { return now }
+	late := a.store.AddTask(store.Task{Text: "晚上写周报", DueAt: day.Add(21 * time.Hour)})
+	a.reload()
+	a.switchPage(pageTasks)
+	a.taskSub = 0
+	tt.Frame()
+	if !tt.HasText("空闲 15:00–21:00") {
+		t.Fatalf("应折叠 15–21 点 %v", tt.Texts())
+	}
+	_ = tt.Click("空闲 15:00–21:00")
+	tt.Frame()
+	if tt.HasText("空闲 15:00–21:00") || !a.todayGridFull {
+		t.Fatal("点开后应展开")
+	}
+	_ = late
+	// 空档推荐：15:00–16:00 会、16:45 任务 → 16:00–16:45 空档放得下 30 分钟的任务
+	b, tt2 := testApp(t)
+	b.clock = func() time.Time { return now }
+	b.patchSettings(func(x *store.Settings) { x.CalendarOn = true })
+	b.calEvents = []macos.CalendarEvent{{ID: "e1", Title: "会", StartMs: day.Add(15 * time.Hour).UnixMilli(), EndMs: day.Add(16 * time.Hour).UnixMilli()}}
+	b.store.AddTask(store.Task{Text: "评审", DueAt: day.Add(16*time.Hour + 45*time.Minute)})
+	un := b.store.AddTask(store.Task{Text: "整理截图标注需求", DurationMin: 30})
+	b.reload()
+	b.switchPage(pageTasks)
+	b.taskSub = 0
+	tt2.Frame()
+	if err := tt2.Click("放入「整理截图标注需求」"); err != nil {
+		t.Fatalf("%v %v", err, tt2.Texts())
+	}
+	got, _ := b.taskByID(un.ID)
+	if !got.DueAt.Equal(day.Add(16 * time.Hour)) {
+		t.Fatalf("应排到 16:00：%v", got.DueAt)
+	}
+}
+
+// A5：20:00 后收尾卡，全部移到明天 9:00，可撤销。
+func TestRDEveningCard(t *testing.T) {
+	a, tt, id := rdSeed(t)
+	eve := time.Date(2026, 12, 4, 20, 30, 0, 0, time.Local)
+	a.clock = func() time.Time { return eve }
+	a.taskSub = 0
+	tt.Frame()
+	if !tt.HasText("今天完成 1 件，还剩 4 件") {
+		t.Fatalf("%v", tt.Texts())
+	}
+	rdShot(t, a, "rd-evening", 700)
+	before, _ := a.taskByID(id.lease)
+	_ = tt.Click("全部移到明天 9:00")
+	tt.Frame()
+	moved, _ := a.taskByID(id.lease)
+	if !moved.DueAt.Equal(dayStart(eve).AddDate(0, 0, 1).Add(9 * time.Hour)) {
+		t.Fatalf("应移到明天 9:00：%v", moved.DueAt)
+	}
+	a.hudUndo()
+	back, _ := a.taskByID(id.lease)
+	if !back.DueAt.Equal(before.DueAt) {
+		t.Fatal("撤销应恢复原到期")
+	}
+	tt.Frame()
+	if err := tt.Click("今晚不再提示"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("今天收尾") {
+		t.Fatalf("今晚不再提示后应隐藏 off=%v %v", a.eveningOffDay, tt.Texts())
+	}
+}
+
+// A6：之后几天的全天日程 + 准备任务到期。
+func TestRDAllDayPrep(t *testing.T) {
+	a, tt, _ := rdSeed(t)
+	day := dayStart(rdNow)
+	a.calEvents = append(a.calEvents, macos.CalendarEvent{ID: "e3", Title: "结婚纪念日", AllDay: true, StartMs: day.AddDate(0, 0, 2).UnixMilli(), EndMs: day.AddDate(0, 0, 3).UnixMilli()})
+	a.taskSub = 0
+	tt.Frame()
+	if !tt.HasText("结婚纪念日") || !tt.HasText("周日") {
+		t.Fatalf("应列出后天的全天日程 %v", tt.Texts())
+	}
+	far := macos.CalendarEvent{Title: "旅行", AllDay: true, StartMs: day.AddDate(0, 0, 6).UnixMilli()}
+	if p := prepTaskFor(far, rdNow); p.Text != "准备：旅行" || !p.DueAt.Equal(day.AddDate(0, 0, 3).Add(20*time.Hour)) {
+		t.Fatalf("%+v", p)
+	}
+	if p := prepTaskFor(a.calEvents[1], rdNow); !p.DueAt.Equal(todayDefaultDue(rdNow)) {
+		t.Fatalf("已过的提前日应落到今天默认时刻 %v", p.DueAt)
+	}
+}
+
 // B1：逐条处理——数字键决定去向，Esc 结束，一次撤销整批。
 func TestRDTriage(t *testing.T) {
 	a, tt, id := rdSeed(t)
