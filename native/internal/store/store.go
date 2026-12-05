@@ -57,7 +57,8 @@ type Note struct {
 	MergedFrom  int               `json:"mergedFrom,omitempty"`  // 合并出来的卡：由几条合成（0 = 不是合并卡；此前合并的旧卡没有记）
 	SavedTo     string            `json:"savedTo,omitempty"`     // 剪贴卡「收下」后指向内容页里的那份副本（原卡留在剪贴页、不再按保留时长清理）
 	SourceURL   string            `json:"sourceUrl,omitempty"`   // 捕获时所在网页（浏览器复制带的来源地址 / 窗口文档地址）
-	SourceTitle string            `json:"sourceTitle,omitempty"` // 该网页的标题（窗口标题）
+	SourceTitle string            `json:"sourceTitle,omitempty"` // 该网页的标题（窗口标题）；非浏览器应用为焦点窗口标题
+	OCR         *ImageText        `json:"ocr,omitempty"`         // 图片自动识别的文字（只读、随 ImageFile：换了图即失效）；不进正文、不随发送 / 复制
 }
 
 // ContentBlock 是富卡的权威内容块（同 Tauri NoteContentBlock）：文字或图片。
@@ -114,6 +115,11 @@ type Settings struct {
 	ClipDoubleCopyOff bool      `json:"clipDoubleCopyKeepOff,omitempty"`
 	ClipKeepConcealed bool      `json:"clipKeepConcealed,omitempty"` // true = 不忽略密码管理器 / 隐藏内容
 	ClipKeepTransient bool      `json:"clipKeepTransient,omitempty"` // true = 不忽略瞬时内容
+	// 剪贴页改版（2026-12-04）
+	ClipIntentTemplates map[string]string `json:"clipIntentTemplates,omitempty"` // 内容类型（error / code / foreign / link）→ 推荐的模板 ID；缺省用内置映射
+	ClipPasteAs         map[string]string `json:"clipPasteAs,omitempty"`         // 来源应用 → 上次「粘贴为…」选的变换
+	ClipSecretTTL       string            `json:"clipSecretTTL,omitempty"`       // 含密钥的剪贴：""= 10 分钟后删、"once" = 用一次后删、"normal" = 按普通保留期
+	ClipSecretFrom      time.Time         `json:"clipSecretFrom,omitzero"`       // 上面的短保留从这一刻起生效：之前复制的照普通保留期（升级 / 从「按保留时长」切回时记下）
 	// 外观细项（同 Tauri windowOpacity / panelOpacity / cardOpacity / hudDurationMs / companionGap；0 / nil = 默认）
 	WindowOpacity     float64      `json:"windowOpacity,omitempty"`          // 0.3–1，默认 1
 	PanelOpacity      float64      `json:"panelOpacity,omitempty"`           // 内容底色浓度 0.25–1，默认 0.62
@@ -282,7 +288,7 @@ func evaluationDefaults() Settings {
 // SchemaVersion：数据文件的格式版本。两种身份（迭代期 / 正式版）可能读写同一份数据，而反序列化会丢掉不认识的字段——
 // 旧版本一保存，新版本写的字段就没了。所以读到比自己新的版本一律只读（ErrNewer）。
 // 给持久化的结构体增删字段时把它 +1（schema_test.go 的字段指纹会在忘了改时失败）。
-const SchemaVersion = 8
+const SchemaVersion = 9
 
 type snapshot struct {
 	Version      int            `json:"version"`

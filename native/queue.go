@@ -30,6 +30,14 @@ func (a *app) queueKeys(c *ui.Context) {
 	if c.Shortcut(ui.Cmd|ui.Alt, ui.KeyEnter) {
 		a.sendQueue()
 	}
+	if a.page == pageClip && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter) { // 按内容推荐的模板发送（C2）
+		a.sendRecommended()
+	}
+	if a.page == pageClip && c.Shortcut(ui.Alt, ui.KeyEnter) { // 粘贴为…（C1）
+		if ns := a.actionNotes(); len(ns) == 1 {
+			a.openPasteAs(ns[0])
+		}
+	}
 	for i, key := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9} {
 		if c.Shortcut(ui.Cmd, key) && i < len(a.notes) { // Paste 式快发
 			a.sendFromList([]store.Note{a.notes[i]})
@@ -502,6 +510,13 @@ func (a *app) cardMenu(c *ui.Context, m *ui.Menu, i int, n store.Note) {
 				a.showHUDUndo("ok", tr("已清零发送次数"), func() { _, _ = a.store.SetSendCount(id, prev) })
 			}
 		}
+	}
+	if isClip && !multi { // 剪贴行：粘贴为…（C1）；就地「不再记录这个应用」/ 暂停记录（A5）
+		if len(pasteOptions(n)) > 0 && m.Item(tr("粘贴为…")).Shortcut(ui.Alt, ui.KeyEnter).Chosen() {
+			a.openPasteAs(n)
+		}
+		m.Separator()
+		a.clipRecordMenu(m, n)
 	}
 	m.Separator()
 	del := tr("删除")

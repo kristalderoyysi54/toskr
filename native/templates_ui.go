@@ -43,6 +43,20 @@ func (a *app) templateMenu(m *ui.Menu, label string, notes func() []store.Note) 
 		return len(s.items) == 0
 	})
 	m.Submenu(label, func(sm *ui.Menu) {
+		ns := notes()
+		intent := ""
+		if len(ns) == 1 {
+			intent = a.clipIntent(ns[0])
+		}
+		pick := func(sn store.PromptSnippet) {
+			if heldMods != nil && heldMods()&macos.FlagOption != 0 { // 按住 ⌥ 点：先检查再发送（同 Tauri isMenuAltHeld → forcePreflight）
+				a.forceCheck = true
+			}
+			a.rememberIntent(intent, sn.ID) // 在这类内容上选了别的：下次推荐它（C2）
+			a.sendWithTemplate(ns, sn)
+			a.forceCheck = false
+		}
+		recID := a.intentMenuHead(sm, ns, pick)
 		if len(sections) == 0 {
 			if sm.Item(tr("添加模板…")).Chosen() {
 				a.openSettingsAt(setPagePaste, 2)
@@ -50,20 +64,22 @@ func (a *app) templateMenu(m *ui.Menu, label string, notes func() []store.Note) 
 			}
 			return
 		}
-		for i, sec := range sections {
-			if i > 0 {
+		shown := 0
+		for _, sec := range sections {
+			items := slices.DeleteFunc(slices.Clone(sec.items), func(s store.PromptSnippet) bool { return s.ID == recID }) // 已在最上面的推荐里
+			if len(items) == 0 {
+				continue
+			}
+			if shown > 0 {
 				sm.Separator()
 			}
+			shown++
 			if len(sections) > 1 { // 只有一组时不出标题
 				sm.Item(sec.label).Disabled(true)
 			}
-			for _, sn := range sec.items {
+			for _, sn := range items {
 				if sm.Item(sn.Label).Chosen() {
-					if heldMods != nil && heldMods()&macos.FlagOption != 0 { // 按住 ⌥ 点：先检查再发送（同 Tauri isMenuAltHeld → forcePreflight）
-						a.forceCheck = true
-					}
-					a.sendWithTemplate(notes(), sn)
-					a.forceCheck = false
+					pick(sn)
 				}
 			}
 		}

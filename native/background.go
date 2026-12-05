@@ -30,6 +30,9 @@ func (a *app) startBackground() {
 				a.showHUDForce("warn", tr("自定义数据目录不可用，本次使用默认目录（设置 → 数据与备份）"))
 			})
 		}
+		if a.panel != nil {
+			a.panel.Update(a.clipTick) // 关机期间到点的含密钥剪贴立即补删，不等第一个 30 秒
+		}
 		for now := range time.Tick(reminderTick) {
 			if !now.Before(nextBackup) {
 				nextBackup = now.Add(30 * time.Minute)
@@ -40,6 +43,7 @@ func (a *app) startBackground() {
 			if a.panel != nil {
 				a.panel.Update(a.refreshTray) // 暂停到点后托盘回到「暂停」子菜单、剩余分钟更新
 				a.panel.Update(a.focusTick)   // 专注到点提醒、菜单栏剩余分钟
+				a.panel.Update(a.clipTick)    // 剪贴页状态条剩余分钟、到点消失
 			}
 			if now.Sub(lastHouse) > time.Hour {
 				a.housekeeping()

@@ -473,7 +473,7 @@ func (s *Store) SetCreatedAt(id string, at time.Time) error {
 }
 
 // BumpClip：重复复制 = 再次使用（同 Tauri addClipNote duplicate）——刷新时间与来源，卡片已由 Add 提到最前。
-func (s *Store) BumpClip(id string, at time.Time, app, bundle string) error {
+func (s *Store) BumpClip(id string, at time.Time, app, bundle, srcURL, srcTitle string) error {
 	return s.mutate(func() bool {
 		i := s.index(id)
 		if i < 0 {
@@ -483,6 +483,7 @@ func (s *Store) BumpClip(id string, at time.Time, app, bundle string) error {
 		n.CreatedAt = at
 		if app != "" {
 			n.SourceApp, n.BundleID = app, bundle
+			n.SourceURL, n.SourceTitle = srcURL, srcTitle // 出处跟着最近一次复制走
 		}
 		return true
 	})

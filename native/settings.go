@@ -465,6 +465,12 @@ func (a *app) settingsView(c *ui.Context) {
 							a.setRetain, changed = float64(retentionSteps[int(retainIdx)]), true
 						}
 					}},
+					{title: tr("含密钥的条目"), hint: secretTTLHint(st.ClipSecretTTL), control: func() {
+						i := max(0, slices.Index(secretTTLModes, st.ClipSecretTTL))
+						if segmented(c, k, &i, "用一次就删", "10 分钟后删", "按保留时长") {
+							a.setSecretTTL(secretTTLModes[i])
+						}
+					}},
 					{title: tr("删除历史"), hint: tr("清空未固定的记录，可在主面板撤销"), control: func() {
 						if button(c, s, "清除…") {
 							a.confirmClearClipboard()

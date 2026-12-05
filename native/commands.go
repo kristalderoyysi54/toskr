@@ -124,6 +124,11 @@ func (a *app) sharedActions() []cmdItem {
 		add("screenshot", tr("区域截图"), "", a.screenshot)
 	}
 	if st.ClipboardWatch {
+		if on, _, _ := a.collect.snapshot(); on {
+			add("collect-stop", tr("结束采集"), "", a.stopCollect)
+		} else {
+			add("collect-start", tr("开始采集"), "", a.startCollect)
+		}
 		if a.now().Before(st.ClipPauseUntil) {
 			add("clip-resume", tr("恢复剪贴板收集"), "", func() { a.pauseClipboard(0); a.showHUD("ok", tr("已恢复剪贴板收集")) })
 		} else {

@@ -502,7 +502,8 @@ func (a *app) cpPreview(c *ui.Context, k tokens, n store.Note) {
 				text(c, tr("已模糊"), 12.5, 18, 600, k.fg)
 			})
 		case n.Kind == "image" && len(files) > 0:
-			a.cpImages(c, k, files)
+			a.cpImages(c, k, n, files)
+			a.cpOCRText(c, k, n)
 		case n.Kind == "link":
 			a.cpLink(c, k, n)
 		case isCode(n):
@@ -586,7 +587,7 @@ func cpClip(s string) string {
 }
 
 // cpImages：大图（等比放进 280 宽、最高 260）+ 多图时右上角张序、下面一排缩略点着换张。缩略图本身就是 600px 宽，够 2 倍屏铺满。
-func (a *app) cpImages(c *ui.Context, k tokens, files []string) {
+func (a *app) cpImages(c *ui.Context, k tokens, n store.Note, files []string) {
 	p := &a.cp
 	p.imgIdx = min(max(p.imgIdx, 0), len(files)-1)
 	img := a.thumb(files[p.imgIdx])
@@ -609,6 +610,14 @@ func (a *app) cpImages(c *ui.Context, k tokens, files []string) {
 	big.Children(func() {
 		if img != nil {
 			ui.Image(c, img).Fill().Fit(ui.Contain)
+			if files[p.imgIdx] == n.ImageFile { // 搜索命中图里的字：框出那几行（识别结果只对应主图）
+				iw, ih := ui.ImageSize(img)
+				bw := big.Bounds().W // 上一帧量到的格子宽（第一帧按卡宽估）
+				if bw <= 0 {
+					bw = cpW - 22
+				}
+				ocrBoxes(c, k, n, store.SearchFreeText(a.query), bw, h, iw, ih)
+			}
 		}
 		if len(files) > 1 {
 			ui.Row(c).Absolute().Top(8).Right(8).Height(20).Padding(0, 8).Radius(10).AlignItems(ui.Center).PassThrough().
@@ -697,6 +706,7 @@ func (a *app) cpInfo(c *ui.Context, k tokens, n store.Note) {
 		})
 		a.cpActs(c, k, n)
 	})
+	a.cpSource(c, k, n)
 	sec := a.store.SavedSection(n)
 	if sec == "" && len(n.Tags) == 0 {
 		return
@@ -777,7 +787,7 @@ func cpTitle(n store.Note) string {
 		if s := strings.TrimSpace(imageNoteText(n)); head == "" && s != "" && !store.IsImagePlaceholder(s) {
 			head = s
 		}
-		return cmpOr(head, cardTitle(n))
+		return cmpOr(head, cmpOr(ocrTitle(n), cardTitle(n)))
 	}
 	return strings.TrimSpace(n.Title)
 }
@@ -794,7 +804,8 @@ func (a *app) cpSub(n store.Note, withApp bool) string {
 		}
 	}
 	if len(a.secretFinds(n)) > 0 {
-		parts = append(parts, tr("含密钥 · 按住查看"))
+		msg, _, _ := a.secretMeta(n)
+		parts = append(parts, msg)
 	}
 	return strings.Join(parts, " · ")
 }
@@ -813,6 +824,9 @@ func (a *app) cpActs(c *ui.Context, k tokens, n store.Note) {
 		}
 		if n.Kind == "link" {
 			acts = append(acts, struct{ key, icon, act, tip string }{"external-link", "external-link", "external-link", "打开页面"})
+		}
+		if len(pasteOptions(n)) > 0 {
+			acts = append(acts, struct{ key, icon, act, tip string }{"pasteas", "wand-sparkles", "pasteas", "粘贴为…"})
 		}
 		if n.Kind == "image" {
 			acts = append(acts, struct{ key, icon, act, tip string }{"open", "maximize-2", "expand", "展开查看"})
@@ -833,6 +847,9 @@ func (a *app) cpAct(n store.Note, icon string) {
 	switch icon {
 	case "pencil", "expand", "external-link":
 		a.closeClipPeek(icon, false)
+	case "pasteas": // 弹层在主面板上：收起速览、焦点回面板
+		a.openPasteAs(n)
+		return
 	}
 	a.clipDo(n, icon)
 	if a.cp.win != nil {

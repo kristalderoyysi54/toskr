@@ -74,20 +74,21 @@ func (w *ClipWatcher) Tick() (ClipEvent, bool) {
 	if w.Excluded != nil && slices.Contains(w.Excluded(), front.BundleID) {
 		return ClipEvent{}, false
 	}
+	srcURL := "" // 复制所在网页（Chromium 系写进剪贴板）：图文用它补全相对图片地址，也记作出处
+	if r, ok := w.Sys.(interface{ ReadSourceURL() string }); ok {
+		srcURL = r.ReadSourceURL()
+	}
 	text, html := w.Sys.ReadString()
 	if text = normalize(text); text != "" {
 		t := strings.TrimSpace(text)
-		ev := ClipEvent{Text: text, Link: singleURL.MatchString(t), Source: front}
+		ev := ClipEvent{Text: text, Link: singleURL.MatchString(t), Source: front, URL: srcURL}
 		if !ev.Link && strings.Contains(strings.ToLower(html), "<img") { // 只有带图的 HTML 才走图文（纯文字照旧存纯文本）
 			ev.HTML = html
-			if r, ok := w.Sys.(interface{ ReadSourceURL() string }); ok {
-				ev.URL = r.ReadSourceURL()
-			}
 		}
 		return ev, true
 	}
 	if ev, ok := ClipImage(w.Sys.Snapshot()); ok {
-		ev.Source = front
+		ev.Source, ev.URL = front, srcURL
 		return ev, true
 	}
 	return ClipEvent{}, false

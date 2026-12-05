@@ -204,8 +204,12 @@ func (a *app) objectLines(c *ui.Context, k tokens, n store.Note) {
 		if s := strings.TrimSpace(imageNoteText(n)); head == "" && s != "" && !store.IsImagePlaceholder(s) {
 			head = s
 		}
-		title(cmpOr(head, cardTitle(n)))
-		sub(cardImageMeta(n))
+		title(cmpOr(head, cmpOr(ocrTitle(n), cardTitle(n)))) // 没标题 / 备注：用图里识别出的第一行字（A2）
+		if hit := ocrHitLine(n, q); hit != "" {              // 搜索命中图里的字：第二行换成命中的那一行
+			sub(hit)
+		} else {
+			sub(cardImageMeta(n))
+		}
 	case head != "":
 		title(head)
 		line := firstLine(n.Text)
@@ -275,6 +279,10 @@ func (a *app) objectMeta(c *ui.Context, k tokens, n store.Note, show, secret boo
 			part()
 			text(c, n.SourceApp, 11, 16, 400, k.muted).SingleLine().Shrink(1)
 		}
+		if src := clipSourceLabel(n); src != "" { // 出处（A1）：网页站点 / 窗口标题；点开原页在侧边速览里
+			part()
+			text(c, src, 11, 16, 400, k.muted).SingleLine().Shrink(2)
+		}
 		if m := objMetaExtra(n); m != "" {
 			part()
 			text(c, m, 11, 16, 400, k.muted).SingleLine().Shrink(1)
@@ -285,8 +293,13 @@ func (a *app) objectMeta(c *ui.Context, k tokens, n store.Note, show, secret boo
 		}
 		if secret {
 			part()
-			licon(c, "shield", 10, k.muted).Shrink(0)
-			text(c, tr("含密钥 · 按住查看"), 11, 16, 400, k.muted).SingleLine().Shrink(0)
+			msg, left, timed := a.secretMeta(n)
+			if timed { // 短保留倒计时（A4）：圆环代替盾牌
+				secretRing(c, k, left)
+			} else {
+				licon(c, "shield", 10, k.muted).Shrink(0)
+			}
+			text(c, msg, 11, 16, 400, k.muted).SingleLine().Shrink(0)
 		}
 		if sec := a.store.SavedSection(n); sec != "" {
 			ui.Row(c).Height(15).Padding(0, 6, 0, 4).Gap(2).Radius(999).AlignItems(ui.Center).Background(k.ok.Alpha(0.14)).Shrink(0).Children(func() {

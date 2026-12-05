@@ -231,6 +231,10 @@ type app struct {
 	taskSecClickSeq                        int                       // 分组名单击延迟折叠的序号（双击作废前一次单击）
 	recordingKey                           string                    // 设置里正在录制的全局快捷键（panel / shot / newnote）
 	altSince                               time.Time                 // 只按住 ⌥ 的起点（长按 650ms 弹快捷键速查）
+	collect                                collectState              // 采集模式（A3）
+	ocrSeen                                map[string]string         // 剪贴图片 ID → 已排队识别的图片文件（A2，主线程）
+	ocrMu                                  sync.Mutex                // 后台识别一次一张
+	pasteAs                                pasteAsState              // 「粘贴为…」弹层（C1）
 	linkSeen                               map[string]string         // 链接卡 ID → 已处理的 URL（新卡 / 新 URL 才抓预览）
 	linkSem                                chan struct{}             // 链接预览并发上限
 	appIconColors                          map[string]ui.Color       // 来源应用图标主色（同 Tauri AppIconInfo.color，详情窗晕光兜底色）
@@ -486,6 +490,10 @@ func newApp(sys core.System, st *store.Store) *app {
 	if v := st0.BillView; v == "week" || v == "month" {
 		a.billView = v
 	}
+	if st0.ClipSecretFrom.IsZero() { // 含密钥短保留（A4）从首次运行起生效：升级前的剪贴照普通保留期，不一次删光
+		st0.ClipSecretFrom = time.Now()
+		_ = st.SetSettings(st0)
+	}
 	a.reload()
 	return a
 }
@@ -504,6 +512,7 @@ func (a *app) saveDraftState() {
 func (a *app) reload() {
 	all := a.store.Notes()
 	a.sweepLinks(all)
+	a.ocrSweep(all) // 新捕获的剪贴图片后台识别文字（A2）
 	a.counts = map[string]int{}
 	for _, n := range all {
 		if !n.Done {
@@ -1242,7 +1251,11 @@ func (a *app) finishDeliver(target macos.FrontApp, ids, texts []string, png []by
 		a.showHUD("warn", fmt.Sprintf(tr("%s 里没有光标，内容可能没粘贴进去"), target.Name))
 		return
 	}
-	a.showHUD("sent", fmt.Sprintf(tr("已发送 %d 条到 %s"), len(ids), target.Name))
+	msg := fmt.Sprintf(tr("已发送 %d 条到 %s"), len(ids), target.Name)
+	if a.dropUsedSecrets(ids, "sent", msg) { // 含密钥的剪贴「用一次就删」（A4）：删除并进这个气泡
+		return
+	}
+	a.showHUD("sent", msg)
 }
 
 func (a *app) sendSelected() {
@@ -1385,6 +1398,12 @@ func (a *app) richBlocks(plain, html, sourceURL string) ([]store.ContentBlock, i
 // addClip：外部复制入剪贴页——文字、整段链接（link 卡）或图片（存媒体库）。
 func (a *app) addClip(ev core.ClipEvent) (store.Note, error) {
 	n := store.Note{Section: store.SectionClipboard, Text: ev.Text, SourceApp: ev.Source.Name, BundleID: ev.Source.BundleID}
+	if !ev.Link { // 链接本身就是地址，不另记出处（A1）
+		n.SourceURL, n.SourceTitle = clipSourceOf(a.sys, ev.Source, ev.URL)
+	}
+	if a.collectClip(ev, collectSource(ev.Source.Name, n.SourceURL, n.SourceTitle)) { // 采集中：并进采集卡，不另成一条（A3）
+		return store.Note{}, nil
+	}
 	switch {
 	case ev.PNG != nil:
 		name, err := a.store.SaveImage(ev.PNG)
@@ -1415,7 +1434,7 @@ func (a *app) addClip(ev core.ClipEvent) (store.Note, error) {
 	added, dup, err := a.store.Add(n)
 	now := a.now()
 	if err == nil && dup { // 重复复制：刷新时间与来源，排到历史最新（同 Tauri）
-		_ = a.store.BumpClip(added.ID, now, ev.Source.Name, ev.Source.BundleID)
+		_ = a.store.BumpClip(added.ID, now, ev.Source.Name, ev.Source.BundleID, n.SourceURL, n.SourceTitle)
 	}
 	// 连续复制两次自动置顶（同 Tauri clipDoubleCopyKeep：10 秒内复制两次同一内容 → 固定 ★）
 	if err == nil && dup && !a.store.Settings().ClipDoubleCopyOff && a.lastClipID == added.ID && now.Sub(a.lastClipAt) <= 10*time.Second && !added.Kept {

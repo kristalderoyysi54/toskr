@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -115,9 +114,7 @@ func (a *app) clipSourceMenu(row ui.Element, label string, band []store.Note) {
 				title = fmt.Sprintf(tr("已不收集「%s」"), label)
 			}
 			if m.Item(title).Disabled(excluded).Chosen() {
-				a.patchSettings(func(x *store.Settings) { x.ClipExcludedApps = append(slices.Clone(x.ClipExcludedApps), bundle) }) // 只停剪贴收集，不影响双击划词（同 Tauri）
-				a.setClipExcluded = strings.Join(a.store.Settings().ClipExcludedApps, "\n")                                        // 设置窗编辑态同步，免得保存时覆盖回去
-				a.showHUD("ok", fmt.Sprintf(tr("已不再收集来自「%s」的复制，现有记录保留"), label))
+				a.excludeClipApp(bundle, label) // 只停剪贴收集，不影响双击划词（同 Tauri）；可撤销
 			}
 		}
 	})

@@ -184,8 +184,8 @@ func TestObjectSmartRows(t *testing.T) {
 		}
 	}
 	all := strings.Join(tt.Texts(), "\n")
-	if strings.Contains(all, key) || !strings.Contains(all, "含密钥 · 按住查看") {
-		t.Fatal("凭据应打码并提示按住查看")
+	if strings.Contains(all, key) || !strings.Contains(all, "含密钥 · 10 分后删除") {
+		t.Fatal("凭据应打码，并写短保留倒计时（A4 默认 10 分钟）")
 	}
 	if p := shotPath("object-smart-rows-light.png"); p != "" {
 		tt.Advance(time.Second) // 等换页动画播完

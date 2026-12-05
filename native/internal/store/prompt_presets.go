@@ -24,3 +24,13 @@ func SnippetSource(sn PromptSnippet) string {
 	}
 	return "自建"
 }
+
+// BuiltinSnippetLabel：内置模板的名称（按 ID；不是内置返回空）。
+func BuiltinSnippetLabel(id string) string {
+	for _, p := range builtinSnippets {
+		if p.ID == id {
+			return p.Label
+		}
+	}
+	return ""
+}

@@ -57,7 +57,8 @@ func (a *app) trayKey() string {
 	if a.now().Before(st.ClipPauseUntil) {
 		paused = st.ClipPauseUntil.Format("15:04")
 	}
-	return fmt.Sprint(a.shortcut, st.ClipboardWatch, paused, st.Stealth, st.ScreenshotOff, a.permState())
+	collecting, _, _ := a.collect.snapshot()
+	return fmt.Sprint(a.shortcut, st.ClipboardWatch, paused, st.Stealth, st.ScreenshotOff, a.permState(), collecting)
 }
 
 // refreshTray 按当前状态重建托盘菜单（同 Tauri tray.rs：显示面板、截图、暂停 / 恢复剪贴板收集、隐身模式、设置、开机启动、退出）。
@@ -84,6 +85,13 @@ func (a *app) refreshTray() {
 		items = append(items, &mygo.MenuItem{Label: tr("区域截图"), Click: func(*mygo.MenuItem, *mygo.Window) { a.screenshot() }})
 	}
 	items = append(items, mygo.Separator())
+	if st.ClipboardWatch { // 采集模式（A3）
+		if on, _, _ := a.collect.snapshot(); on {
+			items = append(items, &mygo.MenuItem{Label: tr("结束采集"), Click: func(*mygo.MenuItem, *mygo.Window) { a.panelUpdate(a.stopCollect) }})
+		} else {
+			items = append(items, &mygo.MenuItem{Label: tr("开始采集"), Click: func(*mygo.MenuItem, *mygo.Window) { a.panelUpdate(a.startCollect) }})
+		}
+	}
 	if st.ClipboardWatch {
 		if now := a.now(); now.Before(st.ClipPauseUntil) {
 			mins := int((st.ClipPauseUntil.Sub(now) + time.Minute - 1) / time.Minute)

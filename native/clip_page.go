@@ -83,6 +83,7 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 	a.clipSwapStep(c)
 	defer a.clipPickPopover(c, k)
 	defer a.clipRemindPopover(c, k)
+	defer a.pasteAsPopover(c, k)
 	defer a.objFlyOverlay(c, k)
 	if a.cp.id != "" { // 侧边速览：滚动、换模板、这一条没了等立即收（看门狗 150ms 一查，这里不等）
 		if why := a.cpStale(); why != "" {
@@ -100,6 +101,7 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 	// 视图切换：外层不再整块重挂（之前连带切换器一起重建，滑块的共享布局动画断掉、新旧两层叠影）；
 	// 切换器原地保留滑块动画，分段标签与卡片列按切换方向淡入 + 横移（clipSwapIn）
 	ui.Column(c).Grow(1).Children(func() {
+		a.clipStrips(c, k) // 暂停记录 / 采集中：滚动区外的细条，不动行的定高占位
 		ui.Scroll(c).Grow(1).Scrollbars(false).TrackScroll(&a.clipScroll).Children(func() {
 			padR := clipPadR(k)
 			col := ui.Column(c).Padding(4, padR, 8, 14)
@@ -527,7 +529,7 @@ func (a *app) clipDo(n store.Note, icon string) {
 	case "pin":
 		_ = a.store.SetKept(n.ID, !n.Kept)
 	case "copy":
-		if a.copyNoteMedia(n) {
+		if a.copyNoteMedia(n) || a.copySecretOnce(n) { // 含密钥且「用一次就删」：复制后删掉（A4）
 			break
 		}
 		mygo.Clipboard.WriteText(n.Text)
