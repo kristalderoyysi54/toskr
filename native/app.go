@@ -467,6 +467,7 @@ type app struct {
 	dragPrevFile   string   // 拖出缩略图的跟手预览缓存
 	dragPrev       *image.RGBA
 	rowFirst       bool                        // 构建中的行是不是分组里的第一行（不画上分隔线）
+	rowPrevLit     bool                        // 分组里上一行有底色（悬停 / 焦点 / 勾选）：这一行顶上的分隔线淡出
 	rowInView      bool                        // 构建中的行在视口内（只有它们做进出场淡入淡出，见 rowTransition）
 	visView        visWindow                   // 笔记列表视口（不含窗口化的预构建余量）
 	clipViewport   visWindow                   // 剪贴列表视口（同上）

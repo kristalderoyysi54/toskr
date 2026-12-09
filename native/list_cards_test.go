@@ -83,8 +83,8 @@ func TestCardStyleHeights(t *testing.T) {
 		t.Fatalf("外层应直接看到多行正文 %v", tt.Texts())
 	}
 	p := ls[2]
-	if want := float32(cardPadY*2+cardHeadH) + 4 + float32(p.lines)*p.lineH + 8 + p.mediaH + cardStripGap + cardStripH + 6 + cardFootH; !p.foot || !p.strip || p.mediaH < cardHeroMin || want > p.capH {
-		t.Fatalf("带图带状态行应完整放进上限 %+v 需 %v", p, want)
+	if want := float32(cardPadY*2) + float32(p.lines)*p.lineH + 8 + p.mediaH + cardStripGap + cardStripH + cardMetaGap + cardFootH; !p.strip || p.mediaH < cardHeroMin || want > p.capH {
+		t.Fatalf("带图带底部元数据行应完整放进上限 %+v 需 %v", p, want)
 	}
 	body, ok1 := tt.Find("带图的说明")
 	img, ok2 := tt.Find("拖出原图")
@@ -187,4 +187,75 @@ func TestClipActionsPill(t *testing.T) {
 	if got, _ := a.store.Note(n.ID); !got.Kept {
 		t.Fatal("点置顶应生效")
 	}
+}
+
+// 笔记列表文件夹内的行对齐剪贴物件行样式：去掉左侧独立图标列，内容整宽顶格；图标与时间/来源整合在最底部；
+// 悬停操作条落在行底右端，不遮挡上方的标签 / 来源链接等可点项；链接卡无标题时不重复画域名行。
+func TestCardRowClipboardStyle(t *testing.T) {
+	a, tt := testApp(t)
+	a.clock = func() time.Time { return nrNow }
+	plain, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "无标题正文应该顶格对齐左侧", SourceApp: "Safari", SourceURL: "https://example.org/doc", SourceTitle: "设计文档", Tags: []string{"设计"}, CreatedAt: nrNow.Add(-10 * time.Minute)})
+	bareLink, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Kind: "link", URL: "https://example.org/docs/clip", Text: "https://example.org/docs/clip", SourceApp: "Safari", CreatedAt: nrNow.Add(-5 * time.Minute)})
+	titledLink, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Kind: "link", URL: "https://github.com/egoist/mygo", Text: "https://github.com/egoist/mygo", LinkTitle: "egoist/mygo", SourceApp: "Arc", CreatedAt: nrNow.Add(-2 * time.Minute)})
+	a.reload()
+	tt.SetSize(360, 640)
+	tt.Frame()
+	tt.Frame()
+
+	// 无标题链接只占标题行，不重复画正文行；有标题链接带一行域名次行
+	bl := a.cardLayoutOf(buildCtx, bareLink)
+	tl := a.cardLayoutOf(buildCtx, titledLink)
+	if !bl.hasTitle || bl.lines != 0 {
+		t.Fatalf("无标题链接不应重复画正文行 %+v", bl)
+	}
+	if !tl.hasTitle || tl.lines != 1 || tl.body != "github.com/egoist/mygo" {
+		t.Fatalf("有标题链接应有一行域名次行 %+v", tl)
+	}
+
+	// 正文、交互芯片行、底部时间都在同一列起排，且底部时间在正文和芯片下方
+	bodyR, ok1 := tt.Find("无标题正文应该顶格对齐左侧")
+	tagR, ok2 := tt.Find("#设计")
+	timeR, ok3 := tt.Find("10 分钟前")
+	if !ok1 || !ok2 || !ok3 {
+		t.Fatalf("缺少行内元素 body=%v tag=%v time=%v texts=%v", ok1, ok2, ok3, tt.Texts())
+	}
+	if bodyR.X > 30 {
+		t.Fatalf("去掉左侧图标列后正文应贴近分组左缘 body.X=%v", bodyR.X)
+	}
+	if !(bodyR.Y < tagR.Y && tagR.Y < timeR.Y) {
+		t.Fatalf("纵向顺序应为 正文 → 交互芯片 → 底部元数据 body=%v tag=%v time=%v", bodyR, tagR, timeR)
+	}
+
+	// 悬停在无标题卡上：操作条浮在底部元数据行右端，与上方 #设计 标签不重叠，且 #设计 仍可点
+	tt.Move(bodyR.X+bodyR.W/2, bodyR.Y+bodyR.H/2)
+	tt.Frame()
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" {
+		for _, dark := range []bool{false, true} {
+			tt.SetDark(dark)
+			a.invalidateAll()
+			tt.Frame()
+			tt.Advance(200 * time.Millisecond)
+			tt.Frame()
+			save(t, filepath.Join(dir, "note-row-hover-"+map[bool]string{false: "light", true: "dark"}[dark]+".png"), tt.Image())
+		}
+		tt.SetDark(false)
+		a.invalidateAll()
+		tt.Frame()
+	}
+	delBtn, ok := tt.Find("删除")
+	if !ok {
+		t.Fatalf("悬停应出现底部操作条 %v", tt.Texts())
+	}
+	if delBtn.Y < tagR.Y+tagR.H-2 {
+		t.Fatalf("底部操作条不应盖住上方交互芯片 del=%v tag=%v", delBtn, tagR)
+	}
+	if err := tt.Click("#设计"); err != nil {
+		t.Fatalf("悬停期间标签仍应可点 %v", err)
+	}
+	if a.query != "#设计 " {
+		t.Fatalf("点标签应触发筛选 query=%q", a.query)
+	}
+	_ = plain
 }

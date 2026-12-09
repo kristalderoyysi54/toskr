@@ -9,44 +9,61 @@ import (
 	"github.com/toskr/native/internal/store"
 )
 
-// 竖版列表舒适密度的行（用户 2026-11-18：列表样式只留这一种「卡片 · 大图在下」）：图片和正文在外层直接看到，
-// 高度随内容变、有上限；紧凑密度走单行的 listRow。
-//   头行（图标 · 标题或类型 · 时间）→ 正文（无图最多 6 行，带图最多 2 行）→ 图片整宽等比（上限随面板宽放宽；长图只露顶部一段）→ 多图时一排小缩略 → 状态行
+// 竖版列表舒适密度的行（用户 2026-11-18：列表样式「卡片 · 大图在下」；2026-12-06 对齐剪贴物件行样式）：
+// 去掉左侧单独图标列，正文 / 图片整宽从左缘起排；有标题时顶部起标题行，无标题则内容直接顶格；
+// 图片整宽等比（上限随面板宽放宽；长图只露顶部一段）+ 多图小缩略排；可选交互芯片行（标签 / 来源网页 / 化名 / 回复来源 / 报错与 AI 解释 / 建议分组）；
+// 最底部固定一行统一元数据行（左端 14pt 来源 / 类型图标 + 时间 · 来源应用 · 类型/行数 + 常用 / 发送状态），悬停操作条挂在底部元数据行右端。
 // 行高在构建前算好（正文用 MeasureText 量折行），分组窗口化、悬停滑动浅底都按它走。
 
 const (
-	cardPadY     = 10
-	cardHeadH    = 18
+	cardPadY     = 9   // 上下留白，与剪贴物件行（objRowH 留白 9）一致
+	cardHeadH    = 18  // 标题行高（仅在有标题 / 链接 / 首句标题 / 就地输入时出现）
 	cardLineH    = 18
 	cardCodeH    = 16.5
+	cardLinkSubH = 16  // 链接次行（域名路径）行高，同剪贴物件行
 	cardHeroMin  = 72  // 图片最矮
 	cardHeroMax  = 132 // 图片最高（窄面板）；宽面板按内宽的一半放宽，见 cardHeroCap
 	cardHeroWide = 220 // 图片最高的上限
 	cardStripH   = 30  // 多图：大图下面一排小缩略的高
 	cardStripGap = 4
 	cardMaxH     = 196 // 一行最高（正文行数按它倒推）；图片上限放宽、带小缩略排时相应加高，见 cardLayout.capH
-	cardFootH    = 18
+	cardChipsH   = 18  // 可选交互芯片行高
+	cardFootH    = 18  // 底部元数据行高（与剪贴物件行行底 18 一致）
+	cardMetaGap  = 6   // 内容与底部区（交互芯片行 / 元数据行）间距
+	cardChipsGap = 4   // 交互芯片行与底部元数据行间距
 )
 
 // cardLayout：一行卡片的排版结果（构建与高度计算共用一份，保证两者一致）。
 type cardLayout struct {
-	h          float32
-	lines      int     // 正文行数（0 = 不显示正文）
-	lineH      float32 // 正文行高
-	body       string
-	media      bool    // 有图片区
-	mediaH     float32 // 图片区高
-	strip      bool    // 多图：大图下面有一排小缩略
-	capH       float32 // 这一行的高度上限
-	foot       bool    // 有状态行
-	titleFirst bool    // 头行写自定义标题 / 链接标题 / 首句标题（否则写类型）
-	auto       string  // 没起标题的长文：取第一句作的显示标题（正文从下一句起）
-	log        bool    // 报错卡：头行「报错」小标、正文等宽
-	r          float32 // 列表字号倍率（Settings.ListScale）：正文、头行标题与它们的行高按它放大
-	headH      float32 // 头行高（cardHeadH × r）
+	h        float32
+	lines    int     // 正文行数（0 = 不显示正文）
+	lineH    float32 // 正文行高
+	body     string
+	media    bool    // 有图片区
+	mediaH   float32 // 图片区高
+	strip    bool    // 多图：大图下面有一排小缩略
+	capH     float32 // 这一行的高度上限
+	hasTitle bool    // 有顶部标题行（自定义标题 / 链接 / 首句标题 / 就地输入）
+	editing  bool    // 正在就地重命名或加标签
+	chips    bool    // 有可选交互芯片行（在底部元数据行之上）
+	blur     bool    // 模糊卡：保留一行内容高度给磨砂遮罩
+	auto     string  // 没起标题的长文：取第一句作的显示标题（正文从下一句起）
+	log      bool    // 报错卡：等宽正文、交互行「报错」小标与「发给 AI 解释」
+	r        float32 // 列表字号倍率（Settings.ListScale）：正文、标题与它们的行高按它放大
+	headH    float32 // 标题行高（cardHeadH × r）
 }
 
-// cardBody：卡片正文——链接写网址，图片写备注，其余写全文（自定义标题时也照常显示正文）。
+func (l cardLayout) firstLineH() float32 {
+	if l.hasTitle || l.blur {
+		return l.headH
+	}
+	if l.lines > 0 {
+		return l.lineH
+	}
+	return cardHeadH
+}
+
+// cardBody：卡片正文——链接有标题时写域名路径（无标题时域名路径已在标题行），图片写备注，其余写全文。
 // 只取前 cardPreviewRunes 字：最多排 6 行，超大卡（MB 级）量折行 / 渲染都只碰这一截。
 func cardBody(n store.Note) string { return previewCap(cardBodyFull(n)) }
 
@@ -55,7 +72,10 @@ func cardBodyFull(n store.Note) string {
 	case n.Blur || n.Kind == "secret":
 		return ""
 	case n.Kind == "link":
-		return strings.TrimSpace(cmpOr(n.URL, n.Text))
+		if strings.TrimSpace(n.Title) == "" && n.LinkTitle == "" {
+			return ""
+		}
+		return linkHost(cmpOr(n.URL, n.Text))
 	case n.Kind == "image":
 		if s := strings.TrimSpace(imageNoteText(n)); s != "" && !store.IsImagePlaceholder(s) && s != cardTitle(n) && s != tr("图片") {
 			return s
@@ -65,10 +85,14 @@ func cardBodyFull(n store.Note) string {
 	return strings.TrimSpace(previewCap(n.Text))
 }
 
-func (a *app) cardHasFoot(n store.Note) bool {
+func (a *app) cardHasChips(n store.Note) bool {
 	_, sug := a.inboxSug[n.ID]
-	return (sug && n.Section == store.SectionInbox) || n.Kept || n.SendCount > 0 || a.aiBusy == n.ID ||
-		n.Provenance != nil || len(n.Tags) > 0 || a.aliasCount(n) > 0 || n.SourceURL != "" && n.Kind != "link" || a.isLog(n)
+	return (sug && n.Section == store.SectionInbox) ||
+		n.Provenance != nil ||
+		len(n.Tags) > 0 ||
+		a.aliasCount(n) > 0 ||
+		(n.SourceURL != "" && n.Kind != "link") ||
+		a.isLog(n)
 }
 
 // cardKey / cardCached：排版缓存按「卡 + 宽」取，命中再比原文 / 标题 / 图片数——Go 比较同一份字符串
@@ -80,10 +104,10 @@ type cardKey struct {
 }
 
 type cardCached struct {
-	text, title, link, image string
-	media                    int
-	blur                     bool
-	l                        cardLayout
+	text, title, link, url, image string
+	media                         int
+	blur                          bool
+	l                             cardLayout
 }
 
 // cardLayoutOf：按可用宽度算出一行卡片的排版（结果缓存，见 cardKey）。
@@ -91,29 +115,42 @@ func (a *app) cardLayoutOf(c *ui.Context, n store.Note) cardLayout {
 	w := a.cardInnerW(c)
 	r := a.listScale()
 	key := cardKey{n.ID, int(w), int(r*12 + 0.5)}
-	foot := a.cardHasFoot(n)
+	editing := a.titleEditID == n.ID || a.tagEditID == n.ID
+	chips := a.cardHasChips(n)
 	media := len(n.Attachments)
-	if e, ok := a.cardLayouts[key]; ok && e.text == n.Text && e.title == n.Title && e.link == n.LinkTitle && e.image == n.ImageFile && e.media == media && e.blur == n.Blur {
+	if e, ok := a.cardLayouts[key]; ok && e.text == n.Text && e.title == n.Title && e.link == n.LinkTitle && e.url == n.URL && e.image == n.ImageFile && e.media == media && e.blur == n.Blur {
 		l := e.l
-		l.foot = foot
+		l.editing, l.chips = editing, chips
+		if editing {
+			l.hasTitle = true
+		}
 		return cardFinish(l)
 	}
 	body := cardBody(n)
-	l := cardLayout{body: body, lineH: lsz(r, cardLineH), titleFirst: strings.TrimSpace(n.Title) != "" || n.LinkTitle != "", r: r, headH: lsz(r, cardHeadH), log: a.isLog(n)}
+	hasTitle := !n.Blur && (strings.TrimSpace(n.Title) != "" || n.Kind == "link")
+	l := cardLayout{body: body, lineH: lsz(r, cardLineH), hasTitle: hasTitle, blur: n.Blur, r: r, headH: lsz(r, cardHeadH), log: a.isLog(n)}
 	if t, rest, ok := autoTitle(n); ok {
-		l.auto, l.body, l.titleFirst = t, rest, true
+		l.auto, l.body, l.hasTitle = t, rest, true
 	}
 	mono := isCode(n) || l.log
+	isLink := n.Kind == "link" && !n.Blur
 	baseLineH := float32(cardLineH)
-	if mono {
+	switch {
+	case isLink:
+		l.lineH, baseLineH = lsz(r, cardLinkSubH), cardLinkSubH
+	case mono:
 		l.lineH, baseLineH = lsz(r, cardCodeH), cardCodeH
 	}
 	files := n.MediaFiles()
 	l.media = len(files) > 0 && !n.Blur
 	l.capH = cardMaxH
 	maxLines := 6
-	if l.media {
+	if isLink {
+		maxLines = 1
+	} else if l.media {
 		maxLines = 2
+	}
+	if l.media {
 		hero := cardHeroCap(w)
 		l.mediaH = hero
 		if img := a.thumb(files[0]); img != nil {
@@ -127,35 +164,63 @@ func (a *app) cardLayoutOf(c *ui.Context, n store.Note) cardLayout {
 	}
 	l.capH += l.headH - cardHeadH + float32(maxLines)*(l.lineH-baseLineH) // 字号放大：上限跟着加高，可排的正文行数不变
 	if l.body != "" && w > 40 {
-		sp := ui.Span{Text: l.body, Size: lsz(r, 12)}
-		one := ui.Span{Text: "国", Size: lsz(r, 12)}
-		if mono {
-			sp.Font, sp.Size, one.Font, one.Size = fontMono, lsz(r, 11), fontMono, lsz(r, 11)
+		if isLink {
+			l.lines = 1
+		} else {
+			sp := ui.Span{Text: l.body, Size: lsz(r, 12)}
+			one := ui.Span{Text: "国", Size: lsz(r, 12)}
+			if mono {
+				sp.Font, sp.Size, one.Font, one.Size = fontMono, lsz(r, 11), fontMono, lsz(r, 11)
+			}
+			_, th := c.MeasureText(w, sp)
+			_, lh := c.MeasureText(0, one)
+			l.lines = min(max(int(th/max(lh, 1)+0.5), 1), maxLines)
 		}
-		_, th := c.MeasureText(w, sp)
-		_, lh := c.MeasureText(0, one)
-		l.lines = min(max(int(th/max(lh, 1)+0.5), 1), maxLines)
 	}
-	a.cardLayouts[key] = cardCached{text: n.Text, title: n.Title, link: n.LinkTitle, image: n.ImageFile, media: media, blur: n.Blur, l: l}
-	l.foot = foot
+	a.cardLayouts[key] = cardCached{text: n.Text, title: n.Title, link: n.LinkTitle, url: n.URL, image: n.ImageFile, media: media, blur: n.Blur, l: l}
+	l.editing, l.chips = editing, chips
+	if editing {
+		l.hasTitle = true
+	}
 	return cardFinish(l)
 }
 
 // cardFinish：由各部分拼出行高；超过上限时先减正文行数，再压矮图片（不低于 cardHeroMin）。
 func cardFinish(l cardLayout) cardLayout {
 	calc := func() float32 {
-		h := float32(cardPadY*2) + l.headH
+		h := float32(cardPadY * 2)
+		above := false
+		if l.hasTitle || l.blur {
+			h += l.headH
+			above = true
+		}
 		if l.lines > 0 {
-			h += 4 + float32(l.lines)*l.lineH
+			if above {
+				h += 3
+			}
+			h += float32(l.lines) * l.lineH
+			above = true
 		}
 		if l.media {
-			h += 8 + l.mediaH
+			if above {
+				h += 8
+			}
+			h += l.mediaH
+			if l.strip {
+				h += cardStripGap + cardStripH
+			}
+			above = true
 		}
-		if l.strip {
-			h += cardStripGap + cardStripH
-		}
-		if l.foot {
-			h += 6 + cardFootH
+		if l.chips {
+			if above {
+				h += cardMetaGap
+			}
+			h += cardChipsH + cardChipsGap + cardFootH
+		} else {
+			if above {
+				h += cardMetaGap
+			}
+			h += cardFootH
 		}
 		return h
 	}
@@ -175,14 +240,14 @@ func cardFinish(l cardLayout) cardLayout {
 // cardHeroCap：图片区最高多少——面板越宽越高（内宽的一半），窄面板保持 132。
 func cardHeroCap(w float32) float32 { return min(max(w*0.5, cardHeroMax), cardHeroWide) }
 
-// cardInnerW：卡片内可用于正文的宽（分组框内宽 − 行左右内边距 − 图标列），取上一帧量到的列表宽。
+// cardInnerW：卡片内可用于正文的宽（分组框内宽 − 行左右内边距），取上一帧量到的列表宽。
 func (a *app) cardInnerW(c *ui.Context) float32 {
 	w := a.listBodyW
 	if w <= 0 {
 		w, _ = c.Size()
 		w -= 24
 	}
-	return max(w-2*secPad-2*listPadX-listIcon-listGap, 60)
+	return max(w-2*secPad-2*listPadX, 60)
 }
 
 // noteRowH：一行的高度（舒适密度按内容算，紧凑固定）。
@@ -196,83 +261,138 @@ func (a *app) noteRowH(c *ui.Context, n store.Note) float32 {
 	return a.cardHeight()
 }
 
-// cardRow：舒适密度一行的内容。头行左列是 listIcon（14）小图标；正文、图片都在这一层直接看到，图片在正文下面。
+// cardRow：舒适密度一行的内容（对齐剪贴物件行样式）：内容整宽顶格排，图标整合在最底部统一元数据行左端。
 func (a *app) cardRow(c *ui.Context, k tokens, n store.Note, l cardLayout, active bool) {
 	files := n.MediaFiles()
-	ui.Row(c).Fill().Padding(cardPadY, listPadX).Gap(listGap).AlignItems(ui.Start).Children(func() { // 图标贴头行，不随行高居中
-		lead := ui.Box(c).Size(listIcon, listIcon).Margin((l.headH-listIcon)/2, 0, 0, 0).Shrink(0).Key("row-lead") // 与头行文字竖直居中
-		lead.AnimatePose(ui.Pose{Scale: map[bool]float32{true: 1.1, false: 1}[active]}, springControl)
-		lead.Children(func() { a.listLead(c, k, n) })
-		ui.Column(c).Grow(1).Basis(0).Clip().Children(func() {
-			a.cardHead(c, k, n, l, active)
-			if l.lines > 0 {
-				ui.Column(c).Margin(4, 0, 0, 0).Height(float32(l.lines) * l.lineH).Clip().Children(func() {
-					if isCode(n) || l.log {
-						a.codeText(c, k, n, l)
-						return
-					}
+	ui.Column(c).Fill().Padding(cardPadY, listPadX).Clip().Children(func() {
+		above := false
+		if l.hasTitle {
+			a.cardTitleRow(c, k, n, l)
+			above = true
+		} else if l.blur {
+			ui.Box(c).Height(l.headH)
+			above = true
+		}
+		if l.lines > 0 {
+			mt := float32(0)
+			if above {
+				mt = 3
+			}
+			ui.Column(c).Margin(mt, 0, 0, 0).Height(float32(l.lines) * l.lineH).Clip().Children(func() {
+				switch {
+				case n.Kind == "link":
+					highlightText(c, k, l.body, a.query, lsz(l.r, 11), l.lineH, k.muted).SingleLine()
+				case isCode(n) || l.log:
+					a.codeText(c, k, n, l)
+				default:
 					doneText(highlightText(c, k, l.body, a.query, lsz(l.r, 12), l.lineH, k.fg).Wrap().MaxLines(l.lines), k, n)
-				})
-			}
-			if l.media {
+				}
+			})
+			above = true
+		}
+		if l.media {
+			if above {
 				ui.Box(c).Height(8)
-				a.cardMedia(c, k, n, files, l)
 			}
-			if l.foot {
-				ui.Row(c).Margin(6, 0, 0, 0).Height(cardFootH).Gap(6).AlignItems(ui.Center).Children(func() {
-					a.aiBusyMark(c, k, n.ID)
-					if a.bandFor(n.ID) == nil {
-						if n.Kept {
-							a.keptMark(c, k, n)
-						}
-						a.inboxSugChip(c, k, n)
-						a.sentChip(c, k, n)
-					}
-					a.cardFooterLeadOpt(c, k, n, false)
-					if l.log && a.bandFor(n.ID) == nil && footLinkButton(c, k, "explain-"+n.ID, "sparkles", tr("发给 AI 解释"), tr("套上「解释这个报错」的提示发到当前目标"), stok(c).primary) {
-						a.sendT([]store.Note{n}, explainLogPrompt())
-					}
-				})
+			a.cardMedia(c, k, n, files, l)
+			above = true
+		}
+		if l.chips {
+			mt := float32(0)
+			if above {
+				mt = cardMetaGap
 			}
-		})
+			a.cardChipsRow(c, k, n, l, mt)
+		}
+		metaMT := float32(0)
+		if l.chips {
+			metaMT = cardChipsGap
+		} else if above {
+			metaMT = cardMetaGap
+		}
+		a.cardMetaRow(c, k, n, active, metaMT)
 	})
 }
 
-// cardHead：头行——自定义标题 / 链接标题（粗）或类型（灰）+ 来源应用 + 时间（悬停让位给操作条）。
-func (a *app) cardHead(c *ui.Context, k tokens, n store.Note, l cardLayout, active bool) {
+// cardTitleRow：顶部标题行（仅在有自定义标题 / 链接 / 首句标题 / 就地输入时绘制）。
+func (a *app) cardTitleRow(c *ui.Context, k tokens, n store.Note, l cardLayout) {
 	ui.Row(c).Height(l.headH).Gap(6).AlignItems(ui.Center).Children(func() {
 		if a.cardInlineInputOn(c, k, n, k.fg) {
 			return
 		}
-		lead := true // 头行左段有东西：来源前加「·」
-		switch {
-		case l.titleFirst:
-			t := strings.TrimSpace(n.Title)
-			if t == "" {
-				t = cmpOr(n.LinkTitle, l.auto)
-			}
+		if n.Kind == "link" {
+			ui.Box(c).Size(14, 14).Center().Shrink(0).Children(func() {
+				if img := a.favicon(n.LinkIcon); img != nil {
+					ui.Image(c, img).Size(14, 14).Radius(3)
+				} else {
+					licon(c, "link-2", 12, k.muted)
+				}
+			})
+			t := cmpOr(strings.TrimSpace(n.Title), cmpOr(n.LinkTitle, linkHost(cmpOr(n.URL, n.Text))))
 			doneText(highlightText(c, k, t, a.query, lsz(l.r, 12.5), l.headH, k.fg).FontWeight(600).SingleLine().Shrink(1), k, n)
-		case l.log:
+			return
+		}
+		t := strings.TrimSpace(n.Title)
+		if t == "" {
+			t = l.auto
+		}
+		doneText(highlightText(c, k, t, a.query, lsz(l.r, 12.5), l.headH, k.fg).FontWeight(600).SingleLine().Shrink(1), k, n)
+	})
+}
+
+// cardChipsRow：可选交互芯片行（位于底部元数据行上方，悬停操作条落在元数据行右端时不遮挡这些可点项）。
+func (a *app) cardChipsRow(c *ui.Context, k tokens, n store.Note, l cardLayout, mt float32) {
+	ui.Row(c).Margin(mt, 0, 0, 0).Height(cardChipsH).Gap(6).AlignItems(ui.Center).Clip().Children(func() {
+		if l.log {
 			logChip(c, k)
-		case headLabel(n) != "": // 纯文字卡不写「文本」（左侧小图标已表明）
-			text(c, headLabel(n), lsz(l.r, 11), l.headH, 600, k.muted).SingleLine().Shrink(0)
-		default:
-			lead = false
 		}
-		if n.SourceApp != "" { // 来源、时间是元数据：字号不随列表字号变
-			src := n.SourceApp
-			if lead {
-				src = "· " + src
+		if a.bandFor(n.ID) == nil {
+			a.inboxSugChip(c, k, n)
+		}
+		a.cardFooterLeadOpt(c, k, n, false)
+		if l.log && a.bandFor(n.ID) == nil && footLinkButton(c, k, "explain-"+n.ID, "sparkles", tr("发给 AI 解释"), tr("套上「解释这个报错」的提示发到当前目标"), stok(c).primary) {
+			a.sendT([]store.Note{n}, explainLogPrompt())
+		}
+	})
+}
+
+// cardMetaRow：行底统一元数据行（对齐剪贴物件行 objectRow / objectMeta）：
+// 最左侧来源 / 类型小图标（14pt，悬停放大 1.1）+ 时间 · 来源应用 · 类型/行数 + 常用 / 发送状态 / AI 处理中。
+func (a *app) cardMetaRow(c *ui.Context, k tokens, n store.Note, active bool, mt float32) {
+	ui.Row(c).Margin(mt, 0, 0, 0).Height(cardFootH).FillWidth().Gap(5).Shrink(0).AlignItems(ui.Center).Clip().Key("row-meta").Children(func() {
+		lead := ui.Box(c).Shrink(0).Key("row-lead")
+		lead.AnimatePose(ui.Pose{Scale: map[bool]float32{true: 1.1, false: 1}[active]}, springControl)
+		lead.Children(func() { a.listLeadAt(c, k, n, listIcon) })
+		ui.Row(c).Height(cardFootH).Grow(1).Basis(0).Gap(4).AlignItems(ui.Center).Clip().Children(func() {
+			if isCode(n) && !n.Blur && a.appIcon(n.BundleID) != nil {
+				licon(c, "braces", 11, k.muted).Shrink(0)
 			}
-			text(c, src, 11, l.headH, 400, k.muted).SingleLine().Shrink(1)
-		}
-		ui.Box(c).Grow(1)
-		t := text(c, ago(n.CreatedAt, a.now()), 10.5, l.headH, 400, k.muted).SingleLine().Shrink(0).Key("row-time")
-		op := float32(1)
-		if active || a.bandFor(n.ID) != nil {
-			op = 0
-		}
-		t.Opacity(t.AnimateTo("op", op, tweenTw))
+			sep := func() { text(c, "·", 11, 16, 400, k.muted.Alpha(0.6)).Shrink(0) }
+			leadDot := false
+			part := func() {
+				if leadDot {
+					sep()
+				}
+				leadDot = true
+			}
+			part()
+			text(c, ago(n.CreatedAt, a.now()), 11, 16, 400, k.muted).FontFeatures("tnum").SingleLine().Shrink(0).Key("row-time")
+			if n.SourceApp != "" {
+				part()
+				text(c, n.SourceApp, 11, 16, 400, k.muted).SingleLine().Shrink(1)
+			}
+			if hl := headLabel(n); hl != "" && n.Kind != "link" {
+				part()
+				text(c, hl, 11, 16, 400, k.muted).SingleLine().Shrink(0)
+			}
+			a.aiBusyMark(c, k, n.ID)
+			if a.bandFor(n.ID) == nil {
+				if n.Kept {
+					a.keptMark(c, k, n)
+				}
+				a.sentChip(c, k, n)
+			}
+		})
 	})
 }
 

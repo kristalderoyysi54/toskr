@@ -826,6 +826,7 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 						a.rowInView = height < 0 || a.visView.has(y, rh) || a.visView.has(y+shift, rh)
 						if height >= 0 && !a.vis.has(y, rh) && !a.vis.has(y+shift, rh) && !a.chosen.Has(n.ID) && n.ID != a.rowDragLast {
 							skip += rh
+							a.rowPrevLit = false
 						} else {
 							flush()
 							a.noteCard(c, k, n)
@@ -1002,25 +1003,31 @@ func (a *app) noteCard(c *ui.Context, k tokens, n store.Note) {
 		if active && sec != "" && !checked {
 			a.glideNext = rowGlideAt{sec: sec, y: rowY, h: rowH}
 		}
-		if !first { // 行间细分隔线：从文字起点开始（图标列不画），悬停 / 选中的行盖住它
-			ui.Box(c).Absolute().Top(0).Left(listPadX + listIcon + listGap).Right(12).Height(1).Background(k.fg.Alpha(0.06)).PassThrough()
+		if first {
+			a.rowPrevLit = false
+		}
+		sepOn := !first && !a.rowPrevLit && !active && !checked
+		a.rowPrevLit = active || checked
+		if !first { // 行间细分隔线：对齐内容左缘到右边距（同剪贴物件行），上下有底色的行淡出
+			sep := ui.Box(c).Absolute().Top(0).Left(listPadX).Right(listPadX).Height(1).Background(k.fg.Alpha(0.06)).PassThrough().Key("row-sep")
+			sep.Opacity(sep.AnimateTo("op", map[bool]float32{true: 1}[sepOn], tweenTw))
 		}
 		a.cardRow(c, k, n, lay, active)
-		headMid := cardPadY + lay.headH/2 // 头行中线：操作条、快捷键角标、拖动把手都对齐它
+		firstMid := cardPadY + lay.firstLineH()/2 // 首行中线：快捷键角标、拖动把手对齐它
 		if n.Blur {
 			blurOverlay(c, k, 16)
 		}
 		if active && !dragging {
-			a.rowToolbar(c, k, n, base, !checked, headMid-12) // 选中行没有悬停浅底（滑动浅底不进选中行）
+			a.rowToolbar(c, k, n, cardPadY-3+a.bandLift(n.ID, false)) // 挂在行底元数据行右端（同剪贴物件行 objectActs）；状态带出现时上移让位
 		}
 		if hovered && !dragging && !n.Done && a.page == pageNotes && a.query == "" { // 悬停露出拖动把手：这一行可以拖
-			ui.Box(c).Absolute().Left(0).Top(headMid-8).Size(11, 16).Center().PassThrough().Key("row-grip").
+			ui.Box(c).Absolute().Left(1).Top(firstMid-8).Size(10, 16).Center().PassThrough().Key("row-grip").
 				Transition(ui.ElementTransition{Animation: &tweenTw, Enter: &ui.Motion{X: 3}, Exit: &ui.Motion{X: 3}}).
-				Children(func() { licon(c, "grip-vertical", 12, k.muted.Alpha(0.7)) })
+				Children(func() { licon(c, "grip-vertical", 10.5, k.muted.Alpha(0.55)) })
 		}
 		a.cardOverlays(c, k, n, false, false) // 舒适行：投递状态带带文字胶囊（发送中… / 回执 + 撤销）
-		a.quickBadge(c, k, idx, headMid-8)
-		a.cardGrip(c, k, n, headMid-11)
+		a.quickBadge(c, k, idx, firstMid-8)
+		a.cardGrip(c, k, n, firstMid-11)
 	})
 	clk, dbl, mods := cardPressed(box, n.ID) // 已完成行的正文仍是拖出源，点在正文上也算点卡片
 	if clk && !(mods&ui.Shift != 0 && a.rangeSelect(n.ID)) {
@@ -1068,26 +1075,11 @@ const (
 	listGap  = 10
 )
 
-// rowToolbar：悬停 / 键盘焦点时挂在标题行右端的操作条（换掉时间的位置）。左侧一段与行底同色的渐隐遮住标题尾部，
-// 条本身是浮起的胶囊，从右侧 6pt 处滑入淡显。
-func (a *app) rowToolbar(c *ui.Context, k tokens, n store.Note, under ui.Color, lit bool, top float32) {
-	// 遮罩与操作条是两个独立的绝对定位兄弟：遮罩穿透点击，只有按钮本身接收点击（包一层容器会把行的点击吞掉）
-	cnt := 5
-	if a.aliasCount(n) > 0 {
-		cnt = 6
-	}
-	barW := float32(cnt*22 + 4 + 2)
-	right := float32(8)
+// rowToolbar：悬停 / 键盘焦点时挂在底部元数据行右端的操作条（与剪贴页 objectActs 一致）：
+// 浮起的胶囊，从右侧 6pt 处滑入淡显。
+func (a *app) rowToolbar(c *ui.Context, k tokens, n store.Note, bottom float32) {
 	in := ui.ElementTransition{Animation: &springControl, Enter: &ui.Motion{X: 6}, Exit: &ui.Motion{X: 4}}
-	// 遮罩按行的实际叠法分两层：先渐变到卡片底（或选中底），再叠一层同样渐变的 5% 前景色（= 悬停浅底），颜色与旁边严丝合缝
-	ui.Box(c).Absolute().Right(right+barW).Top(top).Size(28, 24).Gradient(under.Alpha(0), under, 90).PassThrough().Key("row-tools-fade").
-		Transition(ui.ElementTransition{Animation: &springControl, Enter: &ui.Motion{}, Exit: &ui.Motion{}}).Children(func() {
-		if !lit {
-			return
-		}
-		ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Gradient(a.glideBg.Alpha(0), a.glideBg, 90).PassThrough() // 与悬停浅底同色（分组色也对得上）
-	})
-	bar := ui.Row(c).Absolute().Right(right).Top(top).Height(24).Padding(0, 2).Radius(rr(8)).AlignItems(ui.Center).Key("row-tools").Transition(in)
+	bar := ui.Row(c).Absolute().Right(8).Bottom(bottom).Height(24).Padding(0, 2).Radius(rr(8)).AlignItems(ui.Center).Key("row-tools").Transition(in)
 	if !floatEdge(bar, k) {
 		bar.Background(k.card).Border(1, k.inputBorder).Shadow(0, 1, 2, 0, k.floatShadowA).Shadow(0, 6, 14, -6, k.floatShadowB)
 	}

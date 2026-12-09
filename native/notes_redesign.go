@@ -288,7 +288,9 @@ func (a *app) keptMark(c *ui.Context, k tokens, n store.Note) {
 	if p := a.quickPos[n.ID]; p > 0 {
 		label += " " + itoa(p)
 	}
-	tipOf(c, text(c, label, 10, 14, 500, k.muted).SingleLine().Shrink(0), tr("已在常用区"))
+	tipOf(c, ui.Row(c).Height(15).Padding(0, 5).Radius(4).Background(k.track).AlignItems(ui.Center).Shrink(0).Label(label).Children(func() {
+		text(c, label, 9.5, 13, 500, k.muted).SingleLine()
+	}), tr("已在常用区"))
 }
 
 // ---- E1 分组默认模糊 ----
