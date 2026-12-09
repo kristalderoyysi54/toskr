@@ -87,6 +87,11 @@ func TestCalloutPrompt(t *testing.T) {
 	if got != "图上的标注（序号对应图中区域）：\n② 删掉这行" || CalloutPrompt([]*Shape{calloutS(0, "")}, "x") != "" {
 		t.Fatalf("%q", got)
 	}
+	// 说明换了行：续行缩进、空行不留，下一条照常编号
+	got = CalloutPrompt([]*Shape{calloutS(0, "改标题\n\n  字号调大 "), calloutS(100, "删掉")}, "标注：")
+	if got != "标注：\n① 改标题\n   字号调大\n② 删掉" {
+		t.Fatalf("多行说明 %q", got)
+	}
 }
 
 func TestCircledNumber(t *testing.T) {

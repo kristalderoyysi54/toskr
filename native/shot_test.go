@@ -187,11 +187,11 @@ func TestShotCalloutPromptExcludesCroppedOut(t *testing.T) {
 	tt.Frame()
 	dragOn(tt, 30, 80, 70, 110)
 	tt.Type("左边被裁掉")
-	tt.Key(0, ui.KeyEnter)
+	tt.Key(ui.Cmd, ui.KeyEnter)
 	tt.Frame()
 	dragOn(tt, 140, 80, 190, 120)
 	tt.Type("右边保留")
-	tt.Key(0, ui.KeyEnter)
+	tt.Key(ui.Cmd, ui.KeyEnter)
 	tt.Frame()
 	if !tt.HasText("左边被裁掉") || !tt.HasText("右边保留") {
 		t.Fatalf("两处批注说明都应可见 %v", tt.Texts())
@@ -281,11 +281,18 @@ func TestShotTextAndCallout(t *testing.T) {
 	if d.ed.editing == nil {
 		t.Fatal("点击开始输入文字")
 	}
+	// ⏎ 换行、不完成；⌘⏎ 完成
 	tt.Type("你好")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if len(d.ed.hist.Shapes) != 1 || d.ed.hist.Shapes[0].Text != "你好" || d.ed.editing != nil {
-		t.Fatalf("Enter 完成文字 %+v", d.ed.hist.Shapes)
+	if d.ed.editing == nil || len(d.ed.hist.Shapes) != 0 {
+		t.Fatalf("⏎ 应只换行、不完成 %+v", d.ed.hist.Shapes)
+	}
+	tt.Type("世界")
+	tt.Key(ui.Cmd, ui.KeyEnter)
+	tt.Frame()
+	if len(d.ed.hist.Shapes) != 1 || d.ed.hist.Shapes[0].Text != "你好\n世界" || d.ed.editing != nil {
+		t.Fatalf("⌘⏎ 完成两行文字 %+v", d.ed.hist.Shapes)
 	}
 	_ = tt.Click("批注")
 	tt.Frame()
@@ -296,9 +303,37 @@ func TestShotTextAndCallout(t *testing.T) {
 	tt.Type("改标题")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
+	if d.ed.note == nil {
+		t.Fatal("批注说明里 ⏎ 应只换行、不完成")
+	}
+	tt.Type("字号调大")
+	if err := tt.Click("完成（⌘⏎）"); err != nil { // 卡片右侧的完成钮
+		t.Fatal(err)
+	}
+	tt.Frame()
 	last := d.ed.hist.Shapes[len(d.ed.hist.Shapes)-1]
-	if last.Kind != shot.Callout || last.Note != "改标题" || !tt.HasText("改标题") {
-		t.Fatalf("说明入历史并贴标签 %+v %v", last, tt.Texts())
+	if last.Kind != shot.Callout || last.Note != "改标题\n字号调大" || d.ed.note != nil || !tt.HasText("改标题") || !tt.HasText("字号调大") {
+		t.Fatalf("两行说明入历史、标签逐行显示 %+v %v", last, tt.Texts())
+	}
+}
+
+// 文字收尾多按的 ⏎ 不留空行；Esc 同样完成。
+func TestShotTextTrailingNewlineTrimmed(t *testing.T) {
+	_, d, tt := shotTest(t)
+	shotSelect(t, tt, d)
+	_ = tt.Click("文字")
+	tt.Frame()
+	tt.Move(60, 90)
+	tt.Press(60, 90)
+	tt.Release(60, 90)
+	tt.Frame()
+	tt.Type("标题")
+	tt.Key(0, ui.KeyEnter)
+	tt.Key(0, ui.KeyEnter)
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if len(d.ed.hist.Shapes) != 1 || d.ed.hist.Shapes[0].Text != "标题" || d.ed.editing != nil {
+		t.Fatalf("Esc 完成且去掉末尾空行 %+v", d.ed.hist.Shapes)
 	}
 }
 
@@ -355,7 +390,7 @@ func TestShotSaveStoresClipWithCaption(t *testing.T) {
 	tt.Frame()
 	dragOn(tt, 40, 80, 100, 140)
 	tt.Type("删掉这行")
-	tt.Key(0, ui.KeyEnter)
+	tt.Key(ui.Cmd, ui.KeyEnter)
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape) // 退出工具
 	tt.Frame()

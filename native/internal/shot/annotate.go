@@ -173,7 +173,8 @@ func CalloutNumbersIn(shapes []*Shape, clip Rect) map[*Shape]int {
 	return out
 }
 
-// CalloutPrompt：「① …」逐行；没填说明的批注不列出，都没填返回空串。
+// CalloutPrompt：「① …」逐条；没填说明的批注不列出，都没填返回空串。说明里换了行的，续行缩进、空行不留，
+// 一条批注仍是一块。
 func CalloutPrompt(shapes []*Shape, header string) string {
 	var lines []string
 	n := 0
@@ -182,8 +183,14 @@ func CalloutPrompt(shapes []*Shape, header string) string {
 			continue
 		}
 		n++
-		if note := strings.TrimSpace(s.Note); note != "" {
-			lines = append(lines, CircledNumber(n)+" "+note)
+		var parts []string
+		for _, l := range strings.Split(s.Note, "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				parts = append(parts, l)
+			}
+		}
+		if len(parts) > 0 {
+			lines = append(lines, CircledNumber(n)+" "+strings.Join(parts, "\n   "))
 		}
 	}
 	if len(lines) == 0 {
@@ -288,8 +295,9 @@ type TextDraft struct {
 	Orig  *Shape
 }
 
+// shape：⏎ 是换行，收尾时多按的空行不留（框高与选中范围都按实际文字算）。
 func (d TextDraft) shape() *Shape {
-	return &Shape{Kind: Text, X: d.X, Y: d.Y, Text: d.Text, Color: d.Color, Size: d.Size}
+	return &Shape{Kind: Text, X: d.X, Y: d.Y, Text: strings.TrimRight(d.Text, " \t\n"), Color: d.Color, Size: d.Size}
 }
 
 // CommitText：改已有文字时原地替换（清空即删除），新建时追加；都是一步历史。
@@ -302,7 +310,7 @@ func CommitText(h History, d TextDraft) History {
 	if strings.TrimSpace(d.Text) != "" {
 		next = d.shape()
 	}
-	if next != nil && o.Kind == Text && o.Text == d.Text && o.Color == d.Color && o.Size == d.Size {
+	if next != nil && o.Kind == Text && o.Text == next.Text && o.Color == d.Color && o.Size == d.Size {
 		return h
 	}
 	return CommitShapes(h, replace(h.Shapes, o, next))

@@ -1476,7 +1476,7 @@ func (a *app) shotStyleRow(c *ui.Context, d *shotDisplay, pal shotPalette, kind 
 	})
 }
 
-// shotTextEditor：文字输入框（600 字重、1.25 行高、虚线框）；Enter 完成、⇧Enter 换行、Esc 完成。
+// shotTextEditor：文字输入框（600 字重、1.25 行高、虚线框）；⏎ 换行，⌘⏎ / Esc / 点别处完成。
 func (a *app) shotTextEditor(c *ui.Context, d *shotDisplay, z float64, border ui.Color) {
 	e := &d.ed
 	t := e.editing
@@ -1490,12 +1490,17 @@ func (a *app) shotTextEditor(c *ui.Context, d *shotDisplay, z float64, border ui
 		Font(shotFont).FontSize(f32(fs*z)).FontWeight(600).FixedLineHeight(f32(fs*z*shot.TextLineHeight)).TextColor(shotColor(t.Color)).
 		Border(1, border).BorderStyle(ui.BorderDashed).Scrollbars(false).Focus().
 		OnTextKey(func(k ui.TextKey) bool {
-			if k.Key == ui.KeyEscape || (k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0) {
+			if shotEditDone(k) {
 				e.commitEditing()
 				return true
 			}
 			return false
 		})
+}
+
+// shotEditDone：标注文字 / 批注说明的完成键——⌘⏎ 或 Esc；单按 ⏎ 换行（同详情预览的 ⌘⏎ 保存）。
+func shotEditDone(k ui.TextKey) bool {
+	return k.Key == ui.KeyEscape || (k.Key == ui.KeyEnter && k.Mods&ui.Cmd != 0)
 }
 
 // shotCallouts：已填说明以浅色标签贴在编号贴片右侧（只在编辑时显示，不进出图）；正在填写时在框下方出输入卡。
@@ -1518,9 +1523,20 @@ func (a *app) shotCallouts(c *ui.Context, d *shotDisplay, shapes []*shot.Shape, 
 			continue
 		}
 		t := shot.CalloutTag(s, n)
-		ui.Row(c).Absolute().Left(f32((t.X+t.W)*z)).Top(f32(t.Y*z)).Height(f32(t.H*z)).MaxWidth(240).Padding(0, 6).AlignItems(ui.Center).
+		lines := strings.Split(strings.TrimSpace(s.Note), "\n") // 说明换了行的照行显示，每行仍单行截断
+		padY := float32(0)
+		if len(lines) > 1 {
+			padY = 2
+		}
+		ui.Row(c).Absolute().Left(f32((t.X+t.W)*z)).Top(f32(t.Y*z)).MinHeight(f32(t.H*z)).MaxWidth(240).Padding(padY, 6).AlignItems(ui.Center).
 			Radius(0, rr(8), rr(8), 0).Background(cardBg).Border(1, cardBorder).Shadow(0, 6, 16, -4, gray(0, 0.12)).PassThrough().Key(fmt.Sprintf("cl-%d", n)).
-			Children(func() { text(c, s.Note, 11, 16, 400, cardText).SingleLine() })
+			Children(func() {
+				ui.Column(c).Shrink(1).Children(func() {
+					for _, l := range lines {
+						text(c, l, 11, 16, 400, cardText).SingleLine()
+					}
+				})
+			})
 	}
 	if e.note == nil {
 		return
@@ -1531,20 +1547,29 @@ func (a *app) shotCallouts(c *ui.Context, d *shotDisplay, shapes []*shot.Shape, 
 		n = len(numbers)
 	}
 	color := e.note.Shape.Color
-	ui.Row(c).Absolute().Left(f32(b.X*z)).Top(f32((b.Y+b.H)*z+6)).Width(256).Padding(4, 8, 4, 4).Gap(8).Radius(rr(8)).AlignItems(ui.Center).
+	// 多行说明：⏎ 换行、随内容长高（最多 6 行后滚动）；编号贴片与右侧「⌘⏎」完成钮对齐首行。
+	ui.Row(c).Absolute().Left(f32(b.X*z)).Top(f32((b.Y+b.H)*z+6)).Width(256).Padding(4, 6, 4, 4).Gap(8).Radius(rr(8)).AlignItems(ui.Start).
 		Background(cardBg).Border(1, cardBorder).Shadow(0, 1, 2, 0, gray(0, 0.08)).Shadow(0, 6, 16, -4, gray(0, 0.12)).Cursor(ui.CursorDefault).
 		Children(func() {
-			ui.Box(c).Height(24).MinWidth(24).Padding(0, 4).Radius(rr(8)).Center().Background(shotColor(color)).
+			ui.Box(c).Height(24).MinWidth(24).Padding(0, 4).Radius(rr(8)).Center().Shrink(0).Background(shotColor(color)).
 				Children(func() { text(c, fmt.Sprint(n), 11, 16, 700, shotColor(shot.NumberTextColor(color))) })
-			ui.TextInputBase(c, &e.note.Text).Grow(1).Font(fontSans).FontSize(12).TextColor(cardText).
-				Placeholder(tr("这里要怎么改？")).PlaceholderColor(gray(0, 0.4)).Label(tr("批注说明")).Focus().
+			ui.TextAreaBase(c, &e.note.Text).Grow(1).Margin(4, 0, 0, 0).Lines(1, 6).Font(fontSans).FontSize(12).FixedLineHeight(16).TextColor(cardText).
+				Placeholder(tr("这里要怎么改？")).PlaceholderColor(gray(0, 0.4)).Label(tr("批注说明")).Scrollbars(false).Focus().
 				OnTextKey(func(k ui.TextKey) bool {
-					if k.Key == ui.KeyEnter || k.Key == ui.KeyEscape {
+					if shotEditDone(k) {
 						e.commitEditing()
 						return true
 					}
 					return false
 				})
+			done := ui.Box(c).Height(24).Padding(0, 4).Radius(rr(6)).Center().Shrink(0).Role(ui.RoleButton).Label(tr("完成（⌘⏎）")).Key("note-done").
+				Children(func() { text(c, "⌘⏎", 10.5, 16, 500, gray(0, 0.4)).SingleLine() })
+			if done.Hovered() {
+				done.Background(gray(0, 0.06))
+			}
+			if done.Clicked() {
+				e.commitEditing()
+			}
 		})
 }
 
