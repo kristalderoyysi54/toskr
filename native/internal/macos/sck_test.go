@@ -93,13 +93,40 @@ func TestSCKPlumbing(t *testing.T) {
 	}
 }
 
-// 需屏幕录制授权（授权给跑测试的终端）；没有授权时跳过。
+// mainDisplayOff：主屏睡着（显示器熄灭）或会话锁屏时返回原因。此时可共享内容里没有可截的屏，
+// StartRegionStream 按设计报「不在可共享的屏上」；无人值守跑全量测试（屏幕熄灭后）会撞上，属于环境不满足。
+func mainDisplayOff() string {
+	loadScreen()
+	var mainID func() uint32
+	var asleep func(id uint32) uint32
+	var session func() uintptr
+	purego.RegisterLibFunc(&mainID, cg, "CGMainDisplayID")
+	purego.RegisterLibFunc(&asleep, cg, "CGDisplayIsAsleep")
+	purego.RegisterLibFunc(&session, cg, "CGSessionCopyCurrentDictionary")
+	if asleep(mainID()) != 0 {
+		return "主屏已熄灭"
+	}
+	if d := session(); d != 0 {
+		defer CFRelease(d)
+		key := cfString("CGSSessionScreenIsLocked")
+		defer CFRelease(key)
+		if v := cfDictionaryGetValue(d, key); v != 0 && v == deref(cf, "kCFBooleanTrue") {
+			return "屏幕已锁定"
+		}
+	}
+	return ""
+}
+
+// 需屏幕录制授权（授权给跑测试的终端）与亮着、未锁的主屏；不满足时跳过。
 func TestRegionStreamCapturesRect(t *testing.T) {
 	if !ScreenCaptureAllowed() {
 		t.Skip("无屏幕录制权限，跳过 ScreenCaptureKit 取帧测试")
 	}
 	if err := loadSCK(); err != nil {
 		t.Skipf("ScreenCaptureKit 不可用：%v", err)
+	}
+	if why := mainDisplayOff(); why != "" {
+		t.Skipf("%s：没有可截的屏，跳过 ScreenCaptureKit 取帧测试", why)
 	}
 	const x, y, w, h = 100.0, 100.0, 300.0, 200.0
 	t0 := time.Now()
