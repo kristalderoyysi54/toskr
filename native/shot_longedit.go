@@ -36,6 +36,7 @@ type longCropDrag struct {
 	handle shot.Handle // "" = 框内拖动整体平移
 	x, y   float64
 	orig   shot.Rect
+	was    *shot.Rect // 按下前的 le.crop（nil = 整张）：取消拖动时原样放回
 }
 
 type longEditor struct {
@@ -54,6 +55,14 @@ type longEditor struct {
 	// cropRatio：锁定的宽高比（0 = 自由）；cropGuides：拖动中吸住的参考线（shot_cropbar.go）
 	cropRatio  float64
 	cropGuides shot.SnapGuides
+
+	// 拖动中贴边自动滚动（打码等拖到视口以外）：scroll 是画布外的纵向滚动区；ptrX/ptrY 是最近一次指针事件的图片 pt 坐标，
+	// ptrScrollY 是那时的滚动量，ptrShift 是拖动预览按的 ⇧；laidY 是上一帧布局的滚动量（指针局部坐标按它算）。
+	// 拖动中滚动量或 ⇧ 一变，终点跟过去（followScroll）。
+	scroll            ui.ScrollState
+	ptrX, ptrY        float64
+	ptrScrollY, laidY float32
+	ptrShift          bool
 }
 
 // longEditFullW：顶栏 20 个按钮 + 最长尺寸标签（「99999 × 99999 · 99%」）一行放下的宽，新开窗口不窄于它；
@@ -244,13 +253,21 @@ func (a *app) longFinishNow(le *longEditor, act shotAction, section string) {
 	a.storeShot(buf.Bytes(), out.Rect.Dx(), out.Rect.Dy(), act, section, caption, le.origin.front, le.origin.frontID)
 }
 
+// longEsc：标注窗的 Esc 登记成浮层快捷键（OverlayShortcut）——不占键：画布拿着焦点时 Esc 先同步交给 longInput（拖动中当场放弃），
+// 画布不接才排到下一帧走这里。用 c.Shortcut 登记会占键（mygo ui/input.go claimedBy），按下画布到首帧布局之间按的 Esc 会被它抢走、
+// 排到下一帧，落在随后的松手之后（先提交后取消）。
+func longEsc(c *ui.Context) bool { return c.Root().OverlayShortcut(0, ui.KeyEscape) }
+
 func (a *app) longKeys(c *ui.Context, le *longEditor) {
 	e := &le.d.ed
+	if le.dragging() { // 拖动中不登记快捷键：Esc 由画布 longInput 当场接（带不带 ⇧ 都放弃这一下拖动），⌘Z / ⏎ 拖完再按
+		return
+	}
 	if e.editing != nil || e.note != nil {
 		return
 	}
 	if e.ocr != nil && !e.sectionMenu { // 识别结果开着时只接管 Esc（先清查找词，再收起），其余交给结果里的输入框
-		if c.Shortcut(0, ui.KeyEscape) {
+		if longEsc(c) {
 			if e.ocr.fanOpen { // 先关「同时发到」，再清查找词，最后收起
 				e.ocr.fanOpen = false
 			} else if e.ocr.query != "" {
@@ -266,7 +283,7 @@ func (a *app) longKeys(c *ui.Context, le *longEditor) {
 		case c.Shortcut(0, ui.KeyBackspace) || c.Shortcut(0, ui.KeyDelete):
 			e.replacePicked(e.pickedShape(), nil)
 			return
-		case c.Shortcut(0, ui.KeyEscape):
+		case longEsc(c):
 			e.picked = nil
 			return
 		}
@@ -275,7 +292,7 @@ func (a *app) longKeys(c *ui.Context, le *longEditor) {
 		return
 	}
 	switch {
-	case c.Shortcut(0, ui.KeyEscape):
+	case longEsc(c):
 		switch {
 		case e.sectionMenu:
 			e.sectionMenu = false
@@ -315,9 +332,20 @@ func (le *longEditor) cropRect() shot.Rect {
 }
 
 func (a *app) longInput(le *longEditor, ev ui.InputEvent) bool {
+	if ev.Kind == ui.InputKeyDown { // 画布拿着焦点（Focusable，按下即得）：拖动中的 Esc 在这里同步处理，早于随后的松手
+		if ev.Key == ui.KeyEscape && le.dragging() {
+			le.cancelDrag()
+			return true
+		}
+		return false
+	}
 	d, e, z := le.d, &le.d.ed, le.z
-	x, y := float64(ev.X)/z, float64(ev.Y)/z
+	// 指针局部坐标按上一帧布局（滚动量 laidY）算；滚轮 / 触控板在那之后已滚的一并补上——下一帧布局前移动 / 松手也落在实时位置
+	x, y := float64(ev.X)/z, float64(ev.Y+le.scroll.Y-le.laidY)/z
 	shift := ev.Mods&ui.Shift != 0
+	if ev.Kind == ui.InputPointerDown || ev.Kind == ui.InputPointerMove {
+		le.ptrX, le.ptrY, le.ptrScrollY, le.ptrShift = x, y, le.scroll.Y, shift
+	}
 	switch ev.Kind {
 	case ui.InputPointerDown:
 		if ev.Button != 0 {
@@ -325,7 +353,7 @@ func (a *app) longInput(le *longEditor, ev ui.InputEvent) bool {
 		}
 		if le.cropping {
 			if h, ok := le.cropHit(x, y); ok {
-				le.cropDrag = &longCropDrag{h, x, y, le.cropRect()}
+				le.cropDrag = &longCropDrag{h, x, y, le.cropRect(), le.crop}
 			}
 			return true
 		}
@@ -351,21 +379,7 @@ func (a *app) longInput(le *longEditor, ev ui.InputEvent) bool {
 		}
 		return true
 	case ui.InputPointerMove:
-		if le.cropDrag != nil {
-			le.cropDragTo(x, y)
-			return true
-		}
-		if e.editMove(d, x, y) {
-			return true
-		}
-		if s := e.draft; s != nil {
-			n := *s
-			if s.Kind == shot.Pen {
-				n.Points = append(slices.Clip(s.Points), shot.Point{X: x, Y: y})
-			} else {
-				n.X2, n.Y2 = shot.DragEnd(s.Kind, s.X1, s.Y1, x, y, shift)
-			}
-			e.draft = &n
+		if le.dragTo(x, y, shift) {
 			return true
 		}
 		le.hover = 0
@@ -384,17 +398,15 @@ func (a *app) longInput(le *longEditor, ev ui.InputEvent) bool {
 		if ev.Button != 0 {
 			return false
 		}
+		if le.cropDrag != nil && (x != le.ptrX || y != le.ptrY) {
+			le.cropDragTo(x, y) // 松手处与上次拖到的位置不同（之后又滚过）才补一次；原地单击不动框，免得被贴边吸附拉偏
+		}
 		le.cropDrag, le.cropGuides = nil, shot.SnapGuides{}
 		if e.editUp(d, x, y) {
 			return true
 		}
 		if s := e.draft; s != nil {
-			done := *s
-			if s.Kind == shot.Pen {
-				done.Points = append(slices.Clip(s.Points), shot.Point{X: x, Y: y})
-			} else {
-				done.X2, done.Y2 = shot.DragEnd(s.Kind, s.X1, s.Y1, x, y, shift)
-			}
+			done := le.draftTo(s, x, y, shift)
 			if done.Kind == shot.Callout && shot.IsMeaningful(&done) {
 				e.note = &shot.NoteDraft{Shape: &done}
 			} else {
@@ -407,6 +419,84 @@ func (a *app) longInput(le *longEditor, ev ui.InputEvent) bool {
 		return true
 	}
 	return false
+}
+
+// dragTo：拖动中指针到了图片 pt (x, y)——裁剪框 / 已有图形 / 新画的图形跟过去；没在拖返回 false。
+func (le *longEditor) dragTo(x, y float64, shift bool) bool {
+	e := &le.d.ed
+	if le.cropDrag != nil {
+		le.cropDragTo(x, y)
+		return true
+	}
+	if e.editMove(le.d, x, y) {
+		return true
+	}
+	if s := e.draft; s != nil {
+		n := le.draftTo(s, x, y, shift)
+		e.draft = &n
+		return true
+	}
+	return false
+}
+
+// draftTo：新画的图形拖到 (x, y)，终点留在图里——拖出窗口、自动滚到头时不画到图外。指针先夹进图里；
+// ⇧ 直线吸附 45° 后可能又出界，沿吸附方向截短到图边（角度不变）。
+func (le *longEditor) draftTo(s *shot.Shape, x, y float64, shift bool) shot.Shape {
+	W, H := le.d.W, le.d.H
+	x, y = min(max(x, 0), W), min(max(y, 0), H)
+	n := *s
+	if s.Kind == shot.Pen {
+		n.Points = append(slices.Clip(s.Points), shot.Point{X: x, Y: y})
+		return n
+	}
+	n.X2, n.Y2 = shot.DragEnd(s.Kind, s.X1, s.Y1, x, y, shift)
+	t := 1.0
+	for _, a := range [][3]float64{{s.X1, n.X2, W}, {s.Y1, n.Y2, H}} {
+		from, to, lim := a[0], a[1], a[2]
+		if to > lim {
+			t = min(t, (lim-from)/(to-from))
+		} else if to < 0 {
+			t = min(t, from/(from-to))
+		}
+	}
+	if t < 1 {
+		t = max(t, 0)
+		n.X2, n.Y2 = s.X1+(n.X2-s.X1)*t, s.Y1+(n.Y2-s.Y1)*t
+	}
+	return n
+}
+
+func (le *longEditor) dragging() bool {
+	return le.cropDrag != nil || le.d.ed.edrag != nil || le.d.ed.draft != nil
+}
+
+// cancelDrag：放弃进行中的拖动（Esc / 换工具）——新画的图形丢掉，已有图形与裁剪框回到按下前；不再贴边滚动，松手也不提交。
+func (le *longEditor) cancelDrag() {
+	e := &le.d.ed
+	if g := le.cropDrag; g != nil {
+		le.crop = g.was
+	}
+	le.cropDrag, le.cropGuides = nil, shot.SnapGuides{}
+	e.draft, e.edrag, e.preview = nil, nil, nil
+}
+
+// followScroll：拖动（新画图形 / 改已有图形 / 拖裁剪框）时指针靠近滚动区上下缘自动滚（sortAutoScroll：48pt 内越靠边越快，
+// 按全局指针算，拖出窗口也接着滚），再把滚动带来的位移补给拖动终点——自动滚、滚轮 / 触控板滚，指针不动也跟上新露出的内容。
+// 画直线时指针不动按下 / 松开 ⇧ 也按当前修饰键重算预览，与松手提交一致。在 TrackScroll 之后、建内容之前调用：本帧布局即用改过的滚动量。
+func (le *longEditor) followScroll(c *ui.Context, sc ui.Element) {
+	if le.dragging() {
+		sortAutoScroll(c, sc, &le.scroll)
+		dy, shift := le.scroll.Y-le.ptrScrollY, c.Modifiers()&ui.Shift != 0
+		// ⇧ 只约束新画的直线（shot.DragEnd）：指针不动时切 ⇧ 只重算直线预览，裁剪框 / 已有图形不动（重算会触发贴边吸附把框拉偏）
+		reshape := shift != le.ptrShift && le.d.ed.draft != nil && le.d.ed.draft.Kind == shot.Line
+		le.ptrShift = shift
+		if dy != 0 || reshape {
+			le.ptrY += float64(dy) / le.z
+			le.ptrScrollY = le.scroll.Y
+			le.dragTo(le.ptrX, le.ptrY, shift)
+		}
+	}
+	le.laidY = le.scroll.Y
 }
 
 func (a *app) longEditorView(c *ui.Context, le *longEditor) {
@@ -445,6 +535,7 @@ func (a *app) longEditorView(c *ui.Context, le *longEditor) {
 				for _, t := range shotTools {
 					if a.shotButton(c, d, pal, string(t.tool), t.icon, tr(t.tip), e.tool == t.tool, false, nil).Clicked() {
 						e.commitEditing()
+						le.cancelDrag()
 						le.cropping = false
 						if e.tool == t.tool {
 							e.tool = ""
@@ -455,6 +546,7 @@ func (a *app) longEditorView(c *ui.Context, le *longEditor) {
 				}
 				if a.shotButton(c, d, pal, "crop", "crop", tr("裁剪"), le.cropping, false, nil).Clicked() {
 					e.commitEditing()
+					le.cancelDrag()
 					e.tool = ""
 					le.cropping = !le.cropping
 				}
@@ -524,7 +616,9 @@ func (a *app) longEditorView(c *ui.Context, le *longEditor) {
 			return
 		}
 		ui.Row(c).Grow(1).Basis(0).AlignItems(ui.Stretch).Children(func() {
-			ui.Scroll(c).Grow(1).Basis(0).Background(muted).Children(func() {
+			sc := ui.Scroll(c).Grow(1).Basis(0).Background(muted).TrackScroll(&le.scroll)
+			le.followScroll(c, sc)
+			sc.Children(func() {
 				ui.Row(c).Padding(16).Justify(ui.Center).Children(func() { a.longPage(c, le, pal, fr) })
 			})
 			if e.ocr != nil {
@@ -607,7 +701,7 @@ func (a *app) longPage(c *ui.Context, le *longEditor, pal shotPalette, fr shotFr
 			cursor = ui.CursorDefault
 		}
 	}
-	page := ui.Box(c).Size(f32(d.W*z), f32(d.H*z)).Radius(radius).Cursor(cursor).
+	page := ui.Box(c).Size(f32(d.W*z), f32(d.H*z)).Radius(radius).Cursor(cursor).Focusable().FocusRing(false).
 		HandleInput(func(ev ui.InputEvent) bool { return a.longInput(le, ev) })
 	if fr.Shadow > 0 {
 		blur, offY := shot.ShadowGeometry(fr.Shadow * z)
