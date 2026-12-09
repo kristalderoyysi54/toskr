@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/shot"
 	"github.com/toskr/native/internal/store"
 )
@@ -21,7 +22,7 @@ const (
 	shotLoupeSample = 15  // 放大镜取样边长（冻结帧像素）
 	shotLoupeSize   = 120.0
 	shotLoupePanelH = shotLoupeSize + 44
-	shotToolbarWEst = 794.0 // 工具条宽度估值：选区右缘离左边不足此宽时改为贴左
+	shotToolbarWEst = 826.0 // 工具条宽度估值：选区右缘离左边不足此宽时改为贴左
 	shotFrameBarW   = 480.0
 	shotFrameBarH   = 38.0 // 30 的按钮上下各留 4
 	shotBarGap      = 8.0  // 浮条与选框、浮条之间的间隔（尺寸条、工具条、识别面板、操作提示共用）
@@ -411,7 +412,7 @@ func (a *app) shotInput(d *shotDisplay, ev ui.InputEvent) bool {
 		}
 		a.shotUp(d, x, y, ev.Mods&ui.Shift != 0)
 		if ev.Clicks == 2 {
-			a.shotDoubleClick(d, x, y)
+			a.shotDoubleClick(d, x, y, ev.Mods&ui.Alt != 0)
 		}
 		return true
 	}
@@ -563,16 +564,18 @@ func (a *app) shotUp(d *shotDisplay, x, y float64, shift bool) {
 	}
 }
 
-func (a *app) shotDoubleClick(d *shotDisplay, x, y float64) {
+func (a *app) shotDoubleClick(d *shotDisplay, x, y float64, alt bool) {
 	e := &d.ed
 	if e.sel == nil || !shot.Inside(*e.sel, x, y) {
 		return
 	}
-	// 双击已有文字 / 批注：改内容；否则无工具时双击完成截图
+	// 双击已有文字 / 批注：改内容；否则无工具时双击完成截图（按住 ⌥ 转标注窗）
 	if e.beginTextEdit(x, y) {
 		return
 	}
-	if e.tool == "" {
+	if e.tool == "" && alt {
+		a.shotOpenEditor(d)
+	} else if e.tool == "" {
 		a.shotConfirm(d, shotSave, "")
 	}
 }
@@ -630,6 +633,30 @@ func (a *app) shotConfirm(d *shotDisplay, act shotAction, section string) {
 	place := shot.Point{X: e.sel.X - fr.Shadow, Y: e.sel.Y - fr.Shadow}
 	caption := shot.CalloutPromptIn(shapes, *e.sel, tr("图上的标注（序号对应图中区域）："))
 	a.commitShot(d, act, out, place, section, caption)
+}
+
+// shotOpenEditor：⌥⏎ / ⌥ 双击——不入库，选区原图交给标注窗（同长截屏），已画的标注挪过去仍可编辑；
+// 标注窗 ✓ 才复制并存入「剪贴」（圆角阴影那时再加），Esc 关窗什么都不留。
+func (a *app) shotOpenEditor(d *shotDisplay) {
+	e := &d.ed
+	if e.sel == nil || a.shot == nil {
+		return
+	}
+	img := renderShot(d, *e.sel, nil, shotFrame{})
+	if img == nil {
+		return
+	}
+	pr := shot.ToPixelRect(*e.sel, d.sx, d.sy, float64(d.pxW), float64(d.pxH))
+	shapes := shot.ShiftShapes(e.allShapes(), -pr.X/d.sx, -pr.Y/d.sy)
+	s := a.shot
+	disp := shot.Rect{X: d.X, Y: d.Y, W: d.W, H: d.H}
+	a.endShot(false)
+	diag.Push("截图: 转标注窗 %d×%d 标注 %d", img.Rect.Dx(), img.Rect.Dy(), len(shapes))
+	le := openLongEditorFn(a, img, d.sx, disp, longOrigin{front: s.front, frontID: s.frontID, shot: true, reopen: s.wasVisible})
+	le.d.ed.hist = shot.History{Shapes: shapes}
+	if le.win != nil {
+		le.win.Invalidate()
+	}
 }
 
 func (e *shotEditor) flash(c *ui.Context, text string) {
@@ -695,6 +722,8 @@ func (a *app) shotKeys(c *ui.Context, d *shotDisplay) {
 		e.redo()
 	case e.pickedShape() != nil && (c.Shortcut(0, ui.KeyBackspace) || c.Shortcut(0, ui.KeyDelete)):
 		e.replacePicked(e.pickedShape(), nil)
+	case c.Shortcut(ui.Alt, ui.KeyEnter):
+		a.shotOpenEditor(d)
 	case c.Shortcut(0, ui.KeyEnter) || c.Shortcut(ui.Cmd, ui.KeyC):
 		a.shotConfirm(d, shotSave, "")
 	case c.Shortcut(0, ui.KeyC):
@@ -1139,7 +1168,7 @@ func (a *app) shotTipTarget(c *ui.Context, d *shotDisplay, el ui.Element, tip st
 
 // shotTipLabel：从提示语里截出简短无障碍名称（去掉快捷键或补充说明）。
 func shotTipLabel(tip string) string {
-	for _, sep := range []string{"：", " · ", "（", " ⌘", " ⇧", " ⏎", " Esc"} {
+	for _, sep := range []string{"：", " · ", "（", " ⌘", " ⇧", " ⌥", " ⏎", " Esc"} {
 		if l, _, ok := strings.Cut(tip, sep); ok {
 			tip = l
 		}
@@ -1245,6 +1274,10 @@ func (a *app) shotToolbar(c *ui.Context, d *shotDisplay, pal shotPalette, top, h
 					return
 				}
 			}
+			if a.shotButton(c, d, pal, "edit", "app-window", tr("在编辑窗中打开 ⌥⏎"), false, false, nil).Clicked() {
+				a.shotOpenEditor(d)
+				return
+			}
 			if a.shotButton(c, d, pal, "section", "folder-input", tr("存入分组…"), e.sectionMenu, false, nil).Clicked() {
 				e.commitEditing()
 				e.sectionMenu = true
@@ -1254,7 +1287,7 @@ func (a *app) shotToolbar(c *ui.Context, d *shotDisplay, pal shotPalette, top, h
 				a.endShot(true)
 				return
 			}
-			a.shotCheckButton(c, d, pal, tr("完成 ⏎ · 长按选分组"), false, func() { a.shotConfirm(d, shotSave, "") })
+			a.shotCheckButton(c, d, pal, tr("完成 ⏎ · 编辑 ⌥⏎ · 长按选分组"), false, func() { a.shotConfirm(d, shotSave, "") })
 		})
 		if showStyle {
 			a.shotStyleRow(c, d, pal, styleKind, styleInk, styleLv)

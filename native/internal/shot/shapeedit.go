@@ -167,6 +167,23 @@ func moveShape(s *Shape, dx, dy float64) *Shape {
 	return n
 }
 
+// ShiftShapes：整组图形平移（含图内翻译的行），返回新指针，原图形不动。区域截图转标注窗时把标注挪到选区原点。
+func ShiftShapes(shapes []*Shape, dx, dy float64) []*Shape {
+	out := make([]*Shape, len(shapes))
+	for i, s := range shapes {
+		n := moveShape(s, dx, dy)
+		if len(s.Items) > 0 {
+			n.Items = make([]TranslatedLine, len(s.Items))
+			for j, it := range s.Items {
+				it.X, it.Y = it.X+dx, it.Y+dy
+				n.Items[j] = it
+			}
+		}
+		out[i] = n
+	}
+	return out
+}
+
 // EditShape：handle 为 "" 整体移动（外接框贴边停住），否则改框 / 改箭头端点。W/H 为可画范围。
 func EditShape(o *Shape, handle EditHandle, dx, dy, W, H float64) *Shape {
 	if handle == "" {

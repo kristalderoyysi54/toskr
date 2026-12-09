@@ -71,6 +71,7 @@ type app struct {
 	tray                               *mygo.Tray
 	shot                               *shotSession                // 进行中的截图
 	pins                               []*pinWin                   // 钉图小窗
+	longGone                           *longEditor                 // 没出图就关掉的标注窗：气泡「撤销」原样重开，30 秒后放掉整图引用
 	longCap                            atomic.Pointer[longCapture] // 进行中的长截屏（键盘 tap 读：Esc 取消）
 
 	// 面板状态

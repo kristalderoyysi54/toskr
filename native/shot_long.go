@@ -23,6 +23,7 @@ import (
 type longCapture struct {
 	region, display shot.Rect // 全局 pt
 	front, frontID  string
+	reopen          bool // 截图前面板开着：取消 / 失败 / 标注窗关掉后恢复
 	frameWin        *mygo.Window
 	panelWin        *mygo.Window
 	frameID         atomic.Uint32 // 边框窗的 CGWindowID：只截它下面的内容
@@ -53,7 +54,7 @@ func (a *app) shotStartLong(c *ui.Context, d *shotDisplay) {
 	rx, ry := math.Round(d.X+sel.X), math.Round(d.Y+sel.Y)
 	rw, rh := math.Max(1, math.Round(sel.W)), math.Max(1, math.Round(sel.H))
 	lc := &longCapture{region: shot.Rect{X: rx, Y: ry, W: rw, H: rh},
-		display: shot.Rect{X: d.X, Y: d.Y, W: d.W, H: d.H}, front: s.front, frontID: s.frontID}
+		display: shot.Rect{X: d.X, Y: d.Y, W: d.W, H: d.H}, front: s.front, frontID: s.frontID, reopen: s.wasVisible}
 	a.endShot(false)
 	a.longCap.Store(lc)
 	go a.runLong(lc)
@@ -125,6 +126,9 @@ func (a *app) runLong(lc *longCapture) {
 		if err != nil {
 			diag.Push("长截屏失败：%v", err)
 			a.showHUD("warn", tr("长截屏失败，详情见诊断日志"))
+			if lc.reopen {
+				restorePanelFn(a)
+			}
 			return
 		}
 		ms := time.Since(started).Milliseconds()
@@ -132,10 +136,13 @@ func (a *app) runLong(lc *longCapture) {
 		diag.Push("长截屏 %d×%d 结束=%d 耗时 %dms 帧 %d（平均 %dms，取帧 %dms）接不上 %d（最长连续 %d，其间相邻帧可对齐 %d/%d）最大位移 %d%%",
 			st.W, st.TotalH, stop, ms, stats.Frames, ms/n, stats.CaptureMs/n, stats.Misses, stats.LongestMissRun, st.LostAligned, st.LostPairs, st.MaxStep*100/max(h, 1))
 		if stop == shot.StopCancelled {
+			if lc.reopen {
+				restorePanelFn(a)
+			}
 			return
 		}
 		img := &image.RGBA{Pix: st.Out, Stride: st.W * 4, Rect: image.Rect(0, 0, st.W, st.TotalH)}
-		a.openLongEditor(img, float64(st.W)/r.W, lc.display, longOrigin{front: lc.front, frontID: lc.frontID})
+		a.openLongEditor(img, float64(st.W)/r.W, lc.display, longOrigin{front: lc.front, frontID: lc.frontID, reopen: lc.reopen})
 	})
 }
 

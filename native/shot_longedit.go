@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"math"
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -27,6 +28,8 @@ type longOrigin struct {
 	note           *store.Note // 非空：✓ 替换卡片里的 file 这张图（可撤销）
 	file           string
 	draft          string // 非空：✓ 替换输入区里这张暂存图（同 Tauri 草稿图 quickLook kind=draft）
+	shot           bool   // 区域截图 ⌥⏎ 转来（标题写「编辑截图」）；✓ 同长截屏存入「剪贴」
+	reopen         bool   // 截图前面板开着：存入 / 没出图就关掉后恢复面板（同遮罩 endShot，发送 / 钉图 / 另存为不恢复）
 }
 
 type longCropDrag struct {
@@ -38,6 +41,7 @@ type longCropDrag struct {
 type longEditor struct {
 	d        *shotDisplay // 图片当作一块「屏」：W/H 为图片 pt，sx = sy = 像素 / pt
 	origin   longOrigin
+	display  shot.Rect // 开在哪块屏（全局 pt）：撤销关闭时原处重开
 	win      *mygo.Window
 	crop     *shot.Rect // 裁剪框（图片 pt），nil = 整张
 	cropping bool
@@ -57,10 +61,15 @@ type longEditor struct {
 // 此前固定最小 680 / 640 又不收：小图打开时尺寸标签被挤成三行、右端 ✓ 被裁掉（用户 2026-12-02）。
 const longEditFullW, longEditMinW = 854, 712
 
+// openLongEditorFn 可替换（测试里不开窗）。init 里赋值：openLongEditor → 撤销关闭重开又经由它，直接初始化会成环。
+var openLongEditorFn func(a *app, img *image.RGBA, scale float64, display shot.Rect, origin longOrigin) *longEditor
+
+func init() { openLongEditorFn = (*app).openLongEditor }
+
 func (a *app) openLongEditor(img *image.RGBA, scale float64, display shot.Rect, origin longOrigin) *longEditor {
 	pxW, pxH := img.Rect.Dx(), img.Rect.Dy()
 	d := &shotDisplay{W: float64(pxW) / scale, H: float64(pxH) / scale, pxW: pxW, pxH: pxH, sx: scale, sy: scale, img: img, bm: ui.NewBitmap(img)}
-	le := &longEditor{d: d, origin: origin, z: 1}
+	le := &longEditor{d: d, origin: origin, z: 1, display: display}
 	winW := math.Min(math.Max(d.W+48, longEditFullW), display.W*0.9)
 	winH := math.Min(math.Max(d.H+120, 400), display.H*0.85)
 	title := fmt.Sprintf(tr("长截屏 %d×%d"), pxW, pxH)
@@ -68,13 +77,20 @@ func (a *app) openLongEditor(img *image.RGBA, scale float64, display shot.Rect, 
 		title = fmt.Sprintf(tr("编辑钉图 %d×%d"), pxW, pxH)
 	} else if origin.note != nil || origin.draft != "" {
 		title = fmt.Sprintf(tr("标注图片 %d×%d"), pxW, pxH)
+	} else if origin.shot {
+		title = fmt.Sprintf(tr("编辑截图 %d×%d"), pxW, pxH)
 	}
 	le.win = mygo.NewWindow(mygo.WindowOptions{
 		Title: title, Width: int(winW), Height: int(winH), UseContentSize: true, MinWidth: longEditMinW, MinHeight: 400, AlwaysOnTop: true, Hidden: true,
 		X: int(display.X + (display.W-winW)/2), Y: int(display.Y + (display.H-winH)/2),
 		Content: ui.View(func(c *ui.Context) { a.longEditorView(c, le) }),
 	})
-	le.win.OnClosed(func() { le.closed = true })
+	le.win.OnClosed(func() { // 标题栏关闭：同 Esc（close() 先置 closed，出图 / Esc 关窗不会再走这里）
+		if !le.closed {
+			le.closed = true
+			a.longDiscarded(le)
+		}
+	})
 	le.win.SetVisibleOnAllWorkspaces(true)
 	macos.ActivateSelf()
 	le.win.Show()
@@ -89,6 +105,64 @@ func (le *longEditor) close() {
 	le.closed = true
 	if le.win != nil {
 		le.win.Destroy()
+	}
+}
+
+// restorePanelFn：截图前开着的面板在流程结束后恢复（同 endShot）。可替换：无头测试没有面板。
+var restorePanelFn = func(a *app) {
+	if a.panel != nil {
+		a.panel.Show()
+	}
+}
+
+// longCancel：Esc 关窗不出图。
+func (a *app) longCancel(le *longEditor) {
+	le.close()
+	a.longDiscarded(le)
+}
+
+// longDiscarded：标注窗没出图就关了（Esc / 标题栏关闭）。图本身还没存（区域截图转来、长截屏）或有标注 / 裁剪时，
+// 气泡可「撤销」原样重开（图、标注、裁剪都在）；撤销闭包只经 a.longGone 取图，30 秒后放掉，不让整张长图一直占着内存。
+func (a *app) longDiscarded(le *longEditor) {
+	if le.origin.reopen {
+		restorePanelFn(a)
+	}
+	o := le.origin
+	unstored := o.pin == nil && o.note == nil && o.draft == ""
+	if !unstored && len(le.d.ed.hist.Shapes) == 0 && le.crop == nil {
+		return
+	}
+	msg := tr("标注未保存，编辑窗已关闭")
+	if unstored {
+		msg = tr("截图未保存，编辑窗已关闭")
+	}
+	diag.Push("标注窗未出图关闭 %d×%d 标注 %d（可撤销）", le.d.pxW, le.d.pxH, len(le.d.ed.hist.Shapes))
+	kind := "info"
+	if a.store.Settings().Stealth { // 隐身只放行 warn：丢图是用户刚按出来的、要能撤回，不能被静默
+		kind = "warn"
+	}
+	a.longGone = le
+	a.showHUDUndo(kind, msg, func() {
+		if g := a.longGone; g != nil {
+			a.longGone = nil
+			a.reopenLongEditor(g)
+		}
+	})
+	time.AfterFunc(30*time.Second, func() {
+		a.onMain(func() {
+			if a.longGone == le {
+				a.longGone = nil
+			}
+		})
+	})
+}
+
+// reopenLongEditor：撤销关闭——同一张图在原来那块屏重开，标注（含撤销历史）与裁剪原样带回。
+func (a *app) reopenLongEditor(old *longEditor) {
+	le := openLongEditorFn(a, old.d.img, old.d.sx, old.display, old.origin)
+	le.d.ed.hist, le.crop, le.cropRatio = old.d.ed.hist, old.crop, old.cropRatio
+	if le.win != nil {
+		le.win.Invalidate()
 	}
 }
 
@@ -146,6 +220,9 @@ func (a *app) longFinishNow(le *longEditor, act shotAction, section string) {
 	}
 	caption := shot.CalloutPromptIn(shapes, sel, tr("图上的标注（序号对应图中区域）："))
 	le.close()
+	if le.origin.reopen && (act == shotSave || act == shotSection) {
+		restorePanelFn(a)
+	}
 	if act == shotSave && le.origin.pin != nil {
 		a.pinReplace(le.origin.pin, out)
 		return
@@ -207,7 +284,7 @@ func (a *app) longKeys(c *ui.Context, le *longEditor) {
 		case e.tool != "":
 			e.tool = ""
 		default:
-			le.close()
+			a.longCancel(le)
 		}
 	case c.Shortcut(ui.Cmd, ui.KeyZ):
 		e.hist = shot.Undo(e.hist)
@@ -428,7 +505,7 @@ func (a *app) longEditorView(c *ui.Context, le *longEditor) {
 					doneTip = tr("替换草稿图 ⏎")
 				}
 				if a.shotButton(c, d, pal, "cancel", "x", cancelTip, false, false, nil).Clicked() {
-					le.close()
+					a.longCancel(le)
 					return
 				}
 				a.shotCheckButton(c, d, pal, doneTip, false, func() { a.longFinish(le, shotSave, "") })

@@ -15,6 +15,8 @@ func init() {
 		"撤销 ⌘Z": "Undo ⌘Z", "重做 ⇧⌘Z": "Redo ⇧⌘Z", "长截屏": "Scrolling capture", "图内翻译": "Translate image", "取消翻译": "Remove translation",
 		"钉在屏幕上": "Pin to screen", "打码编辑": "Redact", "发送到当前目标": "Send to target", "另存为…": "Save as…", "存入分组…": "Save to group…",
 		"取消 Esc": "Cancel Esc", "关闭 Esc": "Close Esc", "完成 ⏎ · 长按选分组": "Done ⏎ · Hold for group",
+		"完成 ⏎ · 编辑 ⌥⏎ · 长按选分组": "Done ⏎ · Edit ⌥⏎ · Hold for group", "编辑截图 %d×%d": "Edit screenshot %d×%d", "在编辑窗中打开 ⌥⏎": "Open in editor ⌥⏎",
+		"截图未保存，编辑窗已关闭": "Screenshot not saved — editor closed", "标注未保存，编辑窗已关闭": "Annotations not saved — editor closed",
 		"更新钉图 ⏎ · 长按选分组": "Update pin ⏎ · Hold for group", "替换原图 ⏎ · 长按选分组": "Replace image ⏎ · Hold for group", "替换草稿图 ⏎": "Replace draft ⏎",
 		"放弃长截屏": "Cancel capture", "完成长截屏": "Finish capture",
 		"%s · 已发送 %d 次 · 点一下发送，拖动换位置": "%s · sent %d times · click to send, drag to reorder",
