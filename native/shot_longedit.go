@@ -753,6 +753,7 @@ func (a *app) longPage(c *ui.Context, le *longEditor, pal shotPalette, fr shotFr
 	})
 	page.Children(func() {
 		a.shotCallouts(c, d, shapes, z, le.cropRect())
+		a.shotNoteCard(c, d, shapes, z, le.cropRect())
 		if e.editing != nil {
 			a.shotTextEditor(c, d, z, pal.fg.Alpha(0.5))
 		}

@@ -270,7 +270,7 @@ func TestShotSelectionUndoRedoAndSnap(t *testing.T) {
 }
 
 func TestShotTextAndCallout(t *testing.T) {
-	_, d, tt := shotTest(t)
+	a, d, tt := shotTest(t)
 	shotSelect(t, tt, d)
 	_ = tt.Click("文字")
 	tt.Frame()
@@ -314,6 +314,11 @@ func TestShotTextAndCallout(t *testing.T) {
 	last := d.ed.hist.Shapes[len(d.ed.hist.Shapes)-1]
 	if last.Kind != shot.Callout || last.Note != "改标题\n字号调大" || d.ed.note != nil || !tt.HasText("改标题") || !tt.HasText("字号调大") {
 		t.Fatalf("两行说明入历史、标签逐行显示 %+v %v", last, tt.Texts())
+	}
+	tt.Key(ui.Cmd, ui.KeyEnter) // 收尾时多按一次 ⌘⏎：没有输入框时不出图（出图仍是单按 ⏎）
+	tt.Frame()
+	if a.shot == nil {
+		t.Fatal("多按的 ⌘⏎ 不应结束截图")
 	}
 }
 

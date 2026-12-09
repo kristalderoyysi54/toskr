@@ -876,6 +876,9 @@ func (a *app) shotView(c *ui.Context, d *shotDisplay) {
 	if e.editing != nil {
 		a.shotTextEditor(c, d, 1, gray(1, 0.7))
 	}
+	if e.sel != nil {
+		a.shotNoteCard(c, d, shapes, 1, *e.sel)
+	}
 	if e.sel != nil && !e.dragging && !e.sectionMenu {
 		a.shotHoverTip(c, d, d.W, d.H)
 	} else {
@@ -1503,20 +1506,27 @@ func shotEditDone(k ui.TextKey) bool {
 	return k.Key == ui.KeyEscape || (k.Key == ui.KeyEnter && k.Mods&ui.Cmd != 0)
 }
 
-// shotCallouts：已填说明以浅色标签贴在编号贴片右侧（只在编辑时显示，不进出图）；正在填写时在框下方出输入卡。
-func (a *app) shotCallouts(c *ui.Context, d *shotDisplay, shapes []*shot.Shape, z float64, clip shot.Rect) {
-	e := &d.ed
+// calloutDraft：按 clip 的批注编号，以及填写中的那条在 shapes 里的图形（替换原图形的位置，或追加在最后）。
+func (e *shotEditor) calloutDraft(shapes []*shot.Shape, clip shot.Rect) (map[*shot.Shape]int, *shot.Shape) {
 	numbers := shot.CalloutNumbersIn(shapes, clip)
 	var drafted *shot.Shape
 	if e.note != nil {
-		// 填写中的那条：替换原图形的位置，或追加在最后
 		for _, s := range shapes {
 			if s.Kind == shot.Callout && s.X1 == e.note.Shape.X1 && s.Y1 == e.note.Shape.Y1 && s.X2 == e.note.Shape.X2 && s.Y2 == e.note.Shape.Y2 {
 				drafted = s
 			}
 		}
 	}
-	cardBg, cardBorder, cardText := gray(1, 0.7), gray(0, 0.1), gray(0, 0.85)
+	return numbers, drafted
+}
+
+// 批注标签 / 输入卡的浅色卡片配色（深浅色界面一致）。
+var calloutCardBg, calloutCardBorder, calloutCardText = gray(1, 0.7), gray(0, 0.1), gray(0, 0.85)
+
+// shotCallouts：已填说明以浅色标签贴在编号贴片右侧（只在编辑时显示，不进出图）。正在填写的输入卡见 shotNoteCard。
+func (a *app) shotCallouts(c *ui.Context, d *shotDisplay, shapes []*shot.Shape, z float64, clip shot.Rect) {
+	numbers, drafted := d.ed.calloutDraft(shapes, clip)
+	cardBg, cardBorder, cardText := calloutCardBg, calloutCardBorder, calloutCardText
 	for _, s := range shapes {
 		n, ok := numbers[s]
 		if !ok || strings.TrimSpace(s.Note) == "" || s == drafted {
@@ -1538,9 +1548,17 @@ func (a *app) shotCallouts(c *ui.Context, d *shotDisplay, shapes []*shot.Shape, 
 				})
 			})
 	}
+}
+
+// shotNoteCard：正在填写批注说明时在框下方出输入卡。在工具条之后构建（同 shotTextEditor）：
+// 框靠近选区底部时卡片随多行长高，压在工具条上而不是被它盖住。
+func (a *app) shotNoteCard(c *ui.Context, d *shotDisplay, shapes []*shot.Shape, z float64, clip shot.Rect) {
+	e := &d.ed
 	if e.note == nil {
 		return
 	}
+	numbers, drafted := e.calloutDraft(shapes, clip)
+	cardBg, cardBorder, cardText := gray(1, 0.94), calloutCardBorder, calloutCardText // 输入卡近乎不透明：压在工具条上时底下的图标不透出来
 	b := shot.Box(e.note.Shape)
 	n := numbers[drafted]
 	if n == 0 {
