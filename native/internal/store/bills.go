@@ -40,6 +40,15 @@ type Bill struct {
 // trialRemindKey：试用结束前提醒档在 Reminded 里的记法（与扣款提醒档的非负天数区分）。
 func trialRemindKey(days int) int { return -100 - days }
 
+// inTrial：该期到期日落在免费试用内（试用截止日含当天），不算扣款。
+func (b Bill) inTrial(due time.Time) bool {
+	if b.TrialUntil.IsZero() {
+		return false
+	}
+	end := time.Date(b.TrialUntil.Year(), b.TrialUntil.Month(), b.TrialUntil.Day(), 0, 0, 0, 0, due.Location())
+	return due.Before(end.AddDate(0, 0, 1))
+}
+
 // TrialDays：距试用结束还有几天（含当天为 0）；没有试用或已结束返回 -1。
 func (b Bill) TrialDays(now time.Time) int {
 	if b.TrialUntil.IsZero() {
@@ -100,6 +109,9 @@ func (s *Store) AddBill(b Bill) Bill {
 			periods = append(periods, due)
 		}
 		for _, p := range periods[max(0, len(periods)-billHistoryMax):] {
+			if b.inTrial(p) {
+				continue
+			}
 			b.History = append(b.History, Payment{At: p, Amount: b.Amount, Period: p})
 		}
 	}
@@ -113,8 +125,16 @@ func (s *Store) UpdateBill(b Bill) error {
 		if i < 0 {
 			return false
 		}
-		if !s.bills[i].NextDueAt.Equal(b.NextDueAt) {
-			b.Reminded = nil
+		// 续费日与试用截止日各管各的提醒档：只改其一时只重置那一组，另一组的已提醒记录保留
+		dueChanged := !s.bills[i].NextDueAt.Equal(b.NextDueAt)
+		trialChanged := !s.bills[i].TrialUntil.Equal(b.TrialUntil)
+		if dueChanged || trialChanged {
+			b.Reminded = slices.DeleteFunc(slices.Clone(b.Reminded), func(k int) bool {
+				if k <= trialRemindKey(0) {
+					return trialChanged
+				}
+				return dueChanged
+			})
 		}
 		s.bills[i] = b
 		return true
@@ -166,7 +186,9 @@ func (s *Store) RollForward(now time.Time) int {
 				continue
 			}
 			for b.NextDueAt.Before(today) {
-				b.History = append(b.History, Payment{At: b.NextDueAt, Amount: b.Amount, Period: b.NextDueAt})
+				if !b.inTrial(b.NextDueAt) {
+					b.History = append(b.History, Payment{At: b.NextDueAt, Amount: b.Amount, Period: b.NextDueAt})
+				}
 				b.NextDueAt, b.Reminded = AdvanceCycle(b.NextDueAt, b.Cycle), nil
 				rolled++
 			}
