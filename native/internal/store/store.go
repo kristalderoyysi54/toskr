@@ -257,6 +257,7 @@ type ShotPrefs struct {
 	Crosshair      string  `json:"crosshair,omitempty"`   // sky | white | lime | magenta
 	CrosshairAlpha float64 `json:"crosshairAlpha,omitempty"`
 	RedactStyle    int     `json:"redactStyle,omitempty"` // 打码新框样式：0 马赛克 / 1 黑 / 2 白 / 3 取色
+	TextHintSeen   bool    `json:"textHintSeen,omitempty"` // 文字工具的「⏎ 换行 · ⌘⏎ 完成」提示已出过
 }
 
 // ReleaseDefaults：正式版（接替旧版）的默认值与旧版一致——双击 ⇧ 触发、剪贴板保留 30 天。
@@ -288,7 +289,7 @@ func evaluationDefaults() Settings {
 // SchemaVersion：数据文件的格式版本。两种身份（迭代期 / 正式版）可能读写同一份数据，而反序列化会丢掉不认识的字段——
 // 旧版本一保存，新版本写的字段就没了。所以读到比自己新的版本一律只读（ErrNewer）。
 // 给持久化的结构体增删字段时把它 +1（schema_test.go 的字段指纹会在忘了改时失败）。
-const SchemaVersion = 9
+const SchemaVersion = 10
 
 type snapshot struct {
 	Version      int            `json:"version"`

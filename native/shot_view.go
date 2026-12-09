@@ -66,6 +66,7 @@ type shotEditor struct {
 	snapGuides   shot.SnapGuides
 	draft        *shot.Shape
 	editing      *shot.TextDraft
+	hintFor      *shot.TextDraft // 首次用文字工具时带「⏎ 换行 · ⌘⏎ 完成」提示的那段（见 shotTextEditor）
 	note         *shot.NoteDraft
 	picked       *shot.Shape // 选中的已画图形（按指针认，撤销后自然失效）
 	preview      *shot.Shape // 拖动中的预览
@@ -1499,6 +1500,20 @@ func (a *app) shotTextEditor(c *ui.Context, d *shotDisplay, z float64, border ui
 			}
 			return false
 		})
+	// 头一回用文字工具：框下淡显一次按键提示，这段写完就不再出（⏎ 从「完成」改成了「换行」，老习惯要有个交代）
+	if e.hintFor != t {
+		seen := true
+		a.store.View(func(s *store.Settings) { seen = s.Shot.TextHintSeen })
+		if seen {
+			return
+		}
+		e.hintFor = t
+		a.patchSettings(func(s *store.Settings) { s.Shot.TextHintSeen = true })
+	}
+	top := t.Y*z + float64(len(lines))*fs*z*shot.TextLineHeight + 6
+	ui.Row(c).Absolute().Left(f32(t.X*z)).Top(f32(top)).Height(20).Padding(0, 7).Radius(rr(6)).AlignItems(ui.Center).
+		Background(gray(0, 0.7)).PassThrough().Key("text-hint").
+		Children(func() { text(c, tr("⏎ 换行 · ⌘⏎ 完成"), 10.5, 14, 500, colWhite).SingleLine() })
 }
 
 // shotEditDone：标注文字 / 批注说明的完成键——⌘⏎ 或 Esc；单按 ⏎ 换行（同详情预览的 ⌘⏎ 保存）。
@@ -1538,8 +1553,16 @@ func (a *app) shotCallouts(c *ui.Context, d *shotDisplay, shapes []*shot.Shape, 
 		if len(lines) > 1 {
 			padY = 2
 		}
+		note := strings.Join(lines, "\n")
+		// 不穿透：右键「复制说明」（多行说明单独贴到别处）；标签只盖住框内左上角一小块，画图从别处起手即可
 		ui.Row(c).Absolute().Left(f32((t.X+t.W)*z)).Top(f32(t.Y*z)).MinHeight(f32(t.H*z)).MaxWidth(240).Padding(padY, 6).AlignItems(ui.Center).
-			Radius(0, rr(8), rr(8), 0).Background(cardBg).Border(1, cardBorder).Shadow(0, 6, 16, -4, gray(0, 0.12)).PassThrough().Key(fmt.Sprintf("cl-%d", n)).
+			Radius(0, rr(8), rr(8), 0).Background(cardBg).Border(1, cardBorder).Shadow(0, 6, 16, -4, gray(0, 0.12)).Cursor(ui.CursorDefault).
+			Key(fmt.Sprintf("cl-%d", n)).Label(fmt.Sprintf(tr("批注 %d 说明"), n)).
+			ContextMenu(func(m *ui.Menu) {
+				if m.Item(tr("复制说明")).Chosen() {
+					a.copyText(note)
+				}
+			}).
 			Children(func() {
 				ui.Column(c).Shrink(1).Children(func() {
 					for _, l := range lines {
@@ -1565,8 +1588,21 @@ func (a *app) shotNoteCard(c *ui.Context, d *shotDisplay, shapes []*shot.Shape, 
 		n = len(numbers)
 	}
 	color := e.note.Shape.Color
+	// 放不下就翻到框上方、底边贴框长高：截图遮罩贴屏幕底、长截图标注窗贴图片底时卡片不出界。
+	// 高度按换行估算（自动折行不计，最多 6 行），水平方向收在画布内。
+	const cardW = 256.0
+	rows := min(strings.Count(e.note.Text, "\n")+1, 6)
+	cardH := 8 + math.Max(24, 4+16*float64(rows)) + 2
+	W, H := d.W*z, d.H*z
+	below := (b.Y+b.H)*z + 6
+	card := ui.Row(c).Absolute().Left(f32(math.Max(0, math.Min(b.X*z, W-cardW))))
+	if below+cardH > H && b.Y*z-6-cardH >= 0 {
+		card.Bottom(f32(H - b.Y*z + 6))
+	} else {
+		card.Top(f32(below))
+	}
 	// 多行说明：⏎ 换行、随内容长高（最多 6 行后滚动）；编号贴片与右侧「⌘⏎」完成钮对齐首行。
-	ui.Row(c).Absolute().Left(f32(b.X*z)).Top(f32((b.Y+b.H)*z+6)).Width(256).Padding(4, 6, 4, 4).Gap(8).Radius(rr(8)).AlignItems(ui.Start).
+	card.Width(cardW).Padding(4, 6, 4, 4).Gap(8).Radius(rr(8)).AlignItems(ui.Start).
 		Background(cardBg).Border(1, cardBorder).Shadow(0, 1, 2, 0, gray(0, 0.08)).Shadow(0, 6, 16, -4, gray(0, 0.12)).Cursor(ui.CursorDefault).
 		Children(func() {
 			ui.Box(c).Height(24).MinWidth(24).Padding(0, 4).Radius(rr(8)).Center().Shrink(0).Background(shotColor(color)).

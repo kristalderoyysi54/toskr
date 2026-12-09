@@ -472,3 +472,85 @@ func TestAsRGBA(t *testing.T) {
 		t.Fatalf("非原点起：%v", r.Rect)
 	}
 }
+
+// 批注框贴近屏幕底时，说明输入卡翻到框上方、底边贴框，往上长高不出界。
+func TestShotNoteCardFlipsAboveNearBottom(t *testing.T) {
+	_, d, tt := shotTest(t) // 屏 400×300
+	dragOn(tt, 20, 120, 220, 290)
+	_ = tt.Click("批注")
+	tt.Frame()
+	dragOn(tt, 100, 230, 180, 280)
+	if d.ed.note == nil {
+		t.Fatal("批注画完出说明卡")
+	}
+	r1, ok := tt.Find("批注说明")
+	if !ok || r1.Y+r1.H > 230 {
+		t.Fatalf("放不下时输入框应在框上方 %+v", r1)
+	}
+	tt.Type("一")
+	tt.Key(0, ui.KeyEnter)
+	tt.Type("二")
+	tt.Frame()
+	r2, _ := tt.Find("批注说明")
+	if r2.H <= r1.H || r2.Y >= r1.Y || r2.Y+r2.H > 230 {
+		t.Fatalf("多行时向上长高、底边不动 %+v → %+v", r1, r2)
+	}
+}
+
+// 已填批注标签右键「复制说明」：多行说明原样进剪贴板。
+func TestShotCalloutLabelCopyNote(t *testing.T) {
+	a, d, tt := shotTest(t)
+	sys := &recSys{}
+	a.sys = sys
+	shotSelect(t, tt, d)
+	_ = tt.Click("批注")
+	tt.Frame()
+	dragOn(tt, 100, 90, 180, 140)
+	tt.Type("改标题")
+	tt.Key(0, ui.KeyEnter)
+	tt.Type("字号调大")
+	tt.Key(ui.Cmd, ui.KeyEnter)
+	tt.Frame()
+	if err := tt.RightClick("批注 1 说明"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("复制说明"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(sys.writes) != 1 || sys.writes[0] != "改标题\n字号调大" || a.shot == nil {
+		t.Fatalf("复制说明 %q，截图应仍在 %v", sys.writes, a.shot != nil)
+	}
+}
+
+// 文字工具的按键提示只在头一回写的那段上出现，之后不再出。
+func TestShotTextHintOnlyFirstTime(t *testing.T) {
+	a, d, tt := shotTest(t)
+	shotSelect(t, tt, d)
+	_ = tt.Click("文字")
+	tt.Frame()
+	write := func(x, y float32, s string) bool {
+		tt.Move(x, y)
+		tt.Press(x, y)
+		tt.Release(x, y)
+		tt.Frame()
+		tt.Type(s)
+		tt.Frame()
+		shown := tt.HasText("⏎ 换行 · ⌘⏎ 完成")
+		tt.Key(ui.Cmd, ui.KeyEnter)
+		tt.Frame()
+		return shown
+	}
+	if !write(60, 90, "甲") {
+		t.Fatal("头一回写文字应出提示")
+	}
+	if !a.store.Settings().Shot.TextHintSeen {
+		t.Fatal("提示出过要记下")
+	}
+	if write(60, 130, "乙") || tt.HasText("⏎ 换行 · ⌘⏎ 完成") {
+		t.Fatal("第二段不再出提示")
+	}
+	if len(d.ed.hist.Shapes) != 2 {
+		t.Fatalf("两段文字都入历史 %d", len(d.ed.hist.Shapes))
+	}
+}

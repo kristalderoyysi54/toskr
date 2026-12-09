@@ -26,6 +26,7 @@ func init() {
 		"%d 条 · %s": "%d · %s", "归入": "File", "把这 %d 条归到「%s」（可撤销）": "File these %d to “%s” (undoable)",
 		"减弱动态效果": "Reduce motion", "关闭滑动、缩放、弹簧等过渡，界面变化直接到位": "Turn off slide, zoom and spring transitions; changes apply instantly",
 		"完成（⌘⏎）": "Done (⌘⏎)",
+		"⏎ 换行 · ⌘⏎ 完成": "⏎ new line · ⌘⏎ done", "复制说明": "Copy note", "批注 %d 说明": "Note %d",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v
