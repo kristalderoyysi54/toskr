@@ -40,6 +40,12 @@ func testApp(t *testing.T, texts ...string) (*app, *ui.Tester) {
 	t.Cleanup(func() { rowDragNative = true })
 	inboxDrawer = false // 既有用例按「收件箱排在列表里」写；抽屉用例自己打开
 	t.Cleanup(func() { inboxDrawer = true })
+	// 后台识别文字同步跑、不调真实 Vision：测试里 OnChange 直连 reload（正式版经 panel.Update 回主线程），
+	// 放在 goroutine 里写 SetOCR 会让 reload 与正在画的帧并发读写 noteIdx（偶发 concurrent map read and map write）
+	oldOCR, oldOCRAsync := ocrLinesFn, ocrAsync
+	ocrLinesFn = func(string, int, int) ([]macos.OCRLine, error) { return nil, nil }
+	ocrAsync = func(f func()) { f() }
+	t.Cleanup(func() { ocrLinesFn, ocrAsync = oldOCR, oldOCRAsync })
 	st, err := openTestStore(t, t.TempDir(), bytes.Repeat([]byte{1}, 32))
 	if err != nil {
 		t.Fatal(err)

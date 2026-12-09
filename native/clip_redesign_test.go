@@ -173,6 +173,7 @@ func TestClipSource(t *testing.T) {
 // A2：新捕获的剪贴图片后台识别文字——存进 Note.OCR（正文仍是占位，发送 / 复制不变）；行与速览的标题用识别出的第一行，
 // 搜索能搜到图里的字、行上第二行换成命中那一行、速览大图上框出命中行；换图后识别结果作废；图里有密钥不留；1 小时前的旧图不回填。
 func TestClipImageOCR(t *testing.T) {
+	a, tt, _ := objFixture(t, 380) // 先建 fixture：testApp 默认把识别换成空结果，这里再换成本用例的假识别
 	calls := 0
 	oldFn, oldAsync := ocrLinesFn, ocrAsync
 	ocrLinesFn = func(path string, w, h int) ([]macos.OCRLine, error) {
@@ -188,7 +189,6 @@ func TestClipImageOCR(t *testing.T) {
 	ocrAsync = func(f func()) { f() }
 	t.Cleanup(func() { ocrLinesFn, ocrAsync = oldFn, oldAsync })
 
-	a, tt, _ := objFixture(t, 380)
 	calls = 0 // fixture 里的两张图也是新捕获的，已识别过
 	front := macos.FrontApp{Name: "截图", BundleID: "com.apple.screenshot"}
 	n, err := a.addClip(core.ClipEvent{PNG: colorPNG(t, 400, 300, color.RGBA{250, 250, 250, 255}), W: 400, H: 300, Source: front})
