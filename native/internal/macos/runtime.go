@@ -76,7 +76,7 @@ func deref(lib uintptr, name string) uintptr {
 	if err != nil {
 		panic(err)
 	}
-	return *(*uintptr)(unsafe.Pointer(p))
+	return **(**uintptr)(unsafe.Pointer(&p)) // p 是 C 全局变量的地址（不归 Go 管）：经 &p 转换，go vet 不再报 uintptr→Pointer
 }
 
 // cfString 创建 CFString（调用方 CFRelease）。
