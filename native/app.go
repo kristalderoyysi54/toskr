@@ -99,6 +99,7 @@ type app struct {
 	clipGlideHov, clipGlideNext rowGlideAt // 剪贴页的滑动浅底：上一帧 / 本帧的悬停或焦点行（clipGlide）
 	clipPrevLit                 bool       // 段里上一行有底色（悬停 / 焦点 / 勾选）：这一行顶上的分隔线不画
 	secretCache                 map[string]secretHit
+	heldCache                   map[string]heldHit
 	menuTarget                  *store.Note // 右键单卡菜单期间的作用对象（chosenNotes 收窄到它）
 	headRename, headRenameText  string      // 笔记分组头就地改名（同 Tauri SectionGroup renaming）
 	headRenameFocused           bool
@@ -256,8 +257,9 @@ type app struct {
 	setShortcutsOpen                       bool           // 设置「面板内快捷键」表展开
 	setAdvOpen                             advOpen        // 设置各子页签的「高级」折叠展开态（键见 advKey）
 	setJump                                string         // 设置窗下一帧要跳到的页名
-	lastClipID                             string         // 上一次外部复制入库的卡（连续复制两次置顶用）
+	lastClipID                             string         // 上一次外部复制入库的卡（连续复制两次置顶用）；剪贴协程写、主线程读，经 lastClipMu
 	lastClipAt                             time.Time
+	lastClipMu                             sync.Mutex
 	trayBuilt                              string             // 托盘菜单上次重建时的状态键
 	trayIconKey, trayTitleShown            string             // 托盘图标当前状态键 / 图标旁标题
 	forceCheck                             bool               // 本次发送强制先过检查条（检查后发送…）
@@ -1469,13 +1471,17 @@ func (a *app) addClip(ev core.ClipEvent) (store.Note, error) {
 	if err == nil && dup { // 重复复制：刷新时间与来源，排到历史最新（同 Tauri）
 		_ = a.store.BumpClip(added.ID, now, ev.Source.Name, ev.Source.BundleID, n.SourceURL, n.SourceTitle)
 	}
-	// 连续复制两次自动置顶（同 Tauri clipDoubleCopyKeep：10 秒内复制两次同一内容 → 固定 ★）
-	if err == nil && dup && !a.store.Settings().ClipDoubleCopyOff && a.lastClipID == added.ID && now.Sub(a.lastClipAt) <= 10*time.Second && !added.Kept {
+	// 连续复制两次自动置顶（同 Tauri clipDoubleCopyKeep：10 秒内复制两次同一内容 → 固定 ★）。
+	// 含密钥的不自动置顶：置顶的不按短保留删，点两下复制钮不该让密钥永久留下
+	a.lastClipMu.Lock()
+	again := a.lastClipID == added.ID && now.Sub(a.lastClipAt) <= 10*time.Second
+	a.lastClipID, a.lastClipAt = added.ID, now
+	a.lastClipMu.Unlock()
+	if err == nil && dup && again && !a.store.Settings().ClipDoubleCopyOff && !added.Kept && !heldSecret(added, a.scanRules()) {
 		_ = a.store.SetKept(added.ID, true)
 		added.Kept = true
 		diag.Push("剪贴板: 连续复制两次，已固定")
 	}
-	a.lastClipID, a.lastClipAt = added.ID, now
 	return added, err
 }
 

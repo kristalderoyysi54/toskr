@@ -60,6 +60,18 @@ func (a *app) collectClip(ev core.ClipEvent, src string) bool {
 	if !s.on {
 		return false
 	}
+	// 含密钥的一段不并进采集卡（采集卡是置顶的，置顶的不按短保留删）：单独成一条普通剪贴，照「含密钥的条目」设置删
+	if ev.PNG == nil {
+		if mode := a.store.Settings().ClipSecretTTL; mode != "normal" && heldSecret(store.Note{Text: ev.Text}, a.scanRules()) {
+			msg := tr("含密钥，没并入采集：单独一条，10 分钟后删除")
+			if mode == "once" {
+				msg = tr("含密钥，没并入采集：单独一条，用一次就删")
+			}
+			a.onMain(func() { a.showHUD("info", msg) })
+			diag.Push("采集: 含密钥的一段单独成条")
+			return false
+		}
+	}
 	var blocks []store.ContentBlock
 	if s.id != "" {
 		if n, ok := a.store.Note(s.id); ok {

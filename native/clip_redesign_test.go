@@ -342,6 +342,38 @@ func TestClipCollect(t *testing.T) {
 	a.stopCollect()
 }
 
+// 采集中复制到含密钥的一段：不并进置顶的采集卡，单独成一条普通剪贴、照短保留倒计时；「按保留时长」档照旧并进去。
+func TestClipCollectKeepsSecretsOut(t *testing.T) {
+	a, _ := testApp(t)
+	src := macos.FrontApp{PID: 7, Name: "终端"}
+	key := "OPENAI_API_KEY=" + testAPIKey()
+	a.startCollect()
+	a.addClip(core.ClipEvent{Text: "部署步骤第一步", Source: src})
+	a.addClip(core.ClipEvent{Text: key, Source: src})
+	if !strings.Contains(a.hudText, "没并入采集") {
+		t.Fatalf("气泡说明去向：%q", a.hudText)
+	}
+	a.addClip(core.ClipEvent{Text: "部署步骤第二步", Source: src})
+	_, id, cnt := a.collect.snapshot()
+	card := mustNote(t, a, id)
+	if cnt != 2 || strings.Contains(card.Text, testAPIKey()) {
+		t.Fatalf("密钥不进采集卡：%d 段 %q", cnt, card.Text)
+	}
+	n := noteByText(a, key)
+	if n.ID == "" || n.Kept {
+		t.Fatalf("含密钥的一段单独成条、不置顶：%+v", n)
+	}
+	if _, ok := a.secretDeadline(n); !ok {
+		t.Fatal("单独那条照短保留倒计时")
+	}
+	a.patchSettings(func(x *store.Settings) { x.ClipSecretTTL = "normal" })
+	a.addClip(core.ClipEvent{Text: "DEPLOY_" + key, Source: src})
+	if _, _, cnt := a.collect.snapshot(); cnt != 3 {
+		t.Fatalf("「按保留时长」档：含密钥的照常并进采集卡，段数 %d", cnt)
+	}
+	a.stopCollect()
+}
+
 // shotLD：浅色、深色各存一张（TOSKR_SHOT_DIR 未设时不做）；存完回到浅色。
 func shotLD(t *testing.T, a *app, tt *ui.Tester, name string) {
 	t.Helper()
@@ -578,6 +610,56 @@ func TestClipPasteAs(t *testing.T) {
 // A4：含密钥的剪贴默认 10 分钟后删——行上写剩余分钟；到点删时系统剪贴板里还是同一段就一并清空；撤销 = 放回并置顶、以后不再删；
 // 置顶的不删；规则生效（首次运行）前的历史不删；「按保留时长」不删，切回会删的档时重记生效时刻（期间复制的不受影响）；
 // 「用一次就删」发送 / 复制成功后立即删，删除并进结果气泡，不清剪贴板。
+// A4 审查补漏：短保留按「含不含密钥」判，不跟行上打码的跳过条件走——模糊的、链接里的、长日志里的、隐私检查关掉时都照删；
+// 连续复制两次也不给含密钥的自动置顶（置顶的不删）。
+func TestClipSecretTTLIndependentOfMasking(t *testing.T) {
+	a, _ := testApp(t)
+	now := time.Now().Add(2 * time.Minute)
+	a.clock = func() time.Time { return now }
+	add := func(n store.Note) store.Note {
+		n.Section, n.CreatedAt = store.SectionClipboard, now
+		got, _, err := a.store.Add(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	key := "OPENAI_API_KEY=" + testAPIKey()
+	cases := map[string]store.Note{
+		"模糊的":   add(store.Note{Text: key, Blur: true}),
+		"链接里的":  add(store.Note{Kind: "link", Text: "https://api.example.org/cb?token=" + testAPIKey(), URL: "https://api.example.org/cb?token=" + testAPIKey()}),
+		"长日志里的": add(store.Note{Text: strings.Repeat("INFO request ok\n", 2000) + key}),
+	}
+	for name, n := range cases {
+		if _, ok := a.secretDeadline(n); !ok {
+			t.Errorf("%s含密钥剪贴也要按短保留删", name)
+		}
+	}
+	a.patchSettings(func(x *store.Settings) { x.FirewallOff = true })
+	if _, ok := a.secretDeadline(add(store.Note{Text: "DEPLOY_" + key})); !ok {
+		t.Error("隐私检查关掉不影响「含密钥的条目」")
+	}
+	if _, ok := a.secretDeadline(add(store.Note{Text: "普通的一段文字"})); ok {
+		t.Error("不含密钥的不倒计时")
+	}
+
+	src := macos.FrontApp{Name: "终端"}
+	for range 2 {
+		if _, err := a.addClip(core.ClipEvent{Text: "export " + key, Source: src}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := noteByText(a, "export "+key); n.Kept {
+		t.Fatal("含密钥的连续复制两次不自动置顶")
+	}
+	for range 2 {
+		a.addClip(core.ClipEvent{Text: "会议室 3F", Source: src})
+	}
+	if n := noteByText(a, "会议室 3F"); !n.Kept {
+		t.Fatal("普通内容连续复制两次照常置顶")
+	}
+}
+
 func TestClipSecretTTL(t *testing.T) {
 	a, tt, _ := objFixture(t, 380)
 	now := time.Now().Add(2 * time.Minute).Truncate(time.Minute) // 晚于 fixture 的条目：排在列表最上面，截图看得到

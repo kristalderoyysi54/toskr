@@ -390,7 +390,10 @@ func (a *app) objectActs(c *ui.Context, k tokens, n store.Note, show bool, right
 
 // justCaptured：这一条是 1.5 秒内刚复制进来的（新捕获或重复复制排到最前），行展开、物件落进口袋（B4）。
 func (a *app) justCaptured(n store.Note) bool {
-	return n.ID != "" && n.ID == a.lastClipID && a.now().Sub(a.lastClipAt) < 1500*time.Millisecond
+	a.lastClipMu.Lock()
+	id, at := a.lastClipID, a.lastClipAt
+	a.lastClipMu.Unlock()
+	return n.ID != "" && n.ID == id && a.now().Sub(at) < 1500*time.Millisecond
 }
 
 // springDrop：物件落袋——略带一点回弹（阻尼比约 0.6）。

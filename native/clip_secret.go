@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"hash/fnv"
 	"math"
 	"time"
 
@@ -35,10 +36,50 @@ func (a *app) secretDeadline(n store.Note) (time.Time, bool) {
 
 func (a *app) secretDeadlineIn(st store.Settings, n store.Note) (time.Time, bool) {
 	if st.ClipSecretTTL == "normal" || n.Section != store.SectionClipboard || n.Kept || n.CreatedAt.Before(st.ClipSecretFrom) ||
-		len(a.secretFinds(n)) == 0 || a.store.SavedSection(n) != "" { // 便宜的先查；检出结果按条缓存
+		!a.secretHeld(n) || a.store.SavedSection(n) != "" { // 便宜的先查；检出结果按条缓存
 		return time.Time{}, false
 	}
 	return n.CreatedAt.Add(secretTTL), true
+}
+
+const secretHeldMax = 1 << 20 // 超过 1MB 的剪贴不扫（只扫一次、按内容缓存，再大也不常见）
+
+// heldSecret：按短保留规则看这条剪贴是否含密钥。与行上打码（secretFinds）分开判：打码跳过模糊的、链接、超长文本，
+// 删除不能跟着跳过（模糊本是为了隐私，链接里常带 ?api_key=，长日志里常夹着 key）；「隐私检查」总开关关掉也照扫——
+// 「含密钥的条目」是单独的设置，只沿用用户停用的类别与自定义字段。不读 app 状态，剪贴协程里也能用。
+func heldSecret(n store.Note, r core.Rules) bool {
+	if n.Kind == "image" || n.Text == "" || len(n.Text) > secretHeldMax { // 图片：识别文字里有密钥时不留识别结果
+		return false
+	}
+	r.Off = false
+	for _, f := range core.Scan(n.Text, r) {
+		if secretCats[f.Category] {
+			return true
+		}
+	}
+	return false
+}
+
+// secretHeld：heldSecret 按条、按内容缓存（主线程；剪贴页每帧都可能问）。
+func (a *app) secretHeld(n store.Note) bool {
+	h := fnv.New64a()
+	h.Write([]byte(n.Kind))
+	h.Write([]byte(n.Text))
+	key := h.Sum64()
+	if c, ok := a.heldCache[n.ID]; ok && c.key == key {
+		return c.held
+	}
+	held := heldSecret(n, a.scanRules())
+	if a.heldCache == nil {
+		a.heldCache = map[string]heldHit{}
+	}
+	a.heldCache[n.ID] = heldHit{key, held}
+	return held
+}
+
+type heldHit struct {
+	key  uint64
+	held bool
 }
 
 // setSecretTTL：设置里改档。从「按保留时长」切到会删的两档时重记生效时刻——这之前复制的不受影响。
