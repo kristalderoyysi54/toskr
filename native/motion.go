@@ -141,11 +141,6 @@ func foldFolder(c *ui.Context, collapsed, peek bool, size float32, col ui.Color)
 	})
 }
 
-// foldChevron：折叠箭头随状态转 -90°（springControl），代替换图标的瞬切。
-func foldChevron(c *ui.Context, k tokens, collapsed bool) {
-	foldChevronSized(c, collapsed, 12, k.muted)
-}
-
 func foldChevronSized(c *ui.Context, collapsed bool, size float32, col ui.Color) {
 	rot := float32(0)
 	if collapsed {

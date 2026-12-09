@@ -1310,16 +1310,6 @@ func (a *app) sendQueue() {
 	a.send(pending)
 }
 
-func (a *app) copySelected(c *ui.Context) {
-	if n, ok := a.current(); ok {
-		if a.copyNoteMedia(n) {
-			return
-		}
-		mygo.Clipboard.WriteText(n.Text)
-		a.showHUD("ok", "已复制")
-	}
-}
-
 // reorder 是 ListState.Reorder 回调：把 rows 移到 to（仅无搜索时可排序）。
 func (a *app) reorder(rows []int, to int) {
 	if a.query != "" {

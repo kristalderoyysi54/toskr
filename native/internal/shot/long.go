@@ -189,12 +189,6 @@ func rowTols(nb uint8) (absTol, relTol, maxMean int) {
 	return rowMatchAbsTol, rowMatchRelTol, rowMaxMeanErr
 }
 
-func rowsMatch(a, b *RowSig) bool {
-	absErr, relErr := rowMetrics(a, b)
-	absTol, relTol, _ := rowTols(min(a.NBins, b.NBins))
-	return absErr <= absTol && relErr <= relTol
-}
-
 func rowsFixed(a, b *RowSig) bool {
 	if a.Hash != 0 && a.Hash == b.Hash {
 		return true

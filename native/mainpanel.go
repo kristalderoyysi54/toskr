@@ -1366,10 +1366,6 @@ func codeSpans(k tokens, src, lang string, limit int) []ui.Span {
 	return spans
 }
 
-func isWord(b byte) bool {
-	return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
-}
-
 func (a *app) hintsRow(c *ui.Context, k tokens) {
 	ui.Row(c).Height(20).Margin(0, 12).Gap(10).AlignItems(ui.Center).Children(func() { a.hintItems(c, k) })
 }

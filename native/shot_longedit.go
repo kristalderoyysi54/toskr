@@ -665,9 +665,6 @@ func (a *app) replaceDraftImage(old string, raw []byte, w, h int) {
 	}
 }
 
-// annotateNote：图片卡交给长图标注窗，✓ 替换卡片里的原图。
-func (a *app) annotateNote(n store.Note) { a.annotateFile(n, n.ImageFile) }
-
 // annotateFile：卡片里指定的那张图交给标注窗（多图 / 图文卡逐张编辑），✓ 原位替换。
 // annotateFileFn 可替换（测试里不开窗）。
 var annotateFileFn = (*app).annotateFile

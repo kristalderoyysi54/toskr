@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -171,13 +170,6 @@ func (a *app) stepSection(d int) {
 	a.switchSection(secs[(i+d+len(secs))%len(secs)].ID)
 }
 
-func (a *app) toggleDone() {
-	for _, n := range a.chosenNotes() {
-		_ = a.store.SetDone(n.ID, !n.Done)
-	}
-	a.chosen.Clear()
-}
-
 func sectionName(s store.Section) string {
 	switch s.ID {
 	case store.SectionInbox:
@@ -186,85 +178,6 @@ func sectionName(s store.Section) string {
 		return tr("剪贴板")
 	}
 	return s.Name
-}
-
-func (a *app) queuePage(c *ui.Context) {
-	t := c.Theme()
-	ui.Row(c).Gap(6).Padding(0, 4).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, iconSearch).FontSize(13).TextColor(t.TextMuted)
-		if ui.TextInputBase(c, &a.query).Bind(&a.search).Grow(1).Placeholder(tr("搜索（⌘F）")).Changed() {
-			a.selected = 0
-			a.reload()
-		}
-	})
-	a.sectionChips(c)
-	if len(a.pending) > 0 {
-		_, vh := c.Size()
-		ui.Scroll(c).MaxHeight(max(240, vh*0.6)).Children(func() { a.preflightBar(c) })
-	}
-	a.noteList(c)
-	if len(a.done) > 0 {
-		a.doneFold(c)
-	}
-	a.composer(c)
-	a.footer(c)
-}
-
-func (a *app) sectionChips(c *ui.Context) {
-	t := c.Theme()
-	secs := a.store.Sections()
-	ui.ScrollHorizontal(c).Scrollbars(false).Children(func() {
-		ui.Row(c).Gap(6).Padding(0, 2).AlignItems(ui.Center).Children(func() {
-			for i, s := range secs {
-				label := sectionName(s) + " " + itoa(a.counts[s.ID])
-				chip := ui.Text(c, label).FontSize(12).Padding(4, 10).Radius(99).SingleLine().Key("sec-" + s.ID)
-				if s.ID == a.section {
-					chip.Background(t.Accent.Alpha(0.2)).TextColor(t.Accent).Bold()
-				} else {
-					a.surface(c, chip, 0.4)
-				}
-				chip.ContextMenu(func(m *ui.Menu) {
-					if m.Item(tr("发送后保留（不标记完成）")).Checked(s.KeepAfterSend).Chosen() {
-						s.KeepAfterSend = !s.KeepAfterSend
-						_ = a.store.UpdateSection(s)
-					}
-					if i > 0 && m.Item(tr("左移")).Chosen() {
-						_ = a.store.MoveSection(s.ID, -1)
-					}
-					if i < len(secs)-1 && m.Item(tr("右移")).Chosen() {
-						_ = a.store.MoveSection(s.ID, 1)
-					}
-					if !store.IsSystemSection(s.ID) {
-						m.Separator()
-						if m.Item(tr("删除分组（笔记移回收件箱）")).Chosen() {
-							a.store.DeleteSection(s.ID)
-						}
-					}
-				})
-				if chip.Clicked() {
-					a.switchSection(s.ID)
-				}
-			}
-			if a.newSecOn {
-				ui.TextInput(c, &a.newSec).Width(110).Focus().Placeholder(tr("分组名")).OnTextKey(func(k ui.TextKey) bool {
-					switch k.Key {
-					case ui.KeyEnter:
-						if id := a.store.AddSection(k.Text()); id != "" {
-							a.section = id
-						}
-						a.newSecOn, a.newSec = false, ""
-						return true
-					case ui.KeyEscape:
-						a.newSecOn, a.newSec = false, ""
-						return true
-					}
-					return false
-				})
-			} else if tipOf(c, ui.Icon(c, iconPlus).FontSize(13).TextColor(t.TextMuted).Padding(4), tr("新建分组")).Clicked() {
-				a.newSecOn = true
-			}
-		})
-	})
 }
 
 // enterAskBar：方案为「每次发送前确认」时，粘贴前问一次是否按回车。
@@ -287,132 +200,6 @@ func (a *app) enterAskBar(c *ui.Context) {
 			}
 		})
 	})
-}
-
-func (a *app) noteList(c *ui.Context) {
-	t := c.Theme()
-	a.list.Selected = &a.selected
-	a.list.Selection = &a.chosen
-	a.list.Key = func(i int) any { return a.notes[i].ID }
-	a.list.Label = func(i int) string { return a.notes[i].Text }
-	if a.query == "" {
-		a.list.Reorder = a.reorder
-	} else {
-		a.list.Reorder = nil
-	}
-	list := ui.List(c, &a.list, len(a.notes), func(i int) { a.card(c, i) }).Grow(1).Children(func() {
-		if len(a.notes) == 0 {
-			msg := tr("队列为空\n在任意应用选中文字，双击 ⇧ Shift 收进来")
-			if a.section == store.SectionClipboard {
-				msg = tr("还没有剪贴板记录")
-			}
-			if a.query != "" {
-				msg = tr("没有匹配的内容")
-			}
-			ui.Text(c, msg).TextColor(t.TextMuted).Padding(24).Center()
-		}
-	})
-	if list.Submitted() {
-		a.startEdit()
-	}
-}
-
-func (a *app) doneFold(c *ui.Context) {
-	t := c.Theme()
-	ui.Column(c).Gap(4).Children(func() {
-		ui.Row(c).Padding(2, 6).Gap(8).AlignItems(ui.Center).Children(func() {
-			arrow := "▸ "
-			if a.showDone {
-				arrow = "▾ "
-			}
-			if ui.Text(c, arrow+tr("已完成 ")+itoa(len(a.done))).FontSize(12).TextColor(t.TextMuted).Grow(1).Clicked() {
-				a.showDone = !a.showDone
-			}
-			if ui.Text(c, tr("清理")).FontSize(12).TextColor(t.Accent).Clicked() {
-				a.clearDone(c)
-			}
-		})
-		if !a.showDone {
-			return
-		}
-		ui.Scroll(c).MaxHeight(160).Children(func() {
-			ui.Column(c).Gap(4).Children(func() {
-				for _, n := range a.done {
-					ui.Row(c).Padding(4, 8).Gap(8).AlignItems(ui.Center).Key("done-" + n.ID).Children(func() {
-						if tipOf(c, ui.Icon(c, iconDone).FontSize(13).TextColor(t.Success), tr("恢复为未完成")).Clicked() {
-							_ = a.store.SetDone(n.ID, false)
-						}
-						ui.Text(c, preview(n.Text, 40)).FontSize(12).TextColor(t.TextMuted).Strikethrough().SingleLine().Grow(1)
-					})
-				}
-			})
-		})
-	})
-}
-
-func (a *app) card(c *ui.Context, i int) {
-	t := c.Theme()
-	n := a.notes[i]
-	selected := i == a.selected || a.chosen.Has(n.ID)
-	box := ui.Column(c).Padding(10, 12).Gap(6).Radius(12).Key(n.ID)
-	if selected {
-		box.Background(t.Accent.Alpha(0.18)).Border(1, t.Accent.Alpha(0.55))
-	} else {
-		a.surface(c, box, 0.5)
-	}
-	box.ContextMenu(func(m *ui.Menu) { a.cardMenu(c, m, i, n) })
-	box.Children(func() {
-		if n.Kind == "image" {
-			if img := a.thumb(n.ImageFile); img != nil {
-				w, h := ui.ImageSize(img)
-				dw := min(w, 300)
-				ui.Image(c, img).Size(dw, h*dw/max(w, 1)).Radius(rr(8))
-			} else {
-				ui.Text(c, tr("（图片缺失）")).TextColor(t.Danger)
-			}
-			if n.Text != "" {
-				ui.Text(c, n.Text).MaxLines(3).Wrap().FontSize(12).TextColor(t.TextMuted)
-			}
-		} else {
-			body := ui.Text(c, n.Text).MaxLines(4).Wrap()
-			if !n.SentAt.IsZero() {
-				body.TextColor(t.TextMuted)
-			}
-		}
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			if tipOf(c, ui.Icon(c, iconCircle).FontSize(12).TextColor(t.TextMuted), tr("标记完成（⌘D）")).Clicked() {
-				_ = a.store.SetDone(n.ID, true)
-			}
-			meta := ago(n.CreatedAt, time.Now())
-			if n.SourceApp != "" {
-				meta = n.SourceApp + " · " + meta
-			}
-			ui.Text(c, meta).FontSize(10).TextColor(t.TextMuted).SingleLine().Grow(1)
-			if a.aiBusy == n.ID {
-				ui.Spinner(c).Size(12, 12)
-				if a.aiCancel != nil {
-					if ghostIconButton(c, tok(c), "ai-cancel-"+n.ID, "x", tr("取消 AI 请求"), 18, 11, false, true).Clicked() {
-						a.cancelAI()
-					}
-				}
-			}
-			if n.Kept {
-				ui.Badge(c, tr("保留"))
-			}
-			if !n.SentAt.IsZero() {
-				tipOf(c, ui.Icon(c, iconCheck).FontSize(11).TextColor(t.Success), tr("已发送"))
-			}
-			if i == a.selected {
-				if tipOf(c, ui.Icon(c, iconCopy).FontSize(12).TextColor(t.TextMuted), tr("复制")).Clicked() {
-					a.copySelected(c)
-				}
-				if tipOf(c, ui.Icon(c, iconSend).FontSize(12).TextColor(t.Accent), tr("发送（⌘↵）")).Clicked() {
-					a.sendSelected()
-				}
-			}
-		})
-	})
-	// 单击 / ⌘点击 / ⇧点击选择与双击编辑都交给 List（Selection + Submitted），卡片自身不接点击
 }
 
 func (a *app) cardMenu(c *ui.Context, m *ui.Menu, i int, n store.Note) {
@@ -733,28 +520,4 @@ func noteLink(n store.Note) string {
 		return u.String()
 	}
 	return ""
-}
-
-func (a *app) composer(c *ui.Context) {
-	box := a.surface(c, ui.Column(c).Padding(8, 10).Radius(12), 0)
-	box.Children(func() {
-		ui.TextArea(c, &a.draft).Bind(&a.draftIn).Lines(1, 6).Placeholder(tr("写一条笔记，↵ 加入队列（⇧↵ 换行）")).
-			OnTextKey(func(k ui.TextKey) bool {
-				if k.Key == ui.KeyEnter && k.Mods == 0 {
-					a.draft = k.Text()
-					a.addDraft()
-					k.SetText(a.draft)
-					return true
-				}
-				return false
-			})
-	})
-}
-
-func (a *app) footer(c *ui.Context) {
-	t := c.Theme()
-	ui.Row(c).Padding(0, 4).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, tr("发送到 ")+targetName(a.target.Name)).FontSize(10).TextColor(t.TextMuted).SingleLine().Grow(1)
-		ui.Text(c, tr("⌘↵ 发送  ⌥⌘↵ 全部  ⌘M 合并")).FontSize(10).TextColor(t.TextMuted)
-	})
 }

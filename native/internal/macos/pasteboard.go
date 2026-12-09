@@ -118,11 +118,6 @@ func Write(items []Item, transient bool) int {
 	return n
 }
 
-// WriteText 以单项纯文本写入。
-func WriteText(s string, transient bool) int {
-	return Write([]Item{{TypeString: []byte(s)}}, transient)
-}
-
 func nsData(b []byte) objc.ID {
 	if len(b) == 0 {
 		return class("NSData").Send(sel("data"))

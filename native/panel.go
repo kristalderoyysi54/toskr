@@ -8,31 +8,11 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/macos"
 )
-
-// glassOn 报告设置里是否启用窗内玻璃（任务/账单/秘文页卡片的 glass 插件材质）。
-func (a *app) glassOn() bool { return a.store.Settings().Glass != "none" }
-
-func (a *app) glassMaterial(clarity float32) glass.Glass {
-	g := glass.Glass{Clarity: clarity}
-	if a.store.Settings().Glass == "clear" {
-		g.Style = glass.Clear
-	}
-	return g
-}
-
-// surface 给块元素上玻璃材质或普通底色。
-func (a *app) surface(c *ui.Context, e ui.Element, clarity float32) ui.Element {
-	if a.glassOn() {
-		return e.Material(a.glassMaterial(clarity))
-	}
-	return e.Background(c.Theme().Surface)
-}
 
 // panelView 与 Tauri 主面板同构：标题栏 → 目标条 → 页签 → 内容 → 快捷键提示 → 输入区。
 // 面板底色是 Tauri 叠在模糊材质上的半透明色；材质本身换成原生模糊 / 液态玻璃。

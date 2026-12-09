@@ -45,11 +45,6 @@ type Region struct {
 	Style RedactStyle
 }
 
-// ValidStyle：已知样式（实色须带颜色以外的种类不认）。
-func ValidStyle(s RedactStyle) bool {
-	return s.Kind == RedactMosaic || s.Kind == RedactPick || s.Kind == RedactSolid
-}
-
 // MosaicBlockPx：马赛克块边长：至少 12px，且不小于框短边的 1/3（与 Rust mosaic_block 一致）。
 func MosaicBlockPx(b PxBox) int { return max(12, min(b.W, b.H)/3) }
 

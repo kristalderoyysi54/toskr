@@ -176,7 +176,6 @@ func stepBody(c *ui.Context, k tokens, fn func()) {
 }
 
 func stepTitle(c *ui.Context, k tokens, s string) { text(c, s, 12, 17, 500, k.fg).Wrap() }
-func stepHint(c *ui.Context, k tokens, s string)  { text(c, s, 11, 16, 400, k.muted).Wrap() }
 
 func sampleBox(c *ui.Context, k tokens, s string, mono bool) {
 	e := text(c, s, 11, 16, 400, k.fg).Wrap().Padding(6, 8).Radius(rr(8)).Background(k.card)
