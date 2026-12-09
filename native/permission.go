@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -186,6 +187,27 @@ func (a *app) conflictBanner(c *ui.Context, k tokens) {
 		})
 		return
 	}
+	if a.dataDirMissing != "" && a.store.Held() != nil {
+		s := stok(c)
+		tone, title := k.amberText, tr("数据只读：自定义数据目录没接上")
+		ui.Column(c).Margin(0, 12, 8, 12).Padding(12).Gap(6).Radius(12).Background(tone.Alpha(0.1)).Border(1, tone.Alpha(0.3)).
+			Label(title).Key("dirmissing-banner").Children(func() {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				licon(c, "triangle-alert", 14, tone)
+				text(c, title, 12, 17, 500, tone)
+			})
+			tipOf(c, text(c, fmt.Sprintf(tr("%s 未找到。看到的是默认目录的旧数据，修改和新复制都不保存，免得两份数据分叉。"), shortHome(a.dataDirMissing)), 11, 16, 400, k.muted).Wrap().MaxLines(3), a.dataDirMissing)
+			ui.Row(c).Gap(6).Children(func() {
+				if bannerButton(c, s, "接上后重试") {
+					a.restartApp()
+				}
+				if bannerButton(c, s, "改用默认目录") {
+					a.useDefaultDir()
+				}
+			})
+		})
+		return
+	}
 	if !a.store.Conflict() {
 		return
 	}
@@ -241,6 +263,13 @@ func (a *app) storeConflict() {
 func (a *app) storeError(err error) {
 	switch {
 	case errors.Is(err, store.ErrConflict): // storeConflict 已提醒
+	case errors.Is(err, store.ErrDirMissing): // 横幅常驻说明；按键 / 复制被拒时最多每 30 秒提醒一次
+		a.onMain(func() {
+			if time.Since(a.heldWarnAt) > 30*time.Second {
+				a.heldWarnAt = time.Now()
+				a.showHUD("warn", tr("数据只读，修改未保存：自定义数据目录没接上"))
+			}
+		})
 	case errors.Is(err, store.ErrReadOnly):
 		diag.Push("只读期间修改被拒")
 		a.onMain(func() {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"time"
 )
 
 var mediaName = regexp.MustCompile(`^[0-9a-f]{32}\.png$`)
@@ -19,6 +20,8 @@ func (s *Store) SaveImage(png []byte) (string, error) {
 	name := hex.EncodeToString(sum[:16]) + ".png"
 	path := filepath.Join(s.mediaDir(), name)
 	if _, err := os.Stat(path); err == nil {
+		now := time.Now() // 同一张图再存一次：刷新修改时间，免得刚存进来就被 GCMedia 当作过了宽限期的孤儿删掉
+		_ = os.Chtimes(path, now, now)
 		return name, nil
 	}
 	if err := os.MkdirAll(s.mediaDir(), 0o700); err != nil {
@@ -80,34 +83,60 @@ func (s *Store) MediaStats() (refs, notes, missing int) {
 	return len(used), notes, missing
 }
 
-func (s *Store) GCMedia() int {
-	s.mu.Lock()
-	used := map[string]bool{}
-	for _, n := range s.notes {
+// mediaGCGrace：没被引用的媒体文件要放过这么久才回收。图片在入库前就已落盘——输入区里还没提交的粘贴 / 拖入图片
+// （只在内存里）、剪贴协程里富文本逐张下载期间、撤销气泡还没点的删除——这些时候文件「暂时没被引用」但马上要用。
+const mediaGCGrace = 24 * time.Hour
+
+// mediaRefs：数据里引用的全部媒体文件（笔记的主图 / 附件 / 内容块、账单图标、IM 消息图片），按出现顺序去重。
+// 回收、备份、健康检查共用这一份口径——此前备份与健康检查只认笔记主图，附件与图文块里的图不进备份。
+func mediaRefs(notes []Note, bills []Bill, msgs []Message) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(f string) {
+		if f != "" && !seen[f] {
+			seen[f] = true
+			out = append(out, f)
+		}
+	}
+	for _, n := range notes {
 		for _, f := range n.MediaFiles() {
-			used[f] = true
+			add(f)
 		}
 	}
-	for _, b := range s.bills {
-		if b.IconFile != "" {
-			used[b.IconFile] = true
-		}
+	for _, b := range bills {
+		add(b.IconFile)
 	}
-	for _, m := range s.messages { // IM 消息里的图片
+	for _, m := range msgs {
 		for _, f := range m.Images {
-			used[f] = true
+			add(f)
 		}
 		for _, x := range m.Context {
 			for _, f := range x.Images {
-				used[f] = true
+				add(f)
 			}
 		}
+	}
+	return out
+}
+
+func (s *Store) GCMedia() int {
+	s.mu.Lock()
+	if s.held != nil { // 只读时不删文件（删文件不经修改闸门）
+		s.mu.Unlock()
+		return 0
+	}
+	used := map[string]bool{}
+	for _, f := range mediaRefs(s.notes, s.bills, s.messages) {
+		used[f] = true
 	}
 	s.mu.Unlock()
 	entries, _ := os.ReadDir(s.mediaDir())
 	removed := 0
 	for _, e := range entries {
 		if mediaName.MatchString(e.Name()) && !used[e.Name()] {
+			if info, err := e.Info(); err != nil || time.Since(info.ModTime()) < mediaGCGrace {
+				continue
+			}
 			if os.Remove(filepath.Join(s.mediaDir(), e.Name())) == nil {
 				removed++
 			}

@@ -16,10 +16,15 @@ const reminderTick = 30 * time.Second
 // startBackground：启动恢复点（后台写，不阻塞启动）、到期提醒、订阅续期、剪贴板按天清理、媒体回收。
 func (a *app) startBackground() {
 	go func() {
-		if p, err := a.store.WriteRecoveryPoint("launch", time.Now()); err != nil {
-			diag.Push("启动恢复点写入失败: %v", err)
-		} else if p != "" {
-			diag.Push("启动恢复点已写入")
+		if a.store.Held() == nil { // 只读（自定义目录没接上）时不往默认目录写恢复点
+			if p, err := a.store.WriteRecoveryPoint("launch", time.Now()); err != nil {
+				diag.Push("启动恢复点写入失败: %v", err)
+			} else if p != "" {
+				diag.Push("启动恢复点已写入")
+			}
+			if saved := a.store.CompactRecoveryPoints(); saved > 0 { // 旧的未压缩恢复点改存为压缩格式（一次性）
+				diag.Push("恢复点压缩: 省下 %dKB", saved>>10)
+			}
 		}
 		a.housekeeping()
 		a.refreshCalendar()
@@ -27,7 +32,7 @@ func (a *app) startBackground() {
 		nextBackup := time.Now().Add(2 * time.Minute) // 同 Tauri：启动 2 分钟后首检，之后每 30 分钟看是否到期
 		if a.dataDirMissing != "" && a.panel != nil {
 			a.panel.Update(func() {
-				a.showHUDForce("warn", tr("自定义数据目录不可用，本次使用默认目录（设置 → 数据与备份）"))
+				a.showHUDForce("warn", tr("自定义数据目录没接上，本次只读（面板顶部可重试）"))
 			})
 		}
 		if a.panel != nil {
@@ -54,6 +59,9 @@ func (a *app) startBackground() {
 }
 
 func (a *app) housekeeping() {
+	if a.store.Held() != nil { // 只读：不清理、不回收媒体（媒体回收直接删文件，不经只读闸门）
+		return
+	}
 	st := a.store.Settings()
 	pruned := a.store.PruneClipboard(st.ClipRetainDays, st.ClipAppRetention, func() int64 { return time.Now().Unix() })
 	rolled := a.store.RollForward(time.Now())

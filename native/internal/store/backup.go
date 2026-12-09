@@ -3,6 +3,7 @@ package store
 import (
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -21,6 +22,36 @@ const (
 	RecoveryKeep   = 8
 	recoveryPrefix = "pre-launch-"
 )
+
+// sealRecovery：恢复点先 gzip 再加密（数据 JSON 压缩后约为原来的几分之一；8 份恢复点原先占 20MB 上下）。
+func sealRecovery(key, plain []byte) ([]byte, error) {
+	var buf bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	if _, err := zw.Write(plain); err != nil {
+		return nil, err
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return Seal(key, PurposeRecovery, buf.Bytes())
+}
+
+// openRecovery：解密恢复点；按 gzip 文件头识别压缩过的，此前未压缩的旧恢复点（明文 JSON 以 { 开头）照旧读。
+func openRecovery(key, raw []byte) ([]byte, error) {
+	plain, err := Open(key, PurposeRecovery, raw)
+	if err != nil || len(plain) < 2 || plain[0] != 0x1f || plain[1] != 0x8b {
+		return plain, err
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(plain))
+	if err != nil {
+		return nil, ErrCorrupt
+	}
+	out, err := io.ReadAll(io.LimitReader(zr, 1<<30))
+	if err != nil {
+		return nil, ErrCorrupt
+	}
+	return out, nil
+}
 
 // Manifest 记录备份的条数与明文哈希（哈希按明文计：重新加密不影响等价性判断）。
 type Manifest struct {
@@ -60,18 +91,15 @@ func (s *Store) ExportBackup(path string) (Manifest, error) {
 	if err := writeZip(zw, "data.sealed", sealed); err != nil {
 		return Manifest{}, err
 	}
-	for _, n := range sn.Notes {
-		if n.ImageFile == "" || man.Media[n.ImageFile] != "" {
-			continue
-		}
-		img, err := s.LoadImage(n.ImageFile)
+	for _, f := range mediaRefs(sn.Notes, sn.Bills, sn.Messages) {
+		img, err := s.LoadImage(f)
 		if err != nil {
 			continue // 缺失媒体只在健康检查里报告，不阻断备份
 		}
 		h := sha256.Sum256(img)
-		man.Media[n.ImageFile] = hex.EncodeToString(h[:])
+		man.Media[f] = hex.EncodeToString(h[:])
 		ms, _ := Seal(s.key, PurposeBackup, img)
-		if err := writeZip(zw, "media/"+n.ImageFile+".sealed", ms); err != nil {
+		if err := writeZip(zw, "media/"+f+".sealed", ms); err != nil {
 			return Manifest{}, err
 		}
 	}
@@ -116,11 +144,21 @@ func (s *Store) InspectBackup(path string) (*Preview, error) {
 		}
 		return nil, errors.New("不是有效的备份文件")
 	}
+	// 只读备份格式里的三类条目，并按总量设上限：内容都是加密过的、几乎不可压缩，解压后远超文件本身大小的只能是解压炸弹
+	// （此前所有条目都在认证前整读进内存，一个塞满全零条目的小文件就能把内存打满）。zip 读取时会核对声明的解压大小
 	files := map[string][]byte{}
+	budget := 2*uint64(len(raw)) + 16<<20
 	for _, f := range zr.File {
+		if f.Name != "manifest.json" && f.Name != "data.sealed" && !(strings.HasPrefix(f.Name, "media/") && strings.HasSuffix(f.Name, ".sealed")) {
+			continue
+		}
 		if f.UncompressedSize64 > 256<<20 {
 			return nil, errors.New("备份内单个文件过大")
 		}
+		if f.UncompressedSize64 > budget {
+			return nil, errors.New("备份解压后的大小异常")
+		}
+		budget -= f.UncompressedSize64
 		rc, err := f.Open()
 		if err != nil {
 			return nil, err
@@ -236,12 +274,12 @@ func (s *Store) WriteRecoveryPoint(tag string, now time.Time) (string, error) {
 	existing := s.RecoveryPoints()
 	if n := len(existing); n > 0 {
 		if prev, err := os.ReadFile(existing[n-1]); err == nil {
-			if old, err := Open(s.key, PurposeRecovery, prev); err == nil && bytes.Equal(old, plain) {
+			if old, err := openRecovery(s.key, prev); err == nil && bytes.Equal(old, plain) {
 				return "", nil
 			}
 		}
 	}
-	sealed, err := Seal(s.key, PurposeRecovery, plain)
+	sealed, err := sealRecovery(s.key, plain)
 	if err != nil {
 		return "", err
 	}
@@ -257,6 +295,29 @@ func (s *Store) WriteRecoveryPoint(tag string, now time.Time) (string, error) {
 	return path, nil
 }
 
+// CompactRecoveryPoints：把此前未压缩的恢复点就地改存为压缩格式（内容不变，文件名不变），返回省下的字节数。
+// 启动时在后台调一次；读不开的文件原样不动。
+func (s *Store) CompactRecoveryPoints() (saved int64) {
+	for _, p := range s.RecoveryPoints() {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		plain, err := Open(s.key, PurposeRecovery, raw)
+		if err != nil || len(plain) < 2 || plain[0] == 0x1f && plain[1] == 0x8b {
+			continue
+		}
+		sealed, err := sealRecovery(s.key, plain)
+		if err != nil || len(sealed) >= len(raw) {
+			continue
+		}
+		if atomicWrite(p, sealed) == nil {
+			saved += int64(len(raw) - len(sealed))
+		}
+	}
+	return saved
+}
+
 func (s *Store) RecoveryPoints() []string {
 	matches, _ := filepath.Glob(filepath.Join(s.dir, "recovery", recoveryPrefix+"*.bak"))
 	sort.Strings(matches)
@@ -269,7 +330,7 @@ func (s *Store) RestoreRecoveryPoint(path string) error {
 	if err != nil {
 		return err
 	}
-	plain, err := Open(s.key, PurposeRecovery, raw)
+	plain, err := openRecovery(s.key, raw)
 	if err != nil {
 		return err
 	}
@@ -301,22 +362,23 @@ type Health struct {
 func (s *Store) CheckHealth() Health {
 	s.mu.Lock()
 	notes := slices.Clone(s.notes)
+	refs := mediaRefs(s.notes, s.bills, s.messages)
 	secs := map[string]bool{}
 	for _, x := range s.sections {
 		secs[x.ID] = true
 	}
 	s.mu.Unlock()
 	h := Health{Notes: len(notes)}
-	used := map[string]bool{}
 	for _, n := range notes {
 		if !secs[n.Section] {
 			h.OrphanSectionRefs++
 		}
-		if n.ImageFile != "" {
-			used[n.ImageFile] = true
-			if _, err := os.Stat(filepath.Join(s.mediaDir(), n.ImageFile)); err != nil {
-				h.MissingMedia++
-			}
+	}
+	used := map[string]bool{}
+	for _, f := range refs {
+		used[f] = true
+		if _, err := os.Stat(filepath.Join(s.mediaDir(), f)); err != nil {
+			h.MissingMedia++
 		}
 	}
 	entries, _ := os.ReadDir(s.mediaDir())

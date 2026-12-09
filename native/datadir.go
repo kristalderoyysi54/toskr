@@ -172,15 +172,10 @@ func (a *app) dataDirRows(c *ui.Context, k tokens, s settingsTokens) []setRow {
 	}}}
 	if a.dataDirMissing != "" {
 		rows = append(rows, setRow{title: tr("自定义数据目录不可用"),
-			hint: fmt.Sprintf(tr("%s 未找到（外置盘没接上？），本次用的是默认目录；接上后点「重试」"), a.dataDirMissing), control: func() {
+			hint: fmt.Sprintf(tr("%s 未找到（外置盘没接上？），本次只读打开默认目录；接上后点「重试」"), a.dataDirMissing), control: func() {
 				ui.Row(c).Gap(6).Children(func() {
 					if button(c, s, "改用默认目录") {
-						if err := setDataDirPointer(""); err != nil {
-							a.showHUD("warn", err.Error())
-						} else {
-							a.dataDirMissing = ""
-							a.showHUD("ok", tr("已改用默认目录"))
-						}
+						a.useDefaultDir()
 					}
 					if button(c, s, "重试") {
 						a.restartApp()
@@ -230,6 +225,9 @@ var (
 
 // runAutoBackup：到期（或 manual）时写一份加密完整备份并清理旧份；在调用方 goroutine 上执行。
 func (a *app) runAutoBackup(manual bool, now time.Time) {
+	if !manual && a.store.Held() != nil { // 只读打开的是默认目录的旧数据：不当作备份写出去
+		return
+	}
 	st := a.store.Settings()
 	var lastFail time.Time
 	if v := backupFailAt.Load(); v != 0 {
@@ -340,4 +338,17 @@ func (a *app) autoBackupRows(c *ui.Context, k tokens, s settingsTokens) []setRow
 		}},
 	)
 	return rows
+}
+
+// useDefaultDir：自定义目录没接上时，用户明确改用默认目录——清掉指针、解除只读（此后的修改存在默认目录）。
+func (a *app) useDefaultDir() {
+	if err := setDataDirPointer(""); err != nil {
+		a.showHUD("warn", err.Error())
+		return
+	}
+	a.dataDirMissing = ""
+	a.store.SetHold(nil)
+	a.ensureSecretFrom()
+	diag.Push("数据目录: 改用默认目录，解除只读")
+	a.showHUD("ok", tr("已改用默认目录，可以正常保存"))
 }

@@ -20,6 +20,12 @@ func init() {
 		"调度中心": "Mission Control", "应用程序窗口": "Application windows", "向左移动一个空间": "Move left a space", "向右移动一个空间": "Move right a space",
 		"显示桌面": "Show Desktop", "打开 / 关闭程序坞自动隐藏": "Turn Dock hiding on/off", "显示帮助菜单": "Show Help menu",
 		"切换到下一个窗口": "Move focus to next window", "锁定屏幕": "Lock Screen", "键盘快捷键": "Keyboard Shortcuts",
+		// 自定义数据目录没接上时只读；发送失败 / 预检源卡改动 / 剪贴板未还原（2026-12-06）
+		"数据只读：自定义数据目录没接上": "Read-only: custom data folder not found", "接上后重试": "Retry after reconnecting", "改用默认目录": "Use default folder",
+		"%s 未找到。看到的是默认目录的旧数据，修改和新复制都不保存，免得两份数据分叉。": "%s not found. You're seeing older data from the default folder; edits and new copies aren't saved, so the two copies don't diverge.",
+		"%s 未找到（外置盘没接上？），本次只读打开默认目录；接上后点「重试」":      "%s not found (external drive disconnected?). Opened the default folder read-only; reconnect and click Retry",
+		"已改用默认目录，可以正常保存":                           "Switched to the default folder — saving works again", "数据只读，修改未保存：自定义数据目录没接上": "Read-only, change not saved: custom data folder not found",
+		"自定义数据目录没接上，本次只读（面板顶部可重试）": "Custom data folder not found — read-only this session (retry from the top of the panel)",
 		// 设置页重组（2026-12-01）：「高级」折叠、「捕获」页
 		"高级": "Advanced", "提示与动效": "Alerts & motion", "外观细节": "Appearance details", "捕获": "Capture", "划词捕获": "Selection capture",
 		"双击捕获": "Double-tap capture", "双击判定": "Double-tap timing", "收集规则": "Collection rules", "双击触发键": "Double-tap key", "%s 连按两次": "Double-tap %s",

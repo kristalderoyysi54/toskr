@@ -1,6 +1,9 @@
 package store
 
 import (
+	"archive/zip"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -188,8 +191,20 @@ func TestMediaDedupEncryptedAndGC(t *testing.T) {
 	if _, err := s.LoadImage("../store.json"); err == nil {
 		t.Fatal("必须拒绝路径穿越")
 	}
+	if s.GCMedia() != 0 {
+		t.Fatal("刚存进来的无引用图片（输入区草稿、下载中、待撤销）要过宽限期才回收")
+	}
+	old := time.Now().Add(-mediaGCGrace - time.Minute)
+	_ = os.Chtimes(filepath.Join(dir, "media", a), old, old)
+	if _, err := s.SaveImage(png); err != nil { // 同一张图又存了一次：重新计时
+		t.Fatal(err)
+	}
+	if s.GCMedia() != 0 {
+		t.Fatal("重新存过的图片应重新计宽限期")
+	}
+	_ = os.Chtimes(filepath.Join(dir, "media", a), old, old)
 	if s.GCMedia() != 1 {
-		t.Fatal("无引用的媒体应被回收")
+		t.Fatal("过了宽限期的无引用媒体应被回收")
 	}
 }
 
@@ -254,5 +269,75 @@ func TestRecoveryPointsDedupRotateAndRestore(t *testing.T) {
 	}
 	if h := s.CheckHealth(); h.Notes != 4 || h.OrphanSectionRefs != 0 {
 		t.Fatalf("%+v", h)
+	}
+}
+
+// 恢复点先压缩再加密：文件明显小于明文；此前未压缩的旧恢复点照旧能恢复。
+func TestRecoveryPointsCompressedAndLegacyReadable(t *testing.T) {
+	s, _ := open(t)
+	for i := range 200 {
+		_, _, _ = s.Add(Note{Section: SectionClipboard, Text: fmt.Sprintf("第 %d 条剪贴：发布前在正式身份包上再走一遍更新链路。", i)})
+	}
+	_ = s.Flush()
+	p, err := s.WriteRecoveryPoint("launch", time.Unix(1_800_000_000, 0))
+	if err != nil || p == "" {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	plain, _ := json.Marshal(s.snapshotLocked())
+	s.mu.Unlock()
+	if fi, _ := os.Stat(p); fi.Size()*4 > int64(len(plain)) {
+		t.Fatalf("压缩后 %d 字节，明文 %d", fi.Size(), len(plain))
+	}
+	// 旧格式：明文直接加密
+	old, _ := Seal(s.key, PurposeRecovery, plain)
+	legacy := filepath.Join(filepath.Dir(p), recoveryPrefix+"1700000000000-launch.bak")
+	if err := os.WriteFile(legacy, old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 启动时把旧格式就地压缩，内容不变
+	cp := filepath.Join(filepath.Dir(p), recoveryPrefix+"1600000000000-launch.bak")
+	_ = os.WriteFile(cp, old, 0o600)
+	if saved := s.CompactRecoveryPoints(); saved <= 0 {
+		t.Fatal("旧恢复点应压缩")
+	}
+	if s.CompactRecoveryPoints() != 0 {
+		t.Fatal("已压缩的不再动")
+	}
+	if raw, _ := os.ReadFile(cp); len(raw) >= len(old) {
+		t.Fatal("压缩后应变小")
+	}
+	_, _, _ = s.Add(Note{Section: SectionInbox, Text: "恢复后应消失"})
+	if err := s.RestoreRecoveryPoint(legacy); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Notes()) != 200 {
+		t.Fatalf("旧恢复点恢复：%d", len(s.Notes()))
+	}
+	if err := s.RestoreRecoveryPoint(p); err != nil || len(s.Notes()) != 200 {
+		t.Fatalf("压缩恢复点恢复：%v %d", err, len(s.Notes()))
+	}
+	if err := s.RestoreRecoveryPoint(cp); err != nil || len(s.Notes()) != 200 {
+		t.Fatalf("就地压缩后的恢复点恢复：%v %d", err, len(s.Notes()))
+	}
+}
+
+// 备份导入：解压后远大于文件本身的（解压炸弹）在认证前就拒，不整读进内存；格式之外的条目不读。
+func TestInspectBackupRejectsZipBomb(t *testing.T) {
+	s, dir := open(t)
+	path := filepath.Join(dir, "bomb.toskr-backup")
+	f, _ := os.Create(path)
+	zw := zip.NewWriter(f)
+	w, _ := zw.Create("manifest.json")
+	w.Write([]byte(`{"format":"toskr-native-backup/1"}`))
+	w, _ = zw.Create("media/aa.sealed")
+	zero := make([]byte, 1<<20)
+	for range 48 { // 48MB 全零，压缩后约 50KB
+		w.Write(zero)
+	}
+	zw.Close()
+	f.Close()
+	if _, err := s.InspectBackup(path); err == nil || !strings.Contains(err.Error(), "大小异常") {
+		t.Fatalf("解压炸弹应在读入前拒绝：%v", err)
 	}
 }

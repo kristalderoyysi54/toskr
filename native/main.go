@@ -91,6 +91,9 @@ func start() (*app, error) {
 	if err != nil {
 		return nil, err
 	}
+	if missing != "" { // 自定义目录没接上：默认目录只读打开，不让两份数据分叉（设置里可明确改用默认目录）
+		st.SetHold(store.ErrDirMissing)
+	}
 	seedIfRequested(st)
 	var adopted *store.TauriReport
 	var adoptErr error

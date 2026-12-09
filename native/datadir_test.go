@@ -1,12 +1,16 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/toskr/native/internal/store"
 )
 
 // 切换数据目录：预检空目录 → 迁移 + 写指针 → 启动解析到新目录；指针目录不在了退回默认目录并提示。
@@ -86,5 +90,54 @@ func TestAutoBackupRun(t *testing.T) {
 	}
 	if _, err := a.store.InspectBackup(filepath.Join(dir, files[2].Name())); err != nil {
 		t.Fatalf("自动备份应能预检导入：%v", err)
+	}
+}
+
+// 自定义数据目录没接上：只读打开默认目录，面板顶部横幅说明；复制不入库；「改用默认目录」清指针、解除只读后照常保存。
+func TestDataDirMissingHoldsReadOnly(t *testing.T) {
+	def := t.TempDir()
+	defaultDir = func() string { return def }
+	t.Cleanup(func() { defaultDir = dataDir })
+	if err := setDataDirPointer(filepath.Join(t.TempDir(), "外置盘", "Toskr")); err != nil {
+		t.Fatal(err)
+	}
+	a, tt := testApp(t, "默认目录里的旧笔记")
+	a.dataDirMissing = "/Volumes/外置盘/Toskr"
+	a.store.OnError = a.storeError // 正式版在 main 里接上
+	a.store.SetHold(store.ErrDirMissing)
+	tt.Frame()
+	if !tt.HasText("数据只读：自定义数据目录没接上") {
+		t.Fatalf("应出现只读横幅 %v", tt.Texts())
+	}
+	if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" { // 浅色 + 深色目检
+		for _, dark := range []bool{false, true} {
+			v := ui.NewTester(a.panelView, 360, 420)
+			v.SetDark(dark)
+			v.Frame()
+			v.Frame()
+			save(t, filepath.Join(dir, "dirmissing-"+map[bool]string{false: "light", true: "dark"}[dark]+".png"), v.Image())
+		}
+	}
+	if _, _, err := a.store.Add(store.Note{Section: store.SectionInbox, Text: "只读期间的笔记"}); !errors.Is(err, store.ErrDirMissing) {
+		t.Fatalf("只读期间不能入库：%v", err)
+	}
+	if !strings.Contains(a.hudText, "自定义数据目录没接上") {
+		t.Fatalf("修改被拒要提醒：%q", a.hudText)
+	}
+	if err := tt.Click("改用默认目录"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.store.Held() != nil || tt.HasText("数据只读：自定义数据目录没接上") {
+		t.Fatal("改用默认目录后解除只读")
+	}
+	if _, err := os.Stat(filepath.Join(def, dataDirPointer)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("指针应清掉")
+	}
+	if _, _, err := a.store.Add(store.Note{Section: store.SectionInbox, Text: "解除后的笔记"}); err != nil {
+		t.Fatal(err)
+	}
+	if a.store.Settings().ClipSecretFrom.IsZero() {
+		t.Fatal("解除只读时补记含密钥短保留的生效时刻")
 	}
 }

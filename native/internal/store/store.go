@@ -335,6 +335,7 @@ type Store struct {
 	disk         fileStamp   // 上次读到 / 写出的数据文件状态（外部修改检测）
 	conflict     bool        // 数据文件被外部修改：停止自动覆盖，进入只读
 	newer        bool        // 数据文件的格式版本比本程序新：只读（ErrNewer）
+	held         error       // 应用要求暂时只读（如自定义数据目录没接上，见 SetHold）
 	OnConflict   func()      // 检测到外部修改时回调（后台线程）
 }
 
@@ -360,6 +361,8 @@ var (
 	ErrReadOnly = errors.New("数据只读：请先处理外部修改冲突")
 	// ErrNewer：数据文件由更新版本的应用写入，本版本不认识其中的新字段，写回去会把它们抹掉，所以只读。
 	ErrNewer = errors.New("数据只读：这份数据由更新版本的 Toskr 写入，请先更新应用")
+	// ErrDirMissing：指针指向的自定义数据目录没接上，本次打开的默认目录只读——写进去的内容等外置盘接回后会与那边分叉。
+	ErrDirMissing = errors.New("数据只读：自定义数据目录没接上")
 )
 
 // Open 读取 dir 下的数据文件；文件不存在视为全新安装。密钥错误显式报错，不返回空集合。
@@ -400,6 +403,12 @@ func (s *Store) Newer() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.newer 
 
 // Conflict 报告是否处于「外部修改冲突」只读状态。
 func (s *Store) Conflict() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.conflict }
+
+// SetHold：应用要求暂时只读（err 为原因，修改时返回它）；nil 解除。
+func (s *Store) SetHold(err error) { s.mu.Lock(); s.held = err; s.mu.Unlock(); s.notify() }
+
+// Held：SetHold 设的只读原因（没有则 nil）。
+func (s *Store) Held() error { s.mu.Lock(); defer s.mu.Unlock(); return s.held }
 
 // ReloadFromDisk 丢弃内存里未落盘的修改，重新读入磁盘上的数据文件并解除只读（同 Tauri reloadAfterPersistenceConflict）。
 func (s *Store) ReloadFromDisk() error {
@@ -449,7 +458,7 @@ func (s *Store) SaveMemoryAsRecovery(now time.Time) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	sealed, err := Seal(s.key, PurposeRecovery, plain)
+	sealed, err := sealRecovery(s.key, plain)
 	if err != nil {
 		return "", err
 	}
@@ -539,6 +548,8 @@ func (s *Store) readOnlyHit(err error) {
 // blockedLocked：此刻不能修改的原因（没有则 nil）。
 func (s *Store) blockedLocked() error {
 	switch {
+	case s.held != nil:
+		return s.held
 	case s.newer:
 		return ErrNewer
 	case s.conflict:

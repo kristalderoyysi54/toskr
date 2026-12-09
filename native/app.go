@@ -275,7 +275,8 @@ type app struct {
 	migrate                                *migrateState      // 旧版迁移向导（nil = 未打开）
 	migrateLater                           bool               // 本次进程选过「稍后」
 	lastTauriReport                        *store.TauriReport // 最近一次 Tauri 导入的结果（迁移向导完成页的数字）
-	dataDirMissing                         string             // 指针指向的自定义数据目录启动时不可用（本次用默认目录）
+	dataDirMissing                         string             // 指针指向的自定义数据目录启动时不可用（本次只读打开默认目录）
+	heldWarnAt                             time.Time          // 只读（目录没接上）期间上次提醒修改被拒的时刻
 	dirPlan                                *dirPlan           // 待确认的数据目录切换
 	rem                                    remSync            // 提醒事项同步调度（含锁，app 只按指针传）
 	fx                                     *fxCache           // 当日汇率（数据目录 toskr-fx-rates.json 缓存）
@@ -490,12 +491,18 @@ func newApp(sys core.System, st *store.Store) *app {
 	if v := st0.BillView; v == "week" || v == "month" {
 		a.billView = v
 	}
-	if st0.ClipSecretFrom.IsZero() { // 含密钥短保留（A4）从首次运行起生效：升级前的剪贴照普通保留期，不一次删光
-		st0.ClipSecretFrom = time.Now()
-		_ = st.SetSettings(st0)
-	}
+	a.ensureSecretFrom()
 	a.reload()
 	return a
+}
+
+// ensureSecretFrom：含密钥短保留（A4）从首次运行起生效，升级前的剪贴照普通保留期，不一次删光。
+// 启动时只读（自定义目录没接上）写不进去，解除只读时再记一次。
+func (a *app) ensureSecretFrom() {
+	if st := a.store.Settings(); st.ClipSecretFrom.IsZero() {
+		st.ClipSecretFrom = time.Now()
+		_ = a.store.SetSettings(st)
+	}
 }
 
 // saveDraftState：把输入框草稿与所选分组写进设置（面板收起 / 退出 / 改选分组时）。
@@ -1348,7 +1355,7 @@ func (a *app) watchClipboard() {
 		Excluded: func() []string { return a.store.Settings().ClipExcludedApps }, // 剪贴忽略名单（与捕获排除分开，同 Tauri clipExcludedApps）
 		Enabled: func() bool {
 			st := a.store.Settings()
-			return st.ClipboardWatch && !a.now().Before(st.ClipPauseUntil) // 暂停到点自动恢复
+			return st.ClipboardWatch && !a.now().Before(st.ClipPauseUntil) && a.store.Held() == nil // 暂停到点自动恢复；只读时不收（存不进去）
 		},
 		Ignore: func() (bool, bool) {
 			st := a.store.Settings()
