@@ -387,6 +387,9 @@ func (r *recSys) Frontmost() (macos.FrontApp, bool) {
 	return macos.FrontApp{PID: r.front}, true
 }
 func (r *recSys) Activate(pid int32) bool { r.mu.Lock(); r.front = pid; r.mu.Unlock(); return true }
+
+// ChangeCount 同系统剪贴板：每写一次加一（写入返回的就是它），投递收尾据此判断「期间用户没复制别的」再还原。
+func (r *recSys) ChangeCount() int { r.mu.Lock(); defer r.mu.Unlock(); return len(r.writes) }
 func (r *recSys) Write(items []macos.Item, _ bool) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -408,6 +411,13 @@ func waitFor(t *testing.T, ok func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatal("等待超时")
+}
+
+// deliverSettled：等上一次投递收尾（正式版由主线程 panel.Update 执行；无头里排队，这里代为执行）。
+// 投递在途时再发会被拦下（deliverBusy），连发两次的用例在两次之间调它。
+func deliverSettled(t *testing.T, a *app) {
+	t.Helper()
+	waitFor(t, func() bool { a.drainUpdates(); return !a.deliverBusy })
 }
 
 func TestSettingsNavSearchAndToggle(t *testing.T) {
@@ -673,6 +683,7 @@ func TestDoubleClickSends(t *testing.T) {
 	if sys.sent()[0] != "乙" {
 		t.Fatalf("%q", sys.sent())
 	}
+	deliverSettled(t, a)
 	tt.Advance(time.Second)
 	tt.Frame()
 	a.chosen.Clear()

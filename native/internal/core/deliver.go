@@ -221,9 +221,15 @@ func DeliverWith(sys System, target macos.FrontApp, p Payload, opt Options) (Che
 			}
 		}
 	}
-	if opt.Enter {
+	var err error
+	if opt.Enter { // 回车前再核对一次前台：粘贴后焦点被抢走（弹窗、用户切走），回车会落进别的应用
 		sys.Sleep(enterGap)
-		sys.PostKey(KeyReturn, 0)
+		if f, ok := sys.Frontmost(); ok && f.PID == target.PID {
+			sys.PostKey(KeyReturn, 0)
+		} else {
+			opt.trace("发送: 回车前目标失去前台（当前 pid=%d），不回车", f.PID)
+			err = ErrFocusDrift
+		}
 	}
 	go func() {
 		defer pbMu.Unlock()
@@ -235,7 +241,7 @@ func DeliverWith(sys System, target macos.FrontApp, p Payload, opt Options) (Che
 			opt.clip("skippedUserChanged")
 		}
 	}()
-	return check, nil
+	return check, err
 }
 
 // WaitIdle 等待进行中的剪贴板事务结束（测试与退出时用）。

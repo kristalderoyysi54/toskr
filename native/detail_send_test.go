@@ -34,6 +34,7 @@ func TestDetailSendToAppAndMode(t *testing.T) {
 	if a.target.PID != 77 || a.target.Name != "备忘录" || a.targetStarted != 123 {
 		t.Fatalf("应改为手动指定的目标 %+v", a.target)
 	}
+	deliverSettled(t, a)
 	tt.Frame()
 	_ = tt.Click("更多发送选项")
 	if err := tt.ChooseMenuItem("去 Markdown 后发送"); err != nil {

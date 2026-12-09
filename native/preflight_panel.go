@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/core"
+	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -36,14 +37,15 @@ type preflightState struct {
 	open      bool   // 展开逐项列表
 	scanned   bool
 	images    []*pfImage
-	imgRaw    string          // 图片整体确认级别
-	auto      bool            // 只为图片检查打开：OCR 干净且无文字命中时自动继续发送
-	final     string          // 最终文本：未手动编辑时随自动组装（模板 + 输出格式 + 已替换）刷新（同 Tauri draft.finalText）
-	edited    bool            // 用户改过最终文本：之后检测与发送都以它为准（命中的 note = -1）
-	keep      bool            // 本次「发送后保留面板」
-	keepSet   bool            // 用户在预检里动过上面的勾
-	preAlias  []store.Note    // 词典化名前的副本（与 a.pending 一一对应）
-	aliasSkip map[string]bool // 本次还原为原文的词典替换（"卡下标:字节起点"）
+	imgRaw    string            // 图片整体确认级别
+	auto      bool              // 只为图片检查打开：OCR 干净且无文字命中时自动继续发送
+	final     string            // 最终文本：未手动编辑时随自动组装（模板 + 输出格式 + 已替换）刷新（同 Tauri draft.finalText）
+	edited    bool              // 用户改过最终文本：之后检测与发送都以它为准（命中的 note = -1）
+	keep      bool              // 本次「发送后保留面板」
+	keepSet   bool              // 用户在预检里动过上面的勾
+	preAlias  []store.Note      // 词典化名前的副本（与 a.pending 一一对应）
+	srcSig    map[string]string // 打开预检时各源卡片在库里的发送内容（卡 ID → sendSig），确认时核对没被改过 / 删掉
+	aliasSkip map[string]bool   // 本次还原为原文的词典替换（"卡下标:字节起点"）
 	aliasOpen bool
 	tab       int // 整面板预检的页签：0 概览 / 1 内容
 }
@@ -373,6 +375,30 @@ func (a *app) pfPolicy() string {
 	return r.Profile.PrivacyPolicy
 }
 
+// sendSig：卡片里会被发出去的内容（正文 + 图片）。
+func sendSig(n store.Note) string {
+	return n.Text + "\x00" + strings.Join(n.MediaFiles(), "\x00")
+}
+
+// pfSnapshotSources：记下打开预检时源卡片在库里的样子（不在库里的临时副本不管，如「粘贴为…」的发送副本）。
+func (a *app) pfSnapshotSources(notes []store.Note) {
+	a.pf.srcSig = map[string]string{}
+	for _, n := range notes {
+		if cur, ok := a.store.Note(n.ID); ok {
+			a.pf.srcSig[n.ID] = sendSig(cur)
+		}
+	}
+}
+
+func (a *app) pfSourceChanged() bool {
+	for id, sig := range a.pf.srcSig {
+		if cur, ok := a.store.Note(id); !ok || sendSig(cur) != sig {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *app) clearPending() {
 	a.pending, a.pendingTmpl, a.pf = nil, "", preflightState{}
 	a.closeLiveCompare()
@@ -399,6 +425,13 @@ func (a *app) pfCombined(policy string) (pfEval, pfEval) {
 
 // pfSend 按当前副本发出；保留了高风险原文时强制不回车。图片有遮挡时发遮挡副本。
 func (a *app) pfSend(e pfEval) {
+	if a.pfSourceChanged() { // 预检开着时在详情窗 / 列表里改了或删了源卡：手里是旧快照，发出去并标已发送就错了
+		diag.Push("发送: 预检期间源卡片已改动，中止")
+		a.cancelPending()
+		a.outcomeBlocked("source-changed")
+		a.showHUD("warn", tr("预检期间卡片被改过，未发送，请重新发送"))
+		return
+	}
 	notes, tmpl := a.pending, a.pendingTmpl
 	a.lastRedactions += a.pf.replaced
 	var sent []string

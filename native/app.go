@@ -433,6 +433,7 @@ type app struct {
 	triageOn       bool                      // 收件箱「逐条整理」进行中
 	triageSkip     map[string]bool           // 逐条整理里按空格跳过的条目
 	remindPick     string                    // 弹出「提醒我」浮层的剪贴卡
+	deliverBusy    bool                      // 有投递在进行（主线程读写；deliver 起、收尾清）
 	remindAt       ui.Rect                   // 浮层挂靠的「提醒」链接位置
 	remindText     string                    // 浮层里输入的时间
 	rowSec         string                    // 构建中的行所在分组与其在分组框内的纵坐标（悬停浅底按它滑动）
@@ -695,6 +696,11 @@ func (a *app) hidePanel() {
 // 不走 showPanel：它会按前台应用重取目标，覆盖「发送到…」/ 多目标发送刚指定的目标，投递时被判「目标已变化」。
 func (a *app) revealPanelForConfirm(why string) {
 	diag.Push("发送: 等待%s target=%s", why, a.target.BundleID)
+	a.revealPanel(true)
+}
+
+// revealPanel：不改目标地把面板唤回眼前；hold 时等用户处理前不随失焦收起、不贴边滑走。
+func (a *app) revealPanel(hold bool) {
 	if a.panel == nil {
 		return
 	}
@@ -704,7 +710,9 @@ func (a *app) revealPanelForConfirm(why string) {
 		a.reload()
 	}
 	a.panelHiding = false
-	a.holdOpen, a.edgeArmed, a.edgeAway = true, false, 0 // 等用户确认：不随失焦收起、不贴边滑走（Esc / 拖动照常解除）
+	if hold {
+		a.holdOpen, a.edgeArmed, a.edgeAway = true, false, 0 // 等用户确认：不随失焦收起、不贴边滑走（Esc / 拖动照常解除）
+	}
 	if a.edgeHidden {
 		a.edgeSlideTo(false)
 	}
@@ -1084,6 +1092,7 @@ func (a *app) sendT(notes []store.Note, tmpl string) {
 		auto := len(fs) == 0 && !a.forceCheck && !smart // 只为图片 OCR 打开：检查干净就自动继续
 		a.forceCheck = false
 		a.pending, a.pendingTmpl, a.pf = notes, tmpl, preflightState{auto: auto, preAlias: raw}
+		a.pfSnapshotSources(raw)
 		a.freezeDraftTarget()
 		a.revealPanelForConfirm("预检") // 确认条在面板里
 		return
@@ -1115,6 +1124,11 @@ func (a *app) askEnter(notes []store.Note, rawKept bool, tmpl string) {
 }
 
 func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
+	if a.deliverBusy { // 上一次投递还没收尾（Pin 时连点发送、快捷键连按）：不排队再粘一遍
+		diag.Push("发送: 已有发送进行中，忽略这次")
+		a.showHUD("info", tr("已有发送正在进行"))
+		return
+	}
 	rehearsal := a.pfRehearsal
 	a.pfRehearsal = false
 	if a.draftTargetChanged() {
@@ -1140,6 +1154,7 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 	// 同 Tauri buildDraft：图片卡的真实文字备注算正文（占位标题不算），每张卡的图片（主图 / 附件 / 图文块）都带上
 	var texts []string
 	var imgs [][]byte
+	lost := 0
 	seen := map[string]bool{}
 	ids := make([]string, len(notes))
 	for i, n := range notes {
@@ -1160,8 +1175,15 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 				imgs = append(imgs, masked)
 			} else if raw, err := a.store.LoadImage(f); err == nil {
 				imgs = append(imgs, raw)
+			} else {
+				lost++
 			}
 		}
+	}
+	if lost > 0 { // 图读不出（文件缺失 / 解不开）：整次不发——只发文字等于少了图还标成已发送
+		diag.Push("发送: %d 张图片读不出，中止（未粘贴）", lost)
+		a.showHUD("warn", fmt.Sprintf(tr("有 %d 张图片读不出，没有发送"), lost))
+		return
 	}
 	payload := ""
 	if len(texts) > 0 {
@@ -1175,7 +1197,9 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 		png = imgs[0]
 	}
 	steps := deliverySteps(notes, payload, imgs, tmpl == "" && final == "" && mode == "plain")
-	if !a.pinned && !keep && !rehearsal {
+	hid := !a.pinned && !keep && !rehearsal
+	solo := a.fanout == nil // 多目标发送失败由 finishFanout 汇总，不在中途唤回面板
+	if hid {
 		a.hidePanelNow()
 	} else {
 		a.yieldPanelFocus()
@@ -1185,12 +1209,20 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 		a.fanout.delivering = true
 	}
 	out := a.outcomeStarted()
-	onClip := func(result string) { a.onMain(func() { a.outcomeClipboard(out, result) }) }
+	onClip := func(result string) {
+		a.onMain(func() { a.outcomeClipboard(out, result) })
+		if result == "skippedUserChanged" { // 发送期间用户复制了新内容：保留新的，原剪贴板回不来了，要告诉用户
+			a.panelUpdate(func() { a.showHUD("info", tr("发送期间你复制了新内容，原剪贴板没有还原")) })
+		}
+	}
 	a.beginBand(ids)
+	a.deliverBusy = true
 	go func() {
 		check, err := core.DeliverWith(a.sys, target, core.Payload{Steps: steps}, core.Options{Enter: enter, Firewall: !a.scanRules().Off, StartedMs: a.targetStarted, OnClipboard: onClip, StepGap: a.store.Settings().PasteStep(), Trace: diag.Push, ExpectCaret: a.caretApps[target.BundleID]})
 		diag.Push("发送: %d 条 → %s 方案=%s 格式=%s enter=%v check=%s err=%v", len(notes), target.BundleID, r.Profile.ID, mode, enter, check, err)
 		a.panelUpdate(func() { // 无窗口的测试里排队，由 drainUpdates 执行（多目标发送要靠这段收尾接着发下一个）
+			a.deliverBusy = false // 先放行：多目标发送在这段末尾接着发下一个
+
 			if check == core.CheckVerified || check == core.CheckUnchanged { // 读得到焦点输入框：记下这个应用
 				if a.caretApps == nil {
 					a.caretApps = map[string]bool{}
@@ -1220,7 +1252,11 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 				}
 			}
 			a.out = prev
-			a.fanoutDelivered(err == nil) // 多目标发送：接着发下一个
+			a.fanoutDelivered(err == nil)  // 多目标发送：接着发下一个
+			if err != nil && hid && solo { // 发送前藏了面板、没发出去：唤回面板（目标与选中不变），用户能直接改完重发
+				diag.Push("发送: 失败，面板已唤回")
+				a.revealPanel(false)
+			}
 		})
 	}()
 }

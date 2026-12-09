@@ -26,6 +26,8 @@ func init() {
 		"%s 未找到（外置盘没接上？），本次只读打开默认目录；接上后点「重试」":      "%s not found (external drive disconnected?). Opened the default folder read-only; reconnect and click Retry",
 		"已改用默认目录，可以正常保存":                           "Switched to the default folder — saving works again", "数据只读，修改未保存：自定义数据目录没接上": "Read-only, change not saved: custom data folder not found",
 		"自定义数据目录没接上，本次只读（面板顶部可重试）": "Custom data folder not found — read-only this session (retry from the top of the panel)",
+		"预检期间卡片被改过，未发送，请重新发送":      "A card changed during the check — nothing sent, please send again",
+		"发送期间你复制了新内容，原剪贴板没有还原":     "You copied something during the send, so the previous clipboard wasn't restored",
 		// 设置页重组（2026-12-01）：「高级」折叠、「捕获」页
 		"高级": "Advanced", "提示与动效": "Alerts & motion", "外观细节": "Appearance details", "捕获": "Capture", "划词捕获": "Selection capture",
 		"双击捕获": "Double-tap capture", "双击判定": "Double-tap timing", "收集规则": "Collection rules", "双击触发键": "Double-tap key", "%s 连按两次": "Double-tap %s",

@@ -27,6 +27,7 @@ func TestSelectionOutputModeOnce(t *testing.T) {
 	if a.sendMode != "" {
 		t.Fatal("发完应清掉本次覆盖")
 	}
+	deliverSettled(t, a)
 	a.send([]store.Note{n})
 	waitFor(t, func() bool { return len(sys.sent()) > 1 })
 	if got := sys.sent()[1]; got != n.Text {
