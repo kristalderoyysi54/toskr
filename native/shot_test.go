@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"image"
 	"strings"
 	"testing"
@@ -412,5 +413,22 @@ func TestShotSpotlightDimsMosaicOutside(t *testing.T) {
 	near := func(x, y uint8) bool { return int(x)-int(y) <= 2 && int(y)-int(x) <= 2 } // 重采样允许相邻像素差
 	if p := px(lit, 76, 4); !near(p[0], r) || !near(p[1], g) || !near(p[2], b) {
 		t.Fatalf("框内原图应原样 %v want %v", p, []uint8{r, g, b})
+	}
+}
+
+// asRGBA：NRGBA 整屏帧就地预乘、共用像素（不复制）；半透明像素按 alpha 预乘；非原点起的照旧复制。
+func TestAsRGBA(t *testing.T) {
+	n := image.NewNRGBA(image.Rect(0, 0, 2, 1))
+	copy(n.Pix, []byte{200, 100, 50, 255, 200, 100, 50, 128})
+	got := asRGBA(n)
+	if &got.Pix[0] != &n.Pix[0] {
+		t.Fatal("NRGBA 应共用像素，不复制")
+	}
+	if want := []byte{200, 100, 50, 255, 100, 50, 25, 128}; !bytes.Equal(got.Pix, want) {
+		t.Fatalf("预乘：%v", got.Pix)
+	}
+	off := image.NewNRGBA(image.Rect(5, 5, 7, 6))
+	if r := asRGBA(off); r.Rect.Min != (image.Point{}) || r.Rect.Dx() != 2 {
+		t.Fatalf("非原点起：%v", r.Rect)
 	}
 }

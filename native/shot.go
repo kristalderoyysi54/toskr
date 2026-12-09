@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
 	"image"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -139,21 +141,43 @@ func captureRect(r mygo.Rectangle) (*image.RGBA, error) {
 	if out, err := exec.Command("/usr/sbin/screencapture", "-x", "-t", "png", arg, path).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("%v %s", err, out)
 	}
-	raw, err := os.ReadFile(path)
+	rf, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	src, err := png.Decode(bytes.NewReader(raw))
+	defer rf.Close()
+	src, err := png.Decode(bufio.NewReader(rf)) // 边读边解：不把整个 PNG（5K 屏约 25MB）先读进内存
 	if err != nil {
 		return nil, err
 	}
-	if rgba, ok := src.(*image.RGBA); ok && rgba.Rect.Min == (image.Point{}) {
-		return rgba, nil
+	return asRGBA(src), nil
+}
+
+// asRGBA：解出来的整屏帧转成从原点起的 RGBA。screencapture 的 PNG 解出来是 NRGBA：就地预乘、共用同一块像素，
+// 不再整帧复制一份（5K 屏一帧 56MB，三块屏每截一次要多出近 100MB 峰值）。其余类型照旧复制。
+func asRGBA(src image.Image) *image.RGBA {
+	switch m := src.(type) {
+	case *image.RGBA:
+		if m.Rect.Min == (image.Point{}) {
+			return m
+		}
+	case *image.NRGBA:
+		if m.Rect.Min == (image.Point{}) && m.Stride == 4*m.Rect.Dx() {
+			p := m.Pix
+			for i := 0; i+3 < len(p); i += 4 {
+				if a := uint32(p[i+3]); a != 255 { // 截屏几乎全不透明：只有半透明像素要预乘
+					p[i] = uint8(uint32(p[i]) * a / 255)
+					p[i+1] = uint8(uint32(p[i+1]) * a / 255)
+					p[i+2] = uint8(uint32(p[i+2]) * a / 255)
+				}
+			}
+			return &image.RGBA{Pix: p, Stride: m.Stride, Rect: m.Rect}
+		}
 	}
 	b := src.Bounds()
 	dst := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
 	draw.Draw(dst, dst.Rect, src, b.Min, draw.Src)
-	return dst, nil
+	return dst
 }
 
 // openShot 建遮罩窗：光标所在屏先显示并拿键盘。
@@ -333,6 +357,11 @@ func (a *app) endShot(reopen bool) {
 		}
 		d.bm, d.img = nil, nil
 	}
+	time.AfterFunc(2*time.Second, func() { // 整屏帧（三块屏约 100MB）与遮罩窗的原生大块此时已无引用：立即还给系统，不等运行时慢慢归还
+		debug.FreeOSMemory()
+		macos.ReleaseFreeMemory()
+		diag.Push("截图: 关闭后整理内存 实占 %dMB", macos.PhysFootprint(int32(os.Getpid()))>>20)
+	})
 	if reopen && s.wasVisible && a.panel != nil {
 		a.panel.Show()
 	}

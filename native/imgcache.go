@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"runtime"
 	"runtime/debug"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/diag"
+	"github.com/toskr/native/internal/macos"
 )
 
 // 图片缓存按字节限额（最近最少使用的先丢）。此前卡片缩略图与详情大图各是一张只进不出的表：
@@ -116,6 +118,6 @@ func (a *app) memLine() string {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 	mb := func(v uint64) float64 { return float64(v) / (1 << 20) }
-	return fmt.Sprintf("Go 堆在用 %.0fMB · 向系统申请 %.0fMB · 已归还 %.0fMB · 缩略图 %d 张 %.0fMB · 详情大图 %d 张 %.0fMB · 应用图标 %d",
-		mb(m.HeapInuse), mb(m.Sys), mb(m.HeapReleased), a.thumbs.len(), mb(uint64(a.thumbs.total)), a.bigImgs.len(), mb(uint64(a.bigImgs.total)), len(a.appIcons))
+	return fmt.Sprintf("实占 %.0fMB · Go 堆在用 %.0fMB · 向系统申请 %.0fMB · 已归还 %.0fMB · 缩略图 %d 张 %.0fMB · 详情大图 %d 张 %.0fMB · 应用图标 %d",
+		mb(macos.PhysFootprint(int32(os.Getpid()))), mb(m.HeapInuse), mb(m.Sys), mb(m.HeapReleased), a.thumbs.len(), mb(uint64(a.thumbs.total)), a.bigImgs.len(), mb(uint64(a.bigImgs.total)), len(a.appIcons))
 }
