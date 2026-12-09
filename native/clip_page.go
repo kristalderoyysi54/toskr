@@ -20,16 +20,28 @@ import (
 var clipViews = []struct{ id, label string }{{"time", "按时间"}, {"source", "按来源"}, {"image", "图片"}}
 
 // clipTimeBand 与 Tauri clipTimeBand 同口径：15 分钟内「刚刚」、1 小时内、今天、昨天、7 天内、更早。
-func clipTimeBand(ts, now time.Time) string {
-	d := now.Sub(ts)
+func clipTimeBand(ts, now time.Time) string { return newBandClock(now).band(ts) }
+
+// bandClock：时间分段的分界点（现在、今天零点、昨天零点）。剪贴页每帧算一次，逐行只做比较——
+// 此前每行都取一次当前时间并做日历换算，2000 条时占一帧一成多。
+type bandClock struct{ now, today, yday time.Time }
+
+func newBandClock(now time.Time) bandClock {
+	y, m, d := now.Date()
+	today := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
+	return bandClock{now, today, today.AddDate(0, 0, -1)}
+}
+
+func (b bandClock) band(ts time.Time) string {
+	d := b.now.Sub(ts)
 	switch {
 	case d < 15*time.Minute:
 		return tr("刚刚")
 	case d < time.Hour:
 		return tr("1 小时内")
-	case sameDay(ts, now):
+	case !ts.Before(b.today):
 		return tr("今天")
-	case sameDay(ts, now.AddDate(0, 0, -1)):
+	case !ts.Before(b.yday):
 		return tr("昨天")
 	case d < 7*24*time.Hour:
 		return tr("7 天内")
@@ -66,7 +78,7 @@ func arrangeClips(notes []store.Note, view string) []store.Note {
 	return notes
 }
 
-func (a *app) clipBand(n store.Note) string {
+func (a *app) clipBandAt(n store.Note, bc bandClock) string {
 	switch {
 	case n.Kept:
 		return tr("置顶")
@@ -76,7 +88,7 @@ func (a *app) clipBand(n store.Note) string {
 		}
 		return n.SourceApp
 	}
-	return clipTimeBand(n.CreatedAt, a.now())
+	return bc.band(n.CreatedAt)
 }
 
 func (a *app) clipPage(c *ui.Context, k tokens) {
@@ -128,10 +140,11 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 					gap = 2
 				}
 				y := float32(4)
+				bc := newBandClock(a.now())
 				for i := 0; i < len(list); {
-					band := a.clipBand(list[i])
+					band := a.clipBandAt(list[i], bc)
 					j := i
-					for j < len(list) && a.clipBand(list[j]) == band {
+					for j < len(list) && a.clipBandAt(list[j], bc) == band {
 						j++
 					}
 					y0 := y
@@ -162,9 +175,9 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 								skip = 0
 							}
 						}
+						h := a.clipCardH(layout) // 行定高：每帧算一次（此前每行都取一遍设置，2000 条时占一帧的两成）
 						for _, n := range list[i:j] {
 							lay := layout
-							h := a.clipCardH(lay)
 							if (y+h < vis.top || y > vis.bottom) && !a.chosen.Has(n.ID) {
 								skip += h + gap
 							} else {

@@ -695,3 +695,44 @@ func TestObjectRowActsWithDeliveryBand(t *testing.T) {
 		t.Fatal("状态带期间操作条可点")
 	}
 }
+
+// 操作条只给悬停 / 焦点行和最近一次显示过的行构建（每行七八颗钮，全构建时占剪贴页一帧约两成）。
+func TestObjectActsBuiltOnlyForShownRow(t *testing.T) {
+	a, tt, notes := objFixture(t, 380)
+	count := func() (n int) {
+		for _, s := range tt.Texts() {
+			if s == "收下（长按选择分类）" {
+				n++
+			}
+		}
+		return
+	}
+	a.selected = -1
+	a.actsHold = ""
+	tt.Frame()
+	if n := count(); n != 0 {
+		t.Fatalf("没有悬停 / 焦点行时不该构建操作条：%d 条", n)
+	}
+	for _, key := range []string{"slip", "text"} {
+		r, ok := tt.Find(notes[key].Text)
+		if !ok {
+			r, ok = tt.Find(strings.SplitN(notes[key].Text, "\n", 2)[0])
+		}
+		if !ok {
+			t.Fatalf("找不到 %s：%v", key, tt.Texts())
+		}
+		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		tt.Frame()
+		if n := count(); n != 1 {
+			t.Fatalf("悬停 %s 应只有它一行构建操作条：%d 条", key, n)
+		}
+		if a.actsHold != notes[key].ID {
+			t.Fatalf("最近显示过的行应记成 %s：%q", key, a.actsHold)
+		}
+	}
+	tt.Move(2, 2) // 移出列表：最近一行照常构建（菜单选择下一帧才送达），只是不接输入
+	tt.Frame()
+	if n := count(); n != 1 {
+		t.Fatalf("移走后最近一行仍应构建：%d 条", n)
+	}
+}

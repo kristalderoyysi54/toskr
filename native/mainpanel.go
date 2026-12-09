@@ -550,10 +550,21 @@ func (a *app) emptySection(c *ui.Context, k tokens, sec store.Section) {
 }
 
 func (a *app) cardHeight() float32 {
-	if a.store.Settings().CardDensity == "compact" {
+	if a.compactCards() {
 		return 40
 	}
 	return listRowH
+}
+
+// compactCards / listScale：列表每行都要取的两项设置，经 View 读、不整份复制 Settings。
+func (a *app) compactCards() (on bool) {
+	a.store.View(func(s *store.Settings) { on = s.CardDensity == "compact" })
+	return
+}
+
+func (a *app) listScale() (r float32) {
+	a.store.View(func(s *store.Settings) { r = s.ListScale() })
+	return
 }
 
 // sectionHeadMenu：分组头右键 / 「…」共用菜单（用户 2026-11-17：区头「+」并入这里）——

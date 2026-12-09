@@ -48,11 +48,10 @@ func TestClipMoveButtonClickAndLongPress(t *testing.T) {
 	r1, _ := tt.Find("第一条剪贴")
 	tt.Move(r1.X+r1.W/2, r1.Y+r1.H/2)
 	tt.Frame()
-	b, ok := tt.Find("收下（长按选择分类）") // 各行的操作条都在构建，Find 取到的是第一行那颗：按两行文字的间距挪到「第一条」那一行
+	b, ok := tt.Find("收下（长按选择分类）") // 操作条只给悬停的行构建：取到的就是「第一条」那一行的
 	if !ok {
 		t.Fatal("浮钮未显出")
 	}
-	b.Y += r1.Y - r.Y
 	tt.Move(b.X+b.W/2, b.Y+b.H/2)
 	tt.Frame()
 	tt.Press(b.X+b.W/2, b.Y+b.H/2)

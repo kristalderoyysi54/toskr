@@ -89,7 +89,7 @@ type cardCached struct {
 // cardLayoutOf：按可用宽度算出一行卡片的排版（结果缓存，见 cardKey）。
 func (a *app) cardLayoutOf(c *ui.Context, n store.Note) cardLayout {
 	w := a.cardInnerW(c)
-	r := a.store.Settings().ListScale()
+	r := a.listScale()
 	key := cardKey{n.ID, int(w), int(r*12 + 0.5)}
 	foot := a.cardHasFoot(n)
 	media := len(n.Attachments)
@@ -190,7 +190,7 @@ func (a *app) noteRowH(c *ui.Context, n store.Note) float32 {
 	if a.rowDragLast == n.ID { // 拖起中：原位收成一行小卡高（下面的行跟着上移）
 		return dragRowH
 	}
-	if a.store.Settings().CardDensity != "compact" {
+	if !a.compactCards() {
 		return a.cardLayoutOf(c, n).h
 	}
 	return a.cardHeight()
@@ -363,7 +363,8 @@ type aliasHit struct {
 
 // aliasCount：卡里命中的别名占位数。列表逐帧逐卡都要问（页脚是否显示、操作条按钮数），正则全文扫描只在原文或字典变了时做。
 func (a *app) aliasCount(n store.Note) int {
-	dict := a.store.Settings().AliasEntities
+	var dict []store.AliasEntity
+	a.store.View(func(s *store.Settings) { dict = s.AliasEntities }) // 只取切片头：同 Settings() 复制出来的一样共用底层数组
 	if len(dict) == 0 || n.Text == "" {
 		return 0
 	}

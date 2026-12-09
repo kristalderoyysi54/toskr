@@ -249,7 +249,7 @@ func TestClipBandFoldAndSticky(t *testing.T) {
 	if !tt.HasText(text) {
 		t.Fatal("展开时看得到")
 	}
-	band := a.clipBand(notes["slip"])
+	band := a.clipBandAt(notes["slip"], newBandClock(a.now()))
 	a.toggleClipBand(band)
 	tt.Frame()
 	if tt.HasText(text) {
@@ -431,7 +431,7 @@ func TestPeekStepSyncsCardAndInboxHold(t *testing.T) {
 	var fire func()
 	lpAfter = func(_ time.Duration, f func()) { fire = f }
 	a.store.AddSection("Bug")
-	r, _ := tt.Find("常用回复") // 第一行：各行的操作条都在构建，Find 取到的是第一行那颗
+	r, _ := tt.Find("常用回复") // 悬停这一行，操作条只给它构建
 	tt.Move(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)

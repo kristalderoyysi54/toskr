@@ -471,6 +471,10 @@ func (s *Store) OnChange(fn func()) { s.mu.Lock(); s.onChange = append(s.onChang
 func (s *Store) Notes() []Note      { s.mu.Lock(); defer s.mu.Unlock(); return slices.Clone(s.notes) }
 func (s *Store) Settings() Settings { s.mu.Lock(); defer s.mu.Unlock(); return s.settings }
 
+// View 在锁内把设置交给 f 只读查看，不整份复制——列表每行都要取一两个字段时用它（Settings() 每次复制整份，
+// 一帧上百次能占到一成）。f 里只读字段：不改、不留指针、不调 Store 的方法（会死锁）。
+func (s *Store) View(f func(*Settings)) { s.mu.Lock(); defer s.mu.Unlock(); f(&s.settings) }
+
 // Section 返回某分组的笔记（保持队列顺序）。
 func (s *Store) Section(section string) []Note {
 	s.mu.Lock()

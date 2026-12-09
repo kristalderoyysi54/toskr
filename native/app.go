@@ -436,6 +436,7 @@ type app struct {
 	triageSkip     map[string]bool           // 逐条整理里按空格跳过的条目
 	remindPick     string                    // 弹出「提醒我」浮层的剪贴卡
 	deliverBusy    bool                      // 有投递在进行（主线程读写；deliver 起、收尾清）
+	actsHold       string                    // 最近一次浮出操作条的剪贴行：不显示了也照常构建（见 objectActs）
 	remindAt       ui.Rect                   // 浮层挂靠的「提醒」链接位置
 	remindText     string                    // 浮层里输入的时间
 	rowSec         string                    // 构建中的行所在分组与其在分组框内的纵坐标（悬停浅底按它滑动）

@@ -48,7 +48,7 @@ var springObject = ui.Animation{Spring: ui.SpringOptions{Stiffness: 400, Damping
 
 // objRowHeight：物件行高。列表字号放大时，按原文区（标题 + 次行，或正文两行）多出的高度加高；12 号及以下恒为 objRowH。
 func (a *app) objRowHeight() float32 {
-	r := a.store.Settings().ListScale()
+	r := a.listScale()
 	need := max(lsz(r, 18)+3+lsz(r, 16), 2*lsz(r, 18)) // 原文区在 12 号时是 37（18 + 3 + 16）
 	return objRowH + max(0, float32(math.Ceil(float64(need-37))))
 }
@@ -122,10 +122,16 @@ func (a *app) objectRow(c *ui.Context, k tokens, n store.Note) {
 		} else {
 			a.plainRowMarks(c, k, n, box)
 		}
-		// 操作条同笔记页：浮起的胶囊（图标钮 22），悬停 / 焦点时从右侧滑入淡显，挂在行底元数据行的右端；
-		// 一直构建、不显示时不接输入（收下钮挂着右键菜单，菜单选择下一帧才送达）。发送状态带在这里是无文字细带，不让位：
+		// 操作条同笔记页：浮起的胶囊（图标钮 22），悬停 / 焦点时从右侧滑入淡显，挂在行底元数据行的右端。
+		// 只给显示中的行和最近一次显示过的行构建（每行七八颗钮，全构建占剪贴页一帧约两成）：后者不显示时不接输入，
+		// 留着是因为收下钮挂着右键菜单，菜单选择下一帧才送达。发送状态带在这里是无文字细带，不让位：
 		// 悬停会给带续停留，让位等于指针不离开就永远看不到操作条
-		a.objectActs(c, k, n, hovered || focused, padR-4)
+		if show := hovered || focused; show || a.actsHold == n.ID {
+			if show {
+				a.actsHold = n.ID
+			}
+			a.objectActs(c, k, n, show, padR-4)
+		}
 		a.cardOverlays(c, k, n, false, true) // 勾选不画选中柔光：主色浅底已经标出（同笔记页）
 		a.quickBadge(c, k, idx, 6)
 	})
@@ -337,6 +343,9 @@ func (a *app) objectActs(c *ui.Context, k tokens, n store.Note, show bool, right
 		bar.Background(k.card).Border(1, k.inputBorder).Shadow(0, 1, 2, 0, k.floatShadowA).Shadow(0, 6, 14, -6, k.floatShadowB)
 	}
 	bar.AnimatePose(ui.Pose{X: map[bool]float32{false: 6}[show], Fade: map[bool]float32{false: 1}[show]}, springControl)
+	// 不是每行都构建：首次出现（AnimatePose 头一帧直接到位）与不再构建时由进出场补上同一段滑入淡显
+	away := &ui.Motion{X: 6}
+	bar.Transition(ui.ElementTransition{Animation: &springControl, Enter: away, Exit: away})
 	bar.Children(func() {
 		icon := func(name, tip string, danger bool) ui.Element {
 			return ghostIconButton(c, k, "oa-"+name, name, tip, 22, 12, danger, true)
