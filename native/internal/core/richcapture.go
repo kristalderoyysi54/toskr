@@ -9,8 +9,6 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	"image/png"
-	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -23,6 +21,7 @@ import (
 	_ "golang.org/x/image/webp"
 	"golang.org/x/net/html"
 
+	"github.com/toskr/native/internal/linkmeta"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -407,60 +406,17 @@ func localImageAllowed(p string) bool {
 	return false
 }
 
-// publicIP：拒绝回环、内网、链路本地、组播与未指定地址（防 SSRF）。
-func publicIP(ip net.IP) bool {
-	return !(ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() || ip.IsUnspecified() || ip.IsInterfaceLocalMulticast())
-}
-
-var dialPublic = func(ctx context.Context, network, addr string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return nil, err
-	}
-	ips, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
-	if err != nil {
-		return nil, err
-	}
-	for _, ip := range ips {
-		if !publicIP(ip) {
-			return nil, errImage
-		}
-	}
-	var d net.Dialer
-	return d.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
-}
-
+// fetchImage：网页 HTML 里的 <img src> 不可信，走链接预览同一套网络守卫（linkmeta.FetchBytes：拒内网 / CGNAT / 文档网段，
+// fake-ip 经本机系统代理，拨号按实际 IP 判防重绑定）。此前自带的判定放过了 100.64/10（Tailscale）与 198.18/15（代理 fake-ip）。
 func fetchImage(src string, limit int, origin string, deadline time.Time) ([]byte, error) {
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
-	client := &http.Client{
-		Transport: &http.Transport{DialContext: dialPublic, Proxy: nil},
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) > 4 || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
-				return errImage
-			}
-			return nil
-		},
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Accept", "image/png,image/jpeg,image/gif,image/webp,image/bmp;q=0.9,*/*;q=0.1")
+	hdr := http.Header{"Accept": {"image/png,image/jpeg,image/gif,image/webp,image/bmp;q=0.9,*/*;q=0.1"}}
 	if origin != "" {
-		req.Header.Set("Referer", origin)
+		hdr.Set("Referer", origin)
 	}
-	resp, err := client.Do(req)
+	b, err := linkmeta.FetchBytes(ctx, src, int64(limit), hdr)
 	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || resp.ContentLength > int64(limit) {
-		return nil, errImage
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
-	if err != nil || len(b) > limit {
 		return nil, errImage
 	}
 	return b, nil

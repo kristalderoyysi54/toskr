@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 func tinyPNG(t *testing.T) []byte {
@@ -80,5 +81,14 @@ func TestLocalizeRichGates(t *testing.T) {
 	// 文稿树不在放行根内
 	if localImageAllowed("/Users/x/Documents/a.png") || !localImageAllowed("/private/tmp/a.png") {
 		t.Fatal("本地图片根白名单")
+	}
+}
+
+// 剪贴 HTML 里的 <img src> 不可信：Tailscale / CGNAT、代理 fake-ip、回环与内网地址一律不取（拨号前就拒）。
+func TestFetchImageRejectsSpecialAddresses(t *testing.T) {
+	for _, src := range []string{"http://100.64.1.1/a.png", "http://198.18.0.5/a.png", "http://127.0.0.1/a.png", "http://10.0.0.1/a.png", "http://[::ffff:192.168.1.1]/a.png", "http://printer.local/a.png"} {
+		if _, err := fetchImage(src, 1<<20, "", time.Now().Add(2*time.Second)); err == nil {
+			t.Errorf("%s 应被拒", src)
+		}
 	}
 }

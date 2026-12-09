@@ -2,7 +2,6 @@ package core
 
 import (
 	"bytes"
-	"image"
 	"image/png"
 	"regexp"
 	"slices"
@@ -30,7 +29,10 @@ type ClipEvent struct {
 // TypeTIFF：截图、预览、浏览器「拷贝图像」常只给 TIFF。
 const TypeTIFF = "public.tiff"
 
-const maxClipImage = 32 << 20
+const (
+	maxClipImage  = 32 << 20
+	maxClipPixels = 100_000_000 // 解码前按声明尺寸拒（见 ClipImage）
+)
 
 var singleURL = regexp.MustCompile(`^https?://[^\s]+$`)
 
@@ -106,13 +108,17 @@ func ClipImage(items []macos.Item) (ClipEvent, bool) {
 	if len(raw) == 0 || len(raw) > maxClipImage {
 		return ClipEvent{}, false
 	}
-	var img image.Image
-	var err error
-	if isPNG {
-		img, err = png.Decode(bytes.NewReader(raw))
-	} else {
-		img, err = tiff.Decode(bytes.NewReader(raw))
+	// 先读尺寸把关：几十 MB 的 PNG 能声明 3 万 × 3 万，解码要真写满 3.6 GB。上限放得比富文本取图宽——
+	// 长截图、6K 屏截屏都是正常素材（6016×3384 ≈ 2000 万像素），1 亿像素以上才拒
+	cfgOf, decode := png.DecodeConfig, png.Decode
+	if !isPNG {
+		cfgOf, decode = tiff.DecodeConfig, tiff.Decode
 	}
+	cfg, err := cfgOf(bytes.NewReader(raw))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > maxClipPixels {
+		return ClipEvent{}, false
+	}
+	img, err := decode(bytes.NewReader(raw))
 	if err != nil {
 		return ClipEvent{}, false
 	}

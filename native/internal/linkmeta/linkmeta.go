@@ -87,7 +87,7 @@ var ErrPrivate = errors.New("自动预览已跳过内网或特殊地址；可手
 func Fetch(ctx context.Context, raw, allowOrigin string) (Meta, error) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	body, final, err := get(ctx, raw, maxPage, allowOrigin)
+	body, final, err := get(ctx, raw, maxPage, allowOrigin, nil)
 	if err != nil {
 		return Meta{}, err
 	}
@@ -210,7 +210,14 @@ func route(ctx context.Context, u *url.URL, allowOrigin, proxy string) (viaProxy
 	return false, ErrPrivate
 }
 
-func get(ctx context.Context, raw string, limit int64, allowOrigin string) ([]byte, string, error) {
+// FetchBytes 按预览同一套网络守卫取一个地址的内容（公网直连、fake-ip 经本机系统代理、拨号按实际 IP 判、逐跳重定向复核、限大小），
+// hdr 附加请求头。给剪贴富文本取图用：任意网页 HTML 里的 <img src> 同样不可信。
+func FetchBytes(ctx context.Context, raw string, limit int64, hdr http.Header) ([]byte, error) {
+	body, _, err := get(ctx, raw, limit, "", hdr)
+	return body, err
+}
+
+func get(ctx context.Context, raw string, limit int64, allowOrigin string, hdr http.Header) ([]byte, string, error) {
 	u, err := checkURL(raw)
 	if err != nil {
 		return nil, "", err
@@ -274,6 +281,9 @@ func get(ctx context.Context, raw string, limit int64, allowOrigin string) ([]by
 		return nil, "", err
 	}
 	req.Header.Set("User-Agent", UA)
+	for k, v := range hdr {
+		req.Header[k] = v
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		if errors.Is(err, ErrPrivate) {
@@ -448,7 +458,7 @@ func iconDataURL(ctx context.Context, raw, allowOrigin string) (string, error) {
 	if strings.HasPrefix(raw, "data:") {
 		return "", errors.New("内联图标不抓取")
 	}
-	body, _, err := get(ctx, raw, maxIcon, allowOrigin)
+	body, _, err := get(ctx, raw, maxIcon, allowOrigin, nil)
 	if err != nil {
 		return "", err
 	}

@@ -185,6 +185,7 @@ func start() (*app, error) {
 		})
 	})
 	a.panel.SetOpacity(st.Settings().WindowAlpha())
+	core.OnLateCopy = func() { diag.Push("捕获: 目标应用迟到的复制已还原（未入库）") }
 	diag.OnPush(func() { // 设置 → 诊断页开着时随新事件重绘
 		if w := diagWin.Load(); w != nil {
 			w.Invalidate()

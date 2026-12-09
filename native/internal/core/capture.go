@@ -38,7 +38,20 @@ func WriteOwn(sys System, items []macos.Item) int {
 func isOwn(n int) bool {
 	ownWrites.Lock()
 	defer ownWrites.Unlock()
-	return slices.Contains(ownWrites.counts, n)
+	return slices.Contains(ownWrites.counts, n) || lateCopy.on && n > lateCopy.after
+}
+
+// lateCopy：捕获按下 ⌘C 到还原原剪贴板之间（⌘C 没及时生效时延长到宽限期结束，见 watchLateCopy），
+// 剪贴板的任何变化都是这次捕获写的，算本应用写入：监听不收它。
+var lateCopy struct {
+	on    bool
+	after int
+}
+
+func setLateCopy(on bool, after int) {
+	ownWrites.Lock()
+	lateCopy.on, lateCopy.after = on, after
+	ownWrites.Unlock()
 }
 
 type Captured struct {
@@ -49,9 +62,10 @@ type Captured struct {
 }
 
 const (
-	copyWait     = 350 * time.Millisecond
-	copyPoll     = 15 * time.Millisecond
-	restoreDelay = 1500 * time.Millisecond
+	copyWait      = 350 * time.Millisecond
+	lateCopyGrace = 1200 * time.Millisecond // 从按 ⌘C 起算：慢应用迟到的复制在这之内到达就还原、不入库
+	copyPoll      = 15 * time.Millisecond
+	restoreDelay  = 1500 * time.Millisecond
 )
 
 // Capture 读取前台应用的选中内容：先 AX 直读，再走「⌘C + 剪贴板快照还原」拿富文本；
@@ -67,9 +81,15 @@ func Capture(sys System, front macos.FrontApp) (Captured, bool) {
 		}
 		return out, false
 	}
-	defer pbMu.Unlock()
+	held := true
+	defer func() {
+		if held {
+			pbMu.Unlock()
+		}
+	}()
 	original := sys.Snapshot()
 	before := sys.ChangeCount()
+	setLateCopy(true, before) // 从按 ⌘C 起，剪贴板的变化都是这次捕获的：监听不收（到还原为止）
 	sys.PostKey(macos.KeyC, macos.FlagCommand)
 	changed := false
 	for waited := time.Duration(0); waited < copyWait; waited += copyPoll {
@@ -87,6 +107,10 @@ func Capture(sys System, front macos.FrontApp) (Captured, bool) {
 		}
 		// 还原用户原剪贴板（带临时标记，监听不会把还原当成新复制）
 		markOwn(sys.Write(original, true))
+		setLateCopy(false, 0)
+	} else { // ⌘C 没及时生效：慢应用可能稍后才写，宽限期里守着（锁交给后台，期间别的剪贴板事务排队）
+		held = false
+		go watchLateCopy(sys, original, before)
 	}
 	if out.Text == "" {
 		out.Text, out.HTML = axText, ""
@@ -96,6 +120,26 @@ func Capture(sys System, front macos.FrontApp) (Captured, bool) {
 	}
 	return out, true
 }
+
+// watchLateCopy：宽限期内剪贴板变了（目标应用迟到的复制）就还原用户原剪贴板——不然原剪贴板被覆盖、迟到的内容
+// 还会被剪贴板监听收成一条历史。宽限期里用户自己复制的也会被还原（双击修饰键后一秒内另行复制，极少见）。
+func watchLateCopy(sys System, original []macos.Item, before int) {
+	defer pbMu.Unlock()
+	defer setLateCopy(false, 0) // 先于解锁：还原写入已登记为本应用写入
+	for waited := copyWait; waited < lateCopyGrace; waited += copyPoll {
+		sys.Sleep(copyPoll)
+		if sys.ChangeCount() != before {
+			markOwn(sys.Write(original, true))
+			if OnLateCopy != nil {
+				OnLateCopy()
+			}
+			return
+		}
+	}
+}
+
+// OnLateCopy：迟到的复制被还原时回调（诊断日志用；后台线程）。
+var OnLateCopy func()
 
 func normalize(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")

@@ -276,3 +276,11 @@ func TestFetchViaFakeIPProxy(t *testing.T) {
 		t.Fatalf("没有系统代理时 fake-ip 应拒绝 %v", err)
 	}
 }
+
+func TestFetchBytesRejectsSpecialAddresses(t *testing.T) {
+	for _, src := range []string{"http://100.64.1.1/a.png", "http://198.18.0.5/a.png", "http://127.0.0.1/a.png", "http://[::ffff:192.168.1.1]/a.png", "http://printer.local/a.png"} {
+		if _, err := FetchBytes(context.Background(), src, 1<<20, nil); !errors.Is(err, ErrPrivate) {
+			t.Errorf("%s 应在拨号前以 ErrPrivate 拒绝：%v", src, err)
+		}
+	}
+}
