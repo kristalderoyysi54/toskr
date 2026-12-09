@@ -36,9 +36,11 @@
 18. Finder 选中 1 张、3 张图片分别 ⌘C → 剪贴页收进同样数量的图片卡；首次从「桌面」/「文稿」导入图片时系统弹目录授权，拒绝后出 warn 气泡、应用不崩溃
 19. 按截图快捷键（默认 ⌃⌥A）：未授权屏幕录制时弹系统授权请求，并出 warn 气泡「需要「屏幕录制」权限…」、不进遮罩；授权后光标所在屏先出遮罩、其余屏随后补上，遮罩盖住菜单栏与 Dock，全屏 Space 上同样出现；悬停高亮窗口、拖框选区，Esc 逐级退出后焦点回到截图前的应用；✓ 后 ⌘V 贴出带标注的图，「剪贴」页出现图片卡；在遮罩里用中文输入法打字时候选窗显示在遮罩上方
 20. 在 Safari 长网页框选后点「长截屏」上下滚动 → 长图连续、无重复段，吸顶栏只出现一次，蓝色边框和预览面板不进图；钉图置顶可拖动、滚轮缩放，右键「另存为图片…」的保存面板停留不闪退
-21. 设置 → 更多功能 → 日历与提醒事项 打开两项 → 系统授权框；在「日历」App 新建今天的日程，约 1 秒内出现在「今天」；Toskr 新建任务几秒内出现在提醒事项「Toskr」列表，在 iPhone 上勾完成后 Toskr 标完成并弹提示
-22. 应用已在运行时再次打开 .app → 不开第二个实例，面板被唤出
-23. 用一份数据目录副本做：改坏 `toskr-data.json` 任一字节、或在钥匙串授权框点「拒绝」后启动 → 弹「Toskr（迭代期为 Toskr Native）无法启动」对话框写明原因并退出；数据文件逐字节不变，没有被清空或重建为空库
+21. 长截屏出图后在标注窗里（图比窗口高）画矩形、拖动已有图形、拖裁剪框，把指针移到窗口上缘 / 下缘附近 → 视图持续滚动、越靠边越快，终点跟着走；拖动中用滚轮 / 触控板滚动、或缩小到 100% 以下再拖，终点同样跟随；按住 ⇧ 画直线并贴边滚动，线保持约束角度；拖动中按 Esc → 放弃这一下（新画的消失，已有图形与裁剪框回到按下前），再按 Esc 才关窗
+22. 截图遮罩与标注窗里的「文字」和「批注」说明：⏎ 换行，⌘⏎ / Esc / 点别处完成，批注卡右侧「⌘⏎」也能点；中文输入法有候选时按 ⏎ 只上屏、不换行不完成；多行批注出图后卡片备注逐条编号、续行缩进
+23. 设置 → 更多功能 → 日历与提醒事项 打开两项 → 系统授权框；在「日历」App 新建今天的日程，约 1 秒内出现在「今天」；Toskr 新建任务几秒内出现在提醒事项「Toskr」列表，在 iPhone 上勾完成后 Toskr 标完成并弹提示
+24. 应用已在运行时再次打开 .app → 不开第二个实例，面板被唤出
+25. 用一份数据目录副本做：改坏 `toskr-data.json` 任一字节、或在钥匙串授权框点「拒绝」后启动 → 弹「Toskr（迭代期为 Toskr Native）无法启动」对话框写明原因并退出；数据文件逐字节不变，没有被清空或重建为空库
 
 ## 发版后
 
@@ -130,7 +132,7 @@ AI、最近发送与统计
 截图
 
 - 选区拖动 / 缩放 / 微调、标注撤销与选中调整、出图像素与圆角阴影、取色复制 — `TestShotDragResizeAndNudge` `TestShotDrawUndoAndEditShape` `TestShotExportPixelsAndFrame` `TestShotLoupeAndCopyColor`
-- 文字与批注编号、批注说明写进卡片备注 — `TestShotTextAndCallout` `TestCalloutNumbering` `TestCalloutNumbersAndPromptInClip`
+- 文字与批注编号、批注说明写进卡片备注；⏎ 换行、⌘⏎ / Esc / 完成钮收尾，文字末尾空行不留，多行说明续行缩进 — `TestShotTextAndCallout` `TestShotTextTrailingNewlineTrimmed` `TestCalloutNumbering` `TestCalloutPrompt` `TestCalloutNumbersAndPromptInClip`
 - 存入「剪贴」/ 存入分组 — `TestShotSaveStoresClipWithCaption` `TestShotSectionButton`
 - ⌥⏎ / ⌥ 双击 / 工具条「在编辑窗中打开」转标注窗（不先入库、标注带过去可再编辑、不重复加圆角阴影，标注窗 ✓ 才存入「剪贴」）；普通双击仍直接存入 — `TestShotAltEnterOpensEditor` `TestShotAltDoubleClickOpensEditor` `TestShotEditButtonOpensEditor`
 - 标注窗没出图就关（Esc / ✕ / 标题栏）：未存的截图或有标注时气泡可撤销、原样重开；截图前面板开着时存入或关窗后恢复面板 — `TestShotEditorEscUndoAndRestorePanel` `TestLongEditorEscUndoOnlyWhenSomethingLost` `TestLongEditorDiscardVisibleInStealth`（隐身下改走 warn 照样可见）
