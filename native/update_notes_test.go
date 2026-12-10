@@ -34,6 +34,50 @@ func TestCleanNotesDropsTitleAndDownload(t *testing.T) {
 	}
 }
 
+const relBodyEN = "\n\n## English\n\n### Clip list\n\n- **New rows** Each clip shows its first two lines.\n\n### Download\n\n| Mac | File |\n| --- | --- |\n| Intel | `toskr.dmg` |\n"
+
+// 英文说明：排在中文「下载」段之后；按界面语言取，切换语言立即跟着换；没写英文的旧版本照常给中文；1.0.9 及更早的应用看不到英文。
+func TestNotesFollowLanguage(t *testing.T) {
+	defer setLanguage("zh", nil)
+	both := rel("v1.0.5", 1)
+	both.Body = strings.ReplaceAll(both.Body+relBodyEN, "\n", "\r\n") // GitHub 网页上改过的正文是 CRLF
+	if old := cleanNotes(both.Body); strings.Contains(old, "English") || strings.Contains(old, "New rows") {
+		t.Fatalf("旧版应用会露出英文：%q", old)
+	}
+	ns := pickNotes([]ghRelease{both, rel("v1.0.4", 27)}, "1.0.4", "1.0.5")
+	zh, zhOld := ns[0].text(), ns[1].text()
+	if !strings.HasPrefix(zh, "### 剪贴列表") || strings.Contains(zh, "New rows") {
+		t.Fatalf("中文界面：%q", zh)
+	}
+	setLanguage("en", nil)
+	if got := ns[0].text(); got != "### Clip list\n\n- **New rows** Each clip shows its first two lines." {
+		t.Fatalf("英文界面：%q", got)
+	}
+	if ns[1].text() != zhOld {
+		t.Fatalf("没有英文的版本应给中文：%q", ns[1].text())
+	}
+
+	a, tt := testApp(t)
+	stubUpdater(t, &mygo.Update{Version: "1.0.5"})
+	currentVersion = func() string { return "1.0.4" }
+	fetchReleases = func(context.Context) ([]ghRelease, error) { return []ghRelease{both}, nil }
+	a.silentUpdate()
+	waitFor(t, func() bool { return !a.upd.notesLoading && len(a.upd.notes) == 1 })
+	if s := a.notesHint(); s != "New rows Each clip shows its first two lines." {
+		t.Fatalf("设置里的一行摘要 %q", s)
+	}
+	a.openUpdate()
+	tt.Frame()
+	if all := strings.Join(tt.Texts(), "\n"); !strings.Contains(all, "New rows") || hasHan(all) {
+		t.Fatalf("英文更新弹窗：%v", tt.Texts())
+	}
+	setLanguage("zh", nil)
+	tt.Frame()
+	if all := strings.Join(tt.Texts(), "\n"); !strings.Contains(all, "新的行样式") || strings.Contains(all, "New rows") {
+		t.Fatalf("切回中文：%v", tt.Texts())
+	}
+}
+
 // 选版本：(当前, 最新] 从新到旧 + 上一版本；跳过草稿 / 预发布 / native-v；找不到最新版返回 nil。
 func TestPickNotes(t *testing.T) {
 	draft := rel("v1.0.6", 2)

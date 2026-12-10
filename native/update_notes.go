@@ -23,11 +23,19 @@ import (
 // 发版说明实际写在 docs/releases/v*.md、随 GitHub Release 发布。发现新版本时读一次 Releases 列表，
 // 取「当前 → 最新」之间各版的说明，外加最新版之前的那一版（多数时候就是本机装着的版本）。
 
-// relNote：一个版本的发版说明（已去掉标题与「下载」段的 Markdown）。
+// relNote：一个版本的发版说明（已去掉标题与「下载」段的 Markdown）；BodyEN 为空 = 这一版没写英文。
 type relNote struct {
-	Version string
-	Date    time.Time
-	Body    string
+	Version      string
+	Date         time.Time
+	Body, BodyEN string
+}
+
+// text：按界面语言取说明，没有英文的旧版本照常给中文。
+func (n relNote) text() string {
+	if langEN.Load() && n.BodyEN != "" {
+		return n.BodyEN
+	}
+	return n.Body
 }
 
 type ghRelease struct {
@@ -117,7 +125,8 @@ func pickNotes(rels []ghRelease, cur, latest string) []relNote {
 		if !ok || r.Draft || r.Prerelease || parseVer(v) == nil || cmpVer(v, latest) > 0 {
 			continue
 		}
-		all = append(all, relNote{Version: v, Date: r.Published, Body: cleanNotes(r.Body)})
+		zh, english := splitNotes(r.Body)
+		all = append(all, relNote{Version: v, Date: r.Published, Body: cleanNotes(zh), BodyEN: cleanNotes(english)})
 	}
 	slices.SortFunc(all, func(x, y relNote) int { return cmpVer(y.Version, x.Version) })
 	if lv == nil || len(all) == 0 || cmpVer(all[0].Version, latest) != 0 {
@@ -176,6 +185,18 @@ func (a *app) updBytesText() string {
 		return ""
 	}
 	return fmt.Sprintf("%.1f / %.1f MB", float64(a.upd.dlDone)/1e6, float64(a.upd.dlTotal)/1e6)
+}
+
+// splitNotes：发版说明里「## English」一行之后是英文。它排在中文的「### 下载」段后面，
+// 1.0.9 及更早的应用读到「下载」就停，不会把英文也显示出来。
+func splitNotes(s string) (zh, english string) {
+	lines := strings.SplitAfter(s, "\n")
+	for i, ln := range lines {
+		if strings.TrimSpace(ln) == "## English" {
+			return strings.Join(lines[:i], ""), strings.Join(lines[i+1:], "")
+		}
+	}
+	return s, ""
 }
 
 var notesCut = regexp.MustCompile(`^#{2,3}\s*(下载|Download)`)
@@ -305,7 +326,7 @@ func (a *app) openWhatsNew() {
 // newsNodes：本机版本在最上（实心点），往下是跨过的各版，更新前的版本标「更新前」。
 func newsNodes(notes []relNote, from string) (nodes []tlNode, more bool) {
 	for i, n := range notes {
-		t := tlNode{version: n.Version, body: n.Body, date: n.Date, latest: i == 0}
+		t := tlNode{version: n.Version, body: n.text(), date: n.Date, latest: i == 0}
 		switch {
 		case i == 0:
 			t.label = tr("当前版本")

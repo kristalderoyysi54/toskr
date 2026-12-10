@@ -300,7 +300,7 @@ func (a *app) linkRow(c *ui.Context, s settingsTokens, title, value, url string)
 func (a *app) notesHint() string {
 	md := ""
 	if len(a.upd.notes) > 0 {
-		md = a.upd.notes[0].Body
+		md = a.upd.notes[0].text()
 	} else if a.upd.avail != nil {
 		md = a.upd.avail.Notes
 	}
@@ -332,7 +332,7 @@ func (a *app) updateNodes(up *mygo.Update, cur string) (nodes []tlNode, more boo
 		nodes = append(nodes, tlNode{version: up.Version, label: tr("最新"), body: body, date: up.Date, latest: true, loading: a.upd.notesLoading})
 	}
 	for i, n := range a.upd.notes {
-		t := tlNode{version: n.Version, body: n.Body, date: n.Date, latest: i == 0}
+		t := tlNode{version: n.Version, body: n.text(), date: n.Date, latest: i == 0}
 		switch {
 		case i == 0:
 			t.label = tr("最新")
