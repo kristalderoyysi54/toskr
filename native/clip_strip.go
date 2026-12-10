@@ -57,7 +57,7 @@ func (a *app) clipTick() {
 func pauseLeft(until, now time.Time) string {
 	m := int(math.Ceil(until.Sub(now).Minutes()))
 	if m > 60 {
-		return fmt.Sprintf(tr("暂停记录中 · 到 %s"), until.Format("15:04"))
+		return fmt.Sprintf(tr("暂停记录中 · 到 %s"), clockText(until, "15:04"))
 	}
 	return fmt.Sprintf(tr("暂停记录中 · 还剩 %d 分钟"), max(m, 1))
 }

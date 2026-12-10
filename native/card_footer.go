@@ -61,7 +61,7 @@ func (a *app) sentChip(c *ui.Context, k tokens, n store.Note) {
 		tip += " · " + fmt.Sprintf(tr("上次发到 %s"), to)
 	}
 	if !at.IsZero() {
-		tip += " · " + at.Format("01-02 15:04")
+		tip += " · " + clockText(at, "01-02 15:04")
 	}
 	if !at.IsZero() && now.Sub(at) < time.Hour {
 		label := tr("刚发送")

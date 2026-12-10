@@ -106,7 +106,7 @@ func (a *app) collectClip(ev core.ClipEvent, src string) bool {
 	}
 	if s.id == "" {
 		n := store.Note{Section: store.SectionClipboard, Kept: true, Blocks: blocks, Text: store.TextFromBlocks(blocks),
-			Title: fmt.Sprintf(tr("采集 · %s"), s.started.Format("15:04")), SourceApp: ev.Source.Name, BundleID: ev.Source.BundleID}
+			Title: fmt.Sprintf(tr("采集 · %s"), clockText(s.started, "15:04")), SourceApp: ev.Source.Name, BundleID: ev.Source.BundleID}
 		added, _, err := a.store.Add(n)
 		if err != nil {
 			diag.Push("采集: 建卡失败 %v", err)

@@ -68,7 +68,7 @@ func (a *app) trayTitle() string {
 	if mins := int(math.Ceil(next.Sub(now).Minutes())); mins <= trayNamedWithin && title != "" { // 一小时内：带上名字与倒计时
 		return fmt.Sprintf(tr("%s · %d′"), clipRunes(title, 10), mins)
 	}
-	return next.Format("15:04")
+	return clockText(next, "15:04")
 }
 
 var (

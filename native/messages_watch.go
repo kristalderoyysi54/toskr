@@ -457,7 +457,7 @@ func (a *app) imTransportRows(c *ui.Context, k tokens, s settingsTokens) []setRo
 		state += trn(" · 已完整落盘 %d 条", st.Accepted)
 	}
 	if st.LastAcceptedAtMs > 0 {
-		meta = append(meta, tr("最近捕获：")+time.UnixMilli(st.LastAcceptedAtMs).Format("2006/1/2 15:04:05"))
+		meta = append(meta, tr("最近捕获：")+clockText(time.UnixMilli(st.LastAcceptedAtMs), "2006/1/2 15:04:05"))
 	}
 	if e := cmpOr(st.LastError, a.im.lastErr); e != "" {
 		meta = append(meta, fmt.Sprintf(tr("最近错误：%s"), trMsg(e)))

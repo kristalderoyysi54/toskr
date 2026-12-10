@@ -103,6 +103,7 @@ func start() (*app, error) {
 		adopted, adoptErr = adoptLegacyData(st)
 	}
 	setLanguage(st.Settings().Language, mygo.App.PreferredLanguages())
+	setClock(mygo.App.Region())
 	appLive = true
 	applyAppearance(st.Settings())
 	a := newApp(core.Mac{}, st)
@@ -139,6 +140,11 @@ func start() (*app, error) {
 			diag.Push("二次启动：唤出面板")
 			a.showPanel()
 		}
+	})
+	mygo.App.OnRegionChanged(func(r mygo.Region) { // 系统里改了 24 小时制或地区
+		setClock(r)
+		a.refreshTray()
+		a.invalidateAll()
 	})
 	a.panel.OnClose(func(e *mygo.CloseEvent) {
 		if !a.quitting {

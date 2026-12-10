@@ -103,9 +103,9 @@ func eventTimeLabel(e macos.CalendarEvent) string {
 	}
 	s, t := time.UnixMilli(e.StartMs), time.UnixMilli(e.EndMs)
 	if !t.After(dayStart(s).AddDate(0, 0, 1)) {
-		return s.Format("15:04") + "–" + t.Format("15:04")
+		return clockRange(s, t)
 	}
-	return s.Format("15:04") + "–" + monthDay(t) + " " + t.Format("15:04")
+	return clockText(s, "15:04") + "–" + monthDay(t) + " " + clockText(t, "15:04")
 }
 
 // eventRow：灰底块与可操作的任务行区分，图标取该日历在系统里的颜色；点击在「日历」中打开。

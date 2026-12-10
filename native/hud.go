@@ -690,7 +690,7 @@ func (a *app) hudDueAction(ids []string, action string, minutes int) {
 		liveIDs = append(liveIDs, t.ID)
 	}
 	at := a.store.SnoozeTasks(liveIDs, minutes, a.now())
-	a.showHUD("ok", fmt.Sprintf(tr("已推迟到 %s"), at.Format("15:04")))
+	a.showHUD("ok", fmt.Sprintf(tr("已推迟到 %s"), clockText(at, "15:04")))
 }
 
 // hudOpen：点气泡本体查看——到期提醒去提醒页（单条打开该任务），捕获类定位到那张卡，其余唤出面板。

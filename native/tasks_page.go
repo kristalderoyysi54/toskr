@@ -153,7 +153,7 @@ func dueTone(due, now time.Time) string {
 
 // dueBadge：逾期「N 分钟/小时/天前」，未来「今天 / 明天 / 周X / M月D日 HH:MM」。
 func dueBadge(due, now time.Time) string {
-	hm := due.Format("15:04")
+	hm := clockText(due, "15:04")
 	if !due.After(now) {
 		mins := int(now.Sub(due).Minutes())
 		switch {
@@ -172,7 +172,7 @@ func dueBadge(due, now time.Time) string {
 	case diff == 1:
 		return tr("明天 ") + hm
 	case diff < 7:
-		return tr([]string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}[due.Weekday()]) + " " + hm
+		return weekdayLabel(int(due.Weekday())) + " " + hm
 	}
 	return monthDay(due) + " " + hm
 }
@@ -200,7 +200,7 @@ func (a *app) addTaskDraft() {
 	if a.taskSub == 0 {
 		now := a.now()
 		if y, m, d := t.DueAt.Date(); y == now.Year() && m == now.Month() && d == now.Day() {
-			a.showHUD("added", fmt.Sprintf(tr("已加到今天 %s"), t.DueAt.Format("15:04")))
+			a.showHUD("added", fmt.Sprintf(tr("已加到今天 %s"), clockText(t.DueAt, "15:04")))
 		} else { // 速记里写了别的日子：任务不在「今天」里，提示它去了哪天
 			a.showHUD("added", fmt.Sprintf(tr("已加到 %s"), dueBadge(t.DueAt, now)))
 		}
@@ -318,7 +318,7 @@ func (a *app) taskQuickAdd(c *ui.Context, k tokens) {
 		box.Transition(ui.ElementTransition{Colors: true, Match: layoutID{"task-quick"}})
 	}
 	box.Children(func() {
-		ph := tr("添加今天的任务，回车保存（") + todayDefaultDue(a.now()).Format("15:04") + tr(" 到期）…")
+		ph := tr("添加今天的任务，回车保存（") + clockShort(todayDefaultDue(a.now())) + tr(" 到期）…")
 		if a.taskSub == 1 {
 			ph = tr("记下待办，回车保存…")
 			// 💡 闪念 / ✨ AI 两个开关互斥；亮起时实心填色（同 Tauri fill-violet-400 / fill-amber-400）

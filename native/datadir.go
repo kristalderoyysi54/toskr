@@ -129,7 +129,7 @@ func (a *app) applyDataDir(p *dirPlan) error {
 func dirInfoLine(i store.DirInfo) string {
 	s := fmt.Sprintf(tr("笔记 %d · 任务 %d · 媒体 %d"), i.Notes, i.Tasks, i.Media)
 	if !i.ModAt.IsZero() {
-		s += fmt.Sprintf(tr(" · 最后写入 %s"), i.ModAt.Format("2006-01-02 15:04"))
+		s += fmt.Sprintf(tr(" · 最后写入 %s"), clockText(i.ModAt, "2006-01-02 15:04"))
 	}
 	return s
 }
@@ -296,7 +296,7 @@ func (a *app) autoBackupRows(c *ui.Context, k tokens, s settingsTokens) []setRow
 	}
 	last, lastHint := tr("尚未备份"), tr("启动 2 分钟后自动执行")
 	if !st.AutoBackupAt.IsZero() {
-		last, lastHint = st.AutoBackupAt.Format("2006-01-02 15:04"), ""
+		last, lastHint = clockText(st.AutoBackupAt, "2006-01-02 15:04"), ""
 	}
 	rows = append(rows,
 		setRow{title: tr("上次备份") + tr("：") + last, hint: lastHint, control: func() {

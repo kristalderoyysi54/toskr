@@ -622,7 +622,7 @@ func (a *app) dataSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 	}
 	if p := importPreview; p != nil {
 		legacy := p.Manifest.Format == store.LegacyJSONFormat
-		when := p.Manifest.CreatedAt.Format("2006-01-02 15:04")
+		when := clockText(p.Manifest.CreatedAt, "2006-01-02 15:04")
 		snap := p.Manifest.Format == store.TauriSnapshotFormat
 		switch {
 		case snap:
@@ -705,7 +705,7 @@ func recoveryLabel(path string) string {
 	var ms int64
 	_, _ = fmt.Sscan(parts[0], &ms)
 	tag := map[string]string{"launch": "启动", "pre-import": "导入前", "pre-restore": "恢复前"}
-	label := time.UnixMilli(ms).Format("01-02 15:04:05")
+	label := clockText(time.UnixMilli(ms), "01-02 15:04:05")
 	if len(parts) == 2 {
 		label += " · " + tr(cmpOr(tag[parts[1]], parts[1]))
 	}
@@ -990,7 +990,7 @@ func (a *app) invalidateAll() {
 
 func (a *app) clipPauseHint(st store.Settings) string {
 	if a.now().Before(st.ClipPauseUntil) {
-		return fmt.Sprintf(tr("已暂停，%s 恢复"), st.ClipPauseUntil.Format("15:04"))
+		return fmt.Sprintf(tr("已暂停，%s 恢复"), clockText(st.ClipPauseUntil, "15:04"))
 	}
 	return tr("临时停止，到点自动恢复")
 }

@@ -21,10 +21,17 @@ import (
 
 const (
 	hourH        = 44
-	blockGutter  = 44
 	blockDefault = 30 // 未设时长的任务按 30 分钟画
 	focusDefault = 25 // 未设时长的任务专注 25 分钟
 )
+
+// dayGutter：时间轴左侧刻度栏宽；12 小时制的「10:45 PM」「下午10:45」（拖放时的落点时刻）更长。
+func dayGutter() float32 {
+	if clock12.Load() {
+		return 58
+	}
+	return 44
+}
 
 type dayBlock struct {
 	start, end  int // 当天的分钟数
@@ -98,7 +105,9 @@ func freeGaps(bs []dayBlock, from, minLen int) [][2]int {
 	return out
 }
 
-func hm(min int) string { return fmt.Sprintf("%02d:%02d", min/60%24, min%60) }
+func hm(min int) string { return clockText(dayMinute(min), "15:04") }
+
+func hmRange(from, to int) string { return clockRange(dayMinute(from), dayMinute(to)) }
 
 // todayBlocks：今天的日程与任务排成时间块。
 func (a *app) todayBlocks(tl []store.Task, events []macos.CalendarEvent, now time.Time) []dayBlock {
@@ -203,6 +212,7 @@ func (a *app) dayGrid(c *ui.Context, k tokens, bs []dayBlock, now time.Time) {
 	if a.todayGridFull || over || dropped {
 		runs = nil
 	}
+	gutter := dayGutter()
 	m := newHourMap(first, last, runs)
 	hh := m.hh
 	y := m.y
@@ -230,16 +240,16 @@ func (a *app) dayGrid(c *ui.Context, k tokens, bs []dayBlock, now time.Time) {
 			if m.hidden(h) {
 				continue
 			}
-			ui.Box(c).Absolute().Left(blockGutter).Right(0).Top(y(h * 60)).Height(1).Background(k.fg.Alpha(0.07)).Key("hl-" + itoa(h))
-			text(c, fmt.Sprintf("%02d:00", h%24), 10, 14, 400, k.muted).Absolute().Left(0).Top(y(h*60) - 7).Width(blockGutter - 8).TextAlign(ui.End).Key("ht-" + itoa(h))
+			ui.Box(c).Absolute().Left(gutter).Right(0).Top(y(h * 60)).Height(1).Background(k.fg.Alpha(0.07)).Key("hl-" + itoa(h))
+			text(c, hourLabel(h), 10, 14, 400, k.muted).Absolute().Left(0).Top(y(h*60) - 7).Width(gutter - 8).TextAlign(ui.End).Key("ht-" + itoa(h))
 		}
 		for _, r := range runs { // 折起的空闲时段：一行虚线条，点开展开整条轴
 			top := y(r[0]*60) + 2
-			band := ui.Row(c).Absolute().Left(blockGutter).Right(0).Top(top).Height(collapsedH-4).Radius(rr(6)).Border(1, k.fg.Alpha(0.12)).BorderStyle(ui.BorderDashed).
+			band := ui.Row(c).Absolute().Left(gutter).Right(0).Top(top).Height(collapsedH-4).Radius(rr(6)).Border(1, k.fg.Alpha(0.12)).BorderStyle(ui.BorderDashed).
 				Padding(0, 8).Gap(4).AlignItems(ui.Center).Key(fmt.Sprintf("idle-%d", r[0])).Role(ui.RoleButton).Label(tr("展开空闲时段"))
 			lc := hoverLink(band, k)
 			band.Children(func() {
-				text(c, fmt.Sprintf(tr("空闲 %s–%s"), hm(r[0]*60), hm(r[1]*60)), 10, 14, 400, lc).Grow(1)
+				text(c, fmt.Sprintf(tr("空闲 %s"), hmRange(r[0]*60, r[1]*60)), 10, 14, 400, lc).Grow(1)
 				licon(c, "chevron-down", 10, lc)
 			})
 			if band.Clicked() {
@@ -256,7 +266,7 @@ func (a *app) dayGrid(c *ui.Context, k tokens, bs []dayBlock, now time.Time) {
 			}
 			label := fmt.Sprintf(tr("空档 %d 分钟"), g[1]-g[0])
 			cands := a.gapCandidates(g[1] - g[0])
-			box := ui.Row(c).Absolute().Left(blockGutter).Right(0).Top(gy).Height(gh).Radius(rr(8)).Border(1, k.fg.Alpha(0.14)).BorderStyle(ui.BorderDashed).
+			box := ui.Row(c).Absolute().Left(gutter).Right(0).Top(gy).Height(gh).Radius(rr(8)).Border(1, k.fg.Alpha(0.14)).BorderStyle(ui.BorderDashed).
 				Padding(0, 8).AlignItems(ui.Center).PassThrough().Key("gap-" + itoa(g[0]))
 			if len(cands) == 0 {
 				box.Justify(ui.Center)
@@ -278,11 +288,11 @@ func (a *app) dayGrid(c *ui.Context, k tokens, bs []dayBlock, now time.Time) {
 				}
 			}
 		}
-		avail := grid.Bounds().W - blockGutter
+		avail := grid.Bounds().W - gutter
 		for i := range bs {
 			b := bs[i]
 			w := avail / float32(max(b.lanes, 1))
-			x := blockGutter + w*float32(b.lane)
+			x := gutter + w*float32(b.lane)
 			top, h := y(b.start)+1, max(y(b.end)-y(b.start)-2, 22)
 			if b.ev != nil {
 				a.eventBlock(c, k, *b.ev, x, top, w-2, h)
@@ -292,17 +302,17 @@ func (a *app) dayGrid(c *ui.Context, k tokens, bs []dayBlock, now time.Time) {
 		}
 		if preview >= 0 { // 拖放预览：落点时刻线（改时长时是整块轮廓）
 			if previewTo > preview {
-				ui.Box(c).Absolute().Left(blockGutter).Right(0).Top(y(preview)).Height(y(previewTo)-y(preview)).Radius(rr(8)).Border(1.5, s.primary.Alpha(0.7)).
+				ui.Box(c).Absolute().Left(gutter).Right(0).Top(y(preview)).Height(y(previewTo)-y(preview)).Radius(rr(8)).Border(1.5, s.primary.Alpha(0.7)).
 					Background(s.primary.Alpha(0.08)).PassThrough().Key("drop-preview")
-				text(c, hm(preview)+"–"+hm(previewTo), 10, 14, 600, s.primary).Absolute().Right(6).Top(y(previewTo) - 16).PassThrough().Key("drop-label")
+				text(c, hmRange(preview, previewTo), 10, 14, 600, s.primary).Absolute().Right(6).Top(y(previewTo) - 16).PassThrough().Key("drop-label")
 			} else {
-				ui.Box(c).Absolute().Left(blockGutter).Right(0).Top(y(preview) - 1).Height(2).Radius(1).Background(s.primary).PassThrough().Key("drop-preview")
-				text(c, hm(preview), 10, 14, 600, s.primary).Absolute().Left(0).Top(y(preview) - 7).Width(blockGutter - 8).TextAlign(ui.End).Background(k.window).PassThrough().Key("drop-label")
+				ui.Box(c).Absolute().Left(gutter).Right(0).Top(y(preview) - 1).Height(2).Radius(1).Background(s.primary).PassThrough().Key("drop-preview")
+				text(c, hm(preview), 10, 14, 600, s.primary).Absolute().Left(0).Top(y(preview) - 7).Width(gutter - 8).TextAlign(ui.End).Background(k.window).PassThrough().Key("drop-label")
 			}
 		}
 		if nowMin >= first*60 && nowMin <= last*60 { // 现在线
-			ui.Box(c).Absolute().Left(blockGutter - 4).Right(0).Top(y(nowMin) - 0.5).Height(1).Background(k.danger).PassThrough().Key("now-line")
-			ui.Box(c).Absolute().Left(blockGutter-7).Top(y(nowMin)-3.5).Size(7, 7).Radius(3.5).Background(k.danger).PassThrough().Key("now-dot")
+			ui.Box(c).Absolute().Left(gutter - 4).Right(0).Top(y(nowMin) - 0.5).Height(1).Background(k.danger).PassThrough().Key("now-line")
+			ui.Box(c).Absolute().Left(gutter-7).Top(y(nowMin)-3.5).Size(7, 7).Radius(3.5).Background(k.danger).PassThrough().Key("now-dot")
 		}
 	})
 }
@@ -487,7 +497,7 @@ func (a *app) taskBlock(c *ui.Context, k tokens, s settingsTokens, t store.Task,
 				title.TextColor(k.muted).Strikethrough()
 			}
 			if h >= 38 {
-				meta := hm(b.start) + "–" + hm(b.end)
+				meta := hmRange(b.start, b.end)
 				if d, n := checklistProgress(t); n > 0 {
 					meta += fmt.Sprintf(" · %d/%d", d, n)
 				}
@@ -547,7 +557,7 @@ func (a *app) scheduleTask(id string, at time.Time) {
 	prev := t
 	t.DueAt, t.RemindedAt, t.EarlyReminded = at, time.Time{}, nil
 	_ = a.store.UpdateTask(t)
-	a.showHUDUndo("ok", fmt.Sprintf(tr("已排到 %s"), at.Format("15:04")), func() { _ = a.store.UpdateTask(prev) })
+	a.showHUDUndo("ok", fmt.Sprintf(tr("已排到 %s"), clockText(at, "15:04")), func() { _ = a.store.UpdateTask(prev) })
 }
 
 // setTaskDuration：改时长（分钟，0 = 清除）。可撤销。

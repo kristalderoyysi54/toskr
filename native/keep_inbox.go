@@ -240,7 +240,7 @@ func (a *app) remindClip(n store.Note, at time.Time) {
 	}
 	t := a.store.AddTask(store.Task{Text: title, DueAt: at, Note: n.Text})
 	a.reload()
-	msg := fmt.Sprintf(tr("%s 提醒"), at.Format("01/02 15:04"))
+	msg := fmt.Sprintf(tr("%s 提醒"), clockText(at, "01/02 15:04"))
 	if len(copies) > 0 {
 		msg += tr(" · 已收进收件箱")
 	}

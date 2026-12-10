@@ -300,7 +300,7 @@ func conflictTipText(cs []store.ReminderConflict) string {
 		at := d.Time()
 		label = monthDay(at)
 		if d.H >= 0 {
-			label += " " + at.Format("15:04")
+			label += " " + clockText(at, "15:04")
 		}
 	}
 	return fmt.Sprintf(tr("提醒事项里改的到期已被 Toskr 覆盖：%s（撤销可改用）"), label)
@@ -363,7 +363,7 @@ func (a *app) remindersSettings(c *ui.Context, k tokens, s settingsTokens, st st
 	if failed {
 		hint = tr("同步失败：") + trMsg(st.RemindersError)
 	} else if !st.RemindersSyncAt.IsZero() {
-		hint = fmt.Sprintf(tr("上次同步 %s"), st.RemindersSyncAt.Format("01-02 15:04"))
+		hint = fmt.Sprintf(tr("上次同步 %s"), clockText(st.RemindersSyncAt, "01-02 15:04"))
 	}
 	a.rem.mu.Lock()
 	x := a.rem.stats
@@ -373,7 +373,7 @@ func (a *app) remindersSettings(c *ui.Context, k tokens, s settingsTokens, st st
 		tip = trn("本次启动以来 %d 轮 · 推送：新建 %d 更新 %d 删除 %d · 回来：完成 %d 导入 %d 标题 %d 备注 %d 到期 %d · 冲突 %d 失败 %d",
 			x.rounds, x.created, x.updated, x.deleted, x.completed, x.imported, x.titleBack, x.notesBack, x.dueBack, x.conflicts, x.failures)
 		if x.lastErr != "" {
-			tip += fmt.Sprintf(tr(" · 最近失败 %s %s"), x.lastErrAt.Format("15:04"), trMsg(x.lastErr))
+			tip += fmt.Sprintf(tr(" · 最近失败 %s %s"), clockText(x.lastErrAt, "15:04"), trMsg(x.lastErr))
 		}
 		out, back := x.created+x.updated+x.deleted, x.completed+x.imported+x.titleBack+x.notesBack+x.dueBack
 		if out+back > 0 {

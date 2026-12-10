@@ -241,7 +241,7 @@ func (a *app) clipRemindPopover(c *ui.Context, k tokens) {
 func dueLabel(t, now time.Time) string {
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	d := int(time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location()).Sub(day).Hours() / 24)
-	hm := t.Format("15:04")
+	hm := clockText(t, "15:04")
 	switch {
 	case d == 0:
 		return tr("今天 ") + hm

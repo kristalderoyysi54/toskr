@@ -69,7 +69,7 @@ func (a *app) billAnalyticsSheet(c *ui.Context, k tokens, cur string, now time.T
 					a.billTrendSection(c, k, cur, sym, now, cv, converted, multi)
 					a.billCategorySection(c, k, cur, sym, cv, converted, multi)
 					if converted && a.fx != nil {
-						text(c, fmt.Sprintf(tr("汇率更新于 %s · open.er-api.com · 每日缓存，折算仅供参考"), a.fx.FetchedAt.Format("1/2 15:04")), 10, 14, 400, k.muted).Wrap().Padding(0, 4)
+						text(c, fmt.Sprintf(tr("汇率更新于 %s · open.er-api.com · 每日缓存，折算仅供参考"), clockText(a.fx.FetchedAt, "1/2 15:04")), 10, 14, 400, k.muted).Wrap().Padding(0, 4)
 					}
 				})
 			})

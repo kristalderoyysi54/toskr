@@ -154,7 +154,7 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 				name = tr("未识别目标")
 			}
 			text(c, name, 12, 17, 500, k.fg).SingleLine().Grow(1).Basis(0)
-			tipOf(c, text(c, timeAgoShort(d.At, now), 10, 14, 400, k.muted).FontFeatures("tnum"), d.At.Format("2006-01-02 15:04:05"))
+			tipOf(c, text(c, timeAgoShort(d.At, now), 10, 14, 400, k.muted).FontFeatures("tnum"), clockText(d.At, "2006-01-02 15:04:05"))
 			label, tone := deliveryStatus(d, hasReply)
 			fg, bg, icon := k.muted, k.track, "clock-3"
 			switch tone {
@@ -214,7 +214,7 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 						m.Item(tr("发送后 30 分钟内没有来自该应用的捕获")).Disabled(true)
 					}
 					for _, n := range cands {
-						if m.Item(n.CreatedAt.Format("15:04") + " · " + preview(n.Text, 30)).Checked(n.ID == d.ResultNoteID).Chosen() {
+						if m.Item(clockText(n.CreatedAt, "15:04") + " · " + preview(n.Text, 30)).Checked(n.ID == d.ResultNoteID).Chosen() {
 							a.linkReply(d, n)
 						}
 					}
@@ -268,7 +268,7 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 				if d.Status != "sent" {
 					when = tr("记录于")
 				}
-				kv(when, d.At.Format("2006-01-02 15:04:05"))
+				kv(when, clockText(d.At, "2006-01-02 15:04:05"))
 				payload := tr("无正文内容")
 				switch {
 				case d.TextChars > 0 && d.ImageCount > 0:

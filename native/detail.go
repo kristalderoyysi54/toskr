@@ -741,10 +741,10 @@ func (a *app) detailHeader(c *ui.Context, k tokens, n store.Note) {
 	var tip []string
 	if a.detail.virt == nil {
 		src, when = cmpOr(n.SourceApp, tr("笔记")), " · "+ago(n.CreatedAt, a.now())
-		tip = append(tip, src, tr("创建 ")+n.CreatedAt.Format("2006-01-02 15:04"))
+		tip = append(tip, src, tr("创建 ")+clockText(n.CreatedAt, "2006-01-02 15:04"))
 	}
 	if n.UpdatedAt.After(n.CreatedAt) {
-		tip = append(tip, tr("改于 ")+n.UpdatedAt.Format("2006-01-02 15:04"))
+		tip = append(tip, tr("改于 ")+clockText(n.UpdatedAt, "2006-01-02 15:04"))
 	}
 	tip = append(tip, trn("%d 字符 · %d 词 · %d 行", utf8.RuneCountInString(n.Text), wordCount(n.Text), strings.Count(n.Text, "\n")+1))
 	hint := strings.Join(tip, " · ")

@@ -432,9 +432,9 @@ func (a *app) textLink(c *ui.Context, k tokens, key, label string) bool {
 func msgTime(ms int64, now time.Time) string {
 	t := time.UnixMilli(ms)
 	if sameDay(t, now) {
-		return t.Format("15:04")
+		return clockText(t, "15:04")
 	}
-	return fmt.Sprintf("%d/%d %s", int(t.Month()), t.Day(), t.Format("15:04"))
+	return fmt.Sprintf("%d/%d %s", int(t.Month()), t.Day(), clockText(t, "15:04"))
 }
 
 // messageActions：悬停浮钮（同 Tauri 卡面右下）。

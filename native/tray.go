@@ -55,7 +55,7 @@ func (a *app) trayKey() string {
 	st := a.store.Settings()
 	paused := ""
 	if a.now().Before(st.ClipPauseUntil) {
-		paused = st.ClipPauseUntil.Format("15:04")
+		paused = clockText(st.ClipPauseUntil, "15:04")
 	}
 	collecting, _, _ := a.collect.snapshot()
 	return fmt.Sprint(a.shortcut, st.ClipboardWatch, paused, st.Stealth, st.ScreenshotOff, a.permState(), collecting)

@@ -471,7 +471,7 @@ func (a *app) pfCompareView(c *ui.Context) {
 			text(c, title, 13, 18, 600, k.fg).Shrink(0)
 			sub := fmt.Sprintf(tr("发往 %s"), cmpOr(snap.target, tr("未识别目标")))
 			if !live {
-				sub += " · " + snap.at.Format("01-02 15:04")
+				sub += " · " + clockText(snap.at, "01-02 15:04")
 			}
 			if snap.final != "" || snap.original != "" {
 				sub += " · " + trn("%d 处改动", changes)

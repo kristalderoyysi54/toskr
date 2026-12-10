@@ -136,11 +136,11 @@ func (a *app) todayNowCard(c *ui.Context, k tokens, ag todayAgenda, events []mac
 			text(c, fmt.Sprintf(tr("进行中 · 还剩 %s"), minutesLabel(max(1, int(cur.at.Sub(now).Minutes())))), 10, 14, 400, k.muted)
 			text(c, cur.title, 13, 18, 600, k.fg).SingleLine()
 			if ok {
-				text(c, fmt.Sprintf(tr("接着 %s %s"), next.at.Format("15:04"), next.title), 11, 16, 400, k.muted).SingleLine()
+				text(c, fmt.Sprintf(tr("接着 %s %s"), clockText(next.at, "15:04"), next.title), 11, 16, 400, k.muted).SingleLine()
 			}
 		case ok:
 			text(c, fmt.Sprintf(tr("下一个 · %s后"), minutesLabel(max(1, free))), 10, 14, 400, k.muted)
-			text(c, next.at.Format("15:04")+" "+next.title, 13, 18, 600, k.fg).SingleLine()
+			text(c, clockText(next.at, "15:04")+" "+next.title, 13, 18, 600, k.fg).SingleLine()
 		default:
 			text(c, tr("今天接下来没有安排"), 10, 14, 400, k.muted)
 		}
@@ -306,7 +306,7 @@ func init() {
 		"全部移到明天 9:00": "Move all to 9:00 tomorrow", "逐条决定": "One by one", "今晚不再提示": "Not tonight",
 		"已把 %d 个任务移到明天 9:00": "Moved %d {task|tasks} to 9:00 tomorrow", "准备：": "Prep: ", "已建「%s」· %s": "Added “%s” · %s",
 		"建「准备」任务，提前 %d 天到期": "Add a prep task due %d {day|days} before", "%d 小时 %d 分": "%dh %dm",
-		"空闲 %s–%s": "Free %s–%s", "放入「%s」": "Add “%s”", "今天完成 %d/%d": "%d/%d done today",
+		"空闲 %s": "Free %s", "放入「%s」": "Add “%s”", "今天完成 %d/%d": "%d/%d done today",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

@@ -30,6 +30,9 @@ func weekdayLabel(d int) string {
 
 func presetLabel(p store.DuePreset) string {
 	hm := fmt.Sprintf("%d:%02d", p.Hour, p.Minute)
+	if clock12.Load() {
+		hm = clockText(dayMinute(p.Hour*60+p.Minute), "15:04")
+	}
 	switch p.Kind {
 	case "relative":
 		if p.Minutes >= 60 && p.Minutes%60 == 0 {
@@ -67,14 +70,14 @@ type dueEditor struct {
 	kind int    // 0 多久后 / 1 今天 / 2 明天 / 3 下个周几
 	unit int    // 0 分钟 / 1 小时
 	num  string // 多久后的数值
-	at   string // HH:MM
+	at   string // 时刻，写法随系统（parseHM）
 	wd   int
 }
 
 var presetKinds = []string{"relative", "today", "tomorrow", "weekday"}
 
 func (a *app) editPreset(p store.DuePreset) {
-	e := dueEditor{id: p.ID, kind: max(0, slices.Index(presetKinds, p.Kind)), wd: p.Weekday, at: fmt.Sprintf("%02d:%02d", p.Hour, p.Minute)}
+	e := dueEditor{id: p.ID, kind: max(0, slices.Index(presetKinds, p.Kind)), wd: p.Weekday, at: hm(p.Hour*60 + p.Minute)}
 	if p.Kind == "relative" && p.Minutes >= 60 && p.Minutes%60 == 0 {
 		e.unit, e.num = 1, strconv.Itoa(p.Minutes/60)
 	} else {
@@ -106,16 +109,6 @@ func (e dueEditor) draft() (store.DuePreset, bool) {
 		p.Weekday = e.wd
 	}
 	return p, p.Valid()
-}
-
-func parseHM(s string) (int, int, bool) {
-	hs, ms, ok := strings.Cut(strings.TrimSpace(strings.ReplaceAll(s, "：", ":")), ":")
-	h, err1 := strconv.Atoi(hs)
-	m, err2 := strconv.Atoi(ms)
-	if !ok || err1 != nil || err2 != nil || h < 0 || h > 23 || m < 0 || m > 59 {
-		return 0, 0, false
-	}
-	return h, m, true
 }
 
 func (a *app) savePresets(ps []store.DuePreset) {
@@ -180,12 +173,12 @@ func (a *app) presetEditRow(c *ui.Context, k tokens, s settingsTokens, ps []stor
 				case 0:
 					e.num, e.unit = "1", 1
 				case 1:
-					e.at = "20:00"
+					e.at = hm(20 * 60)
 				default:
-					e.at, e.wd = "09:00", 1
+					e.at, e.wd = hm(9*60), 1
 				}
 			}
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
 				if e.kind == 0 {
 					textField(c, k, s, &e.num, 64, "60", false)
 					segmented(c, k, &e.unit, tr("分钟"), tr("小时"))
@@ -199,22 +192,24 @@ func (a *app) presetEditRow(c *ui.Context, k tokens, s settingsTokens, ps []stor
 							}
 						})
 					}
-					textField(c, k, s, &e.at, 72, "09:00", false)
+					textField(c, k, s, &e.at, map[bool]float32{false: 72, true: 96}[clock12.Load()], hm(9*60), false)
 				}
 				ui.Box(c).Grow(1)
-				if button(c, s, "保存") {
-					if !ok {
-						a.showHUD("warn", tr("时间格式应为 时:分，如 9:30"))
-						return
+				ui.Row(c).Gap(6).Children(func() { // 窄窗放不下时两个按钮一起换到下一行
+					if button(c, s, "保存") {
+						if !ok {
+							a.showHUD("warn", tr("时间格式应为 时:分，如 9:30"))
+							return
+						}
+						next := slices.Clone(ps)
+						next[i] = d
+						a.savePresets(next)
+						a.dueEdit = dueEditor{}
 					}
-					next := slices.Clone(ps)
-					next[i] = d
-					a.savePresets(next)
-					a.dueEdit = dueEditor{}
-				}
-				if button(c, s, "取消") {
-					a.dueEdit = dueEditor{}
-				}
+					if button(c, s, "取消") {
+						a.dueEdit = dueEditor{}
+					}
+				})
 			})
 		})
 	}}

@@ -44,9 +44,9 @@ func clipTimeInBand(t, now time.Time) string {
 	case d < 15*time.Minute:
 		return ""
 	case d < time.Hour || sameDay(t, now) || sameDay(t, now.AddDate(0, 0, -1)):
-		return t.Format("15:04")
+		return clockText(t, "15:04")
 	case d < 7*24*time.Hour:
-		return weekdayLabel(int(t.Weekday())) + " " + t.Format("15:04")
+		return weekdayLabel(int(t.Weekday())) + " " + clockText(t, "15:04")
 	case t.Year() != now.Year():
 		return t.Format("2006/1/2")
 	case langEN.Load():
