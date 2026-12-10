@@ -66,7 +66,7 @@ func (a *app) sentChip(c *ui.Context, k tokens, n store.Note) {
 	if !at.IsZero() && now.Sub(at) < time.Hour {
 		label := tr("刚发送")
 		if cnt > 1 {
-			label += " ×" + itoa(cnt)
+			label += " ×" + capCount(cnt)
 		}
 		if to != "" {
 			label += " → " + to
@@ -79,7 +79,7 @@ func (a *app) sentChip(c *ui.Context, k tokens, n store.Note) {
 	}
 	parts := []string{tr("已发送")}
 	if cnt > 1 {
-		parts[0] = "×" + itoa(cnt)
+		parts[0] = "×" + capCount(cnt)
 	}
 	if to != "" {
 		parts = append(parts, "→ "+to)

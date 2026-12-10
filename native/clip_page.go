@@ -256,7 +256,7 @@ func (a *app) clipStickyBand(c *ui.Context, k tokens) {
 		chip.Children(func() {
 			licon(c, "chevron-down", 11, fg)
 			text(c, b.label, 10.5, 14, 600, k.fg).SingleLine()
-			text(c, itoa(b.count), 10, 14, 400, k.muted).FontFeatures("tnum")
+			text(c, capCount(b.count), 10, 14, 400, k.muted).FontFeatures("tnum")
 		})
 		if chip.Clicked() {
 			a.toggleClipBand(b.label)
@@ -311,7 +311,7 @@ func (a *app) clipHeader(c *ui.Context, k tokens, label string, first bool, band
 				text(c, label, 10, 14, 500, k.muted)
 			}
 			if fold {
-				text(c, itoa(len(band)), 10, 14, 400, k.muted).FontFeatures("tnum").Margin(0, 0, 0, -4)
+				text(c, capCount(len(band)), 10, 14, 400, k.muted).FontFeatures("tnum").Margin(0, 0, 0, -4)
 			}
 		})
 		if source {

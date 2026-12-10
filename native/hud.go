@@ -71,7 +71,7 @@ func hudTitle(kind, text string, count int) string {
 	switch kind {
 	case "added":
 		if count > 1 {
-			return tr("已捕获 ×") + itoa(count)
+			return tr("已捕获 ×") + capCount(count)
 		}
 		return tr("已捕获")
 	case "duplicate":

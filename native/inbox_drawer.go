@@ -132,7 +132,7 @@ func (a *app) inboxDrawerView(c *ui.Context, k tokens) {
 			text(c, tr("收件箱"), 12, 16, 600, k.fg).SingleLine().Shrink(0)
 			if n := len(g.open); n > 0 {
 				ui.Row(c).Height(15).MinWidth(15).Padding(0, 5).Radius(999).Background(p).Center().Shrink(0).Key("inbox-count").
-					Children(func() { text(c, itoa(n), 9.5, 12, 700, ui.RGB(255, 255, 255)).Font(fontMono) })
+					Children(func() { text(c, capCount(n), 9.5, 12, 700, ui.RGB(255, 255, 255)).Font(fontMono) })
 			}
 			if !open && len(g.open) > 0 { // 收起时露出最新一条，知道里面压着什么
 				n := g.open[0]

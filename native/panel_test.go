@@ -272,7 +272,7 @@ func TestHelpers(t *testing.T) {
 	if ago(now.Add(-30*time.Second), now) != "刚刚" || ago(now.Add(-5*time.Minute), now) != "5 分钟前" {
 		t.Fatal("ago")
 	}
-	if preview("第一行很长很长\n第二行", 4) != "第一行很…" || itoa(1234) != "999+" || itoa(0) != "0" || itoa(42) != "42" {
+	if preview("第一行很长很长\n第二行", 4) != "第一行很…" || capCount(1234) != "999+" || capCount(999) != "999" || itoa(1234) != "1234" || itoa(0) != "0" {
 		t.Fatal("preview/itoa")
 	}
 }

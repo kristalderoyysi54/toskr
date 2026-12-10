@@ -248,7 +248,7 @@ func (a *app) taskCalendar(c *ui.Context, k tokens, now time.Time) {
 											pbg, pfg = gray(0.985, 0.9), s.primary
 										}
 										ui.Box(c).Padding(0, 3).Radius(999).Background(pbg).Children(func() {
-											text(c, itoa(pending), 9, 10, 600, pfg).FontFeatures("tnum")
+											text(c, capCount(pending), 9, 10, 600, pfg).FontFeatures("tnum")
 										})
 									}
 									if bills > 0 {

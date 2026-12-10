@@ -206,7 +206,7 @@ func kindGrid(c *ui.Context, k tokens, rep *store.TauriReport) {
 						if rep == nil {
 							licon(c, kd.icon, 16, k.muted)
 						} else {
-							text(c, itoa(kd.n(rep)), 15, 20, 600, k.fg).SingleLine()
+							text(c, capCount(kd.n(rep)), 15, 20, 600, k.fg).SingleLine()
 						}
 						text(c, tr(kd.label), 10, 14, 500, k.muted).SingleLine()
 					})

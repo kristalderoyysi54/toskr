@@ -152,7 +152,7 @@ func (a *app) todayStatsLine(c *ui.Context, k tokens, ag todayAgenda, bills, eve
 					}
 				}
 				b.Children(func() {
-					text(c, itoa(x.n), 12, 16, 600, col).FontFeatures("tnum").SingleLine()
+					text(c, capCount(x.n), 12, 16, 600, col).FontFeatures("tnum").SingleLine()
 					text(c, tr(x.label), 11, 16, 400, lc).SingleLine()
 					if jump {
 						licon(c, "chevron-right", 10, lc)

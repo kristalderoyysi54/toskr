@@ -174,9 +174,9 @@ func (a *app) outcomeSummaryRow(c *ui.Context, k tokens, s settingsTokens, m sto
 		text(c, trn("共 %d 次尝试", m.Attempts), 11, 16, 400, k.muted).SingleLine()
 	}, below: func() {
 		ui.Row(c).Gap(8).Children(func() {
-			outcomeMetric(c, k, s, tr("按键执行完成"), itoa(m.Sent), hint1)
+			outcomeMetric(c, k, s, tr("按键执行完成"), capCount(m.Sent), hint1)
 			outcomeMetric(c, k, s, tr("按键执行完成率"), fmtPercent(m), hint2)
-			outcomeMetric(c, k, s, tr("已保护敏感内容"), itoa(m.Redactions), hint3)
+			outcomeMetric(c, k, s, tr("已保护敏感内容"), capCount(m.Redactions), hint3)
 		})
 		if note != "" {
 			text(c, note, 11, 16, 400, k.muted).Wrap()
@@ -239,11 +239,11 @@ func (a *app) outcomeDetails(c *ui.Context, k tokens, s settingsTokens, st store
 			})
 		})
 		outcomeGroup(c, k, tr("发送过程"), func() {
-			outcomeMetric(c, k, s, tr("发送尝试"), itoa(m.Attempts), "")
-			outcomeMetric(c, k, s, tr("重试次数"), itoa(m.Retries), "")
-			outcomeMetric(c, k, s, tr("目标变化阻止"), itoa(m.TargetBlocks), "")
+			outcomeMetric(c, k, s, tr("发送尝试"), capCount(m.Attempts), "")
+			outcomeMetric(c, k, s, tr("重试次数"), capCount(m.Retries), "")
+			outcomeMetric(c, k, s, tr("目标变化阻止"), capCount(m.TargetBlocks), "")
 			v := m.Verify
-			outcomeMetric(c, k, s, tr("结果核验"), itoa(v["pass"]+v["needsReview"]+v["blocked"]),
+			outcomeMetric(c, k, s, tr("结果核验"), capCount(v["pass"]+v["needsReview"]+v["blocked"]),
 				fmt.Sprintf(tr("通过 %d · 复核 %d · 阻止 %d"), v["pass"], v["needsReview"], v["blocked"]))
 		})
 		outcomeGroup(c, k, tr("用时"), func() {
@@ -252,8 +252,8 @@ func (a *app) outcomeDetails(c *ui.Context, k tokens, s settingsTokens, st store
 			outcomeMetric(c, k, s, tr("完整流程（中位）"), fmtOutcomeDuration(m.Workflow), "")
 		})
 		outcomeGroup(c, k, tr("隐私与结果"), func() {
-			outcomeMetric(c, k, s, tr("发现敏感内容"), itoa(m.Findings), "")
-			outcomeMetric(c, k, s, tr("已保护敏感内容"), itoa(m.Redactions), "")
+			outcomeMetric(c, k, s, tr("发现敏感内容"), capCount(m.Findings), "")
+			outcomeMetric(c, k, s, tr("已保护敏感内容"), capCount(m.Redactions), "")
 		})
 		dists := []struct {
 			title string
@@ -291,7 +291,7 @@ func outcomeDistribution(c *ui.Context, k tokens, s settingsTokens, title string
 					label = tr(l)
 				}
 				text(c, label, 11, 16, 400, k.muted).SingleLine().Grow(1).Basis(0)
-				text(c, itoa(v[key]), 11, 16, 400, k.fg).SingleLine()
+				text(c, capCount(v[key]), 11, 16, 400, k.fg).SingleLine()
 			})
 		}
 	})

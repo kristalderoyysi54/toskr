@@ -247,7 +247,7 @@ func (a *app) tabStrip(c *ui.Context, k tokens) {
 							text(c, tr(label), 11, 16, w, col)
 							if badge > 0 {
 								ui.Box(c).Size(16, 16).Radius(8).Background(k.danger.Alpha(0.9)).Center().Children(func() {
-									text(c, itoa(badge), 10, 14, 600, ui.RGB(255, 255, 255))
+									text(c, capCount(badge), 10, 14, 600, ui.RGB(255, 255, 255))
 								})
 							}
 						})
@@ -774,7 +774,7 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 				if len(g.open) == 0 && len(g.done) > 0 {
 					tipOf(c, ui.Row(c).MinWidth(18).Height(14).Justify(ui.End).AlignItems(ui.Center).Shrink(0).Key("sec-count").Children(func() { licon(c, "check", 11, k.muted) }), tr("都已完成"))
 				} else {
-					text(c, itoa(len(g.open)), 10.5, 14, 500, k.muted).Font(fontMono).TextAlign(ui.End).MinWidth(18).Shrink(0).Key("sec-count")
+					text(c, capCount(len(g.open)), 10.5, 14, 500, k.muted).Font(fontMono).TextAlign(ui.End).MinWidth(18).Shrink(0).Key("sec-count")
 				}
 			})
 			if collapsed {
@@ -854,7 +854,7 @@ func (a *app) doneRow(c *ui.Context, k tokens, g noteGroup) {
 	r := ui.Row(c).Height(18).Padding(2, 4).Gap(4).AlignItems(ui.Center).Key("done-" + g.sec.ID).Transition(rowFollow) // 上面的行增删时跟着平移
 	r.Children(func() {
 		foldChevronSized(c, !open, 10, k.muted)
-		text(c, tr("已完成 ")+itoa(len(g.done)), 10, 14, 400, k.muted)
+		text(c, tr("已完成 ")+capCount(len(g.done)), 10, 14, 400, k.muted)
 	})
 	if r.Clicked() {
 		a.doneOpen[g.sec.ID] = !open

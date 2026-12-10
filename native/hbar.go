@@ -124,7 +124,7 @@ func (a *app) barPills(c *ui.Context, k tokens) {
 			}
 		}
 		if done > 0 || a.noteFilter == doneFilter {
-			if a.barPill(c, k, doneFilter, tr("已完成")+" "+itoa(done), "", a.noteFilter == doneFilter) {
+			if a.barPill(c, k, doneFilter, tr("已完成")+" "+capCount(done), "", a.noteFilter == doneFilter) {
 				if a.noteFilter == doneFilter {
 					a.pickNoteGroup("")
 				} else {
@@ -147,7 +147,7 @@ func (a *app) barPills(c *ui.Context, k tokens) {
 				done++
 			}
 		}
-		if done > 0 && a.barPill(c, k, "t-done", tr("已完成")+" "+itoa(done), "", a.bar.taskFilter == doneFilter) {
+		if done > 0 && a.barPill(c, k, "t-done", tr("已完成")+" "+capCount(done), "", a.bar.taskFilter == doneFilter) {
 			a.bar.taskFilter = map[bool]string{true: "", false: doneFilter}[a.bar.taskFilter == doneFilter]
 		}
 	}

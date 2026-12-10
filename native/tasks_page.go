@@ -487,7 +487,7 @@ func (a *app) emptyState(c *ui.Context, k tokens, icon, title, body string) {
 }
 
 func countBadge(c *ui.Context, n int, fg, bg ui.Color) {
-	text(c, itoa(n), 10, 14, 600, fg).Padding(1, 4).Radius(rr(6)).Background(bg)
+	text(c, capCount(n), 10, 14, 600, fg).Padding(1, 4).Radius(rr(6)).Background(bg)
 }
 
 // postponeAll 是「全部顺延」：把积压的逾期任务挪到同一时间点（可撤销）。
@@ -563,7 +563,7 @@ func (a *app) taskListView(c *ui.Context, k tokens, now time.Time) {
 		r := ui.Row(c).Height(18).Margin(4, 0, 0, 0).Padding(2, 4).Gap(4).AlignItems(ui.Center).AlignSelf(ui.Start)
 		r.Children(func() {
 			foldChevronSized(c, !open, 10, k.muted)
-			text(c, tr("已完成 ")+itoa(len(b.done)), 10, 14, 400, k.muted)
+			text(c, tr("已完成 ")+capCount(len(b.done)), 10, 14, 400, k.muted)
 		})
 		if r.Clicked() {
 			a.bandOpen["done"] = !open

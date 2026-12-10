@@ -465,7 +465,7 @@ func (a *app) objMerged(c *ui.Context, k tokens, n store.Note, up bool) {
 			Children(func() {
 				ui.Row(c).Height(16).Gap(2).AlignItems(ui.Center).Children(func() {
 					licon(c, "layers", 8, colWhite)
-					text(c, itoa(n.MergedFrom), 9.5, 12, 700, colWhite).FontFeatures("tnum")
+					text(c, capCount(n.MergedFrom), 9.5, 12, 700, colWhite).FontFeatures("tnum")
 				})
 			})
 		a.objMarks(c, k, n, objTileW)
@@ -493,7 +493,7 @@ func objTypeIcon(n store.Note) string {
 func (a *app) plainRowMarks(c *ui.Context, k tokens, n store.Note, box ui.Element) {
 	if r := a.chosenRank(n.ID); r > 0 && a.chosen.Len() > 1 && a.page == pageClip {
 		ui.Box(c).Absolute().Top(9).Right(10).Size(18, 18).Radius(9).Background(stok(c).primary).Center().PassThrough().Key("row-rank").
-			Children(func() { text(c, itoa(r), 10.5, 14, 700, colWhite).FontFeatures("tnum") })
+			Children(func() { text(c, capCount(r), 10.5, 14, 700, colWhite).FontFeatures("tnum") })
 	}
 	if f := a.flightFor(n.ID); f != nil && f.from.W == 0 {
 		if b := box.Bounds(); b.W > 0 {
@@ -771,7 +771,7 @@ func (a *app) objPhoto(c *ui.Context, k tokens, n store.Note, up bool) {
 		photo(img, func(e ui.Element) { objShadow(e, k, up) })
 		ui.Box(c).Absolute().Top(-7).Left(-8).Height(16).MinWidth(16).Padding(0, 4).Radius(8).Center().PassThrough().
 			Background(ui.RGBA(22, 22, 26, 0.86)).Shadow(0, 1, 3, 0, gray(0, 0.25)). // token-exception: 叠在相片上的暗底张数
-			Children(func() { text(c, itoa(len(files)), 9.5, 12, 700, colWhite).FontFeatures("tnum") })
+			Children(func() { text(c, capCount(len(files)), 9.5, 12, 700, colWhite).FontFeatures("tnum") })
 		a.objMarks(c, k, n, fw)
 	})
 }
@@ -842,7 +842,7 @@ func (a *app) objMarks(c *ui.Context, k tokens, n store.Note, w float32) {
 	if r := a.chosenRank(n.ID); r > 0 && a.chosen.Len() > 1 && a.page == pageClip && !a.noRank { // 多选的点选顺序（C2）：按这个顺序发送
 		ui.Box(c).Absolute().Top(-8).Left(-8).Size(20, 20).Radius(10).Background(stok(c).primary).Center().PassThrough().Key("obj-rank").
 			Shadow(0, 0, 0, 1.5, objPaperColor(k)).Shadow(0, 1, 3, 0, gray(0, 0.3)).
-			Children(func() { text(c, itoa(r), 11, 14, 700, colWhite).FontFeatures("tnum") })
+			Children(func() { text(c, capCount(r), 11, 14, 700, colWhite).FontFeatures("tnum") })
 	}
 	if a.store.SavedSection(n) != "" {
 		ui.Box(c).Absolute().Left(-6).Bottom(-5).Size(14, 14).Radius(7).Background(k.ok).Center().PassThrough().

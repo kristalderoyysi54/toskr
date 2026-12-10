@@ -283,11 +283,11 @@ func (a *app) dockTile(c *ui.Context, k tokens, s store.Section, w float32) {
 				col = ui.RGB(255, 255, 255)
 			}
 			cnt.Children(func() {
-				text(c, itoa(a.sectionCount(s.ID)), 9.5, 12, 600, col)
+				text(c, capCount(a.sectionCount(s.ID)), 9.5, 12, 600, col)
 				if flash {
 					ui.Box(c).Absolute().Right(-2).Top(-15).PassThrough().Key("plus-" + itoa(a.dockFlash.n)).
 						Transition(ui.ElementTransition{Animation: &springModal, Enter: &ui.Motion{Y: 8, Opacity: 0}}).
-						Children(func() { text(c, "+"+itoa(a.dockFlash.n), 10, 12, 700, tint) })
+						Children(func() { text(c, "+"+capCount(a.dockFlash.n), 10, 12, 700, tint) })
 				}
 			})
 		})

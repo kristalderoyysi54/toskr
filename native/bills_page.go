@@ -713,7 +713,7 @@ func (a *app) billMonthGrid(c *ui.Context, k tokens, now time.Time) {
 				col   ui.Color
 			}{{active, "活跃", s.primary}, {paused, "已暂停", k.amberBar}, {canceled, "已取消", k.danger}, {renewed, "已续订", k.ok}, {upcoming, "即将续订", k.amberBar}} {
 				ui.Row(c).Gap(3).Children(func() {
-					text(c, itoa(st.n), 10, 14, 600, st.col)
+					text(c, capCount(st.n), 10, 14, 600, st.col)
 					text(c, tr(st.label), 10, 14, 400, k.muted)
 				})
 			}

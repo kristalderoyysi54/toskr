@@ -29,7 +29,7 @@ func mergeSpec(r store.MergeReport) confirmSpec {
 		facts = append(facts, confirmFact{label: tr("其它"), value: trn("任务 %d · 账单 %d · 秘文 %d · 消息 %d", r.Tasks, r.Bills, r.Secrets, r.Messages)})
 	}
 	if r.Sections > 0 {
-		facts = append(facts, confirmFact{label: tr("新分组"), value: itoa(r.Sections)})
+		facts = append(facts, confirmFact{label: tr("新分组"), value: capCount(r.Sections)})
 	}
 	facts = append(facts, confirmFact{label: tr("位置"), value: shortHome(r.Target)})
 	return confirmSpec{icon: "arrow-down-to-line", title: tr("并入正式版 Toskr？"),

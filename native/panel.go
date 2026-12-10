@@ -261,7 +261,7 @@ func (a *app) textTabsBadged(c *ui.Context, k tokens, labels []string, badges []
 					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 						text(c, tr(label), 11, 16, w, b.AnimateColor("fg", col, tweenControl))
 						if i < len(badges) && badges[i] > 0 {
-							text(c, itoa(badges[i]), 10, 14, 600, k.danger).FontFeatures("tnum")
+							text(c, capCount(badges[i]), 10, 14, 600, k.danger).FontFeatures("tnum")
 						}
 					})
 					if on { // 共享下划线：换页签时从旧页签伸过来（stretchThumb，下划线只取它的左右缘）
@@ -628,19 +628,14 @@ func targetName(name string) string {
 	return name
 }
 
-func itoa(n int) string {
+func itoa(n int) string { return strconv.Itoa(n) }
+
+// capCount：计数标签，超过 999 显示「999+」。只给人看；元素的 key、行号、编号一律用 itoa（封顶后会重复）。
+func capCount(n int) string {
 	if n > 999 {
 		return "999+"
 	}
-	b := []byte{}
-	if n == 0 {
-		return "0"
-	}
-	for n > 0 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-		n /= 10
-	}
-	return string(b)
+	return itoa(n)
 }
 
 // applyScreenPlacement：切换「自由移动 / 屏幕右侧 / 屏幕底部」（同 Tauri applySidebar + set_sidebar_mode）：

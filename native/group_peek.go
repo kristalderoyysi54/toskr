@@ -361,7 +361,7 @@ func (a *app) groupPeekView(c *ui.Context) {
 				if p.query != prev {
 					p.cursor = 0
 				}
-				text(c, itoa(len(items)), 10, 14, 500, k.muted).Font(fontMono)
+				text(c, capCount(len(items)), 10, 14, 500, k.muted).Font(fontMono)
 			})
 			// 换分组时列表交叉淡入：旧列表原地淡出（不占位，压在新列表下），新列表从下方 6pt 淡入，与卡片高度过渡同步
 			ui.Scroll(c).Grow(1).Shrink(1).Scrollbars(false).Key("gp-list-" + p.viewSec).Transition(gpListSwap).Children(func() {
@@ -387,7 +387,7 @@ func (a *app) groupPeekView(c *ui.Context) {
 							a.gpLead(c, k, n)
 							text(c, title, 11.5, 16, 400, k.fg).SingleLine().Grow(1).Basis(0)
 							if n.SendCount > 0 {
-								text(c, "×"+itoa(n.SendCount), 9.5, 14, 400, k.muted).Font(fontMono).Shrink(0)
+								text(c, "×"+capCount(n.SendCount), 9.5, 14, 400, k.muted).Font(fontMono).Shrink(0)
 							}
 						})
 						row.ContextMenu(func(m *ui.Menu) { // 同列表里的卡片菜单：置顶 / 编辑 / 移动分组…，不用先展开

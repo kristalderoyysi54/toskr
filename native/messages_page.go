@@ -147,7 +147,7 @@ func (a *app) messagesPage(c *ui.Context, k tokens) {
 				}
 				text(c, tr(f.label), 11, 16, w, col)
 				if n := counts[f.value]; n > 0 {
-					text(c, itoa(n), 10, 14, 500, k.muted).FontFeatures("tnum")
+					text(c, capCount(n), 10, 14, 500, k.muted).FontFeatures("tnum")
 				}
 			})
 			if b.Clicked() && !on {
