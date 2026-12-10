@@ -1,0 +1,6 @@
+/* 系统权限弹窗里的说明（英文）。改动时三种语言与 mygo.json 的 infoPlist 一起改。 */
+"NSAppleEventsUsageDescription" = "Toskr needs this to paste content into the app you choose.";
+"NSCalendarsFullAccessUsageDescription" = "Toskr shows your calendar events on the Today timeline. It never changes them.";
+"NSCalendarsUsageDescription" = "Toskr shows your calendar events on the Today timeline. It never changes them.";
+"NSRemindersFullAccessUsageDescription" = "Toskr syncs tasks to its own list in Reminders and reads back what you complete or change there.";
+"NSRemindersUsageDescription" = "Toskr syncs tasks to its own list in Reminders and reads back what you complete or change there.";

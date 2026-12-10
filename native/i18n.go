@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -11,7 +12,7 @@ import (
 // 界面语言：中文为源语言，英文按源串查表，缺词回退中文。对应 Tauri 版 i18n（zh/en）。
 var langEN atomic.Bool
 
-// setLanguage：system 按系统首选语言判断（zh* 用中文，其余英文）。
+// setLanguage：system 取系统语言列表里排在最前的中文或英文，都没有用英文（与系统给权限弹窗挑语言一致）。
 func setLanguage(setting string, preferred []string) {
 	switch setting {
 	case "zh":
@@ -19,7 +20,11 @@ func setLanguage(setting string, preferred []string) {
 	case "en":
 		langEN.Store(true)
 	default:
-		langEN.Store(len(preferred) > 0 && !strings.HasPrefix(strings.ToLower(preferred[0]), "zh"))
+		i := slices.IndexFunc(preferred, func(p string) bool {
+			lang, _, _ := strings.Cut(strings.ToLower(p), "-")
+			return lang == "zh" || lang == "en"
+		})
+		langEN.Store(len(preferred) > 0 && (i < 0 || strings.HasPrefix(strings.ToLower(preferred[i]), "en")))
 	}
 }
 

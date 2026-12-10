@@ -31,6 +31,8 @@ func main() {
 		}
 	})
 	mygo.App.WhenReady(func() {
+		// 读到设置之前先跟随系统：打不开数据这类提示也按用户的语言说
+		setLanguage("system", mygo.App.PreferredLanguages())
 		if out := os.Getenv("TOSKR_ADOPT_CHECK"); out != "" { // 接续预检：只读，报告写到文件后退出（legacy_adopt.go）
 			runAdoptCheck(out)
 			mygo.App.Quit()
@@ -42,7 +44,7 @@ func main() {
 				msg = tr("交接没有完成：") + errText(err)
 			}
 			log.Print(msg)
-			_, _ = mygo.Dialog.Message(mygo.MessageOptions{Title: appName(), Message: msg})
+			_, _ = mygo.Dialog.Message(mygo.MessageOptions{Title: appName(), Message: trMsg(msg)})
 			mygo.App.Quit()
 			return
 		}

@@ -1,0 +1,6 @@
+/* 系统权限弹窗里的说明，与 mygo.json 的 infoPlist 一致。 */
+"NSAppleEventsUsageDescription" = "Toskr 需要向目标应用粘贴内容";
+"NSCalendarsFullAccessUsageDescription" = "Toskr 在「今天」时间轴里只读显示你的日历日程";
+"NSCalendarsUsageDescription" = "Toskr 在「今天」时间轴里只读显示你的日历日程";
+"NSRemindersFullAccessUsageDescription" = "Toskr 把任务同步到提醒事项里的专用列表，并读回你在提醒事项里的完成与修改";
+"NSRemindersUsageDescription" = "Toskr 把任务同步到提醒事项里的专用列表，并读回你在提醒事项里的完成与修改";

@@ -309,9 +309,18 @@ func TestEnglishUI(t *testing.T) {
 			t.Fatalf("缺 %q：%v", s, tt.Texts())
 		}
 	}
-	setLanguage("system", []string{"zh-Hans-CN"})
-	if tr("笔记") != "笔记" {
-		t.Fatal("系统中文应显示中文")
+	for _, c := range []struct {
+		setting string
+		pref    string // 系统语言列表，逗号分隔
+		en      bool
+	}{
+		{"system", "zh-Hans-CN", false}, {"system", "zh-Hant-TW,en-US", false}, {"system", "en-US,zh-Hans-CN", true},
+		{"system", "ja-JP", true}, {"system", "fr-FR,zh-Hans-CN", false}, {"system", "fr-FR,en-GB,zh-Hans-CN", true},
+		{"", "en-US", true}, {"zh", "en-US", false}, {"en", "zh-Hans-CN", true},
+	} {
+		if setLanguage(c.setting, strings.Split(c.pref, ",")); langEN.Load() != c.en {
+			t.Errorf("设置 %q、系统 %s：英文=%v，应为 %v", c.setting, c.pref, !c.en, c.en)
+		}
 	}
 }
 
