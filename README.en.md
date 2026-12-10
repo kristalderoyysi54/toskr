@@ -17,7 +17,7 @@ Collect text and images from different apps, organize and review privacy, then p
 
 > **Text and images from source apps** → **Collect, organize, and review privacy in Toskr** → **Your current AI input**
 
-> The app UI is available in English and Simplified Chinese. It follows your macOS language by default; switch it in Settings → Appearance → Language.
+> The app UI is available in English and Simplified Chinese. It follows your macOS language by default; switch it in Settings → Window & theme → Language.
 
 Customize auto-submit per target app — `⌘ Enter` pastes and delivers in one step.
 
@@ -54,9 +54,10 @@ Customize auto-submit per target app — `⌘ Enter` pastes and delivers in one 
 
 ## Useful extras
 
-- **Clipboard History** Keeps copied items for 30 days by default and can be paused at any time
-- **Region screenshots** `⌃ ⌥ A` to capture and annotate, with scrolling capture, pin-to-screen, and text recognition; on-device Chinese–English translation on macOS 15 and later
-- **Notes and tasks** Parks prompts, references, and follow-ups, with due reminders while Toskr is running; optional two-way sync with Reminders and calendar events on Today
+- **Clipboard History** Keeps copied items for 30 days by default and can be paused at any time. Text in copied images is searchable, and items containing API keys or tokens are deleted after 10 minutes unless you change that
+- **Paste as…** `⌥ Enter` on a clip to send or copy it as a code block, a quote with its source, plain text, and more; the original stays unchanged
+- **Region screenshots** `⌃ ⌥ A` to capture and annotate, with scrolling capture, pin-to-screen, text recognition, and one-click redaction of detected sensitive text; on-device Chinese–English translation on macOS 15 and later
+- **Notes and tasks** Keeps prompts, references, and follow-ups in groups, with due reminders while Toskr is running; optional two-way sync with Reminders and calendar events on Today
 - **Prompt templates** Send selected cards with a template, with suggestions for the current target app
 - **Command palette** `⌘ K` to run actions or search cards and tasks
 - **Panel docking** Pins to the right or bottom edge, with optional left or right companion mode
@@ -80,7 +81,7 @@ Requires **macOS 13 or later**, on Apple Silicon or Intel.
    - **Accessibility** reads selected text, returns to the target app, and performs the paste
    - **Input Monitoring** detects the global double-tap `⇧ Shift` gesture
 
-Auto-update is built in. You can also check manually in Settings → About.
+Auto-update is built in. You can also check manually in Settings → Help & updates → About.
 
 ## Shortcuts
 
@@ -89,10 +90,12 @@ Auto-update is built in. You can also check manually in Settings → About.
 | Double-tap `⇧ Shift` | With selected text, collect it in Toskr; without a selection, toggle the panel |
 | `⌘ Enter` / `⌘ 1-9` | Paste selected cards / quickly paste the Nth card |
 | `⌘ F` · `Esc` | Search · dismiss layer by layer |
+| `⇧ ⌘ C` | Toggle the panel |
+| `⌥ Enter` | Paste the current clip as another format |
 | `⌘ K` | Command palette |
 | `⌃ ⌥ A` | Region screenshot |
 | Hold `⌥ Option` | Open the full shortcut reference |
 
 ## Credits & License
 
-Inspired by [shadcn](https://github.com/shadcn)'s Copper. [Apache License 2.0](LICENSE)
+Inspired by [shadcn](https://github.com/shadcn)'s Copper. Thanks to early user cyberBetty for valuable suggestions. [Apache License 2.0](LICENSE)

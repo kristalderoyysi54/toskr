@@ -25,7 +25,7 @@ func TestReadmeShowcase(t *testing.T) {
 	appIconAsync, appIconPNG = func(f func()) { f() }, bundleIconPNG(filepath.Join(dir, "icons")) // 本机装着的应用取真实图标；没装的不画
 	t.Cleanup(func() { appIconAsync, appIconPNG = oldAsync, oldPNG })
 	real := time.Now()
-	now := time.Date(real.Year(), real.Month(), real.Day(), 14, 30, 0, 0, time.Local) // 今天页的时钟固定在 14:30；卡片时间相对真实时刻
+	now := time.Date(real.Year(), real.Month(), real.Day(), 14, 30, 0, 0, time.Local) // 时钟固定在 14:30
 	day := dayStart(now)
 	for _, b := range []string{"com.openai.codex", "com.deepseek.dsh", "com.googlecode.iterm2", "com.tinyspeck.slackmacgap"} { // 合成图两端用到、卡片上不一定出现的图标
 		appIconPNG(b)
@@ -40,15 +40,14 @@ func TestReadmeShowcase(t *testing.T) {
 	build := func() *app {
 		a, _ := testApp(t)
 		a.clock = func() time.Time { return now }
-		ago := func(m int) time.Time { return real.Add(-time.Duration(m) * time.Minute) }    // 笔记页按真实时刻算「多久前」
-		clipAgo := func(m int) time.Time { return now.Add(-time.Duration(m) * time.Minute) } // 剪贴页按 a.clock 算
+		ago := func(m int) time.Time { return now.Add(-time.Duration(m) * time.Minute) } // 列表按 a.clock 算「多久前」
 		for _, n := range []store.Note{
-			{Section: store.SectionClipboard, Text: "panic: runtime error: index out of range [3] with length 3\ngoroutine 1 [running]:\nmain.pick(...)\n\t/app/queue.go:42", SourceApp: "iTerm2", BundleID: "com.googlecode.iterm2", Kind: "code", CreatedAt: clipAgo(2)},
-			{Section: store.SectionClipboard, Text: "https://go.dev/blog/range-functions", LinkTitle: "Range Over Function Types - The Go Programming Language", Kind: "link", SourceApp: "Safari", BundleID: "com.apple.Safari", CreatedAt: clipAgo(9)},
-			{Section: store.SectionClipboard, Text: "#2563EB", SourceApp: "Figma", BundleID: "com.figma.Desktop", CreatedAt: clipAgo(21)},
-			{Section: store.SectionClipboard, Text: l("周五前把账单页的改动合进主干，合并前先跑一遍回归。", "Merge the billing page changes before Friday; run the regression suite first."), SourceApp: l("飞书", "Lark"), BundleID: "com.electron.lark", CreatedAt: clipAgo(34)},
-			{Section: store.SectionClipboard, Text: "{\"id\": 1042, \"status\": \"queued\", \"retry\": 2}", SourceApp: "Postman", BundleID: "com.postmanlabs.mac", Kind: "code", CreatedAt: clipAgo(58)},
-			{Section: store.SectionClipboard, Text: l("把这三段合并成一条，按时间顺序排，保留原话。", "Merge these three into one, in time order, keeping the original wording."), SourceApp: l("备忘录", "Notes"), BundleID: "com.apple.Notes", CreatedAt: clipAgo(95)},
+			{Section: store.SectionClipboard, Text: "panic: runtime error: index out of range [3] with length 3\ngoroutine 1 [running]:\nmain.pick(...)\n\t/app/queue.go:42", SourceApp: "iTerm2", BundleID: "com.googlecode.iterm2", Kind: "code", CreatedAt: ago(2)},
+			{Section: store.SectionClipboard, Text: "https://go.dev/blog/range-functions", LinkTitle: "Range Over Function Types - The Go Programming Language", Kind: "link", SourceApp: "Safari", BundleID: "com.apple.Safari", CreatedAt: ago(9)},
+			{Section: store.SectionClipboard, Text: "#2563EB", SourceApp: "Figma", BundleID: "com.figma.Desktop", CreatedAt: ago(21)},
+			{Section: store.SectionClipboard, Text: l("周五前把账单页的改动合进主干，合并前先跑一遍回归。", "Merge the billing page changes before Friday; run the regression suite first."), SourceApp: l("飞书", "Lark"), BundleID: "com.electron.lark", CreatedAt: ago(34)},
+			{Section: store.SectionClipboard, Text: "{\"id\": 1042, \"status\": \"queued\", \"retry\": 2}", SourceApp: "Postman", BundleID: "com.postmanlabs.mac", Kind: "code", CreatedAt: ago(58)},
+			{Section: store.SectionClipboard, Text: l("把这三段合并成一条，按时间顺序排，保留原话。", "Merge these three into one, in time order, keeping the original wording."), SourceApp: l("备忘录", "Notes"), BundleID: "com.apple.Notes", CreatedAt: ago(95)},
 			{Section: store.SectionInbox, Text: l("复现步骤：1. 打开设置 → 账单；2. 切到年付；3. 返回后合计仍是月付金额。", "Steps: 1. Open Settings → Billing; 2. Switch to yearly; 3. Go back: the total still shows the monthly price."), SourceApp: "Linear", BundleID: "com.linear", Tags: []string{"bug"}, CreatedAt: ago(75)},
 			{Section: store.SectionInbox, Text: "func (q *Queue) pick(i int) Card {\n\tif i >= len(q.cards) {\n\t\treturn Card{}\n\t}\n\treturn q.cards[i]\n}", SourceApp: "Cursor", BundleID: "com.todesktop.230313mzl4w4u92", Kind: "code", CreatedAt: ago(12)},
 			{Section: store.SectionInbox, Text: l("请先指出这段代码里会越界的地方，再给出最小改动的修复，不要重写整个函数。", "Point out where this code can go out of range, then give the smallest fix. Do not rewrite the whole function."), SourceApp: "Safari", BundleID: "com.apple.Safari", Title: l("代码审查提示词", "Code review prompt"), Tags: []string{"prompt"}, CreatedAt: ago(40)},
