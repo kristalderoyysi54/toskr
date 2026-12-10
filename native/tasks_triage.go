@@ -55,7 +55,7 @@ func (a *app) endTriage() {
 		return
 	}
 	undo := st.undo
-	a.showHUDUndo("ok", fmt.Sprintf(tr("已处理 %d 个任务"), st.done), func() {
+	a.showHUDUndo("ok", trn("已处理 %d 个任务", st.done), func() {
 		for i := len(undo) - 1; i >= 0; i-- {
 			undo[i]()
 		}
@@ -183,9 +183,9 @@ func (a *app) triageLink(c *ui.Context, k tokens, key string, tasks []store.Task
 
 func init() {
 	for k, v := range map[string]string{
-		"逐条处理": "One by one", "已处理 %d 个任务": "Handled %d tasks", "不设期限": "No date", "下周一": "Next Mon",
+		"逐条处理": "One by one", "已处理 %d 个任务": "Handled %d {task|tasks}", "不设期限": "No date", "下周一": "Next Mon",
 		"无到期": "No due date", "逾期 ": "Overdue ", "按 1–6 选择 · S 跳过 · Esc 结束": "Press 1–6 · S skip · Esc end", "已完成": "Done",
-		"%d 条已放 %d 天以上 · 回顾": "%d idle %d+ days · Review", "放了 %d 天": "Idle %d days", "跳过": "Skip", "结束": "End",
+		"%d 条已放 %d 天以上 · 回顾": "%d idle %d+ days · Review", "放了 %d 天": "Idle %d {day|days}", "跳过": "Skip", "结束": "End",
 		"%d 分钟": "%d min", "%d 小时": "%d h",
 	} {
 		if _, ok := en[k]; !ok {

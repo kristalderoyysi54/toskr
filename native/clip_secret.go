@@ -116,7 +116,7 @@ func (a *app) secretSweep(now time.Time) (pending bool) {
 	diag.Push("剪贴: 含密钥到期删除 %d 条", cnt)
 	msg := tr("已删除含密钥的剪贴（满 10 分钟）")
 	if cnt > 1 {
-		msg = fmt.Sprintf(tr("已删除 %d 条含密钥的剪贴（满 10 分钟）"), cnt)
+		msg = trn("已删除 %d 条含密钥的剪贴（满 10 分钟）", cnt)
 	}
 	a.showHUDUndo("ok", msg, undo)
 	return pending
@@ -240,7 +240,7 @@ func secretTTLHint(mode string) string {
 func init() {
 	for k, v := range map[string]string{
 		"已删除含密钥的剪贴（满 10 分钟）":      "Deleted a clip with a secret (10 min passed)",
-		"已删除 %d 条含密钥的剪贴（满 10 分钟）": "Deleted %d clips with secrets (10 min passed)",
+		"已删除 %d 条含密钥的剪贴（满 10 分钟）": "Deleted %d {clip|clips} with secrets (10 min passed)",
 		"含密钥的剪贴已删除":               "clip with secret deleted",
 		"含密钥 · %d 分后删除":           "Secret · deleted in %d min",
 		"含密钥的条目":                  "Clips with secrets",

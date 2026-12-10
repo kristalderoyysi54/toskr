@@ -119,7 +119,7 @@ func (a *app) secretComposer(c *ui.Context, k tokens, st store.Settings) {
 			ui.Row(c).Height(28).Gap(8).AlignItems(ui.Center).Children(func() {
 				hint := ""
 				if draft != "" {
-					hint = fmt.Sprintf(tr("输出约 %d 字 · %s"), secretcodec.EstimateLength(draft, style), styleLabel(style))
+					hint = trn("输出约 %d 字 · %s", secretcodec.EstimateLength(draft, style), styleLabel(style))
 					if tooLong {
 						hint = tr("内容过长，无法生成可接收的秘文")
 					}

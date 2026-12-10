@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"image"
 	"image/png"
 	"math"
@@ -236,7 +235,7 @@ func (a *app) shotOCRPanel(c *ui.Context, d *shotDisplay, pal shotPalette, toolb
 			}
 			label := tr("复制")
 			if partial { // 文本框里选了一段：复制 / 存入只取这段
-				label = fmt.Sprintf(tr("复制选中的 %d 字"), utf8.RuneCountInString(take))
+				label = trn("复制选中的 %d 字", utf8.RuneCountInString(take))
 			}
 			if shotTextButton(c, st, label, empty) { // 只复制、不入库；与「存入」一样结束截图，气泡回报
 				a.copyShotText(take)

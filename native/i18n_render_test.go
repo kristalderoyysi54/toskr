@@ -21,10 +21,18 @@ var (
 	diagLine = regexp.MustCompile(`^\d\d:\d\d:\d\d `)
 )
 
+// stubPermissions：系统权限查询每次要十几毫秒，设置窗每帧都问，逐页渲染时换成固定结果。
+func stubPermissions(t *testing.T) {
+	s, l := screenAllowed, listenAllowed
+	screenAllowed, listenAllowed = func() bool { return false }, func() bool { return true }
+	t.Cleanup(func() { screenAllowed, listenAllowed = s, l })
+}
+
 // TestEnglishPagesShowNoChinese：英文界面下逐页渲染（设置全部子页签含「高级」、主面板各页、详情窗），
 // 库里只放英文内容，屏幕上出现任何汉字或全角标点都是漏译。设 TOSKR_SHOT_DIR 时顺便存图目检。
 func TestEnglishPagesShowNoChinese(t *testing.T) {
 	installFakeReminders(t)
+	stubPermissions(t)
 	setLanguage("en", nil)
 	old := curScheme
 	defer func() { setLanguage("zh", nil); curScheme = old }()
@@ -41,6 +49,9 @@ func TestEnglishPagesShowNoChinese(t *testing.T) {
 			// 诊断日志行（时:分:秒 开头）按约定保持中文
 			if cjkText.MatchString(s) && s != "简体中文" && !strings.HasSuffix(s, "自动备份") && !diagLine.MatchString(s) {
 				t.Errorf("%s 露出中文：%q", name, s)
+			}
+			if pluralMark.MatchString(s) {
+				t.Errorf("%s 单复数标记没处理（要用 trn）：%q", name, s)
 			}
 		}
 		if dir != "" {

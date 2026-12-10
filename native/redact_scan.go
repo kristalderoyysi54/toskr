@@ -177,7 +177,7 @@ func (a *app) redactScan(d *shotDisplay, sel shot.Rect, win *mygo.Window) {
 			switch {
 			case added > 0:
 				e.setHist(shot.CommitShapes(e.hist, shapes))
-				a.showHUD("ok", fmt.Sprintf(tr("已打码 %d 处敏感文字 · ⌘Z 撤销"), added))
+				a.showHUD("ok", trn("已打码 %d 处敏感文字 · ⌘Z 撤销", added))
 			case found > 0:
 				a.showHUD("info", tr("识别到的敏感文字都已遮挡"))
 			default:

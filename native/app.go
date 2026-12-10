@@ -813,7 +813,7 @@ func (a *app) onTrigger() {
 		}
 		if strings.TrimSpace(got.Text) == "" && blocks == nil {
 			if lostImgs > 0 {
-				a.panel.Update(func() { a.showHUD("warn", fmt.Sprintf(tr("%d 张图片未能保存"), lostImgs)) })
+				a.panel.Update(func() { a.showHUD("warn", trn("%d 张图片未能保存", lostImgs)) })
 			}
 			return
 		}
@@ -843,7 +843,7 @@ func (a *app) onTrigger() {
 			a.flashID, a.flashAt = note.ID, time.Time{} // 卡片琥珀闪烁 1.8s
 			msg := preview(note.Text, 40)
 			if lostImgs > 0 {
-				msg += " · " + fmt.Sprintf(tr("%d 张图片未能保存"), lostImgs)
+				msg += " · " + trn("%d 张图片未能保存", lostImgs)
 			}
 			if linked := a.autoLinkFanoutReply(note); linked != "" { // 多目标发送的回复：直接关联，凑够两家可对比
 				msg += " · " + linked
@@ -954,7 +954,7 @@ func (a *app) deleteNotesUndo(ids []string, msg string) {
 	if msg == "" {
 		msg = tr("已删除 · ") + preview(removed[0].n.Text, 14)
 		if len(removed) > 1 {
-			msg = fmt.Sprintf(tr("已删除 %d 条"), len(removed))
+			msg = trn("已删除 %d 条", len(removed))
 		}
 	}
 	a.showHUDUndo("ok", msg, func() {
@@ -983,7 +983,7 @@ func (a *app) mergeChosen(c *ui.Context) {
 			return
 		}
 		a.chosen.Clear()
-		a.showHUDUndo("ok", fmt.Sprintf(tr("已合并 %d 条"), len(ids)), func() { a.store.Delete(combo.ID) })
+		a.showHUDUndo("ok", trn("已合并 %d 条", len(ids)), func() { a.store.Delete(combo.ID) })
 		return
 	}
 	merged, originals, ok := a.store.Merge(ids, "\n\n")
@@ -991,7 +991,7 @@ func (a *app) mergeChosen(c *ui.Context) {
 		return
 	}
 	a.chosen.Clear()
-	a.showHUDUndo("ok", fmt.Sprintf(tr("已合并 %d 条"), len(originals)), func() { _ = a.store.Unmerge(merged, originals) })
+	a.showHUDUndo("ok", trn("已合并 %d 条", len(originals)), func() { _ = a.store.Unmerge(merged, originals) })
 }
 
 func (a *app) repositionPanel() {
@@ -1013,7 +1013,7 @@ func (a *app) clearAllDone(c *ui.Context) {
 			}
 		}
 		if len(removed) > 0 {
-			a.showHUDUndo("ok", fmt.Sprintf(tr("已清理 %d 个已完成任务"), len(removed)), func() {
+			a.showHUDUndo("ok", trn("已清理 %d 个已完成任务", len(removed)), func() {
 				for i := len(removed) - 1; i >= 0; i-- {
 					_ = a.store.RestoreTask(removed[i], pos[i])
 				}
@@ -1029,7 +1029,7 @@ func (a *app) clearAllDone(c *ui.Context) {
 		}
 	}
 	if len(removed) > 0 {
-		a.showHUDUndo("ok", fmt.Sprintf(tr("已清理 %d 条已完成"), len(removed)), func() { _ = a.store.RestoreMany(removed) })
+		a.showHUDUndo("ok", trn("已清理 %d 条已完成", len(removed)), func() { _ = a.store.RestoreMany(removed) })
 	}
 	a.reload()
 }
@@ -1037,7 +1037,7 @@ func (a *app) clearAllDone(c *ui.Context) {
 func (a *app) clearDone(c *ui.Context) {
 	removed := a.store.ClearDone(a.section)
 	if len(removed) > 0 {
-		a.showHUDUndo("ok", fmt.Sprintf(tr("已清理 %d 条已完成"), len(removed)), func() { _ = a.store.RestoreMany(removed) })
+		a.showHUDUndo("ok", trn("已清理 %d 条已完成", len(removed)), func() { _ = a.store.RestoreMany(removed) })
 	}
 }
 
@@ -1187,7 +1187,7 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 	}
 	if lost > 0 { // 图读不出（文件缺失 / 解不开）：整次不发——只发文字等于少了图还标成已发送
 		diag.Push("发送: %d 张图片读不出，中止（未粘贴）", lost)
-		a.showHUD("warn", fmt.Sprintf(tr("有 %d 张图片读不出，没有发送"), lost))
+		a.showHUD("warn", trn("有 %d 张图片读不出，没有发送", lost))
 		return
 	}
 	payload := ""
@@ -1463,7 +1463,7 @@ func (a *app) addClip(ev core.ClipEvent) (store.Note, error) {
 		diag.Push("剪贴板: 收图文 %d 字符 %d 图（失败 %d）来自 %s", len([]rune(n.Text)), len(store.ImageBlocks(blocks)), lost, ev.Source.Name)
 		if lost > 0 {
 			a.onMain(func() {
-				a.showHUD("warn", fmt.Sprintf(tr("已保存可读取内容，%d 张图片未能保存"), lost))
+				a.showHUD("warn", trn("已保存可读取内容，%d 张图片未能保存", lost))
 			})
 		}
 	default:
@@ -1638,13 +1638,13 @@ func (a *app) exportNotes(notes []store.Note) {
 			case len(notes) == 1:
 				msg := tr("笔记包已导出")
 				if len(media) > 0 {
-					msg += fmt.Sprintf(tr("（含 %d 张图）"), len(media))
+					msg += trn("（含 %d 张图）", len(media))
 				}
 				a.showHUD("ok", msg)
 			default:
-				msg := fmt.Sprintf(tr("已导出 %d 条笔记"), len(notes))
+				msg := trn("已导出 %d 条笔记", len(notes))
 				if len(media) > 0 {
-					msg += fmt.Sprintf(tr("、%d 张图"), len(media))
+					msg += trn("、%d 张图", len(media))
 				}
 				a.showHUD("ok", msg)
 			}

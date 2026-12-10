@@ -619,7 +619,7 @@ func (a *app) clipRow(c *ui.Context, k tokens, n store.Note, hovered, isLink, ac
 		licon(c, "link-2", 12, stok(c).primary).Shrink(0)
 	}
 	if files := n.MediaFiles(); n.Kind != "image" && len(files) > 0 {
-		text(c, fmt.Sprintf(tr("%d图"), len(files)), 10, 14, 400, k.muted).Shrink(0)
+		text(c, trn("%d图", len(files)), 10, 14, 400, k.muted).Shrink(0)
 	}
 	if sec := a.store.SavedSection(n); sec != "" { // 已收下：绿色对勾（悬停写分组），收下入口在悬停浮钮里
 		tipOf(c, licon(c, "circle-check", 12, k.ok).Shrink(0), tr("已收下：")+a.sectionLabel(sec))
@@ -640,7 +640,7 @@ func (a *app) clipOffState(c *ui.Context, k tokens) {
 		lines = append(lines, tr("自动忽略密码管理器和标记为隐藏的内容"))
 	}
 	if st.ClipRetainDays > 0 {
-		lines = append(lines, fmt.Sprintf(tr("超过 %d 天自动清理，固定 ★ 的保留"), st.ClipRetainDays))
+		lines = append(lines, trn("超过 %d 天自动清理，固定 ★ 的保留", st.ClipRetainDays))
 	}
 	ui.Column(c).Padding(48, 24, 40, 24).Gap(8).AlignItems(ui.Center).Children(func() {
 		licon(c, "clipboard-list", 24, k.muted.Alpha(0.5))

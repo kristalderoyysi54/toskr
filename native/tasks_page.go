@@ -449,7 +449,7 @@ func (a *app) todayView(c *ui.Context, k tokens, now time.Time) {
 	}
 	if len(ag.stale) > 0 { // 积压：一行灰色区头，逐条处理（不铺开、不标红）
 		ui.Row(c).Height(16).Padding(0, 4, 0, 2).Gap(4).AlignItems(ui.Center).Key("today-stale").Children(func() {
-			text(c, fmt.Sprintf(tr("积压 · 超过 %d 天"), staleDays), 11, 16, 600, k.muted).LetterSpacing(0.88)
+			text(c, trn("积压 · 超过 %d 天", staleDays), 11, 16, 600, k.muted).LetterSpacing(0.88)
 			countBadge(c, len(ag.stale), k.muted, k.track)
 			ui.Spacer(c)
 			a.triageLink(c, k, "today-stale", ag.stale, 1)
@@ -515,7 +515,7 @@ func (a *app) postponeAll(c *ui.Context, k tokens, tasks []store.Task) {
 					t.DueAt = o.at
 					_ = a.store.UpdateTask(t)
 				}
-				a.showHUDUndo("ok", fmt.Sprintf(tr("已顺延 %d 个任务到%s"), len(before), label), func() {
+				a.showHUDUndo("ok", trn("已顺延 %d 个任务到%s", len(before), label), func() {
 					for _, t := range before {
 						_ = a.store.UpdateTask(t)
 					}
@@ -529,7 +529,7 @@ func (a *app) postponeAll(c *ui.Context, k tokens, tasks []store.Task) {
 				t.DueAt, t.RemindedAt = time.Time{}, time.Time{}
 				_ = a.store.UpdateTask(t)
 			}
-			a.showHUDUndo("ok", fmt.Sprintf(tr("已清除 %d 个任务的到期时间"), len(before)), func() {
+			a.showHUDUndo("ok", trn("已清除 %d 个任务的到期时间", len(before)), func() {
 				for _, t := range before {
 					_ = a.store.UpdateTask(t)
 				}
@@ -548,7 +548,7 @@ func (a *app) taskListView(c *ui.Context, k tokens, now time.Time) {
 		a.smartBand(c, k, "overdue", tr("已到期"), "", k.danger, k.danger.Alpha(0.1), b.overdue, now, true)
 	}
 	if len(b.stale) > 0 { // 积压：灰色、默认折叠
-		a.smartBand(c, k, "stale", fmt.Sprintf(tr("积压 · 超过 %d 天"), staleDays), "", k.muted, k.track, b.stale, now, true)
+		a.smartBand(c, k, "stale", trn("积压 · 超过 %d 天", staleDays), "", k.muted, k.track, b.stale, now, true)
 	}
 	if len(b.sparks) > 0 {
 		a.smartBand(c, k, "spark", tr("灵感"), "lightbulb", k.violetText, k.violetIcon.Alpha(0.1), b.sparks, now, false)
@@ -939,7 +939,7 @@ func (a *app) taskRow(c *ui.Context, k tokens, t store.Task, now time.Time) {
 			}
 			a.taskSourceChip(c, k, t)
 			if t.Spark && !done && sparkAge(t, now) >= sparkStaleDays { // B8：放久了的灵感标天数
-				text(c, fmt.Sprintf(tr("放了 %d 天"), sparkAge(t, now)), 10, 14, 400, k.muted).Padding(1, 5).Radius(5).Background(k.track).Shrink(0)
+				text(c, trn("放了 %d 天", sparkAge(t, now)), 10, 14, 400, k.muted).Padding(1, 5).Radius(5).Background(k.track).Shrink(0)
 			}
 			a.taskRemindMark(c, k, t) // D2
 			if !open {                // 同 Tauri：有到期是紧迫色 chip（已完成也显示），没有时悬停露出「⏰ 到期」；展开态挪到编辑区常显

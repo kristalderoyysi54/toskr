@@ -60,7 +60,7 @@ func (a *app) aiSettingsRows(c *ui.Context, k tokens, s settingsTokens, st store
 	preset := matchAIPreset(a.setAIEnd)
 	modelHint := tr("手动填写，或从服务获取列表")
 	if n := len(a.aiUI.models); n > 0 {
-		modelHint = fmt.Sprintf(tr("已获取 %d 个模型"), n)
+		modelHint = trn("已获取 %d 个模型", n)
 	}
 	return []setRow{
 		{title: tr("AI 智能"), hint: tr("关闭后所有 AI 入口都不会发起请求"), control: func() {
@@ -263,7 +263,7 @@ func (a *app) fetchAIModels() {
 				return
 			}
 			a.aiUI.models = ids
-			a.showHUD("ok", fmt.Sprintf(tr("获取到 %d 个模型"), len(ids)))
+			a.showHUD("ok", trn("获取到 %d 个模型", len(ids)))
 		})
 	}()
 }

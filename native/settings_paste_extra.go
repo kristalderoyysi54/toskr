@@ -103,7 +103,7 @@ func (a *app) ruleTemplateOrder(c *ui.Context, k tokens, s settingsTokens, st st
 			})
 		}
 		if cur >= 0 {
-			text(c, fmt.Sprintf(tr("%d 条提示词 · %s"), n, sum), 10, 14, 400, k.muted).SingleLine()
+			text(c, trn("%d 条提示词 · %s", n, sum), 10, 14, 400, k.muted).SingleLine()
 		}
 		text(c, tr("只影响「其他模板」的顺序，不会自动套用模板。"), 11, 16, 400, k.muted).Wrap()
 	})

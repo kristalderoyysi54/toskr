@@ -746,7 +746,7 @@ func (a *app) detailHeader(c *ui.Context, k tokens, n store.Note) {
 	if n.UpdatedAt.After(n.CreatedAt) {
 		tip = append(tip, tr("改于 ")+n.UpdatedAt.Format("2006-01-02 15:04"))
 	}
-	tip = append(tip, fmt.Sprintf(tr("%d 字符 · %d 词 · %d 行"), utf8.RuneCountInString(n.Text), wordCount(n.Text), strings.Count(n.Text, "\n")+1))
+	tip = append(tip, trn("%d 字符 · %d 词 · %d 行", utf8.RuneCountInString(n.Text), wordCount(n.Text), strings.Count(n.Text, "\n")+1))
 	hint := strings.Join(tip, " · ")
 	if title != "" { // 标题、来源在标题栏里可能被截，提示里给全文
 		hint = title + "\n" + hint
@@ -2283,9 +2283,9 @@ func (a *app) openBatchDetail(src []store.Note, expected int) {
 		v.Kind, v.ImageFile, v.Attachments = "image", files[0], files[1:]
 	}
 	exp := max(len(src), expected)
-	count := fmt.Sprintf(tr("%d 张当前来源卡片"), len(src))
+	count := trn("%d 张当前来源卡片", len(src))
 	if len(src) != exp {
-		count = fmt.Sprintf(tr("%d/%d 张当前可用来源卡片"), len(src), exp)
+		count = trn("%d/%d 张当前可用来源卡片", len(src), exp)
 	}
 	openDetailFn(a, v)
 	a.detail.virt, a.detail.subtitle = &v, count+tr(" · 发送记录不保存正文")

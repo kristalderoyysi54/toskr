@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -22,7 +21,7 @@ import (
 func init() {
 	for k, v := range map[string]string{
 		"放大阅读（空格 / 双击卡片）": "Read enlarged (Space or double-click)", "%s · 群消息": "%s · group message",
-		"IM 消息图片: 已存 %d 张": "IM message images: saved %d", "%d 张图片": "%d images",
+		"IM 消息图片: 已存 %d 张": "IM message images: saved %d", "%d 张图片": "%d {image|images}",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v
@@ -90,7 +89,7 @@ func (a *app) messageThumbs(c *ui.Context, k tokens, m store.Message) {
 	if len(m.Images) == 0 {
 		return
 	}
-	ui.Row(c).Margin(6, 0, 0, 0).Label(fmt.Sprintf(tr("%d 张图片"), len(m.Images))).Children(func() { a.cardThumbStrip(c, k, m.Images) })
+	ui.Row(c).Margin(6, 0, 0, 0).Label(trn("%d 张图片", len(m.Images))).Children(func() { a.cardThumbStrip(c, k, m.Images) })
 }
 
 // msgView：当前详情窗是消息放大阅读。

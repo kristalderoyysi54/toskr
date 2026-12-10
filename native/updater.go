@@ -408,7 +408,7 @@ func (a *app) updateDialog(c *ui.Context, k tokens) {
 		}
 		sub = fmt.Sprintf(tr("将从 v%s 更新到 v%s"), cur, up.Version)
 		if newer > 1 {
-			sub = fmt.Sprintf(tr("将从 v%s 更新到 v%s，包含 %d 个版本"), cur, up.Version, newer)
+			sub = trn("将从 v%s 更新到 v%s，包含 %d 个版本", cur, up.Version, newer)
 		}
 	}
 	ui.Overlay(c, func() {

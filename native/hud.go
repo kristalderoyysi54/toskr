@@ -681,7 +681,7 @@ func (a *app) hudDueAction(ids []string, action string, minutes int) {
 		if len(live) == 1 {
 			a.showHUD("ok", tr("已完成"))
 		} else {
-			a.showHUD("ok", fmt.Sprintf(tr("已完成 %d 个任务"), len(live)))
+			a.showHUD("ok", trn("已完成 %d 个任务", len(live)))
 		}
 		return
 	}

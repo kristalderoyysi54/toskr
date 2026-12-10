@@ -360,7 +360,7 @@ func (a *app) settingsView(c *ui.Context) {
 				}},
 			}},
 			{title: tr("面板内快捷键"), rows: []setRow{
-				{title: tr("面板内快捷键"), hint: fmt.Sprintf(tr("%d 项 · 面板里长按 ⌥ 也能速查"), len(panelShortcuts)), control: func() {
+				{title: tr("面板内快捷键"), hint: trn("%d 项 · 面板里长按 ⌥ 也能速查", len(panelShortcuts)), control: func() {
 					label := "展开"
 					if a.setShortcutsOpen {
 						label = "收起"
@@ -628,11 +628,11 @@ func (a *app) dataSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 		default:
 			when = tr("备份时间 ") + when
 		}
-		hint := fmt.Sprintf(tr("%s · 笔记 %d（新增 %d / 已有 %d）· 任务 %d · 账单 %d · 秘文 %d"),
+		hint := trn("%s · 笔记 %d（新增 %d / 已有 %d）· 任务 %d · 账单 %d · 秘文 %d",
 			when, p.Manifest.Counts["notes"], p.New, p.Overlap,
 			p.Manifest.Counts["tasks"], p.Manifest.Counts["bills"], p.Manifest.Counts["secrets"])
 		if p.MissingMedia > 0 {
-			hint += fmt.Sprintf(tr(" · %d 张图片校验失败，将跳过"), p.MissingMedia)
+			hint += trn(" · %d 张图片校验失败，将跳过", p.MissingMedia)
 		}
 		backup = append(backup, setRow{title: tr("待导入的备份"), hint: hint, control: func() {
 			ui.Row(c).Gap(6).Children(func() {
@@ -653,7 +653,7 @@ func (a *app) dataSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 					if err != nil {
 						a.showHUD("warn", tr("导入失败：")+errText(err))
 					} else {
-						a.showHUD("ok", fmt.Sprintf(tr("已导入 %d 条笔记（导入前已写恢复点）"), n))
+						a.showHUD("ok", trn("已导入 %d 条笔记（导入前已写恢复点）", n))
 						a.recovery = a.store.RecoveryPoints()
 					}
 				}
@@ -688,7 +688,7 @@ func (a *app) dataSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 		{title: tr("维护"), rows: []setRow{{title: tr("数据健康检查"), hint: health, control: func() {
 			if button(c, s, "检查") {
 				h := a.store.CheckHealth()
-				a.health = fmt.Sprintf(tr("笔记 %d · 缺失图片 %d · 孤立图片 %d · 分组失联 %d"), h.Notes, h.MissingMedia, h.OrphanMedia, h.OrphanSectionRefs)
+				a.health = trn("笔记 %d · 缺失图片 %d · 孤立图片 %d · 分组失联 %d", h.Notes, h.MissingMedia, h.OrphanMedia, h.OrphanSectionRefs)
 			}
 		}}}},
 	}
@@ -726,7 +726,7 @@ func (a *app) exportBackup(c *ui.Context) {
 		a.showHUD("warn", tr("导出失败：")+errText(err))
 		return
 	}
-	a.showHUD("ok", fmt.Sprintf(tr("已导出：笔记 %d · 图片 %d"), man.Counts["notes"], len(man.Media)))
+	a.showHUD("ok", trn("已导出：笔记 %d · 图片 %d", man.Counts["notes"], len(man.Media)))
 }
 
 func (a *app) inspectBackup(c *ui.Context) {
@@ -1026,7 +1026,7 @@ func (a *app) confirmRemoveSecretKey(key store.SecretKey) {
 	name := cmpOr(key.Label, tr("未命名"))
 	msg := fmt.Sprintf(tr("确定删除密钥「%s」？"), name)
 	if n > 0 {
-		msg = fmt.Sprintf(tr("有 %d 条秘文用「%s」加解密，删除后这些卡片将变为锁定态（用相同密钥文本重新添加可救回）。确定删除？"), n, name)
+		msg = trn("有 %d 条秘文用「%s」加解密，删除后这些卡片将变为锁定态（用相同密钥文本重新添加可救回）。确定删除？", n, name)
 	}
 	go func() {
 		if !secretKeyAsk(tr("删除秘文密钥"), msg) {

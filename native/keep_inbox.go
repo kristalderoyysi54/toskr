@@ -226,7 +226,7 @@ func (a *app) keepClipsTo(notes []store.Note, section string) {
 		msg = fmt.Sprintf(tr("已收到「%s」"), a.sectionLabel(section))
 	}
 	if len(copies) > 1 {
-		msg += " " + itoa(len(copies)) + tr(" 条")
+		msg += trn(" %d 条", len(copies))
 	}
 	a.showHUDUndo("ok", msg+learned, func() { undo(); a.reload() })
 }
@@ -393,7 +393,7 @@ func (a *app) inboxBulkMenu(m *ui.Menu) {
 }
 
 var inboxDeleteAsk = func(n int) bool { // 测试替换
-	return confirmAsk(confirmSpec{icon: "trash-2", danger: true, title: fmt.Sprintf(tr("删除收件箱里的 %d 条？"), n),
+	return confirmAsk(confirmSpec{icon: "trash-2", danger: true, title: trn("删除收件箱里的 %d 条？", n),
 		body: tr("已完成的条目不受影响。"), note: tr("删除后可在主面板的提示气泡中撤销一次。"), ok: tr("全部删除")})
 }
 
@@ -435,7 +435,7 @@ func (a *app) inboxDoneAll() {
 		return
 	}
 	a.reload()
-	a.showHUDUndo("ok", fmt.Sprintf(tr("收件箱 %d 条已标为完成"), len(ids)), func() {
+	a.showHUDUndo("ok", trn("收件箱 %d 条已标为完成", len(ids)), func() {
 		for _, id := range ids {
 			_ = a.store.SetDone(id, false)
 		}

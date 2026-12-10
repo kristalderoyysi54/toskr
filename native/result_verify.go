@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -127,7 +126,7 @@ func (a *app) runVerifyAI() {
 	a.verify.aiBusy, a.verify.aiCancel = true, cancel
 	id := a.verify.noteID
 	if k1+k2 > 0 {
-		a.showHUD("info", fmt.Sprintf(tr("%d 项 finding 已本地替换"), k1+k2))
+		a.showHUD("info", trn("%d 项 finding 已本地替换", k1+k2))
 	}
 	go func() {
 		out, err := aiRewrite(c, cfg, system, user)
@@ -212,11 +211,11 @@ func (a *app) verifySheet(c *ui.Context, k tokens) {
 				ui.Column(c).Padding(0, 12, 12, 12).Gap(8).Children(func() {
 					ctx, counts := a.verifyContext(n)
 					text(c, tr("先用本地规则查找遗漏和格式问题；需要时再让 AI 对照。"), 11, 16, 400, k.muted).Wrap()
-					text(c, fmt.Sprintf(tr("来源 %d 字符 · 结果 %d 字符"), len([]rune(ctx.SourceText)), len([]rune(ctx.ResultText))), 11, 16, 400, k.muted)
+					text(c, trn("来源 %d 字符 · 结果 %d 字符", len([]rune(ctx.SourceText)), len([]rune(ctx.ResultText))), 11, 16, 400, k.muted)
 					if counts == nil {
 						text(c, tr("发送会话映射已失效：无法完整核对占位符，需人工复核。"), 11, 16, 400, k.amberText).Wrap()
 					} else if len(counts) > 0 {
-						text(c, fmt.Sprintf(tr("已知发送占位符 %d 项。"), len(counts)), 11, 16, 400, k.muted)
+						text(c, trn("已知发送占位符 %d 项。", len(counts)), 11, 16, 400, k.muted)
 					}
 					text(c, tr("为保护隐私，发送记录不保存正文。本次比较的是当前发送内容与当前回复；如果原卡后来编辑过，请人工再确认。"), 10, 14, 400, k.muted).Wrap()
 					text(c, tr("你希望回复满足什么？"), 12, 17, 600, k.fg)

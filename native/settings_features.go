@@ -188,7 +188,7 @@ func (a *app) permissionSections(c *ui.Context, k tokens, s settingsTokens, st s
 		case "ax":
 			return a.axTrusted, true
 		case "listen":
-			return macos.ListenAuthorized(), true
+			return listenAllowed(), true
 		case "screen":
 			return screenAllowed(), true
 		case "calendar":

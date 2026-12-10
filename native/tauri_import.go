@@ -80,12 +80,12 @@ func (a *app) importTauri(done func(string, error)) {
 				for _, m := range rep.Check.Lost[:min(len(rep.Check.Lost), 20)] {
 					diag.Push("  分组失联 %s", m)
 				}
-				msg = fmt.Sprintf(tr("已从 Tauri 版导入：笔记 %d、分组 %d、任务 %d、账单 %d、秘文 %d、消息 %d、发送记录 %d"), rep.Notes, rep.Sections, rep.Tasks, rep.Bills, rep.Secrets, rep.Messages, rep.Deliveries)
+				msg = trn("已从 Tauri 版导入：笔记 %d、分组 %d、任务 %d、账单 %d、秘文 %d、消息 %d、发送记录 %d", rep.Notes, rep.Sections, rep.Tasks, rep.Bills, rep.Secrets, rep.Messages, rep.Deliveries)
 				if n := len(rep.Check.Mismatch); n > 0 {
-					msg += fmt.Sprintf(tr("；%d 条回读不一致，详见诊断"), n)
+					msg += trn("；%d 条回读不一致，详见诊断", n)
 				}
 				if rep.MediaMissing > 0 {
-					msg += fmt.Sprintf(tr("；%d 张图片缺失"), rep.MediaMissing)
+					msg += trn("；%d 张图片缺失", rep.MediaMissing)
 				}
 			}
 		}

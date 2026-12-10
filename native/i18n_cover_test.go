@@ -39,7 +39,7 @@ func trVerbs(s string) string {
 }
 
 var (
-	trFuncs = map[string]bool{"tr": true, "button": true, "bannerButton": true, "segmented": true} // 后三个在里面 tr(label)
+	trFuncs = map[string]bool{"tr": true, "trn": true, "button": true, "bannerButton": true, "segmented": true} // 后三个在里面 tr(label)
 	// 参数原样上屏的函数：中文字面量直接传进去，英文界面就会露中文。
 	rawTextFuncs = map[string]bool{"text": true, "tipOf": true, "showHUD": true, "showHUDUndo": true, "iconButton": true, "toggleIconButton": true,
 		"ghostIconButton": true, "linkButton": true, "reviewLink": true, "ptToolButton": true, "Item": true, "Submenu": true, "Label": true, "Placeholder": true, "Tooltip": true, "SetTitle": true}
@@ -85,6 +85,9 @@ func TestEnglishCoversAllStrings(t *testing.T) {
 				if rawTextFuncs[name] {
 					t.Errorf("%s 直接显示中文，要过 tr：%q", fset.Position(lit.Pos()), s)
 				}
+				if trFuncs[name] && name != "trn" && pluralMark.MatchString(en[s]) {
+					t.Errorf("%s 译文带单复数，要用 trn：%q", fset.Position(lit.Pos()), s)
+				}
 				if _, ok := en[s]; !ok && trFuncs[name] {
 					t.Errorf("%s 缺英文：%q", fset.Position(lit.Pos()), s)
 				}
@@ -101,6 +104,37 @@ func TestEnglishCoversAllStrings(t *testing.T) {
 				t.Errorf("译文夹中文：%q → %q", k, v)
 			}
 		}
+	}
+}
+
+// TestPluralize：{单|复} 按它前面最近的 %d 取词；0 用复数；中文输出与 Sprintf 一致。
+func TestPluralize(t *testing.T) {
+	setLanguage("en", nil)
+	defer setLanguage("zh", nil)
+	for _, x := range []struct {
+		zh   string
+		args []any
+		want string
+	}{
+		{"%d 行", []any{0}, "0 lines"},
+		{"%d 行", []any{1}, "1 line"},
+		{"%d 行", []any{21}, "21 lines"},
+		{"%d 字符 · %d 词 · %d 行", []any{5, 1, 1}, "5 chars · 1 word · 1 line"},
+		{"%d/%d 张当前可用来源卡片", []any{0, 1}, "0/1 source card currently available"},
+		{"已选中「%s」的 %d 条", []any{"1", 2}, "Selected 2 items from “1”"},
+		{"有 %d 条秘文用「%s」加解密，删除后这些卡片将变为锁定态（用相同密钥文本重新添加可救回）。确定删除？", []any{1, "k"},
+			"1 secret uses “k”. After deletion it will be locked (re-add the same key text to recover it). Delete?"},
+	} {
+		if got := trn(x.zh, x.args...); got != x.want {
+			t.Errorf("trn(%q, %v) = %q，应为 %q", x.zh, x.args, got, x.want)
+		}
+	}
+	if got := trMsg("来源引用缺失 1 项"); got != "1 source missing" {
+		t.Errorf("报错句子：%q", got)
+	}
+	setLanguage("zh", nil)
+	if got := trn("已选中「%s」的 %d 条", "a", 1); got != "已选中「a」的 1 条" {
+		t.Error(got)
 	}
 }
 

@@ -74,7 +74,7 @@ func (a *app) longOCRPanel(c *ui.Context, le *longEditor, pal shotPalette) {
 			}
 			text(c, title, 12, 17, 600, pal.fg).SingleLine()
 			if n := len(o.lines); !o.busy && n > 0 {
-				text(c, fmt.Sprintf(tr("%d 行"), n), 10, 14, 500, pal.muted).FontFeatures("tnum").Padding(1, 6).Radius(rr(6)).Background(pal.hover).SingleLine()
+				text(c, trn("%d 行", n), 10, 14, 500, pal.muted).FontFeatures("tnum").Padding(1, 6).Radius(rr(6)).Background(pal.hover).SingleLine()
 			}
 			ui.Spacer(c)
 			x := ui.Box(c).Size(22, 22).Radius(rr(8)).Center().Key("long-ocr-close").Label(tr("关闭识别结果")).Role(ui.RoleButton)
@@ -115,7 +115,7 @@ func (a *app) longOCRPanel(c *ui.Context, le *longEditor, pal shotPalette) {
 			ui.Row(c).Children(func() {
 				label := tr("复制")
 				if partial {
-					label = fmt.Sprintf(tr("复制选中的 %d 字"), utf8.RuneCountInString(take))
+					label = trn("复制选中的 %d 字", utf8.RuneCountInString(take))
 				}
 				if pfButton(c, k, "long-ocr-copy", label, "", true, true) && !empty {
 					a.copyText(take)
@@ -204,7 +204,7 @@ func (a *app) ocrFanPicker(c *ui.Context, k tokens, pal shotPalette, o *shotOCR,
 	a.fanAppList(c, k, apps, picked, 180)
 	label := tr("至少选 2 个应用")
 	if len(picked) >= 2 {
-		label = fmt.Sprintf(tr("发到 %d 个应用"), len(picked))
+		label = trn("发到 %d 个应用", len(picked))
 	}
 	go_ := ui.Row(c)
 	if len(picked) < 2 {
@@ -231,7 +231,7 @@ func (a *app) sendOCRText(text, front, frontID string) {
 func init() {
 	for k, v := range map[string]string{
 		"关闭识别结果": "Close recognized text", "在图上点选或拖框，只取其中几行": "Click or drag on the image to take only some lines",
-		"复制选中的 %d 字": "Copy %d selected chars", "发回对话": "Send back", "发送到当前目标（同 ⌘⏎）": "Send to the current target (as ⌘⏎)",
+		"复制选中的 %d 字": "Copy %d selected {char|chars}", "发回对话": "Send back", "发送到当前目标（同 ⌘⏎）": "Send to the current target (as ⌘⏎)",
 		"发到 %s": "Send to %s", "选择发送目标": "Choose where to send", "查找，⏎ 下一处": "Find, ⏎ for next", "在识别结果里查找": "Find in recognized text", "无匹配": "No match",
 		"识别文字…": "Recognize text…",
 	} {

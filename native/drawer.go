@@ -272,16 +272,16 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 				payload := tr("无正文内容")
 				switch {
 				case d.TextChars > 0 && d.ImageCount > 0:
-					payload = fmt.Sprintf(tr("%d 字文字 + %d 张图片"), d.TextChars, d.ImageCount)
+					payload = trn("%d 字文字 + %d 张图片", d.TextChars, d.ImageCount)
 				case d.TextChars > 0:
-					payload = fmt.Sprintf(tr("%d 字文字"), d.TextChars)
+					payload = trn("%d 字文字", d.TextChars)
 				case d.ImageCount > 0:
-					payload = fmt.Sprintf(tr("%d 张图片"), d.ImageCount)
+					payload = trn("%d 张图片", d.ImageCount)
 				}
-				kv(tr("原内容"), fmt.Sprintf(tr("%d 张卡片"), len(d.SourceIDs))+" · "+payload)
+				kv(tr("原内容"), trn("%d 张卡片", len(d.SourceIDs))+" · "+payload)
 				privacy := tr("发送前未替换敏感内容")
 				if d.Redactions > 0 {
-					privacy = fmt.Sprintf(tr("发送前隐藏了 %d 项敏感内容"), d.Redactions)
+					privacy = trn("发送前隐藏了 %d 项敏感内容", d.Redactions)
 				}
 				kv(tr("隐私保护"), privacy)
 				if d.Profile != "" {

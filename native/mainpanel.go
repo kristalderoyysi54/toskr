@@ -1246,7 +1246,7 @@ func (a *app) compactCard(c *ui.Context, k tokens, n store.Note, hovered, active
 			case log:
 				logChip(c, k)
 			case isCode(n) && !n.Blur:
-				text(c, fmt.Sprintf(tr("%d 行"), codeLines(n)), 10, 14, 400, k.muted).Shrink(0)
+				text(c, trn("%d 行", codeLines(n)), 10, 14, 400, k.muted).Shrink(0)
 			}
 			if n.Kept {
 				a.keptMark(c, k, n)
@@ -1255,7 +1255,7 @@ func (a *app) compactCard(c *ui.Context, k tokens, n store.Note, hovered, active
 				tipOf(c, licon(c, "link-2", 12, stok(c).primary).Shrink(0), tr("来自发送结果"))
 			}
 			if n.Kind != "image" && len(files) > 0 { // 同 Tauri CompactRow「N图」
-				text(c, fmt.Sprintf(tr("%d图"), len(files)), 10, 14, 400, k.muted).Shrink(0)
+				text(c, trn("%d图", len(files)), 10, 14, 400, k.muted).Shrink(0)
 			}
 		}
 	})
@@ -1649,7 +1649,7 @@ func (a *app) copyChosenAsList() {
 	if len(texts) == 1 {
 		a.showHUD("ok", tr("已复制原文（未脱敏）"))
 	} else {
-		a.showHUD("ok", fmt.Sprintf(tr("已复制 %d 条原文为列表（未脱敏）"), len(texts)))
+		a.showHUD("ok", trn("已复制 %d 条原文为列表（未脱敏）", len(texts)))
 	}
 }
 

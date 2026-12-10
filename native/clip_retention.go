@@ -55,9 +55,9 @@ func retentionLabel(days int) string {
 func formatRetention(days int) string {
 	switch {
 	case days%365 == 0:
-		return fmt.Sprintf(tr("%d 年"), days/365)
+		return trn("%d 年", days/365)
 	case days%30 == 0:
-		return fmt.Sprintf(tr("%d 个月"), days/30)
+		return trn("%d 个月", days/30)
 	case days%7 == 0:
 		return fmt.Sprintf(tr("%d 周"), days/7)
 	}
@@ -77,15 +77,15 @@ func (a *app) clipSourceMenu(row ui.Element, label string, band []store.Note) {
 	key := store.ClipSourceKey(band[0])
 	bundle := band[0].BundleID
 	row.ContextMenu(func(m *ui.Menu) {
-		if m.Item(fmt.Sprintf(tr("全选这 %d 条"), n)).Chosen() {
+		if m.Item(trn("全选这 %d 条", n)).Chosen() {
 			a.chosen.Clear()
 			for _, id := range ids {
 				a.chosen.Add(id)
 			}
-			a.showHUD("info", fmt.Sprintf(tr("已选中「%s」的 %d 条"), label, n))
+			a.showHUD("info", trn("已选中「%s」的 %d 条", label, n))
 		}
-		if m.Item(fmt.Sprintf(tr("删除这 %d 条"), n)).Chosen() {
-			a.deleteNotesUndo(ids, fmt.Sprintf(tr("已删除「%s」的 %d 条"), label, n))
+		if m.Item(trn("删除这 %d 条", n)).Chosen() {
+			a.deleteNotesUndo(ids, trn("已删除「%s」的 %d 条", label, n))
 		}
 		if key == "" {
 			return
@@ -156,7 +156,7 @@ func (a *app) setClipRetention(key, label string, days int, band []store.Note) {
 		pruned := a.store.PruneClipboard(cur.ClipRetainDays, cur.ClipAppRetention, func() int64 { return a.now().Unix() })
 		a.reload()
 		if pruned > 0 {
-			a.showHUD("ok", fmt.Sprintf(tr("已调整「%s」保留时长，清理 %d 条"), label, pruned))
+			a.showHUD("ok", trn("已调整「%s」保留时长，清理 %d 条", label, pruned))
 		} else {
 			a.showHUD("ok", fmt.Sprintf(tr("已调整「%s」保留时长"), label))
 		}
@@ -170,7 +170,7 @@ func (a *app) setClipRetention(key, label string, days int, band []store.Note) {
 		dur = formatRetention(days)
 	}
 	title := fmt.Sprintf(tr("确定把「%s」的保留时长调整为「%s」吗？"), label, dur)
-	msg := fmt.Sprintf(tr("「%s」有 %d 条记录超过新的保留时长，会被立即清理。\n已固定（★）的记录不会被删除。"), label, doomed)
+	msg := trn("「%s」有 %d 条记录超过新的保留时长，会被立即清理。\n已固定（★）的记录不会被删除。", label, doomed)
 	pfGo(func() {
 		if retentionAsk(title, msg) {
 			a.onMain(apply)

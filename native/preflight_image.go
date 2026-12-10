@@ -255,9 +255,9 @@ func imageStatusLine(im *pfImage) string {
 	case n == 0:
 		return tr("无敏感区域，发送原图")
 	case masked > 0:
-		return fmt.Sprintf(tr("%d 项 · 已遮挡 %d 处 · 发送副本"), n, masked)
+		return trn("%d 项 · 已遮挡 %d 处 · 发送副本", n, masked)
 	}
-	return fmt.Sprintf(tr("%d 项 · 发送原图"), n)
+	return trn("%d 项 · 发送原图", n)
 }
 
 // pfImagesSection：预检条里的图片隐私分区。

@@ -62,7 +62,7 @@ func (a *app) firewallRows(c *ui.Context, k tokens, s settingsTokens, st store.S
 	}
 	fieldVal := tr("未添加")
 	if n := len(st.FirewallCustomFields); n > 0 {
-		fieldVal = fmt.Sprintf(tr("%d 个"), n)
+		fieldVal = trn("%d 个", n)
 	}
 	return []setRow{
 		{title: tr("发送前隐私检查"), icon: "shield-check", hint: hint, control: func() {

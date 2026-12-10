@@ -214,7 +214,7 @@ func (a *app) longFinish(le *longEditor, act shotAction, section string) {
 			}
 			e.redactBad = bad
 			diag.Push("打码复检未通过：%d 处", len(bad))
-			a.showHUD("warn", fmt.Sprintf(tr("打码校验未通过：%d 处打码里仍能认出文字（已标红），请扩大范围或改用实色"), len(bad)))
+			a.showHUD("warn", trn("打码校验未通过：%d 处打码里仍能认出文字（已标红），请扩大范围或改用实色", len(bad)))
 		})
 	})
 }

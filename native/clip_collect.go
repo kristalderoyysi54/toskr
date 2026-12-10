@@ -145,7 +145,7 @@ func (a *app) collectStrip(c *ui.Context, k tokens) {
 	msg := tr("采集中 · 复制的内容会拼成一条")
 	n, ok := a.store.Note(id)
 	if ok {
-		msg = fmt.Sprintf(tr("采集中 · %d 段"), cnt)
+		msg = trn("采集中 · %d 段", cnt)
 	}
 	var links []stripLink
 	if ok {
@@ -168,7 +168,7 @@ func init() {
 		"采集 · %s":          "Collection · %s",
 		"已加入采集 · 第 %d 段":   "Added to collection · part %d",
 		"采集中 · 复制的内容会拼成一条": "Collecting · copies join into one clip",
-		"采集中 · %d 段":       "Collecting · %d parts",
+		"采集中 · %d 段":       "Collecting · %d {part|parts}",
 		"移入笔记":             "Move to notes",
 		"结束":               "Finish",
 		"采集已结束，留在剪贴页置顶":    "Collection finished, pinned in Clipboard",

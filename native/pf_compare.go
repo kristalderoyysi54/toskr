@@ -26,13 +26,13 @@ func init() {
 		"原文": "Original", "将发送": "Will send", "已发送": "Sent", "删除": "Removed", "新增": "Added", "待处理": "Pending",
 		"文字没有改动": "No text changes", "原图 · 点框切换遮挡": "Original · click a box to toggle masking",
 		"原图 · 框为命中区域": "Original · boxes are detected areas",
-		"实际发送":        "Actually sent", "%d 处改动": "%d changes", "遮挡 %d 处": "%d masked", "发往 %s": "To %s",
+		"实际发送":        "Actually sent", "%d 处改动": "%d {change|changes}", "遮挡 %d 处": "%d masked", "发往 %s": "To %s",
 		"点击对比原文与替换后的内容": "Click to compare the original with the replaced text",
 		"点击放大对比原图与发送图":  "Click to compare the original image with the one being sent",
 		"发送前检查":         "Before sending", "遮挡全部敏感区域": "Mask all sensitive areas", "全部不遮挡": "Mask none",
 		"遮挡全部图片里的敏感文字（不可逆纯色，只作用于发送副本）": "Mask sensitive text in all images (solid, irreversible; only the copy being sent)",
 		"本次发送已结束": "This send has finished", "图片 %d": "Image %d",
-		"省略 %d 行未改动内容": "%d unchanged lines hidden", "收起": "Collapse", "处理这一行": "Act on this line",
+		"省略 %d 行未改动内容": "%d unchanged {line|lines} hidden", "收起": "Collapse", "处理这一行": "Act on this line",
 		"还原「%s」为原文": "Restore “%s” to the original", "替换「%s」": "Replace “%s”", "保留「%s」原文": "Keep “%s” as is",
 		"%s · 已遮挡 · 点击改为保留原文": "%s · masked · click to keep as is", "%s · 保留原文 · 点击遮挡": "%s · kept · click to mask",
 		"%s · 待处理 · 点击遮挡": "%s · pending · click to mask",
@@ -474,7 +474,7 @@ func (a *app) pfCompareView(c *ui.Context) {
 				sub += " · " + snap.at.Format("01-02 15:04")
 			}
 			if snap.final != "" || snap.original != "" {
-				sub += " · " + fmt.Sprintf(tr("%d 处改动"), changes)
+				sub += " · " + trn("%d 处改动", changes)
 			}
 			if masked > 0 {
 				sub += " · " + fmt.Sprintf(tr("遮挡 %d 处"), masked)
@@ -541,7 +541,7 @@ func (a *app) pfCompareView(c *ui.Context) {
 // cmpFoldRow：「省略 N 行未改动内容」，点开展开。
 func (a *app) cmpFoldRow(c *ui.Context, k tokens, r cmpRow, line ui.Color) {
 	b := ui.Row(c).Height(24).FillWidth().Gap(6).Justify(ui.Center).AlignItems(ui.Center).Key(fmt.Sprintf("cmp-fold-%d", r.foldAt)).
-		BorderWidth(1, 0, 1, 0).BorderColor(line).Role(ui.RoleButton).Label(fmt.Sprintf(tr("省略 %d 行未改动内容"), r.fold))
+		BorderWidth(1, 0, 1, 0).BorderColor(line).Role(ui.RoleButton).Label(trn("省略 %d 行未改动内容", r.fold))
 	col := k.muted
 	if b.Hovered() {
 		b.Background(k.hoverBg)
@@ -549,7 +549,7 @@ func (a *app) cmpFoldRow(c *ui.Context, k tokens, r cmpRow, line ui.Color) {
 	}
 	b.Children(func() {
 		licon(c, "chevrons-up-down", 11, col)
-		text(c, fmt.Sprintf(tr("省略 %d 行未改动内容"), r.fold), 11, 16, 400, col).FontFeatures("tnum")
+		text(c, trn("省略 %d 行未改动内容", r.fold), 11, 16, 400, col).FontFeatures("tnum")
 	})
 	if b.Clicked() {
 		if a.cmpExpand == nil {

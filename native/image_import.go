@@ -214,7 +214,7 @@ func (a *app) cardImages(c *ui.Context, k tokens, files []string, w, h float32) 
 
 // cardThumbStrip 同 Tauri 组合卡（图文）：正文下方一排最多 4 张 32pt 小缩略（等比），更多以「+N」标示。
 func (a *app) cardThumbStrip(c *ui.Context, k tokens, files []string) {
-	tipOf(c, ui.Row(c).Height(32).Gap(4).Shrink(0).AlignItems(ui.Center).Key("card-strip"), fmt.Sprintf(tr("%d 张图片"), len(files))).Children(func() {
+	tipOf(c, ui.Row(c).Height(32).Gap(4).Shrink(0).AlignItems(ui.Center).Key("card-strip"), trn("%d 张图片", len(files))).Children(func() {
 		for _, f := range files[:min(4, len(files))] {
 			ui.Box(c).Size(32, 32).Radius(3).Clip().Background(k.fg.Alpha(0.05)).Center().Key("cs-" + f).Children(func() {
 				if img := a.thumb(f); img != nil {
@@ -237,11 +237,11 @@ func cardImageMeta(n store.Note) string {
 	case n.Kind == "image" && n.ImageW > 0:
 		return fmt.Sprintf("%d × %d", n.ImageW, n.ImageH) // 不用 itoa：它把 >999 显示成「999+」
 	case n.Kind == "image":
-		return fmt.Sprintf(tr("%d 张"), len(files))
+		return trn("%d 张", len(files))
 	case n.Kind != "image" && len(files) > 0:
-		return fmt.Sprintf(tr("%d 字符 · %d 图"), len([]rune(n.Text)), len(files))
+		return trn("%d 字符 · %d 图", len([]rune(n.Text)), len(files))
 	}
-	return fmt.Sprintf(tr("%d 字符"), len([]rune(n.Text)))
+	return trn("%d 字符", len([]rune(n.Text)))
 }
 
 // clipFootMeta：剪贴卡 / 横栏卡页脚右端按内容类型给最有用的一项（有意偏离 Tauri 的一律「N 字符」）：
@@ -257,11 +257,11 @@ func clipFootMeta(n store.Note) string {
 	case n.Kind == "image" || len(n.MediaFiles()) > 0:
 		return cardImageMeta(n)
 	case isCode(n):
-		return tr(codehl.Label(n.CodeLang)) + " · " + fmt.Sprintf(tr("%d 行"), lines)
+		return tr(codehl.Label(n.CodeLang)) + " · " + trn("%d 行", lines)
 	case lines > 1:
-		return fmt.Sprintf(tr("%d 行"), lines)
+		return trn("%d 行", lines)
 	case len([]rune(n.Text)) >= clipLongRunes:
-		return fmt.Sprintf(tr("%d 字符"), len([]rune(n.Text)))
+		return trn("%d 字符", len([]rune(n.Text)))
 	}
 	return ""
 }

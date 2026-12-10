@@ -304,9 +304,9 @@ func (a *app) reviewView(c *ui.Context, k tokens, n store.Note, rv *aiReview) {
 			case rv.replace:
 				status = tr("全文结果，不逐段比对")
 			case decided > 0:
-				status = fmt.Sprintf(tr("%d 处改动，已处理 %d 处"), total, decided)
+				status = trn("%d 处改动，已处理 %d 处", total, decided)
 			default:
-				status = fmt.Sprintf(tr("%d 处改动"), total)
+				status = trn("%d 处改动", total)
 			}
 			text(c, status, 10, 14, 400, k.muted).SingleLine().Grow(1).Basis(0)
 		})

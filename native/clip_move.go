@@ -369,7 +369,7 @@ func (a *app) clipPickPopover(c *ui.Context, k tokens) {
 				ui.Row(c).Height(28).Padding(0, 9).Gap(6).Radius(rr(8)).AlignItems(ui.Center).Background(k.fg.Alpha(0.05)).Children(func() {
 					licon(c, "search", 12, k.muted)
 					in := ui.TextInputBase(c, &a.clipPickQuery).Grow(1).Font(fontSans).FontSize(12).FixedLineHeight(16).TextColor(k.fg).
-						Placeholder(fmt.Sprintf(tr("搜索 %d 个分组…"), len(all))).Focus()
+						Placeholder(trn("搜索 %d 个分组…", len(all))).Focus()
 					in.OnTextKey(func(key ui.TextKey) bool {
 						switch key.Key {
 						case ui.KeyEnter:
@@ -505,5 +505,5 @@ func (a *app) deleteSelfOrChosen(n store.Note) {
 		ids[i] = x.ID
 		a.chosen.Remove(x.ID)
 	}
-	a.deleteNotesUndo(ids, fmt.Sprintf(tr("已删除 %d 条"), len(ids)))
+	a.deleteNotesUndo(ids, trn("已删除 %d 条", len(ids)))
 }

@@ -328,7 +328,7 @@ func (a *app) autoBackupRows(c *ui.Context, k tokens, s settingsTokens) []setRow
 		setRow{title: tr("保留份数"), hint: tr("更早的自动备份会被删除，其他文件不受影响"), control: func() {
 			opts := make([][2]string, len(store.AutoBackupKeepOptions))
 			for i, n := range store.AutoBackupKeepOptions {
-				opts[i] = [2]string{itoa(n), fmt.Sprintf(tr("%d 份"), n)}
+				opts[i] = [2]string{itoa(n), trn("%d 份", n)}
 			}
 			if v, ok := miniSegmented(c, k, itoa(st.BackupKeep()), opts); ok {
 				cur := a.store.Settings()

@@ -47,7 +47,7 @@ func (a *app) billKeepStrip(c *ui.Context, k tokens, b store.Bill, cur string) {
 	ui.Column(c).Margin(4, 0, 0, 32).Gap(2).Key("keep-" + b.ID).Children(func() {
 		info := fmt.Sprintf(tr("折合每年 %s"), money(cur, math.Round(monthlyEquivalent(b)*12)))
 		if n := len(b.History); n > 0 {
-			info += " · " + fmt.Sprintf(tr("已扣 %d 期"), n)
+			info += " · " + trn("已扣 %d 期", n)
 		}
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			text(c, tr("还在用吗？"), 11, 16, 500, k.fg)
@@ -138,8 +138,8 @@ func billChip(c *ui.Context, k tokens, key, label string, click bool) bool {
 
 func init() {
 	for k, v := range map[string]string{
-		"还在用吗？": "Still using it?", "还在用": "Keep", "已扣 %d 期": "%d charges so far",
-		"本期账单金额": "This statement", "「%s」本期账单 %s": "“%s” statement %s", "填本期金额": "Enter statement", "试用剩 %d 天": "Trial: %d days left",
+		"还在用吗？": "Still using it?", "还在用": "Keep", "已扣 %d 期": "%d {charge|charges} so far",
+		"本期账单金额": "This statement", "「%s」本期账单 %s": "“%s” statement %s", "填本期金额": "Enter statement", "试用剩 %d 天": "Trial: %d {day|days} left",
 		"试用今天结束": "Trial ends today", "首次扣款": "First charge", "%s · %d 笔": "%s · %d due", "%s 没有到期": "%s: nothing due",
 		"%d 笔 · %s": "%d · %s", "30 天内": "Within 30 days", "未来 30 天没有到期账单": "Nothing due in the next 30 days",
 		"%s 免费试用今天结束，之后自动扣 %s；不用了记得取消": "%s free trial ends today, then charges %s. Cancel if you don't need it",

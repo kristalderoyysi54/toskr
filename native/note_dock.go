@@ -121,7 +121,7 @@ func (a *app) moveNotesTo(ns []store.Note, sec string) {
 	}
 	msg := fmt.Sprintf(tr("已移到「%s」"), name)
 	if len(back) > 1 {
-		msg = fmt.Sprintf(tr("%d 条已移到「%s」"), len(back), name)
+		msg = trn("%d 条已移到「%s」", len(back), name)
 	}
 	a.showHUDUndo("ok", msg, func() {
 		slices.SortStableFunc(back, func(x, y spot) int { return x.pos - y.pos }) // 由前往后插回，位置才对得上
@@ -177,7 +177,7 @@ func (a *app) noteDock(c *ui.Context, k tokens, padL, padR float32) {
 		ui.Row(c).Height(14).Gap(6).AlignItems(ui.Center).Children(func() {
 			title := tr("放到哪个分组")
 			if cnt > 1 {
-				title = fmt.Sprintf(tr("把 %d 条放到哪个分组"), cnt)
+				title = trn("把 %d 条放到哪个分组", cnt)
 			}
 			licon(c, "move", 11, p)
 			text(c, title, 10.5, 14, 600, k.fg).Grow(1)
@@ -347,7 +347,7 @@ func (a *app) dragMini(c *ui.Context, k tokens, n store.Note, rowW float32) {
 // dockNameRow：松手在「新建分组」上之后，坞留下来就地起名：↵ 建组并把卡放进去，Esc / 取消 作罢。
 func (a *app) dockNameRow(c *ui.Context, k tokens) {
 	ui.Row(c).Height(14).Children(func() {
-		text(c, fmt.Sprintf(tr("新建分组，放入 %d 条"), len(a.dockNaming)), 10, 14, 500, k.muted)
+		text(c, trn("新建分组，放入 %d 条", len(a.dockNaming)), 10, 14, 500, k.muted)
 	})
 	ui.Row(c).Height(dockTileH).Gap(8).AlignItems(ui.Center).Children(func() {
 		licon(c, "folder-plus", 16, stok(c).primary)

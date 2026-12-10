@@ -454,7 +454,7 @@ func (a *app) imTransportRows(c *ui.Context, k tokens, s settingsTokens) []setRo
 	}
 	var meta []string
 	if mode != "" {
-		state += fmt.Sprintf(tr(" · 已完整落盘 %d 条"), st.Accepted)
+		state += trn(" · 已完整落盘 %d 条", st.Accepted)
 	}
 	if st.LastAcceptedAtMs > 0 {
 		meta = append(meta, tr("最近捕获：")+time.UnixMilli(st.LastAcceptedAtMs).Format("2006/1/2 15:04:05"))
@@ -498,7 +498,7 @@ func (a *app) imRuleRows(c *ui.Context, k tokens, s settingsTokens, st store.Set
 		}})
 	}
 	if !a.im.formOpen {
-		rows = append(rows, setRow{title: tr("额外规则"), hint: fmt.Sprintf(tr("已有 %d 条"), len(st.MessageRules)), control: func() {
+		rows = append(rows, setRow{title: tr("额外规则"), hint: trn("已有 %d 条", len(st.MessageRules)), control: func() {
 			if button(c, s, "添加规则") {
 				a.im.formOpen = true
 			}

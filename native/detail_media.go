@@ -355,7 +355,7 @@ func (a *app) addImagesToDetail(n store.Note, imgs []pastedImage, empty string) 
 				a.detailImageAt(cur, len(cur.MediaFiles())-1)
 			}
 		}
-		a.showHUDUndo("added", fmt.Sprintf(tr("已添加 %d 张图片"), added), func() { a.store.RestoreContent(prev) })
+		a.showHUDUndo("added", trn("已添加 %d 张图片", added), func() { a.store.RestoreContent(prev) })
 	}
 }
 

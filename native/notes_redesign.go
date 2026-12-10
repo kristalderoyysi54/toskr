@@ -219,7 +219,7 @@ func codeLines(n store.Note) int { return strings.Count(strings.TrimRight(n.Text
 func headLabel(n store.Note) string {
 	switch {
 	case isCode(n) && len(n.MediaFiles()) == 0:
-		return fmt.Sprintf(tr("%s · %d 行"), cardTitle(n), codeLines(n))
+		return trn("%s · %d 行", cardTitle(n), codeLines(n))
 	case cardTitle(n) == tr("文本"):
 		return ""
 	}

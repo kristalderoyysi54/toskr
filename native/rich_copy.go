@@ -25,7 +25,7 @@ func (a *app) copyNoteMedia(n store.Note) bool {
 			return true
 		}
 		a.sys.Write([]macos.Item{{macos.TypeString: []byte(plain), macos.TypeHTML: []byte(doc)}}, true)
-		a.showHUD("ok", fmt.Sprintf(tr("已复制原始图文（%d 张图，未脱敏）"), cnt))
+		a.showHUD("ok", trn("已复制原始图文（%d 张图，未脱敏）", cnt))
 		return true
 	}
 	raw, err := a.store.LoadImage(imgs[0])
@@ -83,9 +83,9 @@ func (a *app) copyNotesRich(notes []store.Note) bool {
 	}
 	a.sys.Write([]macos.Item{{macos.TypeString: []byte(plain), macos.TypeHTML: []byte(doc)}}, true)
 	if len(notes) == 1 {
-		a.showHUD("ok", fmt.Sprintf(tr("已复制原始图文（%d 张图，未脱敏）"), cnt))
+		a.showHUD("ok", trn("已复制原始图文（%d 张图，未脱敏）", cnt))
 	} else {
-		a.showHUD("ok", fmt.Sprintf(tr("已复制 %d 条图文为列表（%d 张图，未脱敏）"), len(notes), cnt))
+		a.showHUD("ok", trn("已复制 %d 条图文为列表（%d 张图，未脱敏）", len(notes), cnt))
 	}
 	return true
 }

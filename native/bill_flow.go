@@ -447,7 +447,7 @@ func (a *app) billConfirm(c *ui.Context, k tokens, s settingsTokens) {
 			formField(c, k, tr("到期提醒"), func() {
 				ui.Row(c).Wrap().Gap(4).Children(func() {
 					for _, d := range billOffsetOptions {
-						l := fmt.Sprintf(tr("提前 %d 天"), d)
+						l := trn("提前 %d 天", d)
 						if d == 0 {
 							l = tr("当天")
 						}

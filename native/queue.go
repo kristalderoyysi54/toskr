@@ -135,7 +135,7 @@ func (a *app) queueKeys(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyBackspace) {
 		if r, pos, ok := a.store.Delete(cur.ID); ok {
 			a.chosen.Remove(cur.ID)
-			a.showHUDUndo("ok", fmt.Sprintf(tr("已删除 %d 条"), 1), func() { _ = a.store.Restore(r, pos) })
+			a.showHUDUndo("ok", trn("已删除 %d 条", 1), func() { _ = a.store.Restore(r, pos) })
 		}
 	}
 }
@@ -224,7 +224,7 @@ func (a *app) cardMenu(c *ui.Context, m *ui.Menu, i int, n store.Note) {
 	}
 	if mergeN >= 2 {
 		// 合并用「勾选 ∪ 当前卡」（同 Tauri NoteCard mergeIds）
-		if m.Item(fmt.Sprintf(tr("合并笔记 ×%d"), mergeN)).Chosen() {
+		if m.Item(trn("合并笔记 ×%d", mergeN)).Chosen() {
 			a.withChosenPlus(n, func() { a.mergeChosen(c) })
 		}
 	}

@@ -171,7 +171,7 @@ func (a *app) outcomeSummaryRow(c *ui.Context, k tokens, s settingsTokens, m sto
 		note = tr("继续完成几次发送，累计 5 次后会开始显示趋势。")
 	}
 	return setRow{title: tr("这段时间"), hint: rangeLabel, control: func() {
-		text(c, fmt.Sprintf(tr("共 %d 次尝试"), m.Attempts), 11, 16, 400, k.muted).SingleLine()
+		text(c, trn("共 %d 次尝试", m.Attempts), 11, 16, 400, k.muted).SingleLine()
 	}, below: func() {
 		ui.Row(c).Gap(8).Children(func() {
 			outcomeMetric(c, k, s, tr("按键执行完成"), itoa(m.Sent), hint1)
@@ -311,7 +311,7 @@ func (a *app) outcomeDaily(c *ui.Context, k tokens, s settingsTokens, m store.Ou
 			for _, d := range m.Daily {
 				peak = max(peak, d.Attempts)
 			}
-			ui.Row(c).Height(72).Gap(4).AlignItems(ui.End).Label(fmt.Sprintf(tr("每日发送柱状图，共 %d 天"), len(m.Daily))).Children(func() {
+			ui.Row(c).Height(72).Gap(4).AlignItems(ui.End).Label(trn("每日发送柱状图，共 %d 天", len(m.Daily))).Children(func() {
 				for _, d := range m.Daily {
 					h := max(4, float32(d.Attempts)/float32(peak)*64)
 					fill := float32(0)

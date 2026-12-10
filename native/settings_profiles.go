@@ -53,7 +53,7 @@ func (a *app) editProfile(id string, fn func(p *store.TargetProfile)) {
 func profileSummary(p store.TargetProfile) string {
 	parts := []string{optLabel(outputModeOpts, p.OutputMode()), optLabel(enterOpts, p.EnterPolicy)}
 	if n := len(p.BundleIDs); n > 0 {
-		parts = append([]string{fmt.Sprintf(tr("%d 个应用"), n)}, parts...)
+		parts = append([]string{trn("%d 个应用", n)}, parts...)
 	}
 	if p.KeepPanel {
 		parts = append(parts, tr("完成后保持打开"))

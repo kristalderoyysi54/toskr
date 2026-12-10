@@ -193,7 +193,7 @@ func (a *app) eveningCard(c *ui.Context, k tokens, ag todayAgenda, now time.Time
 		ui.Row(c).Margin(3, 0, 0, 0).Gap(6).AlignItems(ui.Center).Children(func() {
 			if primaryButton(c, k, "eve-move", tr("全部移到明天 9:00")) {
 				at := dayStart(now).AddDate(0, 0, 1).Add(9 * time.Hour)
-				a.moveTasksTo(left, at, fmt.Sprintf(tr("已把 %d 个任务移到明天 9:00"), len(left)))
+				a.moveTasksTo(left, at, trn("已把 %d 个任务移到明天 9:00", len(left)))
 			}
 			if reviewLink(c, k, "eve-triage", tr("逐条决定")) {
 				ids := make([]string, len(left))
@@ -271,7 +271,7 @@ func (a *app) allDayRow(c *ui.Context, k tokens, e macos.CalendarEvent, label st
 		text(c, label, 10, 14, 400, k.muted).Width(44).Padding(8, 0, 0, 0).TextAlign(ui.End)
 		a.eventRow(c, k, e)
 		ui.Box(c).Padding(5, 0, 0, 0).Children(func() {
-			if ghostIconButton(c, k, "adp-"+e.ID, "plus", fmt.Sprintf(tr("建「准备」任务，提前 %d 天到期"), prepDays), 18, 12, false, hov).Clicked() {
+			if ghostIconButton(c, k, "adp-"+e.ID, "plus", trn("建「准备」任务，提前 %d 天到期", prepDays), 18, 12, false, hov).Clicked() {
 				a.addPrepTask(e)
 			}
 		})
@@ -304,8 +304,8 @@ func init() {
 		"今天接下来没有安排": "Nothing else scheduled today", "有 %s空档，可以做「%s」": "%s free — try “%s”", "可以做「%s」": "Try “%s”",
 		"开始专注 %d 分钟": "Focus %d min", "换一个": "Another", "今天收尾": "Wrap up", "今天完成 %d 件，还剩 %d 件": "%d done today, %d left",
 		"全部移到明天 9:00": "Move all to 9:00 tomorrow", "逐条决定": "One by one", "今晚不再提示": "Not tonight",
-		"已把 %d 个任务移到明天 9:00": "Moved %d tasks to 9:00 tomorrow", "准备：": "Prep: ", "已建「%s」· %s": "Added “%s” · %s",
-		"建「准备」任务，提前 %d 天到期": "Add a prep task due %d days before", "%d 小时 %d 分": "%dh %dm",
+		"已把 %d 个任务移到明天 9:00": "Moved %d {task|tasks} to 9:00 tomorrow", "准备：": "Prep: ", "已建「%s」· %s": "Added “%s” · %s",
+		"建「准备」任务，提前 %d 天到期": "Add a prep task due %d {day|days} before", "%d 小时 %d 分": "%dh %dm",
 		"空闲 %s–%s": "Free %s–%s", "放入「%s」": "Add “%s”", "今天完成 %d/%d": "%d/%d done today",
 	} {
 		if _, ok := en[k]; !ok {

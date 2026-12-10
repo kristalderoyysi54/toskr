@@ -144,7 +144,7 @@ func init() {
 	for k, v := range map[string]string{
 		"按分组": "By group", "按时间": "By date", "按优先级": "By priority", "列表视图": "List view", "列表视图：": "List view: ",
 		"7 天内": "Next 7 days", "以后": "Later", "无期限": "No date", "高优先级": "High", "中优先级": "Medium", "低优先级": "Low",
-		"积压 · 超过 %d 天": "Backlog · over %d days", "查看%s": "Show %s",
+		"积压 · 超过 %d 天": "Backlog · over %d {day|days}", "查看%s": "Show %s",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

@@ -350,7 +350,7 @@ func (a *app) skipUpdate(version string) {
 
 func init() {
 	for k, v := range map[string]string{
-		"软件更新": "Software update", "将从 v%s 更新到 v%s": "Updating from v%s to v%s", "将从 v%s 更新到 v%s，包含 %d 个版本": "Updating from v%s to v%s, %d versions",
+		"软件更新": "Software update", "将从 v%s 更新到 v%s": "Updating from v%s to v%s", "将从 v%s 更新到 v%s，包含 %d 个版本": "Updating from v%s to v%s, %d {version|versions}",
 		"最新": "Latest", "上一版本": "Previous", "当前版本": "Current", "已安装": "Installed",
 		"正在读取更新说明…": "Loading release notes…", "常规改进与问题修复。": "General improvements and fixes.",
 		"下载并安装 v%s": "Download and install v%s", "稍后": "Later", "跳过此版本": "Skip this version", "在 GitHub 查看": "View on GitHub",

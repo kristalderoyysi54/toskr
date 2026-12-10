@@ -235,7 +235,7 @@ func (a *app) applyReminderResult(plan store.ReminderPlan, receipt store.Reminde
 	a.store.MarkReminderSync(receipt)
 	st := a.store.Settings()
 	if n := a.store.ImportReminders(plan.Import, st.RemindersSection); n > 0 {
-		a.showHUD("added", fmt.Sprintf(tr("从提醒事项导入了 %d 个任务"), n))
+		a.showHUD("added", trn("从提醒事项导入了 %d 个任务", n))
 	}
 	closed := 0
 	for _, id := range plan.CompletedRemote {
@@ -245,7 +245,7 @@ func (a *app) applyReminderResult(plan store.ReminderPlan, receipt store.Reminde
 		}
 	}
 	if closed > 0 {
-		a.showHUD("ok", fmt.Sprintf(tr("在提醒事项中完成了 %d 个任务"), closed))
+		a.showHUD("ok", trn("在提醒事项中完成了 %d 个任务", closed))
 	}
 	if len(plan.Conflicts) > 0 { // 冲突气泡放最后：HUD 与撤销都是单槽
 		conflicts := plan.Conflicts
@@ -286,7 +286,7 @@ func (a *app) applyReminderResult(plan store.ReminderPlan, receipt store.Reminde
 // conflictTipText 同 Tauri：单处写出被覆盖的对端内容，多处给数量。
 func conflictTipText(cs []store.ReminderConflict) string {
 	if len(cs) > 1 {
-		return fmt.Sprintf(tr("提醒事项里有 %d 处修改与 Toskr 冲突，已以 Toskr 为准（撤销可改用提醒事项版本）"), len(cs))
+		return trn("提醒事项里有 %d 处修改与 Toskr 冲突，已以 Toskr 为准（撤销可改用提醒事项版本）", len(cs))
 	}
 	c := cs[0]
 	switch c.Field {
@@ -370,7 +370,7 @@ func (a *app) remindersSettings(c *ui.Context, k tokens, s settingsTokens, st st
 	a.rem.mu.Unlock()
 	tip := ""
 	if x.rounds+x.failures > 0 { // 本次启动以来的明细放悬停全文；说明里只在有动静时带一句小结
-		tip = fmt.Sprintf(tr("本次启动以来 %d 轮 · 推送：新建 %d 更新 %d 删除 %d · 回来：完成 %d 导入 %d 标题 %d 备注 %d 到期 %d · 冲突 %d 失败 %d"),
+		tip = trn("本次启动以来 %d 轮 · 推送：新建 %d 更新 %d 删除 %d · 回来：完成 %d 导入 %d 标题 %d 备注 %d 到期 %d · 冲突 %d 失败 %d",
 			x.rounds, x.created, x.updated, x.deleted, x.completed, x.imported, x.titleBack, x.notesBack, x.dueBack, x.conflicts, x.failures)
 		if x.lastErr != "" {
 			tip += fmt.Sprintf(tr(" · 最近失败 %s %s"), x.lastErrAt.Format("15:04"), trMsg(x.lastErr))
@@ -380,7 +380,7 @@ func (a *app) remindersSettings(c *ui.Context, k tokens, s settingsTokens, st st
 			hint += fmt.Sprintf(tr(" · 推送 %d · 回来 %d"), out, back)
 		}
 		if x.conflicts > 0 {
-			hint += fmt.Sprintf(tr(" · 冲突 %d"), x.conflicts)
+			hint += trn(" · 冲突 %d", x.conflicts)
 		}
 		if x.failures > 0 {
 			hint += fmt.Sprintf(tr(" · 失败 %d"), x.failures)
@@ -478,8 +478,8 @@ func init() { // 设置 → 苹果提醒事项
 		"未获得提醒事项访问权限": "No access to Reminders", "在「系统设置 → 隐私与安全性 → 提醒事项」里允许 Toskr Native 完整访问": "Allow Toskr Native full access in System Settings → Privacy & Security → Reminders",
 		"打开设置": "Open Settings", "同步": "Sync", "立即同步": "Sync now", "重试": "Retry", "同步失败：": "Sync failed: ", "提醒事项同步失败：": "Reminders sync failed: ",
 		"任务变化后几秒内推送": "Changes are pushed within seconds", "上次同步 %s": "Last synced %s",
-		" · 推送 %d · 回来 %d": " · %d pushed · %d pulled", " · 冲突 %d": " · %d conflicts", " · 失败 %d": " · %d failed", " · 最近失败 %s %s": " · last failure %s %s",
-		"本次启动以来 %d 轮 · 推送：新建 %d 更新 %d 删除 %d · 回来：完成 %d 导入 %d 标题 %d 备注 %d 到期 %d · 冲突 %d 失败 %d": "Since launch: %d rounds · pushed: %d new, %d updated, %d deleted · pulled: %d completed, %d imported, %d titles, %d notes, %d due dates · %d conflicts, %d failed",
+		" · 推送 %d · 回来 %d": " · %d pushed · %d pulled", " · 冲突 %d": " · %d {conflict|conflicts}", " · 失败 %d": " · %d failed", " · 最近失败 %s %s": " · last failure %s %s",
+		"本次启动以来 %d 轮 · 推送：新建 %d 更新 %d 删除 %d · 回来：完成 %d 导入 %d 标题 %d 备注 %d 到期 %d · 冲突 %d 失败 %d": "Since launch: %d {round|rounds} · pushed: %d new, %d updated, %d deleted · pulled: %d completed, %d imported, %d {title|titles}, %d {note|notes}, %d {due date|due dates} · %d {conflict|conflicts}, %d failed",
 		"导入到分组": "Import into", "iPhone 上新建的提醒放进这个分组": "Reminders created on iPhone go into this group", "收集箱": "Inbox",
 		"在提醒事项里响铃": "Alert in Reminders", "到点 iPhone 也响；Mac 上会响两次": "iPhone alerts too; the Mac alerts twice",
 		"同步规则": "Sync rules", "两边都改以 Toskr 为准，可在提示里撤销": "If both sides change, Toskr wins; undo from the notice", "查看": "View", "收起": "Hide",
@@ -490,7 +490,7 @@ func init() { // 设置 → 苹果提醒事项
 		"两边都改以 Toskr 为准；提示里点「撤销」改用提醒事项版本":      "If both sides change, Toskr wins; click Undo in the notice to keep the Reminders version",
 		"在提醒事项里删掉的任务不再同步，Toskr 里的任务保留":         "Tasks deleted in Reminders stop syncing; the Toskr task is kept",
 		"闪念、开启前已完成的任务；重复规则（完成后由 Toskr 生成下一期）":  "Sparks and tasks completed before sync was on; repeat rules (Toskr creates the next one on completion)",
-		"已复制 %d 字": "Copied %d characters",
+		"已复制 %d 字": "Copied %d {character|characters}",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

@@ -93,13 +93,13 @@ func (a *app) taskBulkBar(c *ui.Context, k tokens) {
 				at    time.Time
 			}{{"今天", todayDefaultDue(now)}, {"明天 9:00", base.AddDate(0, 0, 1)}, {"下周一 9:00", nextMonday(base)}} {
 				if m.Item(tr(o.label)).Chosen() {
-					a.moveTasksTo(sel, o.at, fmt.Sprintf(tr("已把 %d 个任务改到%s"), len(sel), tr(o.label)))
+					a.moveTasksTo(sel, o.at, trn("已把 %d 个任务改到%s", len(sel), tr(o.label)))
 					a.clearTaskChosen()
 				}
 			}
 			m.Separator()
 			if m.Item(tr("清除到期时间")).Chosen() {
-				a.moveTasksTo(sel, time.Time{}, fmt.Sprintf(tr("已清除 %d 个任务的到期时间"), len(sel)))
+				a.moveTasksTo(sel, time.Time{}, trn("已清除 %d 个任务的到期时间", len(sel)))
 				a.clearTaskChosen()
 			}
 		})
@@ -107,7 +107,7 @@ func (a *app) taskBulkBar(c *ui.Context, k tokens) {
 			menuLink("bulk-move", tr("移到"), func(m *ui.Menu) {
 				for _, sec := range secs {
 					if m.Item(sectionTitle(sec)).Chosen() {
-						a.bulkUpdate(sel, fmt.Sprintf(tr("已把 %d 个任务移到「%s」"), len(sel), sectionTitle(sec)), func(t *store.Task) { t.Section = sec.ID })
+						a.bulkUpdate(sel, trn("已把 %d 个任务移到「%s」", len(sel), sectionTitle(sec)), func(t *store.Task) { t.Section = sec.ID })
 						a.clearTaskChosen()
 					}
 				}
@@ -158,7 +158,7 @@ func (a *app) bulkComplete(sel []store.Task) {
 	if len(before) == 0 {
 		return
 	}
-	a.showHUDUndo("ok", fmt.Sprintf(tr("已完成 %d 个任务"), len(before)), func() {
+	a.showHUDUndo("ok", trn("已完成 %d 个任务", len(before)), func() {
 		for _, id := range spawned {
 			a.store.DeleteTask(id)
 		}
@@ -179,7 +179,7 @@ func (a *app) bulkDelete(sel []store.Task) {
 			removed = append(removed, gone{r, pos})
 		}
 	}
-	a.showHUDUndo("ok", fmt.Sprintf(tr("已删除 %d 个任务"), len(removed)), func() {
+	a.showHUDUndo("ok", trn("已删除 %d 个任务", len(removed)), func() {
 		for i := len(removed) - 1; i >= 0; i-- {
 			_ = a.store.RestoreTask(removed[i].t, removed[i].pos)
 		}
@@ -188,9 +188,9 @@ func (a *app) bulkDelete(sel []store.Task) {
 
 func init() {
 	for k, v := range map[string]string{
-		"已选 %d 个": "%d selected", "改到期": "Due", "移到": "Move", "已把 %d 个任务改到%s": "Moved %d tasks to %s",
-		"已把 %d 个任务移到「%s」": "Moved %d tasks to “%s”", "来自 %s": "From %s", "来自 %s · 点击定位原会话": "From %s · click to locate the chat",
-		"来自 %s · 点击打开原网页": "From %s · click to open the page", "取消选择（Esc）": "Clear selection (Esc)", "已删除 %d 个任务": "Deleted %d tasks",
+		"已选 %d 个": "%d selected", "改到期": "Due", "移到": "Move", "已把 %d 个任务改到%s": "Moved %d {task|tasks} to %s",
+		"已把 %d 个任务移到「%s」": "Moved %d {task|tasks} to “%s”", "来自 %s": "From %s", "来自 %s · 点击定位原会话": "From %s · click to locate the chat",
+		"来自 %s · 点击打开原网页": "From %s · click to open the page", "取消选择（Esc）": "Clear selection (Esc)", "已删除 %d 个任务": "Deleted %d {task|tasks}",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

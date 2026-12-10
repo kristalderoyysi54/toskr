@@ -490,7 +490,7 @@ func (a *app) copyShotText(text string) {
 // copyText：复制一段文字（不入库），气泡报字数。
 func (a *app) copyText(text string) {
 	a.sys.Write([]macos.Item{{macos.TypeString: []byte(text)}}, false)
-	a.showHUD("ok", fmt.Sprintf(tr("已复制 %d 字"), utf8.RuneCountInString(text)))
+	a.showHUD("ok", trn("已复制 %d 字", utf8.RuneCountInString(text)))
 }
 
 // saveShotText：识别结果复制并存入「剪贴」，结束截图。

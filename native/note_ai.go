@@ -85,7 +85,7 @@ func (a *app) splitSubtasks(t store.Task) {
 				cur.Checklist = append(cur.Checklist, store.ChecklistItem{ID: fmt.Sprintf("ai-%d-%d", time.Now().UnixNano(), i), Text: x})
 			}
 			_ = a.store.UpdateTask(cur)
-			a.showHUDUndo("ok", fmt.Sprintf(tr("已拆解 %d 条子任务"), len(items)), func() { _ = a.store.UpdateTask(orig) })
+			a.showHUDUndo("ok", trn("已拆解 %d 条子任务", len(items)), func() { _ = a.store.UpdateTask(orig) })
 		})
 	}()
 }

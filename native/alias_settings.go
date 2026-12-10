@@ -182,7 +182,7 @@ func (a *app) aliasDemo(c *ui.Context, k tokens, st store.Settings) {
 		if strings.TrimSpace(u.demo) != "" {
 			out, n := core.ApplyAliases(u.demo, st.AliasEntities)
 			back, _ := core.RestoreAliases(out, st.AliasEntities)
-			text(c, fmt.Sprintf(tr("① 替换后 · 匹配到的原文变为占位符（%d 处）"), n), 11, 16, 400, k.muted)
+			text(c, trn("① 替换后 · 匹配到的原文变为占位符（%d 处）", n), 11, 16, 400, k.muted)
 			text(c, out, 12, 17, 400, k.fg).Font(fontMono).Wrap()
 			text(c, tr("② 恢复原文后"), 11, 16, 400, k.muted)
 			text(c, back, 12, 17, 400, k.fg).Wrap()

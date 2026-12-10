@@ -24,7 +24,7 @@ func (a *app) confirmClearClipboard() {
 		a.onMain(func() {
 			removed := a.store.ClearSectionNotes(store.SectionClipboard)
 			a.reload()
-			a.showHUDUndo("ok", fmt.Sprintf(tr("已清空 %d 条"), len(removed)), func() {
+			a.showHUDUndo("ok", trn("已清空 %d 条", len(removed)), func() {
 				_ = a.store.RestoreMany(removed)
 				a.reload()
 			})
@@ -69,7 +69,7 @@ func (a *app) askRetention(old, next int) {
 					cur := a.store.Settings()
 					if n := a.store.PruneClipboard(cur.ClipRetainDays, cur.ClipAppRetention, func() int64 { return a.now().Unix() }); n > 0 {
 						a.reload()
-						a.showHUD("ok", fmt.Sprintf(tr("已调整保留时长，清理 %d 条"), n))
+						a.showHUD("ok", trn("已调整保留时长，清理 %d 条", n))
 					}
 				})
 			})

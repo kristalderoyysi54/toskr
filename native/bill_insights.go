@@ -99,7 +99,7 @@ func billInsights(bills []store.Bill, now time.Time, primary string) []billInsig
 		slices.SortStableFunc(hist, func(x, y store.Payment) int { return x.At.Compare(y.At) })
 		if len(hist) == 0 {
 			if d := int(math.Round(dayStart(b.NextDueAt).Sub(dayStart(now)).Hours() / 24)); d >= 0 && d <= 7 {
-				when := fmt.Sprintf(tr("还剩 %d 天"), d)
+				when := trn("还剩 %d 天", d)
 				if d == 0 {
 					when = tr("就在今天")
 				}

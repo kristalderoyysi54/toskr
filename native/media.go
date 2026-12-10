@@ -95,7 +95,7 @@ func (a *app) ocrNote(n store.Note) {
 				a.showHUD("info", tr("没有识别到文字"))
 			default:
 				_ = a.store.Update(n.ID, text)
-				a.showHUD("added", tr("已识别 ")+itoa(len([]rune(text)))+tr(" 字"))
+				a.showHUD("added", trn("已识别 %d 字", len([]rune(text))))
 			}
 		})
 	}()

@@ -1,6 +1,9 @@
 package main
 
 import (
+	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 )
@@ -37,8 +40,63 @@ func trAs(zh, english string) string {
 	return brand(zh)
 }
 
+// trn：带数量的句子，等于 fmt.Sprintf(tr(zh), args...)；英文译文里用 {card|cards} 标单复数，数量是 1 取前者。
+func trn(zh string, args ...any) string { return fmt.Sprintf(pluralize(tr(zh), args), args...) }
+
+var (
+	pluralMark = regexp.MustCompile(`\{([^{}|]*)\|([^{}|]*)\}`)
+	fmtVerb    = regexp.MustCompile(`%(?:\[(\d+)\])?(?:\.\d+)?([a-z%])`)
+)
+
+// pluralize 把每处 {单|复} 换成对应的词：看它前面最近的数量（%d；整句没有 %d 时看 %s，报错句子里数字已是文字），前面没有就看后面第一个。
+func pluralize(f string, args []any) string {
+	if !strings.Contains(f, "|") {
+		return f
+	}
+	type num struct{ at, arg int }
+	var ds, ss []num
+	next := 0
+	for _, m := range fmtVerb.FindAllStringSubmatchIndex(f, -1) {
+		verb := f[m[4]:m[5]]
+		if verb == "%" {
+			continue
+		}
+		if m[2] >= 0 {
+			next, _ = strconv.Atoi(f[m[2]:m[3]])
+			next--
+		}
+		if n := (num{m[0], next}); verb == "d" {
+			ds = append(ds, n)
+		} else {
+			ss = append(ss, n)
+		}
+		next++
+	}
+	if len(ds) == 0 {
+		ds = ss
+	}
+	var b strings.Builder
+	last := 0
+	for _, m := range pluralMark.FindAllStringSubmatchIndex(f, -1) {
+		one := false
+		for i, d := range ds {
+			if i == 0 || d.at < m[0] {
+				one = d.arg < len(args) && fmt.Sprint(args[d.arg]) == "1"
+			}
+		}
+		b.WriteString(f[last:m[0]])
+		if one {
+			b.WriteString(f[m[2]:m[3]])
+		} else {
+			b.WriteString(f[m[4]:m[5]])
+		}
+		last = m[1]
+	}
+	return b.String() + f[last:]
+}
+
 var en = map[string]string{
-	"剪贴": "Clip", "笔记": "Notes", "未识别目标": "No target", "可发送": "Ready", "此分组为空": "Empty group", "还没有内容": "Nothing here yet", "连按两次 ⇧ 捕获选中文本，也可以在下方直接记下": "Double-tap ⇧ to capture selected text, or jot something down below", "没有匹配「%s」的卡片": "No cards match “%s”", "已选 %d 项": "%d selected", " %d 项": " (%d)", "合并笔记 ×%d": "Merge %d notes", "点击重命名": "Click to rename", "发送到对话（双击卡片同效）": "Send to chat (or double-click the card)", "打开页面（Space）": "Open page (Space)", "添加文字备注": "Add caption", "编辑文字备注": "Edit caption", "内容无变化": "No change", "已处理草稿 · ": "Draft processed · ",
+	"剪贴": "Clip", "笔记": "Notes", "未识别目标": "No target", "可发送": "Ready", "此分组为空": "Empty group", "还没有内容": "Nothing here yet", "连按两次 ⇧ 捕获选中文本，也可以在下方直接记下": "Double-tap ⇧ to capture selected text, or jot something down below", "没有匹配「%s」的卡片": "No cards match “%s”", "已选 %d 项": "%d selected", " %d 项": " (%d)", "合并笔记 ×%d": "Merge %d {note|notes}", "点击重命名": "Click to rename", "发送到对话（双击卡片同效）": "Send to chat (or double-click the card)", "打开页面（Space）": "Open page (Space)", "添加文字备注": "Add caption", "编辑文字备注": "Edit caption", "内容无变化": "No change", "已处理草稿 · ": "Draft processed · ",
 	"选卡片": "Select", "长按 ⌥ Option": "Hold ⌥ Option", "搜索": "Search", "命令": "Commands", "全部快捷键": "All shortcuts", "添加笔记或提示词…": "Add a note or prompt…",
 	"来自 ": "From ", "文本": "Text", "图片": "Image", "清理已完成": "Clear done", "订阅账单": "Subscriptions", "设置": "Settings",
 	"队列": "Queue", "任务": "Tasks", "账单": "Bills", "秘文": "Vault",
@@ -54,7 +112,7 @@ var en = map[string]string{
 	"清理当前页已完成（笔记/任务）": "Clear done items on this page (notes/tasks)", "撤销上一步操作": "Undo last action",
 	"命令面板（动作 / 搜索卡片与任务）": "Command palette (actions / search cards and tasks)",
 	"逐层退出（预览→搜索→选择→面板）":  "Back out step by step (preview → search → selection → panel)",
-	"面板内快捷键": "Panel shortcuts", "%d 项 · 面板里长按 ⌥ 也能速查": "%d items · hold ⌥ in the panel to view", "快捷键": "Shortcuts",
+	"面板内快捷键": "Panel shortcuts", "%d 项 · 面板里长按 ⌥ 也能速查": "%d {item|items} · hold ⌥ in the panel to view", "快捷键": "Shortcuts",
 	"收件箱": "Inbox", "剪贴板": "Clipboard", "截图": "Screenshot",
 	"钉住：发送后不收起（⌘P）": "Pin: keep open after sending (⌘P)", "设置（⌘,）": "Settings (⌘,)",
 	"搜索（⌘F）": "Search (⌘F)", "新建分组": "New group", "分组名": "Group name",
@@ -79,25 +137,25 @@ var en = map[string]string{
 	"不重复": "Never", "每天": "Daily", "工作日": "Weekdays", "每周": "Weekly", "每月": "Monthly", "每年": "Yearly",
 	"一小时后": "In an hour", "今晚 20:00": "Tonight 20:00", "明天 9:00": "Tomorrow 9:00", "下周一 9:00": "Next Monday 9:00", "清除": "Clear",
 	"转为笔记发送": "Send as note", "已删除任务": "Task deleted", "撤销": "Undo", "已生成下一期：": "Next occurrence: ",
-	"今天 ": "Today ", "明天 ": "Tomorrow ", "已过期 %d 天": "%d days overdue",
+	"今天 ": "Today ", "明天 ": "Tomorrow ", "已过期 %d 天": "%d {day|days} overdue",
 	"订阅月均": "Monthly subscriptions", "本月已付": "Paid this month", "新增账单": "Add bill",
 	"订阅": "Subscriptions", "信用卡": "Credit card", "金额": "Amount", "下次到期": "Next due", "保存": "Save",
 	"周": "week", "月": "month", "季": "quarter", "年": "year", "订阅 · 每": "Subscription · every ", "信用卡还款": "Card payment",
 	"记一笔付款并推进到下期": "Record payment, advance to next period", "暂停": "Pause", "恢复": "Resume",
-	"逾期 %d 天": "%d days overdue", "今天到期": "Due today", "%d 天后": "in %d days",
+	"逾期 %d 天": "%d {day|days} overdue", "今天到期": "Due today", "%d 天后": "in %d {day|days}",
 	"保存秘文": "Save secret", "还没有秘文": "No secrets yet", "显现 15 秒": "Reveal for 15 s",
 	"口令封装": "Passphrase seal", "封装": "Seal", "解开": "Open", "生成密文": "Seal text", "解开密文": "Open text", "复制结果": "Copy result", "已复制": "Copied",
 	"截图已加入队列": "Screenshot queued", "没有识别到文字": "No text found",
 	"任务到期": "Task due", "账单提醒": "Bill reminder", "完成": " done",
 	"润色": "Polish", "精简": "Shorten", "翻译为英文": "Translate to English", "翻译为中文": "Translate to Chinese", "写成提示词": "Rewrite as prompt",
 	"命令面板": "Command palette", "输入命令，或搜索卡片、任务…": "Type a command, or search cards and tasks…", "没有匹配的命令或卡片": "No matching commands or cards",
-	"动作": "Actions", "卡片": "Cards", "发送勾选的 %d 张卡到对话": "Send %d checked cards to chat", "检查后发送勾选的卡…": "Check, then send checked cards…",
+	"动作": "Actions", "卡片": "Cards", "发送勾选的 %d 张卡到对话": "Send %d checked {card|cards} to chat", "检查后发送勾选的卡…": "Check, then send checked cards…",
 	"发送焦点卡片到对话": "Send focused card to chat", "检查后发送焦点卡片…": "Check, then send focused card…", "搜索当前页": "Search this page",
 	"切到内容页": "Go to Content", "切到剪贴页": "Go to Clipboard", "切到提醒页": "Go to Reminders", "最近发送记录": "Recent sends", "（无文字）": "(No text)",
 	"切换到%s；双击返回列表起点；拖动可调整顺序": "Switch to %s; double-click to return to the top; drag to reorder",
 	"在「%s」中添加内容":             "Add to “%s”", "新笔记": "New note",
 	"处理新增草稿": "Process draft", "处理当前草稿": "Process current draft", "去首尾空白": "Trim whitespace", "去空行": "Remove blank lines", "转大写": "Uppercase", "转小写": "Lowercase", "JSON 格式化": "Format JSON", "URL 解码": "URL-decode", "去 Markdown 标记": "Strip Markdown", "转大窗编辑": "Edit in a larger window", "处理失败：": "Failed: ",
-	"清除到期时间": "Clear due date", "已清除 %d 个任务的到期时间": "Cleared due dates of %d tasks", "剪贴板历史未开启": "Clipboard history is off", "%d 张图片未能保存": "%d images could not be saved", "开启后，复制过的文字、链接和图片会自动收集到这里": "Once on, copied text, links and images are collected here", "只存在本机，加密保存，不上传": "Stored only on this Mac, encrypted, never uploaded", "自动忽略密码管理器和标记为隐藏的内容": "Password managers and concealed content are ignored", "超过 %d 天自动清理，固定 ★ 的保留": "Cleared after %d days; pinned ★ items are kept", "开启剪贴板历史": "Turn on clipboard history", "调整规则": "Adjust rules", "⚠️ 需要辅助功能权限（点击设置）": "⚠️ Accessibility permission needed (click to fix)", "⚠️ 需要输入监控权限（点击设置）": "⚠️ Input Monitoring permission needed (click to fix)",
+	"清除到期时间": "Clear due date", "已清除 %d 个任务的到期时间": "Cleared due dates of %d {task|tasks}", "剪贴板历史未开启": "Clipboard history is off", "%d 张图片未能保存": "%d {image|images} could not be saved", "开启后，复制过的文字、链接和图片会自动收集到这里": "Once on, copied text, links and images are collected here", "只存在本机，加密保存，不上传": "Stored only on this Mac, encrypted, never uploaded", "自动忽略密码管理器和标记为隐藏的内容": "Password managers and concealed content are ignored", "超过 %d 天自动清理，固定 ★ 的保留": "Cleared after %d {day|days}; pinned ★ items are kept", "开启剪贴板历史": "Turn on clipboard history", "调整规则": "Adjust rules", "⚠️ 需要辅助功能权限（点击设置）": "⚠️ Accessibility permission needed (click to fix)", "⚠️ 需要输入监控权限（点击设置）": "⚠️ Input Monitoring permission needed (click to fix)",
 	"苹果日历": "Apple Calendar", "显示苹果日历日程": "Show Apple Calendar events", "日程": "Events", "扣款": "Charges", "全天": "All day", "（无标题）": "(No title)",
 	"在「今天」时间轴里显示；只读，不会改动日历里的日程。点日程可在「日历」App 中打开。": "Shown on the Today timeline. Read-only: events are never changed. Click an event to open it in Calendar.",
 	"未获得日历访问权限": "No calendar access", "在「系统设置 → 隐私与安全性 → 日历」里允许 Toskr Native 完整访问": "Allow full access for Toskr Native in System Settings → Privacy & Security → Calendars",
@@ -117,7 +175,7 @@ var en = map[string]string{
 	"没有快捷档，去设置添加…": "No presets; add some in Settings…", "到期快捷档": "Due presets", "到期提醒快捷档": "Due date presets",
 	"任务「到期」菜单和消息「提醒我」里的快捷选项，按此顺序显示。": "Quick options in the task Due menu and message Remind me menu, in this order.",
 	"已删除快捷档「%s」": "Deleted preset “%s”", "没有快捷档，菜单里只剩自定义日期时间。": "No presets; menus only offer a custom date and time.",
-	"添加档位": "Add preset", "恢复默认": "Restore defaults", "共 %d 档": "%d presets", "已恢复默认快捷档": "Default presets restored", "输入无效": "Invalid input",
+	"添加档位": "Add preset", "恢复默认": "Restore defaults", "共 %d 档": "%d {preset|presets}", "已恢复默认快捷档": "Default presets restored", "输入无效": "Invalid input",
 	"多久后": "In…", "今天": "Today", "明天": "Tomorrow", "下个周几": "Next weekday", "分钟": "min", "小时": "h",
 	"时间格式应为 时:分，如 9:30": "Use hour:minute, e.g. 9:30", "复制正文": "Copy text", "已添加到正在编辑的卡片": "Added to the card being edited", "清除到期": "Clear due date",
 	"本次将访问 %s 获取标题和图标，允许此地址访问内网。不会发送应用中的其他内容；授权不覆盖其他内网地址的重定向。": "Toskr will visit %s once to fetch its title and icon, allowing this local-network address. Nothing else from the app is sent, and redirects to other local-network addresses are not covered.",
@@ -221,12 +279,12 @@ func init() { // 设置 → 粘贴与隐私：粘贴规则主从布局 / 隐私�
 	for k, v := range map[string]string{
 		"粘贴规则": "Paste rules", "隐私保护": "Privacy", "提示词模板": "Prompt templates", "管理应用粘贴规则": "Per-app paste rules",
 		"设置内容怎样粘贴、粘贴后是否回车；每个应用可以单独设置。": "How content is pasted and whether Return is pressed; each app can have its own rule.",
-		"共享方案与高级管理": "Shared profiles & advanced", "名称、应用绑定、排序与默认方案": "Names, app bindings, order and default profile", "%d 个方案": "%d profiles",
+		"共享方案与高级管理": "Shared profiles & advanced", "名称、应用绑定、排序与默认方案": "Names, app bindings, order and default profile", "%d 个方案": "%d {profile|profiles}",
 		"多段粘贴": "Multi-part paste", "搜索应用": "Search apps", "搜索应用或方案": "Search apps or profiles",
 		"默认规则": "Default rule", "未单独设置的应用": "Apps without their own rule", "使用默认规则": "Uses default rule", "重复绑定": "Duplicate binding",
 		"选择一个应用，为它设置粘贴规则。": "Pick an app to set its paste rule.", "没有匹配的应用": "No matching apps", "选择应用…": "Choose app…",
 		"未绑定应用使用这套默认规则": "Apps without a rule use this default", "设置此应用以后的粘贴行为": "How pasting into this app works from now on",
-		"尚未单独设置，当前使用默认规则": "No rule of its own yet; uses the default rule", "共 %d 个应用使用此方案": "%d apps use this profile",
+		"尚未单独设置，当前使用默认规则": "No rule of its own yet; uses the default rule", "共 %d 个应用使用此方案": "%d {app uses|apps use} this profile",
 		"仅此应用": "This app only", "共享方案": "Shared profile",
 		"默认规则固定为不自动回车、敏感内容逐项处理；绑定此方案的应用会一起更新格式和面板。": "The default rule never presses Return and reviews sensitive items one by one; apps bound to this profile update format and panel too.",
 		"修改会同时影响上方全部应用，以及未单独设置应用的默认格式和面板。":          "Changes apply to all apps above and to the default format and panel of apps without their own rule.",
@@ -276,7 +334,7 @@ func init() { // 粘贴规则：模板排序 / 输出预览 / 当前目标与规
 		"# 项目更新": "# Project update", "- **完成**：修复发送": "- **Done**: fixed sending", "- [查看文档](https://example.com)": "- [Read the docs](https://example.com)",
 		"暂无提示词": "No prompts", "、": ", ", "模板排序": "Template order", "「其他模板」里优先显示": "Shown first in “Other templates”",
 		"已删除的提示词组 · 请选择替代项": "Deleted prompt group · pick another", "提示词组": "Prompt group",
-		"%s · %d 条 · %s": "%s · %d · %s", "%d 条提示词 · %s": "%d prompts · %s",
+		"%s · %d 条 · %s": "%s · %d · %s", "%d 条提示词 · %s": "%d {prompt|prompts} · %s",
 		"只影响「其他模板」的顺序，不会自动套用模板。": "Only changes the order of “Other templates”; never applies a template automatically.",
 		"输出预览": "Output preview", "用示例内容预览输出格式，不做隐私处理，也不会真实粘贴或回车。": "Previews the output format with sample text — no privacy processing, nothing is pasted, Return is never pressed.",
 		"测试内容（可编辑，最多 4000 字符）": "Sample text (editable, up to 4,000 characters)", "输出方式预览测试内容": "Output preview sample text",
@@ -312,7 +370,7 @@ func init() { // 详情窗光标处插入 / 拖进详情编辑器（insert_card.
 
 func init() { // 拖出预览 / 拖进详情（drag_preview.go）
 	for k, v := range map[string]string{
-		"%d 张": "%d cards",
+		"%d 张": "%d {card|cards}",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v
@@ -354,12 +412,12 @@ func init() { // 命令面板扩充（commands.go sharedActions / settingsJumps�
 }
 
 func init() { // 粘贴规则应用列表：未安装的预置终端（settings_paste.go）
-	en["另有 %d 个未安装的终端"] = "%d more terminals not installed"
+	en["另有 %d 个未安装的终端"] = "%d more {terminal|terminals} not installed"
 }
 
 func init() { // 剪贴卡页脚按类型显示（image_import.go clipFootMeta）
 	if _, ok := en["%d 行"]; !ok {
-		en["%d 行"] = "%d lines"
+		en["%d 行"] = "%d {line|lines}"
 	}
 }
 
@@ -409,7 +467,7 @@ func init() { // 速记本地解析（tasks_quick.go）
 
 func init() { // 订阅页洞察（bill_insights.go）
 	for k, v := range map[string]string{
-		"折合每年 %s": "%s per year", "未来 30 天": "Next 30 days", "%d 笔，合计 %s": "%d due, %s total", "还剩 %d 天": " in %d days", "就在今天": " today",
+		"折合每年 %s": "%s per year", "未来 30 天": "Next 30 days", "%d 笔，合计 %s": "%d due, %s total", "还剩 %d 天": " in %d {day|days}", "就在今天": " today",
 		"%s 首次扣款%s": "%s: first charge%s", "到期自动扣 %s": "Charges %s automatically", "下一期起": "From next period",
 		"%s 涨价了": "%s went up", "%s %s 变 %s": "%s %s to %s", "查看": "View", "较上月 +%s": "+%s vs last month", "较上月 −%s": "−%s vs last month",
 	} {
@@ -433,7 +491,7 @@ func init() { // 详情窗查找 / 大纲 / 进度（detail_find.go）
 func init() { // AI 流式核对与自定义动作（ai_review.go / ai_settings.go）
 	for k, v := range map[string]string{
 		"AI 没有改动内容": "AI made no changes", "已采纳 · ": "Applied · ", "生成中，已 %d 秒": "Generating, %d s", "全文结果，不逐段比对": "Full result, no per-block diff",
-		"%d 处改动，已处理 %d 处": "%d changes, %d handled", "%d 处改动": "%d changes", "等待 AI 返回…": "Waiting for AI…", "原文": "Original", "结果": "Result",
+		"%d 处改动，已处理 %d 处": "%d {change|changes}, %d handled", "%d 处改动": "%d {change|changes}", "等待 AI 返回…": "Waiting for AI…", "原文": "Original", "结果": "Result",
 		"采纳": "Accept", "还原": "Revert", "已采纳": "Accepted", "已还原": "Reverted", "（这一段已删除）": "(this block was removed)", "撤回": "Undo", "停止": "Stop",
 		"另存为新卡": "Save as new card", "全部还原": "Discard all", "全部采纳 ⌘⏎": "Accept all ⌘⏎", "替换原文 ⌘⏎": "Replace original ⌘⏎", "应用 ⌘⏎": "Apply ⌘⏎",
 		"润色 / 精简 / 翻译 / 写成提示词；结果在详情窗里边生成边显示，逐段采纳后写回原卡": "Polish / shorten / translate / turn into a prompt; results stream into the detail window and are applied block by block",
@@ -451,7 +509,7 @@ func init() { // AI 流式核对与自定义动作（ai_review.go / ai_settings.
 
 func init() { // 今天页时间块与专注（today_blocks.go）
 	for k, v := range map[string]string{
-		"今天 %d / %d 完成": "Today %d / %d done", "%d 项逾期": "%d overdue", "%d 笔扣款": "%d charges", "%d 个日程": "%d events", "今天的时间轴": "Today's timeline",
+		"今天 %d / %d 完成": "Today %d / %d done", "%d 项逾期": "%d overdue", "%d 笔扣款": "%d {charge|charges}", "%d 个日程": "%d {event|events}", "今天的时间轴": "Today's timeline",
 		"空档 %d 分钟": "%d min free", "点击在「日历」中打开": "Click to open in Calendar", "专注中": "Focusing", "开始专注": "Start focus", "结束专注": "End focus",
 		"拖动改时长": "Drag to change duration", "已排到 %s": "Scheduled at %s", "已清除时长": "Duration cleared", "时长 %s": "Duration %s", "%d 小时 %d 分钟": "%d h %d min",
 		"时长": "Duration", "清除时长": "Clear duration", "未排期": "Unscheduled", "拖到时间轴上排时间": "Drag onto the timeline to schedule",
@@ -466,7 +524,7 @@ func init() { // 今天页时间块与专注（today_blocks.go）
 
 func init() { // 截图识别文字：选行 / 二维码 / 表格（shot_pick.go）
 	for k, v := range map[string]string{
-		"识别出的文字行": "Recognized text lines", "在选区里点选或拖框，只取其中几行": "Click or drag in the selection to take only some lines", "已选 %d / %d 行": "%d of %d lines selected",
+		"识别出的文字行": "Recognized text lines", "在选区里点选或拖框，只取其中几行": "Click or drag in the selection to take only some lines", "已选 %d / %d 行": "%d of %d {line|lines} selected",
 		"二维码内容": "QR code content", "打开链接": "Open link", "复制内容": "Copy content", "复制为表格": "Copy as table",
 	} {
 		if _, ok := en[k]; !ok {
@@ -478,10 +536,10 @@ func init() { // 截图识别文字：选行 / 二维码 / 表格（shot_pick.go
 func init() { // 同时发到多个应用与回复对比（fanout.go）
 	for k, v := range map[string]string{
 		"没有发到任何应用": "Nothing was sent to any app", "已发到 %s": "Sent to %s", "只发到了 %s（共选了 %d 个）": "Only sent to %s (%d selected)", "已停止；之前已发到 %s": "Stopped; already sent to %s", "上一组还在发送，稍后再试": "The previous group is still sending — try again shortly",
-		"同时发到": "Send to several", "同时发到…": "Send to several…", "已选 %d / %d": "%d / %d selected", "至少选 2 个应用": "Pick at least 2 apps", "发到 %d 个应用": "Send to %d apps",
+		"同时发到": "Send to several", "同时发到…": "Send to several…", "已选 %d / %d": "%d / %d selected", "至少选 2 个应用": "Pick at least 2 apps", "发到 %d 个应用": "Send to %d {app|apps}",
 		"已收为 %s 的回复 · 已有 %d 家，右键可对比": "Saved as %s's reply · %d so far, right-click to compare", "已收为 %s 的回复": "Saved as %s's reply",
-		"至少收到两家的回复才能对比": "Need replies from at least two apps to compare", "对比回复": "Compare replies", "对比回复 · %d 个应用": "Compare replies · %d apps",
-		"返回这张卡": "Back to this card", "%d 字": "%d chars", "浅底：不是每家都说到的内容；灰字：各家一致": "Tinted: not said by every app; grey: all agree",
+		"至少收到两家的回复才能对比": "Need replies from at least two apps to compare", "对比回复": "Compare replies", "对比回复 · %d 个应用": "Compare replies · %d {app|apps}",
+		"返回这张卡": "Back to this card", "%d 字": "%d {char|chars}", "浅底：不是每家都说到的内容；灰字：各家一致": "Tinted: not said by every app; grey: all agree",
 		"对比各应用的回复（%d 家）": "Compare replies across apps (%d)",
 	} {
 		if _, ok := en[k]; !ok {
@@ -491,12 +549,12 @@ func init() { // 同时发到多个应用与回复对比（fanout.go）
 }
 
 func init() { // 正式版接续旧版数据（legacy_adopt.go）
-	en["已升级到新版，数据都在（%d 条内容）"] = "Upgraded. Your data is all here (%d items)"
+	en["已升级到新版，数据都在（%d 条内容）"] = "Upgraded. Your data is all here (%d {item|items})"
 }
 
 func init() { // 旧版数据没接上时的横幅与提示（legacy_adopt.go）
 	for k, v := range map[string]string{
-		"已升级到新版；有 %d 项内容没能原样带过来，旧版数据仍完整保留（详见 设置 → 诊断）": "Upgraded; %d items could not be carried over as-is. Your old data is kept intact (see Settings → Diagnostics)",
+		"已升级到新版；有 %d 项内容没能原样带过来，旧版数据仍完整保留（详见 设置 → 诊断）": "Upgraded; %d {item|items} could not be carried over as-is. Your old data is kept intact (see Settings → Diagnostics)",
 		"还是没接上：": "Still not connected: ", "旧版的数据还没显示出来": "Your data from the previous version isn't showing yet",
 		"数据没有丢，仍完整保存在原处。原因：": "Nothing is lost; it is still stored where it was. Reason: ", "重试": "Retry",
 		"旧版的数据文件读不出来（详情见 设置 → 诊断）": "The previous version's data file can't be read (details in Settings → Diagnostics)",

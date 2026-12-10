@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"image"
 	"strings"
 	"time"
@@ -102,7 +101,7 @@ func renderDragPreview(first string, count int, dark bool) image.Image {
 				if count > 1 {
 					p := stok(c).primary
 					ui.Box(c).Height(18).Padding(0, 7).Radius(9).Background(p).Center().Shrink(0).Children(func() {
-						text(c, fmt.Sprintf(tr("%d 张"), count), 10, 14, 600, gray(1, 1)).SingleLine()
+						text(c, trn("%d 张", count), 10, 14, 600, gray(1, 1)).SingleLine()
 					})
 				}
 			})

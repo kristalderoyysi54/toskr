@@ -137,7 +137,7 @@ func (a *app) fanoutPicker(c *ui.Context, k tokens, n store.Note) {
 		a.fanAppList(c, k, apps, picked, max(120, vh-260))
 		label := tr("至少选 2 个应用")
 		if len(picked) >= 2 {
-			label = fmt.Sprintf(tr("发到 %d 个应用"), len(picked))
+			label = trn("发到 %d 个应用", len(picked))
 		}
 		btn := ui.Row(c).Height(32).Radius(rr(10)).Justify(ui.Center).AlignItems(ui.Center).Key("fan-go").Role(ui.RoleButton).Label(label)
 		st := stok(c)
@@ -332,7 +332,7 @@ func (a *app) compareView(c *ui.Context, k tokens) {
 	root := ui.Column(c).Fill().Key("reply-compare").Label(tr("对比回复"))
 	root.Children(func() {
 		ui.Row(c).Height(40).Padding(0, 16, 0, 84).AlignItems(ui.Center).DragWindow().Children(func() {
-			text(c, fmt.Sprintf(tr("对比回复 · %d 个应用"), len(cols)), 12, 17, 600, k.fg).Grow(1).Basis(0)
+			text(c, trn("对比回复 · %d 个应用", len(cols)), 12, 17, 600, k.fg).Grow(1).Basis(0)
 			if reviewLink(c, k, "cmp-close", tr("返回这张卡")) {
 				a.detail.compare = ""
 			}
@@ -346,7 +346,7 @@ func (a *app) compareView(c *ui.Context, k tokens) {
 								ui.Image(c, img).Size(16, 16)
 							}
 							text(c, col.app, 12, 17, 600, k.fg).SingleLine().Shrink(1)
-							text(c, fmt.Sprintf(tr("%d 字"), utf8.RuneCountInString(col.note.Text)), 10, 14, 400, k.muted).SingleLine().Grow(1).Basis(0)
+							text(c, trn("%d 字", utf8.RuneCountInString(col.note.Text)), 10, 14, 400, k.muted).SingleLine().Grow(1).Basis(0)
 							if reviewLink(c, k, "cmp-copy-"+itoa(i), tr("复制")) {
 								a.copyPrivate(col.note.Text)
 								a.showHUD("ok", tr("已复制"))

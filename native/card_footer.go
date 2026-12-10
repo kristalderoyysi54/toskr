@@ -128,7 +128,7 @@ func (a *app) cardFooterLeadOpt(c *ui.Context, k tokens, n store.Note, withSourc
 			}
 		case a.aliasCount(n) > 0:
 			cnt := a.aliasCount(n)
-			if footLinkButton(c, k, "alias-"+n.ID, "venetian-mask", fmt.Sprintf(tr("含 %d 处化名 · 点击恢复"), cnt), tr("把词典占位符还原为原文（本机操作，可撤销）"), k.muted) {
+			if footLinkButton(c, k, "alias-"+n.ID, "venetian-mask", trn("含 %d 处化名 · 点击恢复", cnt), tr("把词典占位符还原为原文（本机操作，可撤销）"), k.muted) {
 				a.restoreCardAliases(n)
 			}
 		case n.SourceApp != "" && withSource:

@@ -134,13 +134,13 @@ func billDueBadge(b store.Bill, now time.Time) (string, string) {
 	days := int(math.Round(dayStart(b.NextDueAt).Sub(dayStart(now)).Hours() / 24))
 	switch {
 	case days < 0:
-		return fmt.Sprintf(tr("逾期 %d 天"), -days), "overdue"
+		return trn("逾期 %d 天", -days), "overdue"
 	case days == 0:
 		return tr("今天"), "today"
 	case days == 1:
 		return tr("明天"), "today"
 	case days < 7:
-		return fmt.Sprintf(tr("%d 天后"), days), "later"
+		return trn("%d 天后", days), "later"
 	}
 	return fmt.Sprintf("%d/%d", b.NextDueAt.Month(), b.NextDueAt.Day()), "later"
 }
@@ -426,7 +426,7 @@ func (a *app) billRow(c *ui.Context, k tokens, b store.Bill, cur string, now tim
 				return
 			}
 			if td := b.TrialDays(now); td >= 0 { // C3：试用期内行尾给试用倒计时
-				label := fmt.Sprintf(tr("试用剩 %d 天"), td)
+				label := trn("试用剩 %d 天", td)
 				if td == 0 {
 					label = tr("试用今天结束")
 				}

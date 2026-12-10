@@ -281,5 +281,5 @@ func (a *app) exportTemplates() {
 		a.showHUD("warn", fmt.Sprintf(tr("模板导出失败：%v"), errText(err)))
 		return
 	}
-	a.showHUD("ok", fmt.Sprintf(tr("已导出 %d 个提示词模板"), len(p.Snippets)))
+	a.showHUD("ok", trn("已导出 %d 个提示词模板", len(p.Snippets)))
 }

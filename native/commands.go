@@ -27,7 +27,7 @@ func (a *app) commandItems(raw string) []cmdItem {
 	if cur, ok := a.current(); onList && a.chosen.Len() > 0 {
 		n := a.chosen.Len()
 		acts = append(acts,
-			cmdItem{id: "send-checked", group: "动作", label: fmt.Sprintf(tr("发送勾选的 %d 张卡到对话"), n), shortcut: "⌘⏎", run: a.sendSelected},
+			cmdItem{id: "send-checked", group: "动作", label: trn("发送勾选的 %d 张卡到对话", n), shortcut: "⌘⏎", run: a.sendSelected},
 			cmdItem{id: "preflight-checked", group: "动作", label: tr("检查后发送勾选的卡…"), run: func() { a.checkSend(a.chosenNotes()) }})
 	} else if onList && ok && a.focusList {
 		acts = append(acts,

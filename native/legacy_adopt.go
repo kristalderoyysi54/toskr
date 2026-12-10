@@ -78,9 +78,9 @@ func legacyDirCustom(dir string) bool {
 func adoptSummary(rep *store.TauriReport) (kind, msg string) {
 	bad := len(rep.Check.Mismatch) + len(rep.Check.Lost) + rep.MediaMissing
 	if bad > 0 {
-		return "warn", fmt.Sprintf(tr("已升级到新版；有 %d 项内容没能原样带过来，旧版数据仍完整保留（详见 设置 → 诊断）"), bad)
+		return "warn", trn("已升级到新版；有 %d 项内容没能原样带过来，旧版数据仍完整保留（详见 设置 → 诊断）", bad)
 	}
-	return "ok", fmt.Sprintf(tr("已升级到新版，数据都在（%d 条内容）"), rep.Notes)
+	return "ok", trn("已升级到新版，数据都在（%d 条内容）", rep.Notes)
 }
 
 // adoptReason：横幅里给用户看的原因。文件夹不可用要原样说（用户能自己解决）；其余技术细节只进诊断日志。

@@ -269,7 +269,7 @@ func (a *app) taskDraftPreview(c *ui.Context, k tokens) {
 				}, nil)
 			}
 			if len(d.checklist) > 0 {
-				chip("ck", fmt.Sprintf(tr("%d 项检查"), len(d.checklist)), nil, func() { d.checklist = nil })
+				chip("ck", trn("%d 项检查", len(d.checklist)), nil, func() { d.checklist = nil })
 			}
 		})
 		ui.Row(c).Gap(6).Justify(ui.End).Children(func() {

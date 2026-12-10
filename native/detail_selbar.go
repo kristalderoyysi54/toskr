@@ -353,8 +353,8 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 		tools.Children(func() {
 			// 字数用等宽数字并按 4 位预留宽度：拖选时数字变化不再让整条工具条伸缩抖动（Tauri 只有 tabular-nums，位数变化仍会跳）
 			cnt := utf8.RuneCountInString(sel)
-			slot, _ := c.MeasureText(0, ui.Span{Text: fmt.Sprintf(tr("已选 %d 字"), max(cnt, 1000)), Font: fontSans, Size: 10})
-			text(c, fmt.Sprintf(tr("已选 %d 字"), cnt), 10, 14, 400, k.muted).FontFeatures("tnum").Padding(0, 6).MinWidth(slot + 14).Key("sb-count")
+			slot, _ := c.MeasureText(0, ui.Span{Text: trn("已选 %d 字", max(cnt, 1000)), Font: fontSans, Size: 10})
+			text(c, trn("已选 %d 字", cnt), 10, 14, 400, k.muted).FontFeatures("tnum").Padding(0, 6).MinWidth(slot + 14).Key("sb-count")
 			btn := func(icon, label string, disabled bool) bool {
 				b := tipOf(c, ui.Row(c).Height(24).Padding(0, 6).Gap(4).Radius(rr(6)).AlignItems(ui.Center).Key("sb-" + icon).Role(ui.RoleButton).Label(label), label)
 				col := k.muted

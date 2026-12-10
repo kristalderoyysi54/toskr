@@ -67,6 +67,6 @@ func (a *app) diagSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 	return []setSection{{title: tr("诊断"), rows: rows}}
 }
 
-var screenAllowed = macos.ScreenCaptureAllowed // 测试替换
+var screenAllowed, listenAllowed = macos.ScreenCaptureAllowed, macos.ListenAuthorized // 测试替换
 
 var diagWin atomic.Pointer[mygo.Window]

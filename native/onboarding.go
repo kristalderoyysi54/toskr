@@ -608,7 +608,7 @@ func (a *app) finishAdvancedLesson(keepAlias bool) {
 	}
 	a.lesson = nil
 	if n > 0 {
-		a.showHUD("info", fmt.Sprintf(tr("已清理 %d 张教程示例卡片"), n))
+		a.showHUD("info", trn("已清理 %d 张教程示例卡片", n))
 	}
 }
 
@@ -1026,7 +1026,7 @@ func init() { // 首启导览 / 安全发送演练 / 进阶课（onboarding.go�
 		"将粘贴到：%s":        "Will paste into: %s",
 		"就粘贴到这里":         "Paste here",
 		"已完成":            "Completed",
-		"已清理 %d 张教程示例卡片": "Cleaned up %d tutorial sample cards",
+		"已清理 %d 张教程示例卡片": "Cleaned up %d tutorial sample {card|cards}",
 		"已退出教程，可在「设置 → 帮助与更新」重新开始": "Tutorial exited. Restart in Settings → Help & updates",
 		"已退出课程":         "Lesson exited",
 		"已退出课程，示例卡片已清理": "Lesson exited; sample cards cleaned up",

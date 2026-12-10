@@ -130,7 +130,7 @@ func (a *app) restoreDefaultRule(bundle string) {
 func (a *app) pasteRuleSections(c *ui.Context, k tokens, s settingsTokens, st store.Settings) []setSection {
 	_, ps, _ := st.ProfileConfig()
 	adv := []setRow{{title: tr("共享方案与高级管理"), hint: tr("名称、应用绑定、排序与默认方案"), control: func() {
-		if disclosure(c, k, "paste-adv", fmt.Sprintf(tr("%d 个方案"), len(ps)), a.paste.advOpen) {
+		if disclosure(c, k, "paste-adv", trn("%d 个方案", len(ps)), a.paste.advOpen) {
 			a.paste.advOpen = !a.paste.advOpen
 		}
 	}}}
@@ -232,7 +232,7 @@ func (a *app) pasteRuleList(c *ui.Context, k tokens, s settingsTokens, ps []stor
 	}
 	if len(missing) > 0 {
 		shown++
-		label := fmt.Sprintf(tr("另有 %d 个未安装的终端"), len(missing))
+		label := trn("另有 %d 个未安装的终端", len(missing))
 		row := ui.Row(c).Height(24).Padding(0, 8).Gap(4).Radius(rr(8)).AlignItems(ui.Center).Key("rule-missing").Role(ui.RoleButton).Label(label)
 		if row.Hovered() {
 			row.Background(k.track)
@@ -344,7 +344,7 @@ func (a *app) pasteRuleCard(c *ui.Context, k tokens, s settingsTokens, st store.
 					case len(owners) == 0:
 						text(c, tr("尚未单独设置，当前使用默认规则"), 10, 14, 400, k.muted)
 					default:
-						text(c, fmt.Sprintf(tr("共 %d 个应用使用此方案"), len(owners[0].BundleIDs)), 10, 14, 400, k.muted)
+						text(c, trn("共 %d 个应用使用此方案", len(owners[0].BundleIDs)), 10, 14, 400, k.muted)
 					}
 				})
 				if canShare {

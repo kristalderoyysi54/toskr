@@ -275,7 +275,7 @@ func (a *app) shotOCRExtras(c *ui.Context, d *shotDisplay, pal shotPalette, hint
 				}
 			}
 			if cnt > 0 {
-				hint = fmt.Sprintf(tr("已选 %d / %d 行"), cnt, len(o.lines))
+				hint = trn("已选 %d / %d 行", cnt, len(o.lines))
 			}
 		}
 		text(c, hint, 10, 14, 400, pal.muted)

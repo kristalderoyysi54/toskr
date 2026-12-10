@@ -35,7 +35,7 @@ func (a *app) restoreCardAliases(n store.Note) {
 	}
 	prev := n.Text
 	_ = a.store.Update(n.ID, out)
-	a.showHUDUndo("ok", fmt.Sprintf(tr("已恢复 %d 处化名"), c), func() { _ = a.store.Update(n.ID, prev) })
+	a.showHUDUndo("ok", trn("已恢复 %d 处化名", c), func() { _ = a.store.Update(n.ID, prev) })
 }
 
 // captureRestoreAliases：划词捕获入库时自动把词典占位符恢复为原文（同 Tauri aliasAutoRestoreOnCapture，默认开）。

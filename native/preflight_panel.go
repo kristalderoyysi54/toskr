@@ -559,7 +559,7 @@ func (a *app) preflightBar(c *ui.Context) {
 					switch {
 					case len(p.items) == 0 && p.replaced > 0:
 						ui.Icon(c, iconCheck).FontSize(14).TextColor(t.Success)
-						ui.Text(c, fmt.Sprintf(tr("已替换 %d 处敏感内容，发往 %s · %s"), p.replaced, a.target.Name, profileName(r.Profile))).FontSize(12).Wrap().Grow(1)
+						ui.Text(c, trn("已替换 %d 处敏感内容，发往 %s · %s", p.replaced, a.target.Name, profileName(r.Profile))).FontSize(12).Wrap().Grow(1)
 					case len(p.items) == 0: // 标题 + 单行副标题（长方案名不再把「方案」挤成单字换行）
 						ui.Column(c).Grow(1).Basis(0).Children(func() {
 							text(c, tr("发送前检查"), 12, 17, 600, k.fg).SingleLine()
@@ -577,7 +577,7 @@ func (a *app) preflightBar(c *ui.Context) {
 						a.pfScanImages()
 						switch n := len(a.pf.items); {
 						case n > 0:
-							a.showHUD("info", fmt.Sprintf(tr("重新检测完成，发现 %d 项可能的敏感内容"), n))
+							a.showHUD("info", trn("重新检测完成，发现 %d 项可能的敏感内容", n))
 						default:
 							a.showHUD("ok", tr("重新检测完成，未发现敏感内容"))
 						}
@@ -644,7 +644,7 @@ func (a *app) preflightBar(c *ui.Context) {
 					case slices.ContainsFunc(p.images, func(im *pfImage) bool { return im.status == "scanning" }):
 						ui.Text(c, tr("本地隐私检测中…")).FontSize(11).TextColor(t.TextMuted)
 					default:
-						ui.Text(c, fmt.Sprintf(tr("%d 项处理完才能发送"), both.unresolved)).FontSize(11).TextColor(t.TextMuted)
+						ui.Text(c, trn("%d 项处理完才能发送", both.unresolved)).FontSize(11).TextColor(t.TextMuted)
 					}
 					if !sheet {
 						cancel()
@@ -710,7 +710,7 @@ func (a *app) preflightBar(c *ui.Context) {
 							}
 							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 								text(c, tr("将要粘贴的内容"), 11, 16, 600, k.fg).Grow(1)
-								text(c, fmt.Sprintf(tr("%d 字符"), utf8.RuneCountInString(p.final)), 10, 14, 400, k.muted).FontFeatures("tnum")
+								text(c, trn("%d 字符", utf8.RuneCountInString(p.final)), 10, 14, 400, k.muted).FontFeatures("tnum")
 								if linkButton(c, k, "pf-edit", tr("编辑")) {
 									p.tab = 1
 								}
@@ -1025,8 +1025,8 @@ func (a *app) pfFinalText(c *ui.Context, k tokens) {
 					Children(func() { text(c, tr("已手动编辑"), 9, 12, 500, k.muted) })
 			}
 			ui.Box(c).Grow(1)
-			fc := fmt.Sprintf(tr("%d 字符"), utf8.RuneCountInString(p.final))
-			text(c, fc, 10, 14, 400, k.muted).FontFeatures("tnum").MinWidth(numSlot(c, fmt.Sprintf(tr("%d 字符"), 10000), 10, 400)).TextAlign(ui.End) // 编辑最终文本时字数变化不挪动「恢复自动组装」
+			fc := trn("%d 字符", utf8.RuneCountInString(p.final))
+			text(c, fc, 10, 14, 400, k.muted).FontFeatures("tnum").MinWidth(numSlot(c, trn("%d 字符", 10000), 10, 400)).TextAlign(ui.End) // 编辑最终文本时字数变化不挪动「恢复自动组装」
 			b := ui.Row(c).Height(20).Padding(0, 6).Gap(3).Radius(rr(6)).AlignItems(ui.Center).Key("pf-reset").Role(ui.RoleButton).Label(tr("恢复自动组装"))
 			col := k.muted
 			switch {

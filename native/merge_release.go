@@ -26,7 +26,7 @@ func mergeSpec(r store.MergeReport) confirmSpec {
 		facts = append(facts, confirmFact{label: tr("剪贴"), value: fmt.Sprintf(tr("置顶的 %d 条 · 其余 %d 条不带"), r.Clips, r.ClipSkip)})
 	}
 	if n := r.Tasks + r.Bills + r.Secrets + r.Messages; n > 0 {
-		facts = append(facts, confirmFact{label: tr("其它"), value: fmt.Sprintf(tr("任务 %d · 账单 %d · 秘文 %d · 消息 %d"), r.Tasks, r.Bills, r.Secrets, r.Messages)})
+		facts = append(facts, confirmFact{label: tr("其它"), value: trn("任务 %d · 账单 %d · 秘文 %d · 消息 %d", r.Tasks, r.Bills, r.Secrets, r.Messages)})
 	}
 	if r.Sections > 0 {
 		facts = append(facts, confirmFact{label: tr("新分组"), value: itoa(r.Sections)})
@@ -115,7 +115,7 @@ func init() {
 		"只补正式版没有的内容；正式版已有的、已删的都不动。": "Only adds what the release doesn't have; existing and deleted items there stay as they are.",
 		"并入前会在正式版留一个恢复点；这里的数据原样保留。": "A recovery point is written in the release first; data here is kept.",
 		"置顶的 %d 条 · 其余 %d 条不带":      "%d pinned · %d others left out", "新增 %d · 更新 %d": "%d new · %d updated", "其它": "Other", "新分组": "New groups",
-		"任务 %d · 账单 %d · 秘文 %d · 消息 %d": "%d tasks · %d bills · %d secrets · %d messages",
+		"任务 %d · 账单 %d · 秘文 %d · 消息 %d": "%d {task|tasks} · %d {bill|bills} · %d {secret|secrets} · %d {message|messages}",
 		"先退出正式版 Toskr，再并入":              "Quit the release Toskr first", "正式版还没有数据：先打开一次正式版 Toskr": "The release has no data yet: open it once first",
 		"读不到正式版的数据密钥：": "Can't read the release data key: ", "不能并入：": "Can't merge: ", "并入没有完成：": "Merge didn't finish: ",
 		"正式版已是最新，没有要并入的内容": "Nothing new to merge", "已并入正式版：新增 %d 条、更新 %d 条": "Merged: %d new, %d updated",

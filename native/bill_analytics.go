@@ -130,7 +130,7 @@ func (a *app) billStatCards(c *ui.Context, k tokens, cur string, now time.Time, 
 	})
 	ui.Row(c).Gap(6).Children(func() {
 		statCard(c, k, tr("年度累计"), yearText, yearSub, k.muted)
-		statCard(c, k, tr("活跃订阅"), itoa(active), fmt.Sprintf(tr("共 %d 笔订阅"), total), k.muted)
+		statCard(c, k, tr("活跃订阅"), itoa(active), trn("共 %d 笔订阅", total), k.muted)
 	})
 }
 

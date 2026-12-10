@@ -51,7 +51,7 @@ func trMsg(s string) string {
 			for i, x := range m[1:] {
 				args[i] = trMsg(strings.ReplaceAll(x, "、", ", "))
 			}
-			return fmt.Sprintf(p.en, args...)
+			return fmt.Sprintf(pluralize(p.en, args), args...)
 		}
 	}
 	return s
@@ -234,7 +234,7 @@ var enMsgs = map[string]string{
 	"正式版的数据目录里已经有数据，没有覆盖：%s":                                        "The release version's data folder already has data, so nothing was overwritten: %s",
 	"读不到正式版要用的数据密钥：%s":                                              "Can't read the release version's data key: %s",
 	"这份数据正被 %s 使用，请先退出它":                                            "This data is in use by %s. Quit it first",
-	"已把 Toskr Native 的数据交接给正式版：笔记 %s、任务 %s、图片 %s。\n位置：%s\n原数据原样保留。": "Handed Toskr Native's data to the release version: %s notes, %s tasks, %s images.\nLocation: %s\nThe original data is unchanged.",
+	"已把 Toskr Native 的数据交接给正式版：笔记 %s、任务 %s、图片 %s。\n位置：%s\n原数据原样保留。": "Handed Toskr Native's data to the release version: %s {note|notes}, %s {task|tasks}, %s {image|images}.\nLocation: %s\nThe original data is unchanged.",
 	"结果正文存在":          "The reply has content",
 	"结果为空":            "The reply is empty",
 	"结果正文":            "Reply content",
@@ -257,7 +257,7 @@ var enMsgs = map[string]string{
 	"未指定必要标题或段落":      "No required headings or sections set",
 	"章节 %s":           "Section %s",
 	"应用重启过或该次发送较久，临时占位符清单已清理；无法确认是否有占位符丢失": "The placeholder list was cleared (Toskr restarted or the send is old), so lost placeholders can't be detected",
-	"%s 处临时占位符无法核对（应用重启过或该次发送较久）":          "%s placeholders can't be checked (Toskr restarted or the send is old)",
+	"%s 处临时占位符无法核对（应用重启过或该次发送较久）":          "%s {placeholder|placeholders} can't be checked (Toskr restarted or the send is old)",
 	"占位符存在丢失、重复或未知项":                       "Some placeholders are missing, repeated or unknown",
 	"占位符数量与已知发送会话一致":                       "Placeholder counts match the send",
 	"占位符 %s":   "Placeholder %s",
@@ -267,10 +267,10 @@ var enMsgs = map[string]string{
 	"未知占位符 %s": "Unknown placeholder %s",
 	"原投递正文基线不可用；当前来源仅供参考，不能证明与历史投递一致": "The original sent text isn't available; the current source is for reference and may differ from what was sent",
 	"未保留原投递正文或会话已过期，不能完成历史投递一致性核验":    "The sent text wasn't kept or the session expired, so it can't be compared with what was sent",
-	"来源引用缺失 %s 项":  "%s sources missing",
+	"来源引用缺失 %s 项":  "%s {source|sources} missing",
 	"来源 %s":        "Source %s",
 	"来源关联":         "Source link",
-	"当前来源 %s 项均存在": "All %s sources are present",
+	"当前来源 %s 项均存在": "All %s {source|sources} are present",
 	"参照正文没有可核验文本":  "The source has no text to check",
 	"来源文本":         "Source text",
 	"参照正文包含可核验文本":  "The source has text to check",

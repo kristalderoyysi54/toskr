@@ -86,7 +86,7 @@ func (a *app) remind(now time.Time) {
 	}
 	for _, r := range a.store.BillsToRemind(now) {
 		amt := money(billCur(r.Bill, a.store.Settings().Currency), r.Bill.Amount)
-		body := fmt.Sprintf(tr("%s %s · %d 天后到期"), r.Bill.Name, amt, r.Days)
+		body := trn("%s %s · %d 天后到期", r.Bill.Name, amt, r.Days)
 		switch {
 		case r.Trial && r.Days == 0:
 			body = fmt.Sprintf(tr("%s 免费试用今天结束，之后自动扣 %s；不用了记得取消"), r.Bill.Name, amt)
@@ -137,7 +137,7 @@ func (a *app) remindTasks(due []store.Task, now time.Time) {
 	text := reminderHitLabel(due[0], now, preview(due[0].Text, 40))
 	body := text
 	if len(due) > 1 {
-		text = fmt.Sprintf(tr("%d 个任务提醒"), len(due))
+		text = trn("%d 个任务提醒", len(due))
 		body = strings.Join(names, tr("、"))
 	}
 	via := a.store.Settings().ReminderVia
@@ -170,5 +170,5 @@ func reminderHitLabel(t store.Task, now time.Time, p string) string {
 	case mins < 1440:
 		return fmt.Sprintf(tr("%s · %d 小时后到期"), p, (mins+30)/60)
 	}
-	return fmt.Sprintf(tr("%s · %d 天后到期"), p, (mins+720)/1440)
+	return trn("%s · %d 天后到期", p, (mins+720)/1440)
 }

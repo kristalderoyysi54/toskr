@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -96,5 +95,5 @@ func (a *app) restoreReplyPlaceholders(n store.Note) {
 	}
 	prev := n.Text
 	_ = a.store.Update(n.ID, out)
-	a.showHUDUndo("ok", fmt.Sprintf(tr("已恢复 %d 处占位符"), cnt), func() { _ = a.store.Update(n.ID, prev) })
+	a.showHUDUndo("ok", trn("已恢复 %d 处占位符", cnt), func() { _ = a.store.Update(n.ID, prev) })
 }

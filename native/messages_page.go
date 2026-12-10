@@ -233,12 +233,12 @@ func (a *app) msgBulkBar(c *ui.Context, k tokens, chosen []store.Message) {
 		prev := a.msgFilter
 		a.store.SetMessagesStatus(ids, "done")
 		a.clearMsgChosen()
-		a.showHUDUndo("ok", fmt.Sprintf(tr("已处理 %d 条消息"), len(ids)), func() { a.store.SetMessagesStatus(ids, prev) })
+		a.showHUDUndo("ok", trn("已处理 %d 条消息", len(ids)), func() { a.store.SetMessagesStatus(ids, prev) })
 	}
 	if a.iconButton(c, k, "trash-2", 22, 13, tr("删除所选消息")) {
 		removed := a.store.RemoveMessages(ids)
 		a.clearMsgChosen()
-		a.showHUDUndo("ok", fmt.Sprintf(tr("已删除 %d 条消息"), len(removed)), func() { a.store.RestoreMessages(removed) })
+		a.showHUDUndo("ok", trn("已删除 %d 条消息", len(removed)), func() { a.store.RestoreMessages(removed) })
 	}
 	if a.iconButton(c, k, "x", 22, 13, tr("取消选择")) {
 		a.clearMsgChosen()
@@ -256,7 +256,7 @@ func (a *app) clearDoneMessages() {
 		return
 	}
 	removed := a.store.RemoveMessages(ids)
-	a.showHUDUndo("ok", fmt.Sprintf(tr("已清空 %d 条已处理消息"), len(removed)), func() { a.store.RestoreMessages(removed) })
+	a.showHUDUndo("ok", trn("已清空 %d 条已处理消息", len(removed)), func() { a.store.RestoreMessages(removed) })
 }
 
 // msgClick：点卡选择（同 Tauri handleCardClick）——⇧ 范围并入、⌘ 切换、单选再点取消。
@@ -344,7 +344,7 @@ func (a *app) messageCard(c *ui.Context, k tokens, m store.Message, view []store
 		}
 		a.messageThumbs(c, k, m)
 		if utf8.RuneCountInString(body) > 120 {
-			l := fmt.Sprintf(tr("展开全文 · %d 字"), utf8.RuneCountInString(body))
+			l := trn("展开全文 · %d 字", utf8.RuneCountInString(body))
 			if open {
 				l = tr("收起全文")
 			}
@@ -383,7 +383,7 @@ func (a *app) messageCard(c *ui.Context, k tokens, m store.Message, view []store
 							text(c, tr("：")+what, 11, 17, 400, k.muted).Wrap().Selectable().Grow(1).Basis(0)
 						})
 						if len(x.Images) > 0 { // 前文里的图：缩略，点「放大阅读」一起看
-							ui.Row(c).Label(fmt.Sprintf(tr("%d 张图片"), len(x.Images))).Children(func() { a.cardThumbStrip(c, k, x.Images) })
+							ui.Row(c).Label(trn("%d 张图片", len(x.Images))).Children(func() { a.cardThumbStrip(c, k, x.Images) })
 						}
 					}
 					text(c, tr("仅来自捕获时客户端内存，不会补拉历史或改变已读。"), 10, 14, 400, k.muted).Wrap()
@@ -569,9 +569,9 @@ func init() {
 		"没有待处理消息": "No messages to handle", "没有等待回复的消息": "No messages awaiting reply", "还没有已处理消息": "No handled messages yet",
 		"没有匹配「%s」的消息": "No messages match “%s”", "开启只读监听后，@你、关注的人或组合规则命中的群消息会出现在这里。": "Once read-only watching is on, group messages that @you, come from people you follow, or match your rules show up here.",
 		"@我": "@me", "特别关注": "Following", "组合规则": "Rule", "已选 %d": "%d selected", "删除所选消息": "Delete selected messages", "取消选择": "Clear selection",
-		"已恢复 %d 条为待处理": "Restored %d to to-do", "已处理 %d 条消息": "Handled %d messages", "已删除 %d 条消息": "Deleted %d messages",
-		"清空已处理": "Clear handled", "已清空 %d 条已处理消息": "Cleared %d handled messages", "未知发送者": "Unknown sender", "非文本消息": "Non-text message",
-		"已转任务": "Linked to task", "展开全文 · %d 字": "Show all · %d chars", "收起全文": "Show less", "前文": "Earlier", "前文 · %d": "Earlier · %d",
+		"已恢复 %d 条为待处理": "Restored %d to to-do", "已处理 %d 条消息": "Handled %d {message|messages}", "已删除 %d 条消息": "Deleted %d {message|messages}",
+		"清空已处理": "Clear handled", "已清空 %d 条已处理消息": "Cleared %d handled {message|messages}", "未知发送者": "Unknown sender", "非文本消息": "Non-text message",
+		"已转任务": "Linked to task", "展开全文 · %d 字": "Show all · %d {char|chars}", "收起全文": "Show less", "前文": "Earlier", "前文 · %d": "Earlier · %d",
 		"仅来自捕获时客户端内存，不会补拉历史或改变已读。": "Only from client memory at capture; never fetches history or changes read state.",
 		"AI 草稿": "AI draft", "复制": "Copy", "存为笔记": "Save as note", "草稿已复制": "Draft copied", "草稿已保存为笔记": "Draft saved as note",
 		"发送到对话": "Send to chat", "恢复为待处理": "Restore to to-do", "已恢复为待处理": "Restored to to-do", "标记已处理": "Mark handled", "已标记处理": "Marked handled",

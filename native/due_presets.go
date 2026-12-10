@@ -149,7 +149,7 @@ func (a *app) duePresetRows(c *ui.Context, k tokens, s settingsTokens, st store.
 	if len(ps) == 0 {
 		hint = tr("没有快捷档，菜单里只剩自定义日期时间。")
 	}
-	return append(rows, setRow{title: fmt.Sprintf(tr("共 %d 档"), len(ps)), hint: hint, control: func() {
+	return append(rows, setRow{title: trn("共 %d 档", len(ps)), hint: hint, control: func() {
 		ui.Row(c).Gap(6).Children(func() {
 			if st.DuePresets != nil && button(c, s, "恢复默认") {
 				before := slices.Clone(ps)

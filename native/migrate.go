@@ -293,7 +293,7 @@ func (a *app) migrateHandoffStep(c *ui.Context, k tokens, m *migrateState, act f
 	})
 	sub := tr("旧版的内容已经在新版里了。")
 	if r := a.lastTauriReport; r != nil && len(r.Check.Mismatch) > 0 {
-		sub = fmt.Sprintf(tr("有 %d 条回读不一致，详见设置 → 诊断。"), len(r.Check.Mismatch))
+		sub = trn("有 %d 条回读不一致，详见设置 → 诊断。", len(r.Check.Mismatch))
 	}
 	heading(c, k, tr("数据已搬到新版"), sub)
 	if r := a.lastTauriReport; r != nil {
@@ -429,7 +429,7 @@ func init() { // 旧版迁移向导、设置「从旧版迁移」与课程进度
 		"稍后":   "Later",
 		"不再提示": "Don't ask again",
 		"旧版的内容已经在新版里了。":           "Everything from the old version is here now.",
-		"有 %d 条回读不一致，详见设置 → 诊断。":  "%d items didn't match on readback; see Settings → Diagnostics.",
+		"有 %d 条回读不一致，详见设置 → 诊断。":  "%d {item|items} didn't match on readback; see Settings → Diagnostics.",
 		"数据已搬到新版":                 "Your data is in the new version",
 		"两版同时运行会都响应双击触发键、各收一份剪贴。": "Running both makes each respond to the trigger and save its own clipboard copy.",
 		"旧版仍在运行":                  "Old version is running",
