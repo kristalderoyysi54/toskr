@@ -304,7 +304,7 @@ func TestEnglishUI(t *testing.T) {
 	setLanguage("en", nil)
 	defer setLanguage("zh", nil)
 	_, tt := testApp(t)
-	for _, s := range []string{"Clip", "Notes", "Tasks", "Works in any app", "Hold ⌥ Option"} {
+	for _, s := range []string{"Clip", "Notes", "Tasks", "Works in any app", "Hold ⌥"} {
 		if !tt.HasText(s) {
 			t.Fatalf("缺 %q：%v", s, tt.Texts())
 		}

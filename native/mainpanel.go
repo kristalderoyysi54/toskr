@@ -1374,11 +1374,11 @@ func (a *app) hintsRow(c *ui.Context, k tokens) {
 }
 
 func (a *app) hintItems(c *ui.Context, k tokens) {
-	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Grow(1).Basis(0).Height(14).GapX(10).Wrap().Clip().AlignItems(ui.Center).Children(func() { // 放不下的提示整条换到第二行裁掉，不折行、不露半截
 		for _, h := range a.keyHints() {
-			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-				text(c, h[0], 10, 14, 400, k.muted).Opacity(0.7)
-				text(c, h[1], 10, 14, 400, k.muted)
+			ui.Row(c).Shrink(0).Height(14).Gap(4).AlignItems(ui.Center).Children(func() {
+				text(c, h[0], 10, 14, 400, k.muted).SingleLine().Opacity(0.7)
+				text(c, h[1], 10, 14, 400, k.muted).SingleLine()
 			})
 		}
 	})

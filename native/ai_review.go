@@ -226,7 +226,7 @@ func (a *app) saveReviewAsNew(n store.Note, rv *aiReview) {
 	a.closeReview(rv)
 	if _, _, err := a.store.Add(store.Note{Section: n.Section, Text: out, SourceApp: "AI · " + tr(rv.act.label)}); err == nil {
 		a.selected = 0
-		a.showHUD("added", tr(rv.act.label)+tr("完成"))
+		a.showHUD("added", trn("%s完成", tr(rv.act.label)))
 	}
 }
 

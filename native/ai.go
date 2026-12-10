@@ -109,7 +109,7 @@ func (a *app) runAI(n store.Note, act aiAction) {
 			}
 			_, _, _ = a.store.Add(store.Note{Section: n.Section, Text: out, SourceApp: "AI · " + tr(act.label)})
 			a.selected = 0
-			a.showHUD("added", tr(act.label)+tr("完成"))
+			a.showHUD("added", trn("%s完成", tr(act.label)))
 		})
 	}()
 }

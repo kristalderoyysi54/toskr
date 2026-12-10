@@ -21,6 +21,9 @@ func vk(key, label string) vstep  { return vstep{key: key, label: label} }
 
 var flowEpoch = time.Now()
 
+// coachNarrow：面板窄到课程卡一行放不下全部内容（默认宽 380，最窄 320）。
+func coachNarrow(c *ui.Context) bool { w, _ := c.Size(); return w < 360 }
+
 // flow 画流程条。ReduceMotion 时不轮播高亮。
 func flow(c *ui.Context, k tokens, id string, steps ...vstep) {
 	hot := -1
@@ -29,16 +32,21 @@ func flow(c *ui.Context, k tokens, id string, steps ...vstep) {
 		c.AnimationFrame()
 	}
 	p := stok(c).primary
+	tight := len(steps) > 3 && coachNarrow(c) && k.th.SquareWindows() // 直角窗主题的窗框、列表井与滚动条占掉一截宽：四格带箭头放不下键名
 	ui.Row(c).Gap(4).AlignItems(ui.Center).Key("flow-" + id).Children(func() {
 		for i, s := range steps {
-			if i > 0 {
+			if i > 0 && !tight {
 				licon(c, "chevron-right", 12, k.muted.Alpha(0.6))
 			}
 			grow, keyPad := float32(1), float32(6)
 			if len([]rune(s.key)) > 5 { // Control / Option 这类长键名：多分一点宽、键帽收窄内边距，最窄面板（320）下键名与旁边的标签都不截断
 				grow, keyPad = 1.2, 3
 			}
-			t := ui.Column(c).Grow(grow).Basis(0).Padding(6, 2).Gap(4).Radius(rr(8)).AlignItems(ui.Center).Key(id + "-" + itoa(i)).Label(tr(s.label))
+			side := float32(2)
+			if tight {
+				side = 1
+			}
+			t := ui.Column(c).Grow(grow).Basis(0).Padding(6, side).Gap(4).Radius(rr(8)).AlignItems(ui.Center).Key(id + "-" + itoa(i)).Label(tr(s.label))
 			on := i == hot
 			t.Background(t.AnimateColor("bg", map[bool]ui.Color{true: p.Alpha(0.12), false: k.card}[on], tweenTw))
 			t.Border(1, t.AnimateColor("bd", map[bool]ui.Color{true: p.Alpha(0.6), false: k.inputBorder}[on], tweenTw))
@@ -70,11 +78,15 @@ func chipSwap(c *ui.Context, k tokens, from, to string, okTo bool) {
 	})
 }
 
-// noEnterBadge：「不会按回车」图示（⏎ 加禁止号）。
+// noEnterBadge：「不会按回车」图示（⏎ 加禁止号）；窄面板只留图标，说明在悬停提示里。
 func noEnterBadge(c *ui.Context, k tokens) {
-	tipOf(c, ui.Row(c).Gap(3).Padding(1, 6).Radius(rr(8)).Background(k.track).AlignItems(ui.Center), tr("不会自动按回车")).Label(tr("不会自动按回车")).Children(func() {
+	tipOf(c, ui.Row(c).Shrink(0).Gap(3).Padding(1, 6).Radius(rr(8)).Background(k.track).AlignItems(ui.Center), tr("不会自动按回车")).Label(tr("不会自动按回车")).Children(func() {
 		licon(c, "keyboard-off", 10, k.muted)
-		text(c, tr("不回车"), 10, 14, 500, k.muted)
+		if coachNarrow(c) {
+			ui.Box(c).Height(14)
+		} else {
+			text(c, tr("不回车"), 10, 14, 500, k.muted).SingleLine()
+		}
 	})
 }
 

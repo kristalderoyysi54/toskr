@@ -97,7 +97,7 @@ func pluralize(f string, args []any) string {
 
 var en = map[string]string{
 	"剪贴": "Clip", "笔记": "Notes", "未识别目标": "No target", "可发送": "Ready", "此分组为空": "Empty group", "还没有内容": "Nothing here yet", "连按两次 ⇧ 捕获选中文本，也可以在下方直接记下": "Double-tap ⇧ to capture selected text, or jot something down below", "没有匹配「%s」的卡片": "No cards match “%s”", "已选 %d 项": "%d selected", " %d 项": " (%d)", "合并笔记 ×%d": "Merge %d {note|notes}", "点击重命名": "Click to rename", "发送到对话（双击卡片同效）": "Send to chat (or double-click the card)", "打开页面（Space）": "Open page (Space)", "添加文字备注": "Add caption", "编辑文字备注": "Edit caption", "内容无变化": "No change", "已处理草稿 · ": "Draft processed · ",
-	"选卡片": "Select", "长按 ⌥ Option": "Hold ⌥ Option", "搜索": "Search", "命令": "Commands", "全部快捷键": "All shortcuts", "添加笔记或提示词…": "Add a note or prompt…",
+	"选卡片": "Select", "长按 ⌥ Option": "Hold ⌥", "搜索": "Search", "命令": "Commands", "全部快捷键": "Shortcuts", "添加笔记或提示词…": "Add a note or prompt…",
 	"来自 ": "From ", "文本": "Text", "图片": "Image", "清理已完成": "Clear done", "订阅账单": "Subscriptions", "设置": "Settings",
 	"队列": "Queue", "任务": "Tasks", "账单": "Bills", "秘文": "Vault",
 	"捕获选中文本 / 呼出面板": "Capture selection / show panel", "切换顶部页签（⌃Tab 循环）": "Switch tabs (⌃Tab cycles)",
@@ -146,7 +146,7 @@ var en = map[string]string{
 	"保存秘文": "Save secret", "还没有秘文": "No secrets yet", "显现 15 秒": "Reveal for 15 s",
 	"口令封装": "Passphrase seal", "封装": "Seal", "解开": "Open", "生成密文": "Seal text", "解开密文": "Open text", "复制结果": "Copy result", "已复制": "Copied",
 	"截图已加入队列": "Screenshot queued", "没有识别到文字": "No text found",
-	"任务到期": "Task due", "账单提醒": "Bill reminder", "完成": " done",
+	"任务到期": "Task due", "账单提醒": "Bill reminder", "完成": "Done", "%s完成": "%s done",
 	"润色": "Polish", "精简": "Shorten", "翻译为英文": "Translate to English", "翻译为中文": "Translate to Chinese", "写成提示词": "Rewrite as prompt",
 	"命令面板": "Command palette", "输入命令，或搜索卡片、任务…": "Type a command, or search cards and tasks…", "没有匹配的命令或卡片": "No matching commands or cards",
 	"动作": "Actions", "卡片": "Cards", "发送勾选的 %d 张卡到对话": "Send %d checked {card|cards} to chat", "检查后发送勾选的卡…": "Check, then send checked cards…",
@@ -236,11 +236,11 @@ func init() { // 上手教程图形化（onboarding_visual.go）
 	for k, v := range map[string]string{
 		"不会自动按回车": "Never presses Return", "不回车": "No Return", "允许辅助功能": "Allow Accessibility", "系统设置": "Settings", "辅助功能": "Accessibility", "打开 Toskr": "Turn on Toskr",
 		"快捷键准备中": "Preparing shortcut", "按一下空格": "Press Space once", "空格": "Space", "就绪": "Ready", "允许输入监控": "Allow Input Monitoring", "输入监控": "Input Monitoring",
-		"收进示例": "Capture the sample", "空白文档": "Blank doc", "粘贴": "Paste", "全选": "Select all", "连按两次": "Double-tap", "复制示例": "Copy sample",
+		"收进示例": "Capture the sample", "空白文档": "New doc", "粘贴": "Paste", "全选": "Select", "连按两次": "Tap twice", "复制示例": "Copy sample",
 		"选粘贴位置": "Choose where to paste", "点文档": "Click doc", "识别": "Detect", "确认": "Confirm", "未识别": "Not detected", "检查并粘贴": "Check & paste",
-		"替换邮箱": "Mask email", "看正文": "Review", "安全粘贴": "Safe paste", "教程标记": "Tutorial tag", "自动清理": "Auto cleanup", "点圆圈": "Click circle",
+		"替换邮箱": "Mask email", "看正文": "Review", "安全粘贴": "Safe paste", "教程标记": "Tutorial tag", "自动清理": "Cleanup", "点圆圈": "Click circle",
 		"或按 X": "or press X", "一起发送": "Send together", "发送": "Send", "合成一次": "One paste", "勾选多张": "Check several", "一起发": "Send all",
-		"复制回复": "Copy reply", "完成：收回时自动还原": "Done: restored on capture", "收集": "Collect", "合并发送": "Merge & send", "自动脱敏": "Auto-mask",
+		"复制回复": "Copy", "完成：收回时自动还原": "Done: restored on capture", "收集": "Collect", "合并发送": "Merge & send", "自动脱敏": "Auto-mask",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v
