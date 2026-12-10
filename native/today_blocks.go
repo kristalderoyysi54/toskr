@@ -5,6 +5,7 @@ import (
 	"math"
 	"os/exec"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -153,7 +154,11 @@ func (a *app) todayStatsLine(c *ui.Context, k tokens, ag todayAgenda, bills, eve
 				}
 				b.Children(func() {
 					text(c, capCount(x.n), 12, 16, 600, col).FontFeatures("tnum").SingleLine()
-					text(c, tr(x.label), 11, 16, 400, lc).SingleLine()
+					label := tr(x.label)
+					if x.n == 1 && langEN.Load() { // 1 Event / 1 Charge
+						label = strings.TrimSuffix(label, "s")
+					}
+					text(c, label, 11, 16, 400, lc).SingleLine()
 					if jump {
 						licon(c, "chevron-right", 10, lc)
 					}

@@ -134,11 +134,17 @@ func TestNRAutoTitle(t *testing.T) {
 		"把下面这段话改写得更口语、更短，保留所有事实，不要加修饰。然后给出一个二十字以内的标题。":      "改写得更口语",
 		"你是资深 Go 工程师。先复述需求，再列出你的假设，最后给出最小改动方案，不要改无关代码。":      "你是资深 Go 工程师",
 		"离线优先的软件，数据首先属于用户自己的设备。":                              "",
+		"复现步骤：1. 打开设置 → 账单；2. 切到年付；3. 返回后合计仍是月付金额，刷新也一样。": "复现步骤",
+		"Steps: 1. Open Settings; 2. Switch to yearly; 3. Go back and read the total.": "Steps",
+		"Bump Go to 1.27. Then run the whole suite again and compare the numbers.": "Bump Go to 1.27",
 		"ERROR store: flush failed: rename toskr.dat.tmp: file exists and the process exits": "",
 	} {
 		got, rest, ok := autoTitle(store.Note{Text: in})
 		if got != want || ok != (want != "") {
 			t.Errorf("%q → %q（%v），应为 %q", in, got, ok, want)
+		}
+		if ok && strings.Contains(in, "1. ") && !strings.HasPrefix(rest, "1. ") {
+			t.Errorf("%q 的正文 %q 应从序号开始", in, rest)
 		}
 		if ok && (rest == "" || strings.Contains(rest, got)) {
 			t.Errorf("%q 的正文 %q 不应为空或重复标题", in, rest)

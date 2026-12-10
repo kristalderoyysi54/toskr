@@ -64,6 +64,13 @@ func TestTodayTimeBlocks(t *testing.T) {
 	if tt.HasText("一个灵感") {
 		t.Fatal("灵感不进未排期")
 	}
+	setLanguage("en", nil)
+	tt.Frame()
+	if !tt.HasText("Event") || tt.HasText("Events") {
+		t.Fatalf("只有一项日程时英文用单数：%v", tt.Texts())
+	}
+	setLanguage("zh", nil)
+	tt.Frame()
 	shot := func(name string) {
 		if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" {
 			for _, dark := range []bool{false, true} {

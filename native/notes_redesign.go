@@ -137,6 +137,9 @@ func autoTitle(n store.Note) (title, rest string, ok bool) {
 	}
 	if i := strings.Index(s, ". "); i >= 0 && i < end {
 		end = i
+		if h := strings.TrimRight(s[:i], "0123456789 "); strings.HasSuffix(h, ":") || strings.HasSuffix(h, "：") { // 「步骤：1. …」：点号前是序号，标题只取冒号前
+			end = len(strings.TrimRight(h, ":："))
+		}
 	}
 	clause := s[:end]
 	if utf8.RuneCountInString(clause) > 24 {
