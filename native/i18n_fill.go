@@ -1266,7 +1266,7 @@ var enFill = map[string]string{
 	"选择应用":             "Choose app",
 	"已清空 %d 条":         "Cleared %d {item|items}",
 	"已调整保留时长，清理 %d 条":  "Retention changed; removed %d {item|items}",
-	"另有 %d 个未安装的终端":    "%d more {terminal|terminals} not installed",
+	"另有 %d 个未安装的终端":    "%d {terminal|terminals} not installed",
 	"%d 个应用":           "%d {app|apps}",
 	"默认方案":             "Default profile",
 	"未单独指定的应用使用它；粘贴后动作与隐私策略始终按最稳妥执行": "Used for apps without their own profile; always takes the safest after-paste action and privacy policy",

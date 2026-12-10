@@ -153,3 +153,58 @@ func TestPasteRuleExtras(t *testing.T) {
 		t.Fatalf("应选中当前目标 %q", a.paste.sel)
 	}
 }
+
+// 窄窗（设置窗最小 560）：应用列表排成两列、规则卡在下方，控件都在窗内；选应用后规则卡滚进视口。默认窗宽仍是左右两栏。
+func TestPasteRulesNarrow(t *testing.T) {
+	for _, lang := range []string{"zh", "en"} {
+		setLanguage(lang, nil)
+		t.Cleanup(func() { setLanguage("zh", nil) })
+		a, _ := testApp(t)
+		stubPermissions(t)
+		a.openSettingsAt(setPagePaste, 0)
+		find := func(set *ui.Tester, s string) ui.Rect {
+			t.Helper()
+			r, ok := set.Find(s)
+			if !ok {
+				t.Fatalf("%s 缺 %q：%v", lang, s, set.Texts())
+			}
+			return r
+		}
+		wide := ui.NewTester(a.settingsView, 1040, 2000)
+		wide.Frame()
+		if l, r := find(wide, tr("选择应用…")), find(wide, tr("输出格式")); r.X < l.X+l.W {
+			t.Fatalf("%s 默认窗宽应左右两栏 %+v %+v", lang, l, r)
+		}
+		// 界面缩放 125% 时 900 宽的窗内容只有 720，同样改为上下排
+		a.patchSettings(func(v *store.Settings) { v.UIZoom = 125 })
+		zoomed := ui.NewTester(a.settingsView, 900, 900)
+		zoomed.Frame()
+		if l, r := find(zoomed, tr("选择应用…")), find(zoomed, tr("输出格式")); r.Y < l.Y+l.H {
+			t.Fatalf("%s 放大界面后应按内容宽改为上下排 %+v %+v", lang, l, r)
+		}
+		a.patchSettings(func(v *store.Settings) { v.UIZoom = 100 })
+		set := ui.NewTester(a.settingsView, 560, 420)
+		set.Frame()
+		l, r := find(set, tr("选择应用…")), find(set, tr("输出格式"))
+		if r.Y < l.Y+l.H || r.X > 300 {
+			t.Fatalf("%s 窄窗规则卡应在列表下方 %+v %+v", lang, l, r)
+		}
+		for _, s := range []string{tr("选择应用…"), tr("保持打开"), tr("原文")} {
+			if r := find(set, s); r.X < 176 || r.X+r.W > 535 {
+				t.Errorf("%s %q 超出内容列 %+v", lang, s, r)
+			}
+		}
+		d, x := find(set, tr("默认规则")), find(set, a.appName("com.apple.Terminal"))
+		if x.X < d.X+100 && x.Y == d.Y {
+			t.Fatalf("%s 应用应排成两列 %+v %+v", lang, d, x)
+		}
+		if err := set.Click(a.appName("com.apple.Terminal")); err != nil {
+			t.Fatal(err)
+		}
+		set.Frame()
+		set.Frame()
+		if r := find(set, tr("修改时为当前应用建立独立规则，其他应用保持原设置。")); a.paste.sel != "com.apple.Terminal" || r.Y+r.H > 420 || r.Y < 0 {
+			t.Fatalf("%s 选应用后规则卡应滚进视口 sel=%q %+v", lang, a.paste.sel, r)
+		}
+	}
+}

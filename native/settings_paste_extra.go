@@ -123,8 +123,8 @@ func (a *app) ruleOutputPreview(c *ui.Context, k tokens, s settingsTokens, mode 
 	ui.Column(c).Padding(12, 0, 0, 0).Gap(2).BorderWidth(1, 0, 0, 0).BorderColor(s.rowBorder).Key("rule-preview").Children(func() {
 		tightText(c, tr("输出预览"), 13, 18, 400, k.fg)
 		text(c, tr("用示例内容预览输出格式，不做隐私处理，也不会真实粘贴或回车。"), 11, 16, 400, k.muted).Wrap()
-		ui.Row(c).Margin(8, 0, 0, 0).Padding(8).Gap(8).Radius(rr(8)).Border(1, s.rowBorder).AlignItems(ui.Stretch).Children(func() {
-			ui.Column(c).Grow(1).Basis(0).Gap(4).Children(func() {
+		ui.Row(c).Wrap().Margin(8, 0, 0, 0).Padding(8).Gap(8).Radius(rr(8)).Border(1, s.rowBorder).AlignItems(ui.Stretch).Children(func() {
+			ui.Column(c).Grow(1).Basis(160).Gap(4).Children(func() {
 				text(c, tr("测试内容（可编辑，最多 4000 字符）"), 10, 14, 500, k.muted).SingleLine()
 				box := ui.Column(c).Grow(1).Padding(6, 8).Radius(rr(8)).Background(s.input).Border(1, s.inputBorder)
 				box.Children(func() {
@@ -132,7 +132,7 @@ func (a *app) ruleOutputPreview(c *ui.Context, k tokens, s settingsTokens, mode 
 						TextColor(k.fg).Label(tr("输出方式预览测试内容"))
 				})
 			})
-			ui.Column(c).Grow(1).Basis(0).Gap(4).Children(func() {
+			ui.Column(c).Grow(1).Basis(160).Gap(4).Children(func() {
 				text(c, fmt.Sprintf(tr("格式预览 · %s"), modeLabel), 10, 14, 500, k.muted).SingleLine()
 				shown, col := out, k.fg
 				if strings.TrimSpace(out) == "" {

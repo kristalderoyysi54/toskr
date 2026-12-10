@@ -281,7 +281,7 @@ func init() { // 设置 → 粘贴与隐私：粘贴规则主从布局 / 隐私�
 		"设置内容怎样粘贴、粘贴后是否回车；每个应用可以单独设置。": "How content is pasted and whether Return is pressed; each app can have its own rule.",
 		"共享方案与高级管理": "Shared profiles & advanced", "名称、应用绑定、排序与默认方案": "Names, app bindings, order and default profile", "%d 个方案": "%d {profile|profiles}",
 		"多段粘贴": "Multi-part paste", "搜索应用": "Search apps", "搜索应用或方案": "Search apps or profiles",
-		"默认规则": "Default rule", "未单独设置的应用": "Apps without their own rule", "使用默认规则": "Uses default rule", "重复绑定": "Duplicate binding",
+		"默认规则": "Default rule", "未单独设置的应用": "All other apps", "使用默认规则": "Uses default rule", "重复绑定": "Duplicate binding",
 		"选择一个应用，为它设置粘贴规则。": "Pick an app to set its paste rule.", "没有匹配的应用": "No matching apps", "选择应用…": "Choose app…",
 		"未绑定应用使用这套默认规则": "Apps without a rule use this default", "设置此应用以后的粘贴行为": "How pasting into this app works from now on",
 		"尚未单独设置，当前使用默认规则": "No rule of its own yet; uses the default rule", "共 %d 个应用使用此方案": "%d {app uses|apps use} this profile",
@@ -337,7 +337,7 @@ func init() { // 粘贴规则：模板排序 / 输出预览 / 当前目标与规
 		"%s · %d 条 · %s": "%s · %d · %s", "%d 条提示词 · %s": "%d {prompt|prompts} · %s",
 		"只影响「其他模板」的顺序，不会自动套用模板。": "Only changes the order of “Other templates”; never applies a template automatically.",
 		"输出预览": "Output preview", "用示例内容预览输出格式，不做隐私处理，也不会真实粘贴或回车。": "Previews the output format with sample text — no privacy processing, nothing is pasted, Return is never pressed.",
-		"测试内容（可编辑，最多 4000 字符）": "Sample text (editable, up to 4,000 characters)", "输出方式预览测试内容": "Output preview sample text",
+		"测试内容（可编辑，最多 4000 字符）": "Sample (editable, max 4,000 chars)", "输出方式预览测试内容": "Output preview sample text",
 		"格式预览 · %s": "Preview · %s", "（空内容不会发送）": "(Empty content isn’t sent)", "%s格式预览结果": "%s preview result",
 		"当前目标与规则检查": "Current target & rule check", "看看现在会粘贴到哪里、用哪套规则": "See where content would paste and which rule applies",
 		"尚未识别": "Not detected", "可粘贴": "Ready to paste", "应用已退出": "App has quit", "当前粘贴目标": "Current paste target",
@@ -412,7 +412,7 @@ func init() { // 命令面板扩充（commands.go sharedActions / settingsJumps�
 }
 
 func init() { // 粘贴规则应用列表：未安装的预置终端（settings_paste.go）
-	en["另有 %d 个未安装的终端"] = "%d more {terminal|terminals} not installed"
+	en["另有 %d 个未安装的终端"] = "%d {terminal|terminals} not installed"
 }
 
 func init() { // 剪贴卡页脚按类型显示（image_import.go clipFootMeta）

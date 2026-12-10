@@ -28,6 +28,7 @@ type pasteUI struct {
 	shared      bool     // 改的是共享方案（否则为仅此应用）
 	advOpen     bool     // 「共享方案与高级管理」展开
 	showMissing bool     // 展开「未安装的终端」
+	reveal      bool     // 窄窗里这一帧刚选了应用：把下方的规则卡滚进视口
 
 	tmplOpen   bool   // 右侧卡片「模板排序」展开
 	preview    string // 「输出预览」测试内容
@@ -149,14 +150,26 @@ func (a *app) pasteRuleSections(c *ui.Context, k tokens, s settingsTokens, st st
 func (a *app) pasteRuleInspector(c *ui.Context, k tokens, s settingsTokens, st store.Settings) {
 	_, ps, _ := st.ProfileConfig()
 	apps := a.pasteRuleApps(ps)
+	if w, _ := c.Size(); w < pasteRuleWideW {
+		sel := a.paste.sel
+		ui.Column(c).Gap(12).Children(func() {
+			ui.Column(c).Gap(6).Children(func() { a.pasteRuleList(c, k, s, ps, apps, true) })
+			a.paste.reveal = a.paste.sel != sel
+			a.pasteRuleCard(c, k, s, st, true)
+		})
+		return
+	}
 	ui.Row(c).Gap(12).AlignItems(ui.Start).Children(func() {
-		ui.Column(c).Width(176).Gap(6).Children(func() { a.pasteRuleList(c, k, s, ps, apps) })
-		a.pasteRuleCard(c, k, s, st)
+		ui.Column(c).Width(176).Gap(6).Children(func() { a.pasteRuleList(c, k, s, ps, apps, false) })
+		a.pasteRuleCard(c, k, s, st, false)
 	})
 }
 
-// pasteRuleList：左列——搜索、默认规则、各应用（名称 + 所用方案）、选择应用…
-func (a *app) pasteRuleList(c *ui.Context, k tokens, s settingsTokens, ps []store.TargetProfile, apps []string) {
+// pasteRuleWideW：设置窗窄于此，规则卡里放不下「说明 + 下拉」一行，应用列表改到规则卡上方。
+const pasteRuleWideW = 800
+
+// pasteRuleList：左列（窄窗在上方，应用排成两列）——搜索、默认规则、各应用（名称 + 所用方案）、选择应用…
+func (a *app) pasteRuleList(c *ui.Context, k tokens, s settingsTokens, ps []store.TargetProfile, apps []string, narrow bool) {
 	u := &a.paste
 	ui.Row(c).Height(32).Padding(0, 8).Gap(6).Radius(rr(10)).Background(s.input).Border(1, s.inputBorder).AlignItems(ui.Center).Children(func() {
 		licon(c, "search", 14, k.muted)
@@ -188,9 +201,6 @@ func (a *app) pasteRuleList(c *ui.Context, k tokens, s settingsTokens, ps []stor
 		})
 		return b.Clicked()
 	}
-	if entry("default", tr("默认规则"), tr("未单独设置的应用"), u.sel == "", func() { licon(c, "settings-2", 18, k.muted) }) {
-		u.sel, u.shared = "", false
-	}
 	q := strings.ToLower(strings.TrimSpace(u.query))
 	shown := 0
 	// 没装的预置终端收成一行，点开才逐个列出；搜索时、或其中某个正被选中时照常显示
@@ -202,34 +212,43 @@ func (a *app) pasteRuleList(c *ui.Context, k tokens, s settingsTokens, ps []stor
 			}
 		}
 	}
-	for _, b := range apps {
-		if slices.Contains(missing, b) {
-			continue
+	list := ui.Column(c).Gap(6)
+	if narrow {
+		list.Grid().Columns(2)
+	}
+	list.Children(func() {
+		if entry("default", tr("默认规则"), tr("未单独设置的应用"), u.sel == "", func() { licon(c, "settings-2", 18, k.muted) }) {
+			u.sel, u.shared = "", false
 		}
-		name := a.appName(b)
-		sub := tr("使用默认规则")
-		if o := ownersOf(ps, b); len(o) > 0 {
-			sub = profileName(o[0])
-			if len(o) > 1 {
-				sub = tr("重复绑定")
+		for _, b := range apps {
+			if slices.Contains(missing, b) {
+				continue
+			}
+			name := a.appName(b)
+			sub := tr("使用默认规则")
+			if o := ownersOf(ps, b); len(o) > 0 {
+				sub = profileName(o[0])
+				if len(o) > 1 {
+					sub = tr("重复绑定")
+				}
+			}
+			if q != "" && !strings.Contains(strings.ToLower(name+" "+b+" "+sub), q) {
+				continue
+			}
+			shown++
+			if entry(b, name, sub, u.sel == b, func() {
+				ui.Box(c).Size(24, 24).Radius(rr(6)).Background(k.track).Center().Children(func() {
+					if img := a.appIcon(b); img != nil {
+						ui.Image(c, img).Size(20, 20)
+					} else {
+						licon(c, "app-window", 14, k.muted)
+					}
+				})
+			}) {
+				u.sel, u.shared = b, false
 			}
 		}
-		if q != "" && !strings.Contains(strings.ToLower(name+" "+b+" "+sub), q) {
-			continue
-		}
-		shown++
-		if entry(b, name, sub, u.sel == b, func() {
-			ui.Box(c).Size(24, 24).Radius(rr(6)).Background(k.track).Center().Children(func() {
-				if img := a.appIcon(b); img != nil {
-					ui.Image(c, img).Size(20, 20)
-				} else {
-					licon(c, "app-window", 14, k.muted)
-				}
-			})
-		}) {
-			u.sel, u.shared = b, false
-		}
-	}
+	})
 	if len(missing) > 0 {
 		shown++
 		label := trn("另有 %d 个未安装的终端", len(missing))
@@ -302,7 +321,7 @@ func ruleSelect(c *ui.Context, k tokens, s settingsTokens, key string, opts []op
 }
 
 // pasteRuleCard：右侧卡片——标题、影响范围说明、四个字段、恢复默认。
-func (a *app) pasteRuleCard(c *ui.Context, k tokens, s settingsTokens, st store.Settings) {
+func (a *app) pasteRuleCard(c *ui.Context, k tokens, s settingsTokens, st store.Settings, narrow bool) {
 	u := &a.paste
 	groups, ps, def := st.ProfileConfig()
 	sel := u.sel
@@ -319,7 +338,10 @@ func (a *app) pasteRuleCard(c *ui.Context, k tokens, s settingsTokens, st store.
 	if sel != "" {
 		name, subtitle = a.appName(sel), tr("设置此应用以后的粘贴行为")
 	}
-	card := ui.Column(c).Grow(1).Basis(0).Padding(14).Gap(12).Radius(rr(14)).Background(s.card).Border(1, s.cardBorder).Key("rule-card-" + sel)
+	card := ui.Column(c).Padding(14).Gap(12).Radius(rr(14)).Background(s.card).Border(1, s.cardBorder).Key("rule-card-" + sel)
+	if !narrow {
+		card.Grow(1).Basis(0)
+	}
 	card.Children(func() {
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 			if sel == "" {
@@ -335,9 +357,13 @@ func (a *app) pasteRuleCard(c *ui.Context, k tokens, s settingsTokens, st store.
 			})
 		})
 		// 影响范围：所用方案、共享它的应用、改动会影响谁
-		ui.Column(c).Padding(10).Gap(6).Radius(rr(8)).Background(k.track.Alpha(0.6)).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).Basis(0).Gap(1).Children(func() {
+		info := ui.Column(c).Padding(10).Gap(6).Radius(rr(8)).Background(k.track.Alpha(0.6)).Key("rule-scope")
+		if narrow && u.reveal {
+			info.ScrollIntoView()
+		}
+		info.Children(func() {
+			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Column(c).Grow(1).Basis(setLabelMinW).Gap(1).Children(func() {
 					text(c, profileName(p), 12, 17, 600, k.fg).SingleLine()
 					switch {
 					case sel == "":
@@ -414,12 +440,12 @@ func (a *app) pasteRuleCard(c *ui.Context, k tokens, s settingsTokens, st store.
 		}
 		fields.Children(func() {
 			field := func(i int, label, desc string, ctl func()) {
-				row := ui.Row(c).Padding(10, 0).Gap(16).AlignItems(ui.Center).Key("rule-field-" + label)
+				row := ui.Row(c).Wrap().Padding(10, 0).GapX(16).GapY(8).AlignItems(ui.Center).Key("rule-field-" + label)
 				if i > 0 {
 					row.BorderWidth(1, 0, 0, 0).BorderColor(s.rowBorder)
 				}
 				row.Children(func() {
-					ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
+					ui.Column(c).Grow(1).Basis(setLabelMinW).Gap(2).Children(func() {
 						tightText(c, label, 13, 18, 400, k.fg)
 						text(c, desc, 11, 16, 400, k.muted).Wrap()
 					})
