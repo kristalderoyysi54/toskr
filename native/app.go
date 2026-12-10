@@ -113,7 +113,8 @@ type app struct {
 	tsecOrder                   []string
 	tsecJump, tsecSeen          bool
 	dropHov                     dropHover   // 拖入详情编辑器的悬停状态
-	permPolled                  time.Time   // 权限页上次重取日历 / 提醒事项授权状态
+	permPolled                  time.Time   // 权限页上次重取授权状态
+	permSys                     permSys     // 输入监控 / 屏幕录制授权的最近一次查询结果
 	permTicking                 bool        // 权限页 2 秒重画已排上
 	edge                        *edgeAnchor // 拖拽入坞后的贴边锚点（edge_hide.go）
 	edgeHidden, edgeArmed       bool

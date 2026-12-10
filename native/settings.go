@@ -79,8 +79,12 @@ func (a *app) createSettingsWin(place func(o *mygo.WindowOptions)) {
 	if settingsWinSquare { // 直角窗（带标题栏的窗口一定是圆角）
 		macos.MakeSquare(a.settingsWin.NativeHandle())
 	}
-	diagWin.Store(a.settingsWin)                                                                 // 诊断页实时刷新用（diag.Push 可能在任意 goroutine）
-	a.settingsWin.OnFocus(func() { a.refreshLocalTranslate(false); a.permPolled = time.Time{} }) // 从系统设置授权回来：权限页立即重查 // 回到窗口时重查（可能刚在系统设置里下完语言包）
+	diagWin.Store(a.settingsWin)   // 诊断页实时刷新用（diag.Push 可能在任意 goroutine）
+	a.settingsWin.OnFocus(func() { // 回到窗口时重查：可能刚在系统设置里授权，或下完语言包
+		a.refreshLocalTranslate(false)
+		a.permPolled = time.Time{}
+		a.querySysPerms()
+	})
 	a.settingsWin.OnClose(func(e *mygo.CloseEvent) {
 		if !a.quitting { // 退出时放行，否则会取消整个退出
 			e.PreventDefault()
@@ -122,6 +126,7 @@ func (a *app) openSettingsState() {
 	a.setAIEnd, a.setAIModel, a.setAIKey = st.AIEndpoint, st.AIModel, ""
 	a.setCompan = strings.Join(st.Companion, "\n")
 	a.axTrusted = macos.AXTrusted(false)
+	a.querySysPerms()
 	a.recovery = a.store.RecoveryPoints()
 	a.openAtLogin = a.panel != nil && mygo.App.OpenAtLogin() // 无 App 运行（视图测试）时查询会阻塞
 }

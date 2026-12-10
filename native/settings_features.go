@@ -113,12 +113,29 @@ func appleSummary(st store.Settings) string {
 	return fmt.Sprintf(tr("已开启：%s"), on[0]+" · "+on[1])
 }
 
+// permSys：输入监控 / 屏幕录制是否已授权。系统查询每次各约 10ms，而设置窗每帧都会构建所有页，
+// 所以不在绘制时查：打开或切回设置窗、停在权限页时放后台查，界面只读这份结果。
+type permSys struct{ known, listen, screen bool }
+
+func (a *app) querySysPerms() {
+	calAsync(func() {
+		v := permSys{true, listenAllowed(), screenAllowed()}
+		a.onMain(func() {
+			if v != a.permSys {
+				a.permSys = v
+				a.redrawSettings()
+			}
+		})
+	})
+}
+
 // pollPermissions：停在权限页时每 2 秒刷新一次（同 Tauri PermissionsSection 的 2s 轮询）；切回设置窗立即刷新（OnFocus 清零 permPolled）。
-// 辅助功能 / 输入监控 / 屏幕录制每帧现查，这里只需定时重画；日历 / 提醒事项的授权状态异步重取。
+// 辅助功能查询不花时间，每帧现查；其余几项的授权状态异步重取。
 func (a *app) pollPermissions() {
 	st := a.store.Settings()
 	if time.Since(a.permPolled) >= 2*time.Second {
 		a.permPolled = time.Now()
+		a.querySysPerms()
 		if st.CalendarOn {
 			calAsync(func() {
 				v := calStatus()
@@ -188,9 +205,9 @@ func (a *app) permissionSections(c *ui.Context, k tokens, s settingsTokens, st s
 		case "ax":
 			return a.axTrusted, true
 		case "listen":
-			return listenAllowed(), true
+			return a.permSys.listen, a.permSys.known
 		case "screen":
-			return screenAllowed(), true
+			return a.permSys.screen, a.permSys.known
 		case "calendar":
 			return a.calStatus == "granted", a.calStatus != ""
 		case "reminders":
@@ -201,6 +218,7 @@ func (a *app) permissionSections(c *ui.Context, k tokens, s settingsTokens, st s
 	// request：弹系统授权框；未通过时打开对应隐私面板，返回是否已授权
 	request := func(it permItem) bool {
 		permAsked[it.key] = true
+		a.permPolled = time.Time{} // 下一帧重查结果
 		ok := false
 		switch it.key {
 		case "ax":

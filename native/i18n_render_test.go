@@ -21,7 +21,7 @@ var (
 	diagLine = regexp.MustCompile(`^\d\d:\d\d:\d\d `)
 )
 
-// stubPermissions：系统权限查询每次要十几毫秒，设置窗每帧都问，逐页渲染时换成固定结果。
+// stubPermissions：系统权限查询每次约 10ms，结果还随本机授权变，测试里换成固定结果。
 func stubPermissions(t *testing.T) {
 	s, l := screenAllowed, listenAllowed
 	screenAllowed, listenAllowed = func() bool { return false }, func() bool { return true }

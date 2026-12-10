@@ -119,6 +119,37 @@ func TestPermissionPagePollsCalendar(t *testing.T) {
 	}
 }
 
+// 输入监控 / 屏幕录制的系统查询每次约 10ms，而设置窗每帧都构建所有页：绘制时不能查，只在打开设置窗和权限页轮询时查。
+func TestSettingsFramesDoNotQueryPermissions(t *testing.T) {
+	stubPermissions(t)
+	n, allowed := 0, false
+	listenAllowed = func() bool { n++; return allowed }
+	a, _ := testApp(t)
+	a.openSettingsState()
+	if n != 1 {
+		t.Fatalf("打开设置窗应查一次，查了 %d 次", n)
+	}
+	set := ui.NewTester(a.settingsView, 1040, 900)
+	for range 3 {
+		set.Frame()
+	}
+	if n != 1 {
+		t.Fatalf("停在别的页时不应再查，查了 %d 次", n-1)
+	}
+	a.setJump = "权限"
+	set.Frame()
+	set.Frame()
+	if n != 2 || a.permSys.listen {
+		t.Fatalf("进权限页应只补查一次（2 秒内不重复），共 %d 次", n)
+	}
+	allowed = true
+	a.permPolled = time.Time{} // 满 2 秒，或切回设置窗、点过「授权」
+	set.Frame()
+	if n != 3 || !a.permSys.listen {
+		t.Fatalf("应重查到已授权，共 %d 次", n)
+	}
+}
+
 // 粘贴规则应用列表：没装的预置终端不露包名，收成一行「另有 N 个未安装的终端」，点开后用预置显示名逐个列出。
 func TestPasteRuleListHidesMissingTerminals(t *testing.T) {
 	a, _ := testApp(t)
