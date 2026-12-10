@@ -257,7 +257,7 @@ func (a *app) rehearsalCard(c *ui.Context, k tokens) {
 				}
 			}
 			linkSep(c, k)
-			if linkButton(c, k, "rh-skip", tr("退出教程")) {
+			if linkButton(c, k, "rh-skip", tr("退出")) {
 				act = func() {
 					a.transitionOnboarding(store.OnboardingEvent{Type: "skip"})
 					a.showHUD("info", tr("已退出教程，可在「设置 → 帮助与更新」重新开始"))
@@ -1097,7 +1097,6 @@ func init() { // 首启导览 / 安全发送演练 / 进阶课（onboarding.go�
 		"进阶：智能脱敏与还原": "Advanced: Smart masking and restore",
 		"连按两次 %s 键：按下、松开，再按一下。": "Double-tap %s: press, release, press again.",
 		"退出":          "Exit",
-		"退出教程":        "Exit",
 		"选中刚粘贴的整段文字。": "Select all the text you just pasted.",
 		"选中文字，连按两次快捷键收成卡片": "Select text and double-tap the shortcut to capture it as a card",
 		"选择位置": "Choose target",

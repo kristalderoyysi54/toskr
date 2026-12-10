@@ -121,7 +121,7 @@ func TestTasksQuickAddCompleteAndRecurring(t *testing.T) {
 	a.clock = func() time.Time { return now }
 	a.switchPage(pageTasks)
 	tt.Frame()
-	if !tt.HasText("添加今天的任务，回车保存（20:00 到期）…") && !tt.HasText("今天没有安排") {
+	if !tt.HasText("添加今天的任务（20:00到期）…") && !tt.HasText("今天没有安排") {
 		t.Fatalf("今天视图 %v", tt.Texts())
 	}
 	// 今天视图：不写时间默认 20:00 到期，进时间线

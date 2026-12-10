@@ -310,6 +310,11 @@ func (a *app) taskSubtabs(c *ui.Context, k tokens) {
 	}
 }
 
+// todayQuickHint：今天页输入框的提示。「回车保存」由底部键位提示说明，这里不重复——最窄的 Platinum 面板（320）放不下。
+func todayQuickHint(now time.Time) string {
+	return fmt.Sprintf(tr("添加今天的任务（%s到期）…"), clockShort(todayDefaultDue(now)))
+}
+
 func (a *app) taskQuickAdd(c *ui.Context, k tokens) {
 	box := ui.Row(c).Height(36).Margin(0, 12).Padding(8, 10).Gap(6).Radius(rr(14)).Background(k.track).Border(1, k.inputBorder).
 		InsetShadow(0, 1, 2, 0, k.insetShadow).AlignItems(ui.Center)
@@ -318,7 +323,7 @@ func (a *app) taskQuickAdd(c *ui.Context, k tokens) {
 		box.Transition(ui.ElementTransition{Colors: true, Match: layoutID{"task-quick"}})
 	}
 	box.Children(func() {
-		ph := tr("添加今天的任务，回车保存（") + clockShort(todayDefaultDue(a.now())) + tr(" 到期）…")
+		ph := todayQuickHint(a.now())
 		if a.taskSub == 1 {
 			ph = tr("记下待办，回车保存…")
 			// 💡 闪念 / ✨ AI 两个开关互斥；亮起时实心填色（同 Tauri fill-violet-400 / fill-amber-400）

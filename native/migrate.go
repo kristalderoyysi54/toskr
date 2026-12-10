@@ -452,7 +452,6 @@ func init() { // 旧版迁移向导、设置「从旧版迁移」与课程进度
 		"打开向导":               "Open wizard",
 		"已完成":                "Done",
 		"已完成 %d / %d":        "%d of %d done",
-		"退出教程":               "Exit",
 		"AES-256 加密，密钥存于钥匙串": "AES-256 encrypted, key in Keychain",
 		"合并或整份恢复，导入前自动写恢复点": "Merge or full restore; a restore point is written first",
 		"读取 %s 的笔记、分组、任务、账单、秘文、消息与发送记录（同 ID 以旧版为准）；会请求一次钥匙串授权，导入前自动写恢复点": "Reads notes, groups, tasks, bills, secrets, messages and send history from %s (old version wins on the same ID); asks for Keychain access once and writes a restore point first",

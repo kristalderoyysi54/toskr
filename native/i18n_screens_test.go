@@ -133,6 +133,33 @@ func TestTutorialNarrowOneLine(t *testing.T) {
 					t.Errorf("%s %q：%q 应在一行内 %+v", lang, scheme, s, r)
 				}
 			}
+			// 标题与今天页输入提示：给到的宽度放得下整句，不截断
+			title, _ := tt.Find(tr("上手教程"))
+			a.switchPage(pageTasks)
+			a.taskSub = 0
+			tt.Frame()
+			tt.Frame()
+			ui.NewTester(func(c *ui.Context) {
+				if w, _ := c.MeasureText(0, ui.Span{Text: tr("上手教程"), Font: fontSans, Size: 13, Weight: 600}); w > title.W+0.5 {
+					t.Errorf("%s %q：教程标题要 %.1f，只有 %.1f", lang, scheme, w, title.W)
+				}
+			}, 100, 100).Frame()
+			for _, h12 := range []bool{false, true} {
+				clock12.Store(h12)
+				hint := todayQuickHint(time.Date(2026, 12, 10, 23, 10, 0, 0, time.Local)) // 最长的时刻：下午11:59
+				var want, got float32
+				v := ui.NewTester(func(c *ui.Context) {
+					a.panelView(c)
+					want, _ = c.MeasureText(0, ui.Span{Text: hint, Font: fontSans, Size: 13})
+					got = a.taskIn.Bounds(c).W
+				}, panelMinW, 720)
+				v.Frame()
+				v.Frame()
+				if got == 0 || want > got {
+					t.Errorf("%s %q：输入提示 %q 要 %.1f，只有 %.1f", lang, scheme, hint, want, got)
+				}
+			}
+			clock12.Store(false)
 		}
 	}
 }

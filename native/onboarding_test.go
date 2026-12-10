@@ -193,7 +193,7 @@ func TestRehearsalPauseSkip(t *testing.T) {
 		t.Fatal(tt.Texts())
 	}
 	mustClick(t, tt, "继续教程")
-	mustClick(t, tt, "退出教程")
+	mustClick(t, tt, "退出")
 	if a.onboarding().RehearsalStatus != store.RehearsalSkipped || tt.HasText("上手教程") || !tt.HasText("已有笔记") {
 		t.Fatal(tt.Texts())
 	}
