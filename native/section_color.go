@@ -107,7 +107,7 @@ func init() {
 	for k, v := range map[string]string{
 		"分组颜色…": "Group color…", "分组颜色": "Group color", "无颜色": "No color", "无": "None",
 		"红": "Red", "橙": "Orange", "黄": "Yellow", "绿": "Green", "青": "Teal", "蓝": "Blue", "紫": "Purple", "粉": "Pink", "灰": "Gray", "（当前）": " (current)",
-		"「卡片彩色通栏」已关闭，卡片通栏不随分组色变化：设置 → 窗口与外观里打开": "Colored card bands are off, so cards won't follow the group color. Turn them on in Settings → Window & appearance",
+		"「卡片彩色通栏」已关闭，卡片通栏不随分组色变化：设置 → 窗口与外观里打开": "“Colored card header” is off, so cards won't follow the group color. Turn it on in Settings → Window & theme",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

@@ -57,7 +57,7 @@ func (a *app) mergeToRelease() {
 		}
 		dst, err := handoffTarget()
 		if err != nil {
-			done("warn", err.Error())
+			done("warn", errText(err))
 			return
 		}
 		if _, err := os.Stat(filepath.Join(dst, store.DataFile)); err != nil {
@@ -66,20 +66,20 @@ func (a *app) mergeToRelease() {
 		}
 		unlock, err := lockDataDir(dst) // 带写者锁的正式版开着时这里就占不到
 		if err != nil {
-			done("warn", err.Error())
+			done("warn", errText(err))
 			return
 		}
 		defer unlock()
 		key, err := tauriKey() // 正式版的数据密钥 = 旧版那一把
 		if err != nil {
-			done("warn", tr("读不到正式版的数据密钥：")+err.Error())
+			done("warn", tr("读不到正式版的数据密钥：")+errText(err))
 			return
 		}
 		defer clear(key)
 		pre, err := a.store.MergeInto(dst, key, false)
 		if err != nil {
 			diag.Push("并入正式版：预检失败 %v", err)
-			done("warn", tr("不能并入：")+err.Error())
+			done("warn", tr("不能并入：")+errText(err))
 			return
 		}
 		if pre.Empty() {
@@ -97,7 +97,7 @@ func (a *app) mergeToRelease() {
 		rep, err := a.store.MergeInto(dst, key, true)
 		if err != nil {
 			diag.Push("并入正式版：失败 %v", err)
-			done("warn", tr("并入没有完成：")+err.Error())
+			done("warn", tr("并入没有完成：")+errText(err))
 			return
 		}
 		diag.Push("并入正式版完成 新增=%d 更新=%d 任务=%d 账单=%d 秘文=%d 消息=%d 分组=%d 图片=%d 跳过相同剪贴=%d 不带回=%d 目标共 %d 条",

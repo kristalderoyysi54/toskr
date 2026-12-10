@@ -125,14 +125,14 @@ func (a *app) aiFailed(err error) {
 		return
 	}
 	if errors.Is(err, errAIDeclined) {
-		a.showHUD("info", tr(err.Error()))
+		a.showHUD("info", errText(err))
 		return
 	}
 	if errors.Is(err, ai.ErrDisabled) {
 		a.showHUD("info", tr("AI 智能未启用：在 设置 → 更多功能 → AI 里打开"))
 		return
 	}
-	a.showHUD("warn", err.Error())
+	a.showHUD("warn", errText(err))
 }
 
 // convertToTask：原子转换，气泡可撤销（换回笔记、删掉任务）。

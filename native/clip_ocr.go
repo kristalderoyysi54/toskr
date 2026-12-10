@@ -131,7 +131,7 @@ func (a *app) cpOCRText(c *ui.Context, k tokens, n store.Note) {
 	}
 	ui.Row(c).Padding(8, 8, 0, 12).Gap(4).AlignItems(ui.Center).Children(func() {
 		licon(c, "scan-text", 11, k.muted).Shrink(0)
-		text(c, tr("识别文字")+" · "+itoa(len(ls))+tr(" 行"), 10.5, 14, 500, k.muted).SingleLine()
+		text(c, trAs("识别文字", "Recognized text")+" · "+itoa(len(ls))+tr(" 行"), 10.5, 14, 500, k.muted).SingleLine()
 		ui.Box(c).Grow(1)
 		if linkButton(c, k, "cp-ocr-copy-"+n.ID, tr("复制文字")) {
 			core.WriteOwn(a.sys, []macos.Item{{macos.TypeString: []byte(n.OCRText())}}) // 从已有条目取出来的字：不再收成一条新剪贴

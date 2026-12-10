@@ -95,7 +95,7 @@ func (a *app) importTauri(done func(string, error)) {
 		a.onMain(func() {
 			a.tauriImporting = false
 			if err != nil {
-				a.showHUD("warn", fmt.Sprintf(tr("导入失败：%v"), err))
+				a.showHUD("warn", fmt.Sprintf(tr("导入失败：%v"), errText(err)))
 			} else {
 				a.reload()
 				a.showHUD("ok", msg)

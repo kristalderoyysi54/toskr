@@ -361,7 +361,7 @@ func (a *app) remindersSettings(c *ui.Context, k tokens, s settingsTokens, st st
 	}
 	hint, failed := tr("任务变化后几秒内推送"), st.RemindersError != ""
 	if failed {
-		hint = tr("同步失败：") + st.RemindersError
+		hint = tr("同步失败：") + trMsg(st.RemindersError)
 	} else if !st.RemindersSyncAt.IsZero() {
 		hint = fmt.Sprintf(tr("上次同步 %s"), st.RemindersSyncAt.Format("01-02 15:04"))
 	}
@@ -373,7 +373,7 @@ func (a *app) remindersSettings(c *ui.Context, k tokens, s settingsTokens, st st
 		tip = fmt.Sprintf(tr("本次启动以来 %d 轮 · 推送：新建 %d 更新 %d 删除 %d · 回来：完成 %d 导入 %d 标题 %d 备注 %d 到期 %d · 冲突 %d 失败 %d"),
 			x.rounds, x.created, x.updated, x.deleted, x.completed, x.imported, x.titleBack, x.notesBack, x.dueBack, x.conflicts, x.failures)
 		if x.lastErr != "" {
-			tip += fmt.Sprintf(tr(" · 最近失败 %s %s"), x.lastErrAt.Format("15:04"), x.lastErr)
+			tip += fmt.Sprintf(tr(" · 最近失败 %s %s"), x.lastErrAt.Format("15:04"), trMsg(x.lastErr))
 		}
 		out, back := x.created+x.updated+x.deleted, x.completed+x.imported+x.titleBack+x.notesBack+x.dueBack
 		if out+back > 0 {

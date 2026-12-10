@@ -288,7 +288,7 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 					kv(tr("发送方案"), d.Profile)
 				}
 				if d.Err != "" {
-					kv(tr("原因"), d.Err)
+					kv(tr("原因"), trMsg(d.Err))
 				}
 			})
 		}

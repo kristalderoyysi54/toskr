@@ -173,7 +173,7 @@ func (a *app) deliveryBandOverlay(c *ui.Context, k tokens, id string, compact bo
 func init() {
 	for k, v := range map[string]string{
 		"发送中…": "Sending…", "发送未完成": "Not delivered", "已粘贴": "Pasted", "粘贴未确认": "Paste unconfirmed",
-		"已按回车": "Enter pressed", "未按回车": "Enter not pressed", "把这 %d 张卡恢复为未完成": "Mark these %d cards as not done",
+		"已按回车": "Return pressed", "未按回车": "Return not pressed", "把这 %d 张卡恢复为未完成": "Mark these %d cards as not done",
 		"已恢复 %d 张卡为未完成":       "Restored %d cards to not done",
 		"拖出原文（不脱敏，目标由拖放位置决定）": "Drag out the original text (not redacted; the drop target decides where it goes)",
 	} {

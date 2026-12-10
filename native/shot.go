@@ -225,7 +225,7 @@ func (a *app) openShot(s *shotSession, displays []mygo.Display, frames []*image.
 	setShotCursor(true)
 	for _, sd := range s.displays {
 		sd.win = mygo.NewWindow(mygo.WindowOptions{
-			Title: "Toskr 截图", Panel: true, Hidden: true, Frameless: true, DisableResize: true, DisableShadow: true,
+			Title: tr("Toskr 截图"), Panel: true, Hidden: true, Frameless: true, DisableResize: true, DisableShadow: true,
 			X: int(sd.X), Y: int(sd.Y), Width: int(sd.W), Height: int(sd.H), BackgroundColor: "#000000",
 			Content: ui.View(func(c *ui.Context) { a.shotView(c, sd) }),
 		})
@@ -393,7 +393,7 @@ func (a *app) commitShot(d *shotDisplay, act shotAction, out *image.RGBA, place 
 	var buf bytes.Buffer
 	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&buf, out); err != nil {
 		a.endShot(true)
-		a.showHUD("warn", tr("截图保存失败：")+err.Error())
+		a.showHUD("warn", tr("截图保存失败：")+errText(err))
 		return
 	}
 	raw := buf.Bytes()
@@ -416,7 +416,7 @@ func (a *app) commitShot(d *shotDisplay, act shotAction, out *image.RGBA, place 
 func (a *app) storeShot(raw []byte, w, h int, act shotAction, section, caption, front, frontID string) {
 	name, err := a.store.SaveImage(raw)
 	if err != nil {
-		a.showHUD("warn", tr("截图保存失败：")+err.Error())
+		a.showHUD("warn", tr("截图保存失败：")+errText(err))
 		return
 	}
 	if caption == "" {
@@ -429,7 +429,7 @@ func (a *app) storeShot(raw []byte, w, h int, act shotAction, section, caption, 
 	n, _, err := a.store.Add(store.Note{Section: sec, Kind: "image", ImageFile: name, ImageW: w, ImageH: h, Text: caption,
 		SourceApp: front, BundleID: frontID})
 	if err != nil {
-		a.showHUD("warn", err.Error())
+		a.showHUD("warn", errText(err))
 		return
 	}
 	switch act {

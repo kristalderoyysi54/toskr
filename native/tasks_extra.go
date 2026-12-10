@@ -170,7 +170,7 @@ func (a *app) taskCalendar(c *ui.Context, k tokens, now time.Time) {
 	ui.Column(c).Gap(6).Children(func() {
 		ui.Column(c).Padding(8).Radius(12).Background(k.track).Children(func() {
 			ui.Row(c).Margin(0, 0, 4, 0).Gap(4).AlignItems(ui.Center).Children(func() {
-				text(c, fmt.Sprintf(tr("%d 年 %d 月"), first.Year(), first.Month()), 11, 16, 600, k.fg).FontFeatures("tnum").Padding(0, 0, 0, 4).Grow(1)
+				text(c, monthYear(first), 11, 16, 600, k.fg).FontFeatures("tnum").Padding(0, 0, 0, 4).Grow(1)
 				if billsOn || a.store.Settings().CalendarOn { // 同 Tauri：订阅或苹果日历任一开着就给「任务」开关
 					if toggleChip(c, k, tr("任务"), !a.taskCalHideTasks) {
 						a.taskCalHideTasks = !a.taskCalHideTasks
@@ -200,7 +200,7 @@ func (a *app) taskCalendar(c *ui.Context, k tokens, now time.Time) {
 			})
 			ui.Row(c).Gap(4).Children(func() {
 				for _, w := range []int{1, 2, 3, 4, 5, 6, 0} {
-					text(c, tr(weekdayChars[w]), 10, 14, 400, k.muted).Grow(1).Basis(0).Padding(2, 0).TextAlign(ui.Center)
+					text(c, weekdayChar(w), 10, 14, 400, k.muted).Grow(1).Basis(0).Padding(2, 0).TextAlign(ui.Center)
 				}
 			})
 			ui.Column(c).Margin(4, 0, 0, 0).Gap(4).Children(func() {

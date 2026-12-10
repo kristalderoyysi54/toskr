@@ -224,7 +224,7 @@ func (a *app) msgBulkBar(c *ui.Context, k tokens, chosen []store.Message) {
 	text(c, fmt.Sprintf(tr("已选 %d"), len(chosen)), 11, 16, 600, k.fg).FontFeatures("tnum")
 	ui.Spacer(c)
 	if a.msgFilter == "done" {
-		if button(c, s, "恢复") {
+		if button(c, s, trAs("恢复", "Restore")) {
 			a.store.SetMessagesStatus(ids, "new")
 			a.clearMsgChosen()
 			a.showHUDUndo("ok", fmt.Sprintf(tr("已恢复 %d 条为待处理"), len(ids)), func() { a.store.SetMessagesStatus(ids, "done") })
@@ -380,7 +380,7 @@ func (a *app) messageCard(c *ui.Context, k tokens, m store.Message, view []store
 						}
 						ui.Row(c).Gap(0).AlignItems(ui.Start).Children(func() {
 							text(c, who, 11, 17, 500, k.fg)
-							text(c, "："+what, 11, 17, 400, k.muted).Wrap().Selectable().Grow(1).Basis(0)
+							text(c, tr("：")+what, 11, 17, 400, k.muted).Wrap().Selectable().Grow(1).Basis(0)
 						})
 						if len(x.Images) > 0 { // 前文里的图：缩略，点「放大阅读」一起看
 							ui.Row(c).Label(fmt.Sprintf(tr("%d 张图片"), len(x.Images))).Children(func() { a.cardThumbStrip(c, k, x.Images) })

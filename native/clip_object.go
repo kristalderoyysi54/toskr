@@ -1028,7 +1028,7 @@ func init() {
 	for k, v := range map[string]string{
 		"已模糊的内容": "Blurred content", "发送": "Send", "添加": "Add", "提醒（同时收进收件箱）": "Remind (also keeps it in Inbox)",
 		"置顶（固定不清理）": "Pin (never cleaned up)", "取消置顶": "Unpin", "复制原文（不脱敏）": "Copy original (unredacted)",
-		"收下（长按选择分类）":          "Keep (hold to choose a section)",
+		"收下（长按选择分类）":          "Keep (hold to choose a group)",
 		"发送 / 添加（双击卡片同效）":     "Send / add (or double-click the card)",
 		"添加到打开的卡片光标处（双击卡片同效）": "Add at the cursor of the open card (or double-click the card)",
 	} {

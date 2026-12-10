@@ -29,8 +29,16 @@ func tr(s string) string {
 	return brand(s) // 正式版里「Toskr Native」写成「Toskr」
 }
 
+// trAs：同一个中文词在这里要用另一个英文说法（如「关闭」多数是 Close，开关档位里是 Off）。
+func trAs(zh, english string) string {
+	if langEN.Load() {
+		return english
+	}
+	return brand(zh)
+}
+
 var en = map[string]string{
-	"剪贴": "Clip", "笔记": "Notes", "未识别目标": "No target", "可发送": "Ready", "此分组为空": "Empty section", "还没有内容": "Nothing here yet", "连按两次 ⇧ 捕获选中文本，也可以在下方直接记下": "Double-tap ⇧ to capture selected text, or jot something down below", "没有匹配「%s」的卡片": "No cards match “%s”", "已选 %d 项": "%d selected", " %d 项": " (%d)", "合并笔记 ×%d": "Merge %d notes", "点击重命名": "Click to rename", "发送到对话（双击卡片同效）": "Send to chat (or double-click the card)", "打开页面（Space）": "Open page (Space)", "添加文字备注": "Add caption", "编辑文字备注": "Edit caption", "内容无变化": "No change", "已处理草稿 · ": "Draft processed · ",
+	"剪贴": "Clip", "笔记": "Notes", "未识别目标": "No target", "可发送": "Ready", "此分组为空": "Empty group", "还没有内容": "Nothing here yet", "连按两次 ⇧ 捕获选中文本，也可以在下方直接记下": "Double-tap ⇧ to capture selected text, or jot something down below", "没有匹配「%s」的卡片": "No cards match “%s”", "已选 %d 项": "%d selected", " %d 项": " (%d)", "合并笔记 ×%d": "Merge %d notes", "点击重命名": "Click to rename", "发送到对话（双击卡片同效）": "Send to chat (or double-click the card)", "打开页面（Space）": "Open page (Space)", "添加文字备注": "Add caption", "编辑文字备注": "Edit caption", "内容无变化": "No change", "已处理草稿 · ": "Draft processed · ",
 	"选卡片": "Select", "长按 ⌥ Option": "Hold ⌥ Option", "搜索": "Search", "命令": "Commands", "全部快捷键": "All shortcuts", "添加笔记或提示词…": "Add a note or prompt…",
 	"来自 ": "From ", "文本": "Text", "图片": "Image", "清理已完成": "Clear done", "订阅账单": "Subscriptions", "设置": "Settings",
 	"队列": "Queue", "任务": "Tasks", "账单": "Bills", "秘文": "Vault",
@@ -46,19 +54,19 @@ var en = map[string]string{
 	"清理当前页已完成（笔记/任务）": "Clear done items on this page (notes/tasks)", "撤销上一步操作": "Undo last action",
 	"命令面板（动作 / 搜索卡片与任务）": "Command palette (actions / search cards and tasks)",
 	"逐层退出（预览→搜索→选择→面板）":  "Back out step by step (preview → search → selection → panel)",
-	"面板内快捷键": "Panel Shortcuts", "%d 项 · 面板里长按 ⌥ 也能速查": "%d items · hold ⌥ in the panel to view", "快捷键": "Shortcuts",
+	"面板内快捷键": "Panel shortcuts", "%d 项 · 面板里长按 ⌥ 也能速查": "%d items · hold ⌥ in the panel to view", "快捷键": "Shortcuts",
 	"收件箱": "Inbox", "剪贴板": "Clipboard", "截图": "Screenshot",
 	"钉住：发送后不收起（⌘P）": "Pin: keep open after sending (⌘P)", "设置（⌘,）": "Settings (⌘,)",
-	"搜索（⌘F）": "Search (⌘F)", "新建分组": "New section", "分组名": "Section name",
+	"搜索（⌘F）": "Search (⌘F)", "新建分组": "New group", "分组名": "Group name",
 	"发送后保留（不标记完成）": "Keep after sending", "左移": "Move left", "右移": "Move right",
-	"删除分组（笔记移回收件箱）":            "Delete section (notes go to Inbox)",
+	"删除分组（笔记移回收件箱）": "Delete group (notes go to Inbox)",
 	"队列为空\n在任意应用选中文字，双击 ⇧ Shift 收进来": "Queue is empty\nSelect text in any app and double-tap ⇧ Shift",
 	"还没有剪贴板记录":                 "No clipboard history yet", "没有匹配的内容": "No matches",
 	"已完成 ": "Done ", "清理": "Clear", "恢复为未完成": "Mark as not done",
 	"标记完成（⌘D）": "Mark done (⌘D)", "保留": "Keep", "已发送": "Sent", "复制": "Copy",
 	"发送（⌘↵）": "Send (⌘↵)", "发送到 ": "Send to ", "改发到 %s": "Send to %s instead", "撤销添加，改为发送到 %s": "Undo the add and send to %s instead", "编辑": "Edit", "在详情窗打开": "Open in window",
 	"移动到": "Move to", "识别文字": "Recognize text", "钉到屏幕": "Pin to screen", "删除": "Delete",
-	"发送所选 %d 条": "Send %d selected", "发送整卡": "Send Card", "编辑中": "Editing", "图片 %d/%d": "Image %d/%d", "图片打码": "Redact Image", "标注 / 裁剪：加标注或裁剪，完成后替换卡片里的原图（可撤销）": "Annotate / Crop: replaces the card image when done (undoable)", "固定窗口：发送后保持打开": "Pin window: stay open after sending", "发送选中": "Send Selected", "合并所选 %d 条（⌘M）": "Merge %d selected (⌘M)",
+	"发送所选 %d 条": "Send %d selected", "发送整卡": "Send card", "编辑中": "Editing", "图片 %d/%d": "Image %d/%d", "图片打码": "Redact image", "标注 / 裁剪：加标注或裁剪，完成后替换卡片里的原图（可撤销）": "Annotate / Crop: replaces the card image when done (undoable)", "固定窗口：发送后保持打开": "Pin window: stay open after sending", "发送选中": "Send selected", "合并所选 %d 条（⌘M）": "Merge %d selected (⌘M)",
 	"⌘↵ 保存   esc 取消": "⌘↵ save   esc cancel", "（图片缺失）": "(image missing)",
 	"写一条笔记，↵ 加入队列（⇧↵ 换行）":  "Write a note, ↵ to queue (⇧↵ newline)",
 	"⌘↵ 发送  ⌥⌘↵ 全部  ⌘M 合并": "⌘↵ send  ⌥⌘↵ all  ⌘M merge", "（未知应用）": "(unknown app)",
@@ -73,7 +81,7 @@ var en = map[string]string{
 	"转为笔记发送": "Send as note", "已删除任务": "Task deleted", "撤销": "Undo", "已生成下一期：": "Next occurrence: ",
 	"今天 ": "Today ", "明天 ": "Tomorrow ", "已过期 %d 天": "%d days overdue",
 	"订阅月均": "Monthly subscriptions", "本月已付": "Paid this month", "新增账单": "Add bill",
-	"订阅": "Subscription", "信用卡": "Credit card", "金额": "Amount", "下次到期": "Next due", "保存": "Save",
+	"订阅": "Subscriptions", "信用卡": "Credit card", "金额": "Amount", "下次到期": "Next due", "保存": "Save",
 	"周": "week", "月": "month", "季": "quarter", "年": "year", "订阅 · 每": "Subscription · every ", "信用卡还款": "Card payment",
 	"记一笔付款并推进到下期": "Record payment, advance to next period", "暂停": "Pause", "恢复": "Resume",
 	"逾期 %d 天": "%d days overdue", "今天到期": "Due today", "%d 天后": "in %d days",
@@ -87,14 +95,14 @@ var en = map[string]string{
 	"发送焦点卡片到对话": "Send focused card to chat", "检查后发送焦点卡片…": "Check, then send focused card…", "搜索当前页": "Search this page",
 	"切到内容页": "Go to Content", "切到剪贴页": "Go to Clipboard", "切到提醒页": "Go to Reminders", "最近发送记录": "Recent sends", "（无文字）": "(No text)",
 	"切换到%s；双击返回列表起点；拖动可调整顺序": "Switch to %s; double-click to return to the top; drag to reorder",
-	"在「%s」中添加内容":             "Add to \"%s\"", "新笔记": "New note",
+	"在「%s」中添加内容":             "Add to “%s”", "新笔记": "New note",
 	"处理新增草稿": "Process draft", "处理当前草稿": "Process current draft", "去首尾空白": "Trim whitespace", "去空行": "Remove blank lines", "转大写": "Uppercase", "转小写": "Lowercase", "JSON 格式化": "Format JSON", "URL 解码": "URL-decode", "去 Markdown 标记": "Strip Markdown", "转大窗编辑": "Edit in a larger window", "处理失败：": "Failed: ",
 	"清除到期时间": "Clear due date", "已清除 %d 个任务的到期时间": "Cleared due dates of %d tasks", "剪贴板历史未开启": "Clipboard history is off", "%d 张图片未能保存": "%d images could not be saved", "开启后，复制过的文字、链接和图片会自动收集到这里": "Once on, copied text, links and images are collected here", "只存在本机，加密保存，不上传": "Stored only on this Mac, encrypted, never uploaded", "自动忽略密码管理器和标记为隐藏的内容": "Password managers and concealed content are ignored", "超过 %d 天自动清理，固定 ★ 的保留": "Cleared after %d days; pinned ★ items are kept", "开启剪贴板历史": "Turn on clipboard history", "调整规则": "Adjust rules", "⚠️ 需要辅助功能权限（点击设置）": "⚠️ Accessibility permission needed (click to fix)", "⚠️ 需要输入监控权限（点击设置）": "⚠️ Input Monitoring permission needed (click to fix)",
 	"苹果日历": "Apple Calendar", "显示苹果日历日程": "Show Apple Calendar events", "日程": "Events", "扣款": "Charges", "全天": "All day", "（无标题）": "(No title)",
 	"在「今天」时间轴里显示；只读，不会改动日历里的日程。点日程可在「日历」App 中打开。": "Shown on the Today timeline. Read-only: events are never changed. Click an event to open it in Calendar.",
 	"未获得日历访问权限": "No calendar access", "在「系统设置 → 隐私与安全性 → 日历」里允许 Toskr Native 完整访问": "Allow full access for Toskr Native in System Settings → Privacy & Security → Calendars",
 	"授权": "Allow", "显示的日历": "Calendars shown", "点一下切换显示": "Click to toggle",
-	"卡片右键菜单": "Card context menu", "右键菜单": "Context menu", "自定义此菜单…": "Customize This Menu…", "界面缩放": "Interface zoom",
+	"卡片右键菜单": "Card context menu", "右键菜单": "Context menu", "自定义此菜单…": "Customize this menu…", "界面缩放": "Interface zoom",
 	"面板、详情窗和设置窗整体放大；面板和设置窗内 ⌘+ / ⌘− 切换，⌘0 复位": "Scales the panel, detail and settings windows; ⌘+ / ⌘− in the panel or settings, ⌘0 resets",
 	"列表字号": "List font size", "笔记卡片、紧凑行和剪贴页行的正文，在界面缩放之上再调": "Body text in note cards, compact rows and clipboard rows; applied on top of interface zoom", "详情窗字号": "Detail font size",
 	"在界面缩放之上再调；详情窗内 ⌘+ / ⌘− 调整，⌘0 复位": "Applied on top of interface zoom; ⌘+ / ⌘− in the detail window, ⌘0 resets", "伴随停靠": "Docking",
@@ -103,7 +111,7 @@ var en = map[string]string{
 	"一级菜单 · 发送": "Top level · Send", "一级菜单 · 常用": "Top level · Common", "整理": "Organize", "转换与导出": "Convert & export",
 	"预览 / 打开链接": "Preview / open link", "复制内容": "Copy content", "复制为列表": "Copy as list", "导出笔记包": "Export note bundle",
 	"设为常用 / 固定": "Favorite / pin", "移动到分组": "Move to group", "移入笔记分组": "Move to notes group", "检查后发送": "Check before sending",
-	"确认获取链接预览…": "Fetch Link Preview…", "确认获取链接预览": "Fetch Link Preview?", "仅本次允许": "Allow Once", "已更新链接预览": "Link preview updated",
+	"确认获取链接预览…": "Fetch link preview…", "确认获取链接预览": "Fetch Link Preview?", "仅本次允许": "Allow once", "已更新链接预览": "Link preview updated",
 	"未获取预览（取消、网络失败或地址受限）": "No preview (canceled, network error, or restricted address)",
 	"%d 小时后": "In %d h", "%d 分钟后": "In %d min", "今天 %s": "Today %s", "明天 %s": "Tomorrow %s", "下个%s %s": "Next %s %s",
 	"没有快捷档，去设置添加…": "No presets; add some in Settings…", "到期快捷档": "Due presets", "到期提醒快捷档": "Due date presets",
@@ -168,7 +176,7 @@ func init() { // 应用更新（updater.go）
 
 func init() { // 上手教程图形化（onboarding_visual.go）
 	for k, v := range map[string]string{
-		"不会自动按回车": "Never presses Enter", "不回车": "No Enter", "允许辅助功能": "Allow Accessibility", "系统设置": "Settings", "辅助功能": "Accessibility", "打开 Toskr": "Turn on Toskr",
+		"不会自动按回车": "Never presses Return", "不回车": "No Return", "允许辅助功能": "Allow Accessibility", "系统设置": "Settings", "辅助功能": "Accessibility", "打开 Toskr": "Turn on Toskr",
 		"快捷键准备中": "Preparing shortcut", "按一下空格": "Press Space once", "空格": "Space", "就绪": "Ready", "允许输入监控": "Allow Input Monitoring", "输入监控": "Input Monitoring",
 		"收进示例": "Capture the sample", "空白文档": "Blank doc", "粘贴": "Paste", "全选": "Select all", "连按两次": "Double-tap", "复制示例": "Copy sample",
 		"选粘贴位置": "Choose where to paste", "点文档": "Click doc", "识别": "Detect", "确认": "Confirm", "未识别": "Not detected", "检查并粘贴": "Check & paste",
@@ -216,7 +224,7 @@ func init() { // 设置 → 粘贴与隐私：粘贴规则主从布局 / 隐私�
 		"共享方案与高级管理": "Shared profiles & advanced", "名称、应用绑定、排序与默认方案": "Names, app bindings, order and default profile", "%d 个方案": "%d profiles",
 		"多段粘贴": "Multi-part paste", "搜索应用": "Search apps", "搜索应用或方案": "Search apps or profiles",
 		"默认规则": "Default rule", "未单独设置的应用": "Apps without their own rule", "使用默认规则": "Uses default rule", "重复绑定": "Duplicate binding",
-		"选择一个应用，为它设置粘贴规则。": "Pick an app to set its paste rule.", "没有匹配的应用": "No matching apps", "选择应用…": "Choose App…",
+		"选择一个应用，为它设置粘贴规则。": "Pick an app to set its paste rule.", "没有匹配的应用": "No matching apps", "选择应用…": "Choose app…",
 		"未绑定应用使用这套默认规则": "Apps without a rule use this default", "设置此应用以后的粘贴行为": "How pasting into this app works from now on",
 		"尚未单独设置，当前使用默认规则": "No rule of its own yet; uses the default rule", "共 %d 个应用使用此方案": "%d apps use this profile",
 		"仅此应用": "This app only", "共享方案": "Shared profile",
@@ -270,7 +278,7 @@ func init() { // 粘贴规则：模板排序 / 输出预览 / 当前目标与规
 		"已删除的提示词组 · 请选择替代项": "Deleted prompt group · pick another", "提示词组": "Prompt group",
 		"%s · %d 条 · %s": "%s · %d · %s", "%d 条提示词 · %s": "%d prompts · %s",
 		"只影响「其他模板」的顺序，不会自动套用模板。": "Only changes the order of “Other templates”; never applies a template automatically.",
-		"输出预览": "Output preview", "用示例内容预览输出格式，不做隐私处理，也不会真实粘贴或回车。": "Previews the output format with sample text — no privacy processing, nothing is pasted, Enter is never pressed.",
+		"输出预览": "Output preview", "用示例内容预览输出格式，不做隐私处理，也不会真实粘贴或回车。": "Previews the output format with sample text — no privacy processing, nothing is pasted, Return is never pressed.",
 		"测试内容（可编辑，最多 4000 字符）": "Sample text (editable, up to 4,000 characters)", "输出方式预览测试内容": "Output preview sample text",
 		"格式预览 · %s": "Preview · %s", "（空内容不会发送）": "(Empty content isn’t sent)", "%s格式预览结果": "%s preview result",
 		"当前目标与规则检查": "Current target & rule check", "看看现在会粘贴到哪里、用哪套规则": "See where content would paste and which rule applies",
@@ -279,7 +287,7 @@ func init() { // 粘贴规则：模板排序 / 输出预览 / 当前目标与规
 		"使用方案：%s": "Profile: %s", "规则来源：%s": "Rule source: %s", "其他模板优先显示「%s」组；不会自动套用模板。": "“Other templates” lists the “%s” group first; templates are never applied automatically.",
 		"检查规则": "Check rule", "重新识别目标": "Re-detect target", "尚未识别粘贴目标": "Paste target not detected",
 		"已识别目标应用，输入位置未确认": "Target app detected; input position not confirmed", "请重新选择目标输入框": "Select the target input field again",
-		"规则已重新计算：%s · %s。未执行粘贴或回车。": "Rule recalculated: %s · %s. Nothing was pasted and Enter wasn’t pressed.",
+		"规则已重新计算：%s · %s。未执行粘贴或回车。": "Rule recalculated: %s · %s. Nothing was pasted and Return wasn’t pressed.",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v
@@ -401,8 +409,8 @@ func init() { // 速记本地解析（tasks_quick.go）
 
 func init() { // 订阅页洞察（bill_insights.go）
 	for k, v := range map[string]string{
-		"折合每年 %s": "%s per year", "未来 30 天": "Next 30 days", "%d 笔，合计 %s": "%d charges, %s total", "还剩 %d 天": " in %d days", "就在今天": " today",
-		"%s 首次扣款%s": "%s: first charge%s", "到期自动扣 %s": "Charges %s automatically", "下一期起": "From next period", "%d月起": "Since month %d",
+		"折合每年 %s": "%s per year", "未来 30 天": "Next 30 days", "%d 笔，合计 %s": "%d due, %s total", "还剩 %d 天": " in %d days", "就在今天": " today",
+		"%s 首次扣款%s": "%s: first charge%s", "到期自动扣 %s": "Charges %s automatically", "下一期起": "From next period",
 		"%s 涨价了": "%s went up", "%s %s 变 %s": "%s %s to %s", "查看": "View", "较上月 +%s": "+%s vs last month", "较上月 −%s": "−%s vs last month",
 	} {
 		if _, ok := en[k]; !ok {
@@ -433,7 +441,7 @@ func init() { // AI 流式核对与自定义动作（ai_review.go / ai_settings.
 		"已处理选中内容 · ": "Selection processed · ", "自定义动作的指令": "Instruction for the custom action", "名称加一句指令，出现在卡片右键 AI 菜单和详情窗「处理」里": "A name plus one instruction; shown in the card AI menu and the detail window's Process menu",
 		"名称和指令都要填": "Name and instruction are both required", "名称最多 12 个字": "Name: 12 characters max", "指令最多 400 个字": "Instruction: 400 characters max",
 		"最多 12 个自定义动作": "Up to 12 custom actions", "已有同名动作": "An action with this name already exists", "已删除自定义动作": "Custom action deleted",
-		"名称，如「改成邮件」": "Name, e.g. “As email”", "指令，如「把下面的文字改写成礼貌的工作邮件」": "Instruction, e.g. “Rewrite the text below as a polite work email”", "添加": "Add",
+		"名称，如「改成邮件」": "Action name", "指令，如「把下面的文字改写成礼貌的工作邮件」": "Instruction, e.g. “Rewrite the text below as a polite work email”", "添加": "Add",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

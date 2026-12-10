@@ -805,7 +805,7 @@ func (a *app) pinSetImage(p *pinWin, img *image.RGBA) {
 func (a *app) openDraftImage(file string) {
 	raw, err := a.store.LoadImage(file)
 	if err != nil {
-		a.showHUD("warn", err.Error())
+		a.showHUD("warn", errText(err))
 		return
 	}
 	src, _, err := image.Decode(bytes.NewReader(raw))
@@ -824,7 +824,7 @@ func (a *app) openDraftImage(file string) {
 func (a *app) replaceDraftImage(old string, raw []byte, w, h int) {
 	file, err := a.store.SaveImage(raw)
 	if err != nil {
-		a.showHUD("warn", err.Error())
+		a.showHUD("warn", errText(err))
 		return
 	}
 	for i, im := range a.draftImgs {
@@ -844,7 +844,7 @@ var annotateFileFn = (*app).annotateFile
 func (a *app) annotateFile(n store.Note, file string) {
 	raw, err := a.store.LoadImage(file)
 	if err != nil {
-		a.showHUD("warn", err.Error())
+		a.showHUD("warn", errText(err))
 		return
 	}
 	src, _, err := image.Decode(bytes.NewReader(raw))
@@ -863,7 +863,7 @@ func (a *app) annotateFile(n store.Note, file string) {
 func (a *app) replaceNoteImage(n store.Note, old string, raw []byte, w, h int, done string) {
 	file, err := a.store.SaveImage(raw)
 	if err != nil {
-		a.showHUD("warn", err.Error())
+		a.showHUD("warn", errText(err))
 		return
 	}
 	if old == "" {
@@ -876,7 +876,7 @@ func (a *app) replaceNoteImage(n store.Note, old string, raw []byte, w, h int, d
 			a.showHUD("ok", done)
 			return
 		}
-		a.showHUD("warn", tr(err.Error()))
+		a.showHUD("warn", errText(err))
 		return
 	}
 	a.replaceDetailDraftImage(n.ID, old, file, w, h)

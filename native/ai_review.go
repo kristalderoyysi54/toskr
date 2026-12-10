@@ -163,7 +163,7 @@ func (a *app) startAIReview(n store.Note, act aiAction) {
 				if errors.Is(err, ai.ErrNoKey) {
 					a.openSettings()
 				}
-				a.showHUD("warn", err.Error())
+				a.showHUD("warn", errText(err))
 				a.invalidateAll()
 				return
 			}
@@ -210,7 +210,7 @@ func (a *app) applyReview(n store.Note, rv *aiReview, pending int) {
 	}
 	prev := n
 	if err := a.store.Update(n.ID, out); err != nil {
-		a.showHUD("warn", tr("保存失败：")+err.Error())
+		a.showHUD("warn", tr("保存失败：")+errText(err))
 		return
 	}
 	a.detail.text = out
@@ -424,7 +424,7 @@ func (a *app) runAIOnSelection(n store.Note, lo, hi int, sel string, act aiActio
 			cancel()
 			a.aiBusy, a.aiCancel = "", nil
 			if err != nil {
-				a.showHUD("warn", err.Error())
+				a.showHUD("warn", errText(err))
 				return
 			}
 			cur, ok := a.store.Note(n.ID)

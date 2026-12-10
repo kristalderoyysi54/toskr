@@ -317,7 +317,7 @@ func (a *app) applyClipFix(n store.Note, f clipFix) {
 		}
 	}
 	if err := a.store.Update(n.ID, f.out); err != nil {
-		a.showHUD("warn", tr("处理失败：")+err.Error())
+		a.showHUD("warn", tr("处理失败：")+errText(err))
 		return
 	}
 	keepMeta()

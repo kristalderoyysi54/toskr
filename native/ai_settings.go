@@ -112,7 +112,7 @@ func (a *app) aiSettingsRows(c *ui.Context, k tokens, s settingsTokens, st store
 				}
 				if button(c, s, label) && strings.TrimSpace(a.setAIKey) != "" {
 					if err := saveAIKey(strings.TrimSpace(a.setAIKey)); err != nil {
-						a.showHUD("warn", tr("保存失败：")+err.Error())
+						a.showHUD("warn", tr("保存失败：")+errText(err))
 					} else {
 						a.setAIKey = ""
 						a.showHUD("ok", tr("已存入钥匙串"))
@@ -259,7 +259,7 @@ func (a *app) fetchAIModels() {
 		a.panelUpdate(func() {
 			a.aiUI.fetching = false
 			if err != nil {
-				a.showHUD("warn", fmt.Sprintf(tr("获取失败：%s"), truncateRunes(err.Error(), 80)))
+				a.showHUD("warn", fmt.Sprintf(tr("获取失败：%s"), truncateRunes(errText(err), 80)))
 				return
 			}
 			a.aiUI.models = ids
@@ -279,7 +279,7 @@ func (a *app) testAIConnection() {
 		a.panelUpdate(func() {
 			a.aiUI.testing = false
 			if err != nil {
-				a.showHUD("warn", fmt.Sprintf(tr("连接失败：%s"), truncateRunes(err.Error(), 120)))
+				a.showHUD("warn", fmt.Sprintf(tr("连接失败：%s"), truncateRunes(errText(err), 120)))
 				return
 			}
 			a.showHUD("ok", tr("AI 连接成功"))

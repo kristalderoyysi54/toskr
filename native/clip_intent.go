@@ -128,7 +128,7 @@ func (a *app) intentMenuHead(sm *ui.Menu, notes []store.Note, pick func(store.Pr
 		return ""
 	}
 	sm.Item(intentLabel(intent)).Disabled(true)
-	if sm.Item(sn.Label).Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter).Chosen() {
+	if sm.Item(snippetLabel(sn)).Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter).Chosen() {
 		pick(sn)
 	}
 	sm.Separator()

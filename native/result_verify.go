@@ -101,6 +101,9 @@ func (a *app) redactForAI(text string, ph map[string]string) (string, int) {
 	return core.ReplaceWithPlaceholders(text, fs, ph), len(fs)
 }
 
+// verifySystemEN：英文界面的核验提示词——结论直接显示在窗口里，要跟界面语言一致。
+const verifySystemEN = "You check replies. Compare 发送内容 (what was sent) with 回复 (the reply): is it complete, and does it omit, invent or contradict anything? List only well-supported problems, grouped under Missing / New assumptions / Risks / Open questions, as bullet points in English. If you find none, say so. Placeholders such as [EMAIL_01] are local redactions, not problems."
+
 func (a *app) runVerifyAI() {
 	n, ok := a.store.Note(a.verify.noteID)
 	if !ok || a.verify.report == nil || a.verify.aiBusy {
@@ -113,6 +116,9 @@ func (a *app) runVerifyAI() {
 	src, k1 := a.redactForAI(ctx.SourceText, ph)
 	res, k2 := a.redactForAI(ctx.ResultText, ph)
 	system := "你是结果核验助手。对照「发送内容」检查「回复」是否完整回应、是否有遗漏、编造或与要求不符之处。只列证据充分的问题，按「遗漏 / 新增假设 / 风险 / 待确认问题」分组，用简体中文、条目式输出；没问题就明确说没发现。占位符（如 [EMAIL_01]）是本地脱敏，不算问题。"
+	if langEN.Load() {
+		system = verifySystemEN
+	}
 	user := "## 发送内容\n" + src + "\n\n## 回复\n" + res + "\n\n## 本地规则检查\n" + core.FormatVerifyReport(*a.verify.report)
 	if s := strings.TrimSpace(a.verify.sections); s != "" {
 		user += "\n\n## 用户期望的必要段落\n" + s
@@ -260,7 +266,7 @@ func (a *app) verifyReportView(c *ui.Context, k tokens, t ui.Theme, r core.Verif
 		ic, cc := verifyIcon(ch.Status)
 		ui.Row(c).Gap(6).AlignItems(ui.Start).Key("vchk-" + ch.ID).Children(func() {
 			licon(c, ic, 12, cc(k, t)).Margin(2, 0, 0, 0)
-			text(c, ch.Message, 11, 16, 400, k.fg).Wrap().Grow(1).Basis(0)
+			text(c, trMsg(ch.Message), 11, 16, 400, k.fg).Wrap().Grow(1).Basis(0)
 		})
 	}
 	for _, sec := range []struct {
@@ -272,7 +278,7 @@ func (a *app) verifyReportView(c *ui.Context, k tokens, t ui.Theme, r core.Verif
 		}
 		text(c, tr(sec.title), 11, 16, 600, k.muted).Margin(4, 0, 0, 0)
 		for _, it := range sec.items {
-			text(c, "· "+it, 11, 16, 400, k.fg).Wrap()
+			text(c, "· "+trMsg(it), 11, 16, 400, k.fg).Wrap()
 		}
 	}
 	if a.verify.aiBusy {
@@ -289,9 +295,9 @@ func (a *app) verifyReportView(c *ui.Context, k tokens, t ui.Theme, r core.Verif
 	ui.Row(c).Gap(6).Children(func() {
 		if btnOf(c, tr("保存为笔记")).Clicked() {
 			*act = func() {
-				body := core.FormatVerifyReport(r)
+				body := trReport(core.FormatVerifyReport(r))
 				if a.verify.aiText != "" {
-					body += "\n\n## AI 深度检查\n" + a.verify.aiText
+					body += "\n\n## " + tr("AI 深度检查") + "\n" + a.verify.aiText
 				}
 				if _, ok := a.saveVerifyNote(body, tr("结果核验报告")); ok {
 					a.reload()
@@ -299,7 +305,7 @@ func (a *app) verifyReportView(c *ui.Context, k tokens, t ui.Theme, r core.Verif
 				}
 			}
 		}
-		q := core.VerifyQuestionsText(r)
+		q := trReport(core.VerifyQuestionsText(r))
 		b := btnOf(c, tr("问题进入预检"))
 		if q == "" {
 			tipOf(c, b.Disabled(true), tr("当前报告没有可继续发送的问题"))

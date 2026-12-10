@@ -90,7 +90,7 @@ func (a *app) ocrNote(n store.Note) {
 			a.aiBusy = ""
 			switch {
 			case err != nil:
-				a.showHUD("warn", tr("识别失败：")+err.Error())
+				a.showHUD("warn", tr("识别失败：")+errText(err))
 			case strings.TrimSpace(text) == "":
 				a.showHUD("info", tr("没有识别到文字"))
 			default:
@@ -105,7 +105,7 @@ func (a *app) ocrNote(n store.Note) {
 func (a *app) pinImageFile(file string) {
 	raw, err := a.store.LoadImage(file)
 	if err != nil {
-		a.showHUD("warn", err.Error())
+		a.showHUD("warn", errText(err))
 		return
 	}
 	src, err := png.Decode(bytes.NewReader(raw))

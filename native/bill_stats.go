@@ -136,7 +136,7 @@ func spendTrend(bills []store.Bill, now time.Time, months int, cv conv) []monthB
 	out := make([]monthBucket, months)
 	for i := range out {
 		m := time.Date(now.Year(), now.Month()-time.Month(months-1-i), 1, 0, 0, 0, 0, now.Location())
-		out[i] = monthBucket{year: m.Year(), month: m.Month(), label: fmt.Sprintf(tr("%d月"), m.Month())}
+		out[i] = monthBucket{year: m.Year(), month: m.Month(), label: monthName(m.Month())}
 	}
 	for _, b := range bills {
 		if b.Kind != "subscription" {

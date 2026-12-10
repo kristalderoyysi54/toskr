@@ -107,7 +107,28 @@ func fmtAmount(v float64) string {
 
 func money(cur string, v float64) string { return cur + fmtAmount(v) }
 
-func monthDay(t time.Time) string { return fmt.Sprintf(tr("%d月%d日"), t.Month(), t.Day()) }
+func monthDay(t time.Time) string {
+	if langEN.Load() {
+		return t.Format("Jan 2")
+	}
+	return fmt.Sprintf("%d月%d日", t.Month(), t.Day())
+}
+
+// monthYear：月历标题「2026 年 12 月」/「December 2026」。
+func monthYear(t time.Time) string {
+	if langEN.Load() {
+		return t.Format("January 2006")
+	}
+	return fmt.Sprintf("%d 年 %d 月", t.Year(), t.Month())
+}
+
+// monthName：「12月」/「Dec」。
+func monthName(m time.Month) string {
+	if langEN.Load() {
+		return m.String()[:3]
+	}
+	return fmt.Sprintf("%d月", m)
+}
 
 func billDueBadge(b store.Bill, now time.Time) (string, string) {
 	days := int(math.Round(dayStart(b.NextDueAt).Sub(dayStart(now)).Hours() / 24))
@@ -161,7 +182,7 @@ func (a *app) billsPage(c *ui.Context, k tokens) {
 			}
 			text(c, sub, 10, 14, 400, k.muted)
 		})
-		if v, ok := miniSegmented(c, k, a.billView, [][2]string{{"week", "周"}, {"month", "月"}}); ok {
+		if v, ok := miniSegmented(c, k, a.billView, [][2]string{{"week", trAs("周", "Week")}, {"month", trAs("月", "Month")}}); ok {
 			a.billView = v
 			cur := a.store.Settings()
 			cur.BillView = v
@@ -541,7 +562,7 @@ func (a *app) billWeekStrip(c *ui.Context, k tokens, now time.Time) {
 				}
 				// 日格内容绝对定位、排在滑块之后（mygo 绝对定位元素压在流内兄弟之上）
 				ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(6, 2).Gap(4).AlignItems(ui.Center).Children(func() {
-					text(c, tr(weekdayChars[day.Weekday()]), 10, 14, 400, wcol)
+					text(c, weekdayChar(int(day.Weekday())), 10, 14, 400, wcol)
 					text(c, itoa(day.Day()), 12, 17, 600, dcol)
 					ui.Row(c).Height(14).Gap(2).AlignItems(ui.Center).Children(func() {
 						if len(due) == 0 {
@@ -578,7 +599,7 @@ func (a *app) billMonthGrid(c *ui.Context, k tokens, now time.Time) {
 	today := dayStart(now)
 	ui.Column(c).Padding(8).Radius(rr(14)).Background(k.track).Children(func() {
 		ui.Row(c).Margin(0, 0, 4, 0).Gap(4).AlignItems(ui.Center).Children(func() {
-			text(c, fmt.Sprintf(tr("%d 年 %d 月"), first.Year(), first.Month()), 11, 16, 600, k.fg).Padding(0, 0, 0, 4).Grow(1)
+			text(c, monthYear(first), 11, 16, 600, k.fg).Padding(0, 0, 0, 4).Grow(1)
 			if a.billMonth != 0 {
 				b := ui.Box(c).Padding(2, 6).Radius(rr(8))
 				b.Children(func() { text(c, tr("今天"), 10, 14, 400, k.muted) })
@@ -595,7 +616,7 @@ func (a *app) billMonthGrid(c *ui.Context, k tokens, now time.Time) {
 		})
 		ui.Row(c).Gap(4).Children(func() {
 			for _, w := range []int{1, 2, 3, 4, 5, 6, 0} {
-				text(c, tr(weekdayChars[w]), 10, 14, 400, k.muted).Grow(1).Basis(0).Padding(2, 0).TextAlign(ui.Center)
+				text(c, weekdayChar(w), 10, 14, 400, k.muted).Grow(1).Basis(0).Padding(2, 0).TextAlign(ui.Center)
 			}
 		})
 		ui.Column(c).Margin(4, 0, 0, 0).Gap(4).Children(func() {

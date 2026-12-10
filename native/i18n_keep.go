@@ -4,7 +4,7 @@ package main
 func init() {
 	for k, v := range map[string]string{
 		"你的规则：%s 的%s": "Your rule: %s %s", "%s 的%s大多归在这里": "Most %[2]s from %[1]s goes here", "这个应用": "this app",
-		"图片": "Images", "链接": "Links", "代码": "Code", "文字": "text", "内容": "content",
+		"链接": "Links", "代码": "Code",
 		"已经收下过了": "Already kept", "已收进收件箱": "Kept in Inbox", "已收到「%s」": "Kept in “%s”",
 		"%s 提醒": "Reminder at %s", " · 已收进收件箱": " · kept in Inbox",
 		"已归到「%s」": "Filed to “%s”", "已按建议归好 %d 条": "Filed %d as suggested",
@@ -16,7 +16,7 @@ func init() {
 		"上次": "Last", "第一个": "First match", "搜索 %d 个分组…": "Search %d groups…", "没有名字含「%s」的分组": "No group named “%s”",
 		"收件箱 · 稍后再归类": "Inbox · file later",
 		"识别敏感文字并打码":   "Find & redact sensitive text", "已打码 %d 处敏感文字 · ⌘Z 撤销": "Redacted %d sensitive spots · ⌘Z to undo",
-		"黑色": "Black", "白色": "White", "取色（框外平均色）": "Pick (average around the box)", "编辑图片…": "Edit Image…",
+		"黑色": "Black", "白色": "White", "取色（框外平均色）": "Pick (average around the box)", "编辑图片…": "Edit image…",
 		"识别失败：%v": "Recognition failed: %v", "识别到的敏感文字都已遮挡": "All sensitive text found is already covered",
 		"打码校验未通过：%d 处打码里仍能认出文字（已标红），请扩大范围或改用实色": "Redaction check failed: text is still readable in %d spot(s) (marked red). Enlarge them or use a solid fill",
 		"没有发现敏感文字，可以用马赛克手动框选":                   "No sensitive text found — use Mosaic to redact by hand",

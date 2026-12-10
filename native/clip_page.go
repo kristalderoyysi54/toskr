@@ -44,7 +44,7 @@ func (b bandClock) band(ts time.Time) string {
 	case !ts.Before(b.yday):
 		return tr("昨天")
 	case d < 7*24*time.Hour:
-		return tr("7 天内")
+		return trAs("7 天内", "Past 7 days")
 	}
 	return tr("更早")
 }
@@ -348,7 +348,11 @@ func (a *app) clipHeader(c *ui.Context, k tokens, label string, first bool, band
 						k.th.SegThumb(thumb)
 					}
 					fg := b.AnimateColor("fg", col, tweenControl)
-					overThumb(c, func() { text(c, tr(v.label), 10, 14, w, fg) })
+					label := tr(v.label)
+					if v.id == "image" {
+						label = trAs(v.label, "Images")
+					}
+					overThumb(c, func() { text(c, label, 10, 14, w, fg) })
 				})
 				if b.Clicked() && !sel {
 					from := slices.IndexFunc(clipViews, func(x struct{ id, label string }) bool { return x.id == a.clipView })

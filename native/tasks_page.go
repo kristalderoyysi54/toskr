@@ -174,7 +174,7 @@ func dueBadge(due, now time.Time) string {
 	case diff < 7:
 		return tr([]string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}[due.Weekday()]) + " " + hm
 	}
-	return fmt.Sprintf(tr("%d月%d日"), due.Month(), due.Day()) + " " + hm
+	return monthDay(due) + " " + hm
 }
 
 func (a *app) addTaskDraft() {

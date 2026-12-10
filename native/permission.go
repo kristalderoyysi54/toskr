@@ -111,7 +111,7 @@ func (a *app) restartApp() {
 		return
 	}
 	if err := exec.Command("/bin/sh", "-c", `sleep 1; /usr/bin/open "$0"`, bundle).Start(); err != nil {
-		a.showHUD("warn", tr("重启失败：")+err.Error())
+		a.showHUD("warn", tr("重启失败：")+errText(err))
 		return
 	}
 	mygo.App.Quit()
@@ -236,13 +236,13 @@ func (a *app) reloadAfterConflict(saveCopy bool) {
 	if saveCopy {
 		p, err := a.store.SaveMemoryAsRecovery(time.Now())
 		if err != nil {
-			a.showHUD("warn", tr("另存恢复副本失败：")+err.Error())
+			a.showHUD("warn", tr("另存恢复副本失败：")+errText(err))
 			return
 		}
 		diag.Push("冲突：内存数据已另存 %s", filepath.Base(p))
 	}
 	if err := a.store.ReloadFromDisk(); err != nil {
-		a.showHUD("warn", tr("重新加载失败：")+err.Error())
+		a.showHUD("warn", tr("重新加载失败：")+errText(err))
 		return
 	}
 	diag.Push("冲突：已重新加载磁盘版本")
@@ -277,7 +277,7 @@ func (a *app) storeError(err error) {
 		})
 	default:
 		diag.Push("落盘失败: %v", err)
-		a.onMain(func() { a.showHUD("warn", tr("保存失败：")+err.Error()) })
+		a.onMain(func() { a.showHUD("warn", tr("保存失败：")+errText(err)) })
 	}
 }
 

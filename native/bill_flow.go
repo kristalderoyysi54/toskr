@@ -22,6 +22,14 @@ var brandIconFS embed.FS
 
 type catalogService struct{ ID, Name, NameAlt, Domain, Category, Cycle string }
 
+// label：界面上的服务名——中文名的服务在英文界面用英文名（存进账单的也是它）。
+func (s catalogService) label() string {
+	if langEN.Load() && hasHan(s.Name) && !hasHan(s.NameAlt) {
+		return s.NameAlt
+	}
+	return tr(s.Name)
+}
+
 var catalogCategories = []string{"entertainment", "music", "ai", "productivity", "dev", "cloud", "creditCard", "other"}
 
 var catalogCategoryLabel = map[string]string{"entertainment": "娱乐", "music": "音乐", "productivity": "生产力", "dev": "开发",
@@ -137,7 +145,7 @@ func (a *app) startConfirm(s *catalogService, credit bool) {
 		f.kind = 1
 	}
 	if s != nil {
-		f.name, f.catalog = s.Name, s.ID
+		f.name, f.catalog = s.label(), s.ID
 		if s.Category == "creditCard" {
 			f.kind = 1
 		} else {
@@ -247,11 +255,11 @@ func (a *app) billPick(c *ui.Context, k tokens, s settingsTokens) {
 				ui.Row(c).Gap(6).Key("crow-" + itoa(i)).Children(func() {
 					for _, sv := range matches[i:min(i+3, len(matches))] {
 						cell := ui.Column(c).Grow(1).Basis(0).Padding(10, 4).Gap(6).Radius(12).AlignItems(ui.Center).Key("svc-" + sv.ID).
-							Role(ui.RoleButton).Label(sv.Name)
+							Role(ui.RoleButton).Label(sv.label())
 						cell.Background(k.fg.Alpha(map[bool]float32{true: 0.1, false: 0.05}[cell.Hovered()]))
 						cell.Children(func() {
-							billLogo(c, sv.ID, sv.Name, 32)
-							text(c, sv.Name, 10, 14, 400, k.fg).SingleLine().TextAlign(ui.Center).FillWidth()
+							billLogo(c, sv.ID, sv.label(), 32)
+							text(c, sv.label(), 10, 14, 400, k.fg).SingleLine().TextAlign(ui.Center).FillWidth()
 						})
 						if cell.Clicked() {
 							sv := sv
@@ -336,7 +344,7 @@ func (a *app) billConfirm(c *ui.Context, k tokens, s settingsTokens) {
 	ui.Scroll(c).Grow(1).Margin(8, 0, 0, 0).Scrollbars(false).Children(func() {
 		ui.Column(c).Gap(10).Padding(0, 2, 2, 2).Children(func() {
 			if f.id == "" {
-				ui.Row(c).Children(func() { segmented(c, k, &f.kind, tr("订阅"), tr("信用卡")) })
+				ui.Row(c).Children(func() { segmented(c, k, &f.kind, trAs("订阅", "Subscription"), tr("信用卡")) })
 			}
 			credit := f.kind == 1
 			formField(c, k, tr("名称"), func() {

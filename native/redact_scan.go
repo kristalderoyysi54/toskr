@@ -155,7 +155,7 @@ func (a *app) redactScan(d *shotDisplay, sel shot.Rect, win *mygo.Window) {
 		update(func() {
 			e.scanning = false
 			if err != nil {
-				a.showHUD("warn", fmt.Sprintf(tr("识别失败：%v"), err))
+				a.showHUD("warn", fmt.Sprintf(tr("识别失败：%v"), errText(err)))
 				return
 			}
 			_, lv := a.shotStyle(shot.Mosaic)

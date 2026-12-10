@@ -157,7 +157,7 @@ func extractLinks(t string) (string, error) {
 func (a *app) applyDraftOp(i int) {
 	out, err := textOps[i].apply(a.draft)
 	if err != nil {
-		a.showHUD("warn", tr("处理失败：")+err.Error())
+		a.showHUD("warn", tr("处理失败：")+errText(err))
 		return
 	}
 	if out == a.draft { // 同 Tauri applyDraftTextOp

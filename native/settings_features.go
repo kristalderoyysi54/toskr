@@ -254,7 +254,7 @@ func (a *app) permissionSections(c *ui.Context, k tokens, s settingsTokens, st s
 			warn = append(warn, tr("已在系统设置里允许？重启 Toskr 后生效"))
 		}
 		if it.key == "listen" && a.tapErr != "" {
-			warn = append(warn, tr("键盘监听：")+a.tapErr)
+			warn = append(warn, tr("键盘监听：")+trMsg(a.tapErr))
 		}
 		it := it
 		rows = append(rows, setRow{title: tr(it.label), icon: it.icon, hint: hint, below: warnLines(c, k, warn), control: func() {

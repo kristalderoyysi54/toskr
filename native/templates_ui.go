@@ -78,7 +78,7 @@ func (a *app) templateMenu(m *ui.Menu, label string, notes func() []store.Note) 
 				sm.Item(sec.label).Disabled(true)
 			}
 			for _, sn := range items {
-				if sm.Item(sn.Label).Chosen() {
+				if sm.Item(snippetLabel(sn)).Chosen() {
 					pick(sn)
 				}
 			}
@@ -172,7 +172,7 @@ func (a *app) templateSections(c *ui.Context, k tokens, s settingsTokens) []setS
 		}
 	}
 	row := func(sn store.PromptSnippet) setRow {
-		r := setRow{title: sn.Label, hint: tr(store.SnippetSource(sn)) + " · " + preview(sn.Text, 60) + " · " + groupName(sn.GroupID), control: func() {
+		r := setRow{title: snippetLabel(sn), hint: tr(store.SnippetSource(sn)) + " · " + preview(sn.Text, 60) + " · " + groupName(sn.GroupID), control: func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				star := tr("设为常用")
 				if sn.IsCommon {
@@ -199,7 +199,7 @@ func (a *app) templateSections(c *ui.Context, k tokens, s settingsTokens) []setS
 					a.editSnippets(func(ss []store.PromptSnippet) []store.PromptSnippet {
 						return slices.DeleteFunc(ss, func(x store.PromptSnippet) bool { return x.ID == sn.ID })
 					})
-					a.showHUDUndo("ok", fmt.Sprintf(tr("已删除模板「%s」"), sn.Label), func() {
+					a.showHUDUndo("ok", fmt.Sprintf(tr("已删除模板「%s」"), snippetLabel(sn)), func() {
 						cur := a.store.Settings()
 						cur.PromptSnippets = prev
 						_ = a.store.SetSettings(cur)
@@ -236,7 +236,7 @@ func (a *app) templateSections(c *ui.Context, k tokens, s settingsTokens) []setS
 		other = []setRow{{title: tr("暂无模板")}}
 	}
 	add := setRow{title: tr("新增模板"), hint: tr("在卡片右键「用模板发送」与批量条里使用"), control: func() {
-		if !a.snipAdd && button(c, s, "新增") {
+		if !a.snipAdd && button(c, s, trAs("新增", "Add")) {
 			a.startSnippetAdd()
 		}
 	}}
@@ -270,7 +270,7 @@ func (a *app) exportTemplates() {
 	groups, _, _ := st.ProfileConfig()
 	p, err := store.BuildPromptTemplatesExport(st.PromptSnippets, groups)
 	if err != nil {
-		a.showHUD("warn", fmt.Sprintf(tr("模板导出失败：%v"), tr(err.Error())))
+		a.showHUD("warn", fmt.Sprintf(tr("模板导出失败：%v"), errText(err)))
 		return
 	}
 	path, err := saveTemplatesPath(a)
@@ -278,7 +278,7 @@ func (a *app) exportTemplates() {
 		return
 	}
 	if err := store.WritePromptTemplatesExport(path, p); err != nil {
-		a.showHUD("warn", fmt.Sprintf(tr("模板导出失败：%v"), tr(err.Error())))
+		a.showHUD("warn", fmt.Sprintf(tr("模板导出失败：%v"), errText(err)))
 		return
 	}
 	a.showHUD("ok", fmt.Sprintf(tr("已导出 %d 个提示词模板"), len(p.Snippets)))

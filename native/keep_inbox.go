@@ -179,15 +179,15 @@ func (a *app) refreshInboxSuggestions(all []store.Note) {
 func kindName(kind string) string {
 	switch kind {
 	case "image":
-		return tr("图片")
+		return trAs("图片", "images")
 	case "link":
-		return tr("链接")
+		return trAs("链接", "links")
 	case "code":
-		return tr("代码")
+		return trAs("代码", "code")
 	case "text":
-		return tr("文字")
+		return trAs("文字", "text")
 	}
-	return tr("内容")
+	return trAs("内容", "content")
 }
 
 func (a *app) sectionLabel(id string) string {

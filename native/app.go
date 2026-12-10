@@ -829,7 +829,7 @@ func (a *app) onTrigger() {
 		a.panel.Update(func() {
 			a.target = front
 			if err != nil {
-				a.showHUD("warn", "保存失败："+err.Error())
+				a.showHUD("warn", tr("保存失败：")+errText(err))
 				return
 			}
 			a.afterCaptured(note.ID, dup, rehearsalText, restored)
@@ -952,9 +952,9 @@ func (a *app) deleteNotesUndo(ids []string, msg string) {
 		return
 	}
 	if msg == "" {
-		msg = "已删除 · " + preview(removed[0].n.Text, 14)
+		msg = tr("已删除 · ") + preview(removed[0].n.Text, 14)
 		if len(removed) > 1 {
-			msg = fmt.Sprintf("已删除 %d 条", len(removed))
+			msg = fmt.Sprintf(tr("已删除 %d 条"), len(removed))
 		}
 	}
 	a.showHUDUndo("ok", msg, func() {
@@ -991,7 +991,7 @@ func (a *app) mergeChosen(c *ui.Context) {
 		return
 	}
 	a.chosen.Clear()
-	a.showHUDUndo("ok", fmt.Sprintf("已合并 %d 条", len(originals)), func() { _ = a.store.Unmerge(merged, originals) })
+	a.showHUDUndo("ok", fmt.Sprintf(tr("已合并 %d 条"), len(originals)), func() { _ = a.store.Unmerge(merged, originals) })
 }
 
 func (a *app) repositionPanel() {
@@ -1029,7 +1029,7 @@ func (a *app) clearAllDone(c *ui.Context) {
 		}
 	}
 	if len(removed) > 0 {
-		a.showHUDUndo("ok", fmt.Sprintf("已清理 %d 条已完成", len(removed)), func() { _ = a.store.RestoreMany(removed) })
+		a.showHUDUndo("ok", fmt.Sprintf(tr("已清理 %d 条已完成"), len(removed)), func() { _ = a.store.RestoreMany(removed) })
 	}
 	a.reload()
 }
@@ -1037,7 +1037,7 @@ func (a *app) clearAllDone(c *ui.Context) {
 func (a *app) clearDone(c *ui.Context) {
 	removed := a.store.ClearDone(a.section)
 	if len(removed) > 0 {
-		a.showHUDUndo("ok", fmt.Sprintf("已清理 %d 条已完成", len(removed)), func() { _ = a.store.RestoreMany(removed) })
+		a.showHUDUndo("ok", fmt.Sprintf(tr("已清理 %d 条已完成"), len(removed)), func() { _ = a.store.RestoreMany(removed) })
 	}
 }
 
@@ -1287,7 +1287,7 @@ func (a *app) finishDeliver(target macos.FrontApp, ids, texts []string, png []by
 		a.rememberRedactionMap(saved.ID, ph)
 	}
 	if err != nil {
-		a.showHUD("warn", err.Error())
+		a.showHUD("warn", errText(err))
 		return
 	}
 	_ = a.store.MarkSent(ids, time.Now())
@@ -1616,12 +1616,12 @@ func (a *app) checkSend(notes []store.Note) {
 func (a *app) exportNotes(notes []store.Note) {
 	md, media, err := store.BuildNotesExport(notes, a.store.Sections(), a.now())
 	if err != nil {
-		a.showHUD("warn", tr(err.Error()))
+		a.showHUD("warn", errText(err))
 		return
 	}
-	name := a.now().Format("Toskr-笔记-2006-01-02")
+	name := tr("Toskr-笔记-") + a.now().Format("2006-01-02")
 	if len(notes) > 1 {
-		name += fmt.Sprintf("-%d条", len(notes))
+		name += fmt.Sprintf(tr("-%d条"), len(notes))
 	}
 	go func() {
 		home, _ := os.UserHomeDir()
@@ -1634,7 +1634,7 @@ func (a *app) exportNotes(notes []store.Note) {
 		a.panel.Update(func() {
 			switch {
 			case err != nil:
-				a.showHUD("warn", fmt.Sprintf(tr("导出失败：%s"), err.Error()))
+				a.showHUD("warn", fmt.Sprintf(tr("导出失败：%s"), errText(err)))
 			case len(notes) == 1:
 				msg := tr("笔记包已导出")
 				if len(media) > 0 {

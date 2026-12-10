@@ -21,7 +21,7 @@ func (a *app) copyNoteMedia(n store.Note) bool {
 	if len(bs) > 1 { // 有文字（含图片卡备注）或多张图：文字与图一起写富剪贴板
 		plain, doc, cnt, err := core.BuildRichClipboard(bs, a.store.LoadImage)
 		if err != nil {
-			a.showHUD("warn", tr("复制失败：")+tr(err.Error()))
+			a.showHUD("warn", tr("复制失败：")+errText(err))
 			return true
 		}
 		a.sys.Write([]macos.Item{{macos.TypeString: []byte(plain), macos.TypeHTML: []byte(doc)}}, true)
@@ -78,7 +78,7 @@ func (a *app) copyNotesRich(notes []store.Note) bool {
 	}
 	plain, doc, cnt, err := core.BuildRichClipboard(bs, a.store.LoadImage)
 	if err != nil {
-		a.showHUD("warn", tr("复制失败：")+tr(err.Error()))
+		a.showHUD("warn", tr("复制失败：")+errText(err))
 		return true
 	}
 	a.sys.Write([]macos.Item{{macos.TypeString: []byte(plain), macos.TypeHTML: []byte(doc)}}, true)

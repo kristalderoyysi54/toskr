@@ -757,9 +757,9 @@ func pfSummary(items []pfItem) string {
 	}
 	parts := make([]string, len(order))
 	for i, kd := range order {
-		parts[i] = fmt.Sprintf("%s ×%d", kd, n[kd])
+		parts[i] = fmt.Sprintf("%s ×%d", trMsg(kd), n[kd])
 	}
-	return strings.Join(parts, "、")
+	return strings.Join(parts, tr("、"))
 }
 
 // pfDetails：一键处理 + 逐项列表（命中类别 · 遮罩预览 · 替换 / 保留 / 同类）。
@@ -807,7 +807,7 @@ func (a *app) pfDetails(c *ui.Context, k tokens, e pfEval) {
 				if it.block() {
 					col = k.danger
 				}
-				ui.Text(c, it.f.Kind).FontSize(11).TextColor(col).SingleLine()
+				ui.Text(c, trMsg(it.f.Kind)).FontSize(11).TextColor(col).SingleLine()
 				pv := tipOf(c, ui.Row(c).Grow(1).Basis(0).Key("pf-pv-"+it.id).Role(ui.RoleButton).Label(tr("点击对比原文与替换后的内容")), tr("点击对比原文与替换后的内容"))
 				pv.Children(func() {
 					ui.Text(c, core.MaskedPreview(src)).FontSize(11).Font(fontMono).TextColor(k.fg).SingleLine()
@@ -930,7 +930,7 @@ func (a *app) pfSendOptions(c *ui.Context, k tokens, prof store.TargetProfile, n
 		tmplLabel = tr("自定义模板")
 		for _, sn := range st.PromptSnippets {
 			if sn.Text == a.pendingTmpl {
-				tmplLabel = sn.Label
+				tmplLabel = snippetLabel(sn)
 				break
 			}
 		}
@@ -953,7 +953,7 @@ func (a *app) pfSendOptions(c *ui.Context, k tokens, prof store.TargetProfile, n
 					m.Separator()
 				}
 				for _, sn := range st.PromptSnippets {
-					if m.Item(sn.Label).Checked(sn.Text == a.pendingTmpl).Chosen() {
+					if m.Item(snippetLabel(sn)).Checked(sn.Text == a.pendingTmpl).Chosen() {
 						cur := a.store.Settings()
 						cur.UseSnippet(sn.ID)
 						_ = a.store.SetSettings(cur)

@@ -113,7 +113,7 @@ func (a *app) snipGenerate() {
 			cancel()
 			u.busy, u.cancel = false, nil
 			if err != nil {
-				a.showHUD("warn", err.Error())
+				a.showHUD("warn", errText(err))
 			} else {
 				u.cand, u.instr = &[2]string{label, text}, ""
 			}

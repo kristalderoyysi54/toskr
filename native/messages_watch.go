@@ -140,7 +140,7 @@ func (a *app) setIMManual(on bool) {
 		return
 	}
 	if _, err := b.Start(); err != nil {
-		a.showHUD("warn", fmt.Sprintf(tr("切换失败：%s"), truncateRunes(err.Error(), 100)))
+		a.showHUD("warn", fmt.Sprintf(tr("切换失败：%s"), truncateRunes(errText(err), 100)))
 		return
 	}
 	a.im.mode = "http"
@@ -187,7 +187,7 @@ func (a *app) setIMAuto(on bool) {
 			defer a.redrawSettings()
 			if err != nil {
 				a.im.lastErr = err.Error()
-				a.showHUD("warn", fmt.Sprintf(tr("切换失败：%s"), truncateRunes(err.Error(), 100)))
+				a.showHUD("warn", fmt.Sprintf(tr("切换失败：%s"), truncateRunes(errText(err), 100)))
 				return
 			}
 			a.im.mode, a.im.cancel, a.im.cmd, a.im.lastErr = "cdp", cancel, cmd, ""
@@ -297,7 +297,7 @@ func splitTerms(s string) []string {
 
 // ruleSummary 同 Tauri ruleSummaryText：群名/群号含「…」，且发送者是「…」，且内容含「…」。
 func ruleSummary(group, sender, kw []string) string {
-	q := func(ts []string) string { return "「" + strings.Join(ts, tr("」或「")) + "」" }
+	q := func(ts []string) string { return tr("「") + strings.Join(ts, tr("」或「")) + tr("」") }
 	var parts []string
 	if len(group) > 0 {
 		parts = append(parts, fmt.Sprintf(tr("群名/群号含%s"), q(group)))
@@ -460,7 +460,7 @@ func (a *app) imTransportRows(c *ui.Context, k tokens, s settingsTokens) []setRo
 		meta = append(meta, tr("最近捕获：")+time.UnixMilli(st.LastAcceptedAtMs).Format("2006/1/2 15:04:05"))
 	}
 	if e := cmpOr(st.LastError, a.im.lastErr); e != "" {
-		meta = append(meta, fmt.Sprintf(tr("最近错误：%s"), e))
+		meta = append(meta, fmt.Sprintf(tr("最近错误：%s"), trMsg(e)))
 	}
 	return append(rows, setRow{title: state, hint: strings.Join(meta, "\n"), control: func() {
 		col := k.muted.Alpha(0.4)

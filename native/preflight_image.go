@@ -241,7 +241,7 @@ func imageStatusLine(im *pfImage) string {
 	case "scanning":
 		return tr("本地 OCR 中…")
 	case "failed":
-		return tr("OCR 失败：") + im.err
+		return tr("OCR 失败：") + trMsg(im.err)
 	case "disabled":
 		return tr("检查已关闭 · 发送原图")
 	}
@@ -310,7 +310,7 @@ func (a *app) pfImagesSection(c *ui.Context, k tokens, policy string) {
 					if r.block() {
 						col = k.danger
 					}
-					text(c, r.kind, 11, 16, 400, col).SingleLine()
+					text(c, trMsg(r.kind), 11, 16, 400, col).SingleLine()
 					text(c, fmt.Sprintf(tr("图片 %d 敏感区域"), i+1), 11, 16, 400, k.muted).SingleLine().Grow(1).Basis(0)
 					switch {
 					case masked:

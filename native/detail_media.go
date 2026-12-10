@@ -346,7 +346,7 @@ func (a *app) addImagesToDetail(n store.Note, imgs []pastedImage, empty string) 
 	prev, added, err := a.store.AddImages(n.ID, bs)
 	switch {
 	case err != nil:
-		a.showHUD("warn", tr("图片导入失败：")+err.Error())
+		a.showHUD("warn", tr("图片导入失败：")+errText(err))
 	case added == 0:
 		a.showHUD("duplicate", tr("图片已在卡片里"))
 	default:
@@ -465,7 +465,7 @@ func (a *app) commitImageAlt(n store.Note) {
 	prev, changed, err := a.store.SetImageAlt(n.ID, file, d.altDraft)
 	switch {
 	case err != nil:
-		a.showHUD("warn", err.Error())
+		a.showHUD("warn", errText(err))
 	case changed && strings.TrimSpace(d.altDraft) == "":
 		a.showHUDUndo("ok", tr("已清除图片说明"), func() { a.store.RestoreContent(prev) })
 	case changed:

@@ -93,7 +93,7 @@ func (a *app) runMigrationImport() {
 			return
 		}
 		if err != nil {
-			m.step, m.err = 0, err.Error()
+			m.step, m.err = 0, errText(err)
 			return
 		}
 		m.step, m.result = 2, msg
@@ -348,9 +348,9 @@ func (a *app) migrateHandoffStep(c *ui.Context, k tokens, m *migrateState, act f
 				m.quitMsg = "sent"
 				diag.Push("迁移：请求旧版退出")
 			}, !showAgent)
-			row("migrate-agent", "calendar-clock", tr("旧版开着开机启动"), tr("下次登录起不再自启，可恢复"), tr("关闭"), showAgent, m.agentOK, tr("已关闭"), func() {
+			row("migrate-agent", "calendar-clock", tr("旧版开着开机启动"), tr("下次登录起不再自启，可恢复"), trAs("关闭", "Turn off"), showAgent, m.agentOK, tr("已关闭"), func() {
 				if err := a.disableLegacyAgent(); err != nil {
-					a.showHUD("warn", fmt.Sprintf(tr("关闭旧版开机启动失败：%v"), err))
+					a.showHUD("warn", fmt.Sprintf(tr("关闭旧版开机启动失败：%v"), errText(err)))
 					return
 				}
 				m.agentOK = true
@@ -438,7 +438,7 @@ func init() { // 旧版迁移向导、设置「从旧版迁移」与课程进度
 		"已退出":                     "Quit",
 		"旧版开着开机启动":                "Old version opens at login",
 		"下次登录起不再自启，可恢复":           "Stops opening at next login; reversible",
-		"关闭":            "Turn off",
+		"关闭":            "Close",
 		"已关闭":           "Off",
 		"关闭旧版开机启动失败：%v": "Couldn't turn off the old login item: %v",
 		"旧版没有在运行，也没有开机启动":         "The old version isn't running or opening at login",

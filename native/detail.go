@@ -1766,7 +1766,7 @@ func (a *app) detailTextOps(m *ui.Menu, n store.Note) {
 			if store.HasMixedContent(n.Blocks) { // 图文卡逐文字块处理，图片位置不变（同编辑态）
 				bs, err := mapTextBlocks(n.Blocks, op.apply)
 				if err != nil {
-					a.showHUD("warn", tr("处理失败：")+err.Error())
+					a.showHUD("warn", tr("处理失败：")+errText(err))
 					continue
 				}
 				_, _ = a.store.SetBlocks(n.ID, bs)
@@ -1775,7 +1775,7 @@ func (a *app) detailTextOps(m *ui.Menu, n store.Note) {
 			}
 			out, err := op.apply(n.Text)
 			if err != nil {
-				a.showHUD("warn", tr("处理失败：")+err.Error())
+				a.showHUD("warn", tr("处理失败：")+errText(err))
 				continue
 			}
 			_ = a.store.Update(n.ID, out)
@@ -2194,7 +2194,7 @@ func (a *app) editTextOpMenu(c *ui.Context, k tokens, n store.Note) {
 }
 
 func (a *app) applyEditTextOp(n store.Note, apply func(string) (string, error)) {
-	fail := func(err error) { a.showHUD("warn", tr("处理失败：")+err.Error()) }
+	fail := func(err error) { a.showHUD("warn", tr("处理失败：")+errText(err)) }
 	if lo, hi, sel := a.detailSelection(n.Text); sel != "" && a.detail.blocks != nil { // 图文卡有选区：只处理选中内容（同纯文字卡）
 		out, err := apply(sel)
 		if err != nil {

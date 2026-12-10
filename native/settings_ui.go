@@ -163,10 +163,10 @@ func (a *app) settingsShell(c *ui.Context, pages []setPage) {
 						text(c, tr(p.label), 15, 20, 600, k.fg)
 						if len(p.subs) > 0 {
 							a.setSub = min(a.setSub, len(p.subs)-1)
-							ui.Row(c).Height(28).Margin(12, 0, 0, 0).Gap(6).Children(func() {
+							ui.Row(c).Wrap().MinHeight(28).Margin(12, 0, 0, 0).Gap(6).Children(func() {
 								for i, sub := range p.subs {
 									sel := a.setSub == i
-									b := ui.Row(c).Height(28).Padding(0, 10).Radius(rr(10)).AlignItems(ui.Center).Key("sub-" + sub)
+									b := ui.Row(c).Height(28).Padding(0, 10).Radius(rr(10)).AlignItems(ui.Center).Shrink(0).Key("sub-" + sub)
 									bg, bd := ui.Transparent, ui.Transparent
 									if sel {
 										bg, bd = s.navSel, s.navSelBorder
@@ -176,7 +176,7 @@ func (a *app) settingsShell(c *ui.Context, pages []setPage) {
 									ctl := tw(100, easeStandard) // Button：color / bg / border / shadow / transform 100ms ease-standard
 									fadeColor(b, "bg", bg, ctl).Border(1, b.AnimateColor("bd", bd, ctl))
 									b.AnimatePose(ui.Pose{Y: pressY(b.Pressed())}, ctl)
-									b.Children(func() { text(c, tr(sub), 12, 17, 500, k.fg) })
+									b.Children(func() { text(c, tr(sub), 12, 17, 500, k.fg).SingleLine() })
 									if b.Clicked() {
 										a.setSub = i
 									}
@@ -300,6 +300,9 @@ func (a *app) searchResults(c *ui.Context, k tokens, s settingsTokens, pages []s
 	})
 }
 
+// setLabelMinW：设置行标题列最少留这么宽（英文标题长，窗口拉窄时先让控件换行，不把说明挤成一列单词）。
+const setLabelMinW = 130
+
 func settingsSection(c *ui.Context, k tokens, s settingsTokens, sec setSection) {
 	if s.th.SettingsSection(c, k, s, sec) {
 		return
@@ -334,13 +337,13 @@ func settingsSection(c *ui.Context, k tokens, s settingsTokens, sec setSection) 
 					if r.icon != "" {
 						gap = 12
 					}
-					ui.Row(c).Gap(gap).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Wrap().GapX(gap).GapY(8).AlignItems(ui.Center).Children(func() { // 标题列不足 setLabelMinW 时控件换到下一行
 						if r.icon != "" { // 同 Tauri FeatureRow：size-8 rounded-lg bg-muted，图标 16、前景 75%
 							ui.Box(c).Size(32, 32).Radius(rr(8)).Background(k.track).Center().Children(func() {
 								licon(c, r.icon, 16, k.fg.Alpha(0.75))
 							})
 						}
-						ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
+						ui.Column(c).Grow(1).Basis(setLabelMinW).Gap(2).Children(func() {
 							if r.icon != "" {
 								ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 									tightText(c, r.title, 13, 18, 600, k.fg)
@@ -465,7 +468,7 @@ func button(c *ui.Context, s settingsTokens, label string) bool {
 	if clicked, ok := s.th.TextButton(c, label); ok {
 		return clicked
 	}
-	b := ui.Row(c).Height(28).Padding(0, 10).Radius(rr(10)).Border(1, s.btnBorder).AlignItems(ui.Center)
+	b := ui.Row(c).Height(28).Padding(0, 10).Radius(rr(10)).Border(1, s.btnBorder).AlignItems(ui.Center).Shrink(0)
 	bg, sh := s.btn, s.btnShadow
 	if b.Hovered() {
 		bg = s.btnHover
@@ -476,7 +479,7 @@ func button(c *ui.Context, s settingsTokens, label string) bool {
 	}
 	fadeColor(b, "bg", bg, ctl).Shadow(0, 1, 2, 0, b.AnimateColor("sh", sh, ctl))
 	b.AnimatePose(ui.Pose{Y: pressY(b.Pressed())}, ctl)
-	b.Children(func() { text(c, tr(label), 12, 17, 500, s.btnFg) })
+	b.Children(func() { text(c, tr(label), 12, 17, 500, s.btnFg).SingleLine() })
 	return b.Clicked()
 }
 

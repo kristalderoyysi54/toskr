@@ -489,10 +489,10 @@ func (a *app) pfCompareView(c *ui.Context) {
 					text(c, label, 11, 16, 400, k.muted)
 				})
 			}
-			legend(red, tr("删除"))
+			legend(red, trAs("删除", "Removed"))
 			legend(green, tr("新增"))
 			if len(needles) > 0 {
-				legend(amber, tr("待处理"))
+				legend(amber, trAs("待处理", "Pending"))
 			}
 		})
 		ui.Box(c).Height(1).FillWidth().Background(line)
@@ -668,19 +668,19 @@ func (a *app) cmpImageBlock(c *ui.Context, k tokens, i int, im cmpImage, colW fl
 						b := ui.Box(c).Absolute().Left(float32(bx.X)*sc).Top(float32(bx.Y)*sc).Size(float32(bx.W)*sc, float32(bx.H)*sc).Radius(2).
 							Key("cmp-reg-" + r.id)
 						masked, kept := im.masked[r.id], im.kept[r.id]
-						tip := fmt.Sprintf(tr("%s · 待处理 · 点击遮挡"), r.kind)
+						tip := fmt.Sprintf(tr("%s · 待处理 · 点击遮挡"), trMsg(r.kind))
 						switch {
 						case masked:
 							b.Border(1.5, col).Background(ui.RGBA(0, 0, 0, 0.55)) // token-exception: 已遮挡区域的暗罩
-							tip = fmt.Sprintf(tr("%s · 已遮挡 · 点击改为保留原文"), r.kind)
+							tip = fmt.Sprintf(tr("%s · 已遮挡 · 点击改为保留原文"), trMsg(r.kind))
 						case kept:
 							b.Border(1, col.Alpha(0.55))
-							tip = fmt.Sprintf(tr("%s · 保留原文 · 点击遮挡"), r.kind)
+							tip = fmt.Sprintf(tr("%s · 保留原文 · 点击遮挡"), trMsg(r.kind))
 						default:
 							b.Border(1.5, col).Background(col.Alpha(0.14))
 						}
 						if !live {
-							tipOf(c, b.PassThrough(), r.kind)
+							tipOf(c, b.PassThrough(), trMsg(r.kind))
 							continue
 						}
 						tipOf(c, b.Role(ui.RoleButton).Label(tip), tip).Cursor(ui.CursorPointer)

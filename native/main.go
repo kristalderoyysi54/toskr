@@ -39,7 +39,7 @@ func main() {
 		if os.Getenv(handoffEnv) == "1" { // 把迭代期的数据交接给正式版后退出（handoff.go）
 			msg, err := runHandoff()
 			if err != nil {
-				msg = "交接没有完成：" + err.Error()
+				msg = tr("交接没有完成：") + errText(err)
 			}
 			log.Print(msg)
 			_, _ = mygo.Dialog.Message(mygo.MessageOptions{Title: appName(), Message: msg})
@@ -49,7 +49,7 @@ func main() {
 		var err error
 		if a, err = start(); err != nil {
 			log.Print(err)
-			_, _ = mygo.Dialog.Message(mygo.MessageOptions{Title: appName() + " 无法启动", Message: err.Error()})
+			_, _ = mygo.Dialog.Message(mygo.MessageOptions{Title: appName() + tr(" 无法启动"), Message: errText(err)})
 			mygo.App.Quit()
 		}
 	})

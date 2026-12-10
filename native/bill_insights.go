@@ -115,7 +115,7 @@ func billInsights(bills []store.Bill, now time.Time, primary string) []billInsig
 		} else {
 			for i := len(hist) - 1; i >= 1 && now.Sub(hist[i].At) < 62*24*time.Hour; i-- { // 最近 62 天里最后一次上调
 				if hist[i].Amount > hist[i-1].Amount+0.005 {
-					from, to, when = hist[i-1].Amount, hist[i].Amount, fmt.Sprintf(tr("%d月起"), hist[i].At.Month())
+					from, to, when = hist[i-1].Amount, hist[i].Amount, fmt.Sprintf(tr("%s起"), monthName(hist[i].At.Month()))
 					break
 				}
 			}

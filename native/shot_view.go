@@ -1684,7 +1684,7 @@ func (a *app) crosshairControl(c *ui.Context, k tokens) {
 	if alpha <= 0 {
 		alpha = shot.DefaultCrosshair.Alpha
 	}
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Box(c).Size(2, 16).Radius(1).Background(a.shotCross())
 		labels := make([]string, len(shot.CrosshairPresetNames))
 		for i, n := range shot.CrosshairPresetNames {

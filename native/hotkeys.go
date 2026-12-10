@@ -176,7 +176,7 @@ func (a *app) hotkeyField(c *ui.Context, k tokens, slot hotkeySlot) {
 			case ui.KeyBackspace, ui.KeyDelete:
 				a.recordingKey = ""
 				if err := a.setHotkey(slot, ""); err != nil {
-					a.showHUD("warn", err.Error())
+					a.showHUD("warn", errText(err))
 				}
 				return true
 			}
@@ -193,7 +193,7 @@ func (a *app) hotkeyField(c *ui.Context, k tokens, slot hotkeySlot) {
 			}
 			a.recordingKey = ""
 			if err := a.setHotkey(slot, acc); err != nil {
-				a.showHUD("warn", fmt.Sprintf(tr("%s 设置失败：%s"), keyLabel(acc), err.Error()))
+				a.showHUD("warn", fmt.Sprintf(tr("%s 设置失败：%s"), keyLabel(acc), errText(err)))
 			} else {
 				a.showHUD("ok", fmt.Sprintf(tr("%s快捷键已改为 %s"), tr(slot.label), keyLabel(acc)))
 			}
@@ -227,7 +227,7 @@ func (a *app) setScreenshotEnabled(on bool) {
 	}
 	st.ScreenshotOff = !on
 	if err := a.store.SetSettings(st); err != nil {
-		a.showHUD("warn", err.Error())
+		a.showHUD("warn", errText(err))
 		return
 	}
 	if a.panel == nil || st.ScreenshotKey == "" {

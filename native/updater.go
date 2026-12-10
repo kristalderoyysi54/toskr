@@ -114,7 +114,7 @@ func (a *app) silentUpdate() {
 		err := updateInstall(context.Background(), up, nil)
 		a.onMain(func() {
 			if err != nil {
-				a.showHUD("warn", tr("自动更新失败：")+err.Error())
+				a.showHUD("warn", tr("自动更新失败：")+errText(err))
 				return
 			}
 			a.upd.installed = true
@@ -159,7 +159,7 @@ func (a *app) checkUpdate() {
 			case err != nil && strings.Contains(err.Error(), "no release is published"): // mygo internal/update.ErrNotPublished
 				a.upd.avail, a.updateMsg = nil, tr("还没有发布原生版更新，当前即最新")
 			case err != nil:
-				a.updateMsg = tr("检查失败：") + err.Error()
+				a.updateMsg = tr("检查失败：") + errText(err)
 			case up == nil:
 				a.upd.avail, a.updateMsg = nil, tr("已是最新版本")
 			default:
@@ -196,7 +196,7 @@ func (a *app) installUpdate() {
 			a.upd.installing = false
 			if err != nil {
 				diag.Push("更新: 安装失败 %v", err)
-				a.updateMsg = tr("安装失败：") + err.Error()
+				a.updateMsg = tr("安装失败：") + errText(err)
 				a.showHUD("warn", a.updateMsg)
 				a.redrawSettings()
 				return

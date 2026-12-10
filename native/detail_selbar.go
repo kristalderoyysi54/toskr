@@ -471,7 +471,7 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 					if m.Item(tr(op.label)).Chosen() {
 						out, err := op.apply(sel)
 						if err != nil {
-							a.showHUD("warn", tr("处理失败：")+err.Error())
+							a.showHUD("warn", tr("处理失败：")+errText(err))
 							continue
 						}
 						a.replaceDetailRange(n, lo, hi, out)

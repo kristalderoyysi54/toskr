@@ -105,7 +105,7 @@ func (a *app) remind(now time.Time) {
 func (a *app) notify(id, title, body string) {
 	if err := sysNotify(a, id, title, body); err != nil {
 		diag.Push("通知失败(%v)，改用气泡", err)
-		a.panel.Update(func() { a.showHUDForce("warn", title+"："+body) })
+		a.panel.Update(func() { a.showHUDForce("warn", title+tr("：")+body) })
 	}
 }
 

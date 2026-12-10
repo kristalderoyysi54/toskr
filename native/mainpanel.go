@@ -31,13 +31,13 @@ func (a *app) mainHeader(c *ui.Context, k tokens) {
 		tipOf(c, text(c, "Toskr", 13, 18, 600, k.fg).LetterSpacing(-0.325).Grow(1).Margin(2, 0, 0, 0).Cursor(ui.CursorGrab), tr("拖动此处可移动面板（未吸附时）")).DragWindow()
 		ui.Row(c).Gap(2).Children(func() {
 			a.updatePill(c, k)
-			if a.page != pageTasks && a.iconButton(c, k, "search", 22, 14, "搜索（⌘F）") {
+			if a.page != pageTasks && a.iconButton(c, k, "search", 22, 14, tr("搜索（⌘F）")) {
 				a.searchOpen = !a.searchOpen
 			}
-			if a.iconButton(c, k, "menu", 22, 14, "列表与面板选项") {
+			if a.iconButton(c, k, "menu", 22, 14, tr("列表与面板选项")) {
 				a.menuOpen, a.placementOpen = !a.menuOpen, false
 			}
-			if a.iconButton(c, k, "settings-2", 22, 14, "设置（⌘,）") {
+			if a.iconButton(c, k, "settings-2", 22, 14, tr("设置（⌘,）")) {
 				a.openSettings()
 			}
 		})
@@ -210,9 +210,9 @@ func (a *app) tabStrip(c *ui.Context, k tokens) {
 				if i == pageNotes {
 					badge = a.newMessageCount()
 				}
-				w := float32(44)
+				w := max(44, textW(c, tr(label), 11, 500)+22) // 中文两字恒为 44；英文按字宽加长（按选中态的字重量，换页不跳）
 				if badge > 0 {
-					w = 66 // 文字 22 + 间距 6 + 徽标 16 + 内边距 20 + 边框 2
+					w += 22 // 间距 6 + 徽标 16
 				}
 				b := tipOf(c, ui.Box(c).Size(w, 26).Padding(1).Radius(rr(8)).Key("tab-"+label), fmt.Sprintf(tr("切换到%s；双击返回列表起点；拖动可调整顺序"), tr(label)))
 				b.Drag(tabDrag{i})
@@ -527,7 +527,7 @@ func (a *app) clipboardToFirstCard() {
 	}
 	n, dup, err := a.store.Add(store.Note{Section: a.captureSection(), Text: txt})
 	if err != nil {
-		a.showHUD("warn", tr("保存失败：")+err.Error())
+		a.showHUD("warn", tr("保存失败：")+errText(err))
 		return
 	}
 	a.reload()
@@ -880,7 +880,7 @@ func cardTitle(n store.Note) string {
 	case imgs > 0:
 		return fmt.Sprintf(tr("图文 ×%d"), imgs+1)
 	case n.Kind == "link":
-		return tr("链接")
+		return trAs("链接", "Link")
 	case isCode(n):
 		return tr(codehl.Label(n.CodeLang))
 	}

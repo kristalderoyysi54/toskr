@@ -253,7 +253,7 @@ func clipFootMeta(n store.Note) string {
 		if u, err := url.Parse(strings.TrimSpace(cmpOr(n.URL, n.Text))); err == nil && u.Host != "" {
 			return strings.TrimPrefix(u.Host, "www.")
 		}
-		return tr("链接")
+		return trAs("链接", "Link")
 	case n.Kind == "image" || len(n.MediaFiles()) > 0:
 		return cardImageMeta(n)
 	case isCode(n):

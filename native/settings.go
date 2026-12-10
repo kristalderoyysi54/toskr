@@ -64,7 +64,7 @@ func (a *app) syncSettingsFrame() {
 // createSettingsWin 建设置窗（隐藏）；place 可改位置与尺寸（重建时沿用原窗的）。
 func (a *app) createSettingsWin(place func(o *mygo.WindowOptions)) {
 	opts := mygo.WindowOptions{
-		Title: "Toskr 设置", Width: 1040, Height: 720, MinWidth: 560, MinHeight: 420, Hidden: true,
+		Title: tr("Toskr 设置"), Width: 1040, Height: 720, MinWidth: 560, MinHeight: 420, Hidden: true,
 		Vibrancy: mygo.VibrancySidebar, Transparent: true,
 		// 不要系统标题栏：侧栏与内容区直通窗顶，顶栏与下方同色（红绿灯叠在侧栏顶部的拖动条上）
 		TitleBarStyle: mygo.TitleBarHidden, TrafficLightPosition: &mygo.Point{X: 12, Y: 13},
@@ -275,7 +275,7 @@ func (a *app) settingsView(c *ui.Context) {
 						if toggle(c, s, &a.openAtLogin) && a.panel != nil {
 							if err := mygo.App.SetOpenAtLogin(a.openAtLogin); err != nil {
 								a.openAtLogin = !a.openAtLogin
-								a.showHUD("warn", tr("设置失败：")+err.Error())
+								a.showHUD("warn", tr("设置失败：")+errText(err))
 							}
 						}
 					}},
@@ -292,7 +292,7 @@ func (a *app) settingsView(c *ui.Context) {
 				// Tauri 放在折叠的「更多外观与行为」里；整窗不透明的主题（styleTheme.Opaque）原生模糊停用，不展示
 				{title: tr("外观细节"), advanced: true, rows: []setRow{
 					{title: tr("毛玻璃背景"), hint: tr("macOS 26 起为系统液态玻璃，更早系统回退为模糊材质"), hidden: themeFor(st.ColorScheme).Opaque(), control: func() {
-						changed = segmented(c, k, &a.setGlass, glassLabels...) || changed
+						changed = segmented(c, k, &a.setGlass, glassLabels[0], glassLabels[1], trAs(glassLabels[2], "Off")) || changed
 					}},
 					{title: tr("窗口整体不透明度"), hint: tr("连毛玻璃层一起变透，能看穿下层窗口"), control: a.pctSlider(c, k, st.WindowAlpha(), 30, 100, 5, func(s *store.Settings, v float64) { s.WindowOpacity = v })},
 					{title: tr("内容底色浓度"), hint: tr("面板底色的浓淡，毛玻璃关闭时最直观"), hidden: themeFor(st.ColorScheme).Opaque(),
@@ -448,7 +448,7 @@ func (a *app) settingsView(c *ui.Context) {
 							}
 							return
 						}
-						ui.Row(c).Gap(4).Children(func() {
+						ui.Row(c).Wrap().Gap(4).Children(func() {
 							for _, m := range clipPauseMinutes {
 								label := fmt.Sprintf(tr("%d 分"), m)
 								if m >= 60 {
@@ -526,13 +526,13 @@ func (a *app) settingsView(c *ui.Context) {
 					}},
 					{title: tr("账单默认提醒"), hint: tr("新建账单时默认勾选这些提醒；不影响已有账单"), hidden: !st.SubscriptionsEnabled, control: func() {
 						cur := st.BillDefaultRemind()
-						ui.Row(c).Gap(6).Children(func() {
+						ui.Row(c).Wrap().Gap(6).Children(func() {
 							for _, o := range []struct {
 								d     int
 								label string
 							}{{7, "提前 7 天"}, {3, "提前 3 天"}, {1, "提前 1 天"}, {0, "当天"}} {
 								on := slices.Contains(cur, o.d)
-								ch := ui.Row(c).Height(24).Padding(0, 10).Radius(12).AlignItems(ui.Center).Key("bill-remind-" + itoa(o.d)).
+								ch := ui.Row(c).Height(24).Padding(0, 10).Radius(12).AlignItems(ui.Center).Shrink(0).Key("bill-remind-" + itoa(o.d)).
 									Role(ui.RoleCheckBox).Label(tr(o.label)).Selected(on)
 								fg := k.muted
 								switch {
@@ -640,7 +640,7 @@ func (a *app) dataSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 					err := a.store.ReplaceFromBackup(p)
 					importPreview = nil
 					if err != nil {
-						a.showHUD("warn", tr("恢复失败：")+err.Error())
+						a.showHUD("warn", tr("恢复失败：")+errText(err))
 					} else {
 						a.showHUD("ok", tr("已用备份替换全部数据（恢复前的数据存了一个恢复点）"))
 						a.recovery = a.store.RecoveryPoints()
@@ -651,7 +651,7 @@ func (a *app) dataSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 					n, err := a.store.ImportBackup(p)
 					importPreview = nil
 					if err != nil {
-						a.showHUD("warn", tr("导入失败：")+err.Error())
+						a.showHUD("warn", tr("导入失败：")+errText(err))
 					} else {
 						a.showHUD("ok", fmt.Sprintf(tr("已导入 %d 条笔记（导入前已写恢复点）"), n))
 						a.recovery = a.store.RecoveryPoints()
@@ -669,7 +669,7 @@ func (a *app) dataSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 		points = append(points, setRow{title: recoveryLabel(p), control: func() {
 			if button(c, s, "恢复到此") {
 				if err := a.store.RestoreRecoveryPoint(p); err != nil {
-					a.showHUD("warn", tr("恢复失败：")+err.Error())
+					a.showHUD("warn", tr("恢复失败：")+errText(err))
 				} else {
 					a.showHUD("ok", tr("已恢复（恢复前的数据也存了一个恢复点）"))
 					a.recovery = a.store.RecoveryPoints()
@@ -702,7 +702,7 @@ func recoveryLabel(path string) string {
 	tag := map[string]string{"launch": "启动", "pre-import": "导入前", "pre-restore": "恢复前"}
 	label := time.UnixMilli(ms).Format("01-02 15:04:05")
 	if len(parts) == 2 {
-		label += " · " + cmpOr(tag[parts[1]], parts[1])
+		label += " · " + tr(cmpOr(tag[parts[1]], parts[1]))
 	}
 	return label
 }
@@ -715,23 +715,23 @@ func cmpOr(a, b string) string {
 }
 
 func (a *app) exportBackup(c *ui.Context) {
-	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: a.settingsWin, Title: "导出备份",
+	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: a.settingsWin, Title: tr("导出备份"),
 		DefaultPath: "Toskr-" + time.Now().Format("20060102-1504") + ".toskr-backup",
-		Filters:     []mygo.FileFilter{{Name: "Toskr 备份", Extensions: []string{"toskr-backup"}}}})
+		Filters:     []mygo.FileFilter{{Name: tr("Toskr 备份"), Extensions: []string{"toskr-backup"}}}})
 	if err != nil || path == "" {
 		return
 	}
 	man, err := a.store.ExportBackup(path)
 	if err != nil {
-		a.showHUD("warn", "导出失败："+err.Error())
+		a.showHUD("warn", tr("导出失败：")+errText(err))
 		return
 	}
-	a.showHUD("ok", fmt.Sprintf("已导出：笔记 %d · 图片 %d", man.Counts["notes"], len(man.Media)))
+	a.showHUD("ok", fmt.Sprintf(tr("已导出：笔记 %d · 图片 %d"), man.Counts["notes"], len(man.Media)))
 }
 
 func (a *app) inspectBackup(c *ui.Context) {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.settingsWin, Title: "选择备份",
-		Filters: []mygo.FileFilter{{Name: "Toskr 备份 / 旧 JSON", Extensions: []string{"toskr-backup", "json", "bak"}}}})
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.settingsWin, Title: tr("选择备份"),
+		Filters: []mygo.FileFilter{{Name: tr("Toskr 备份 / 旧 JSON"), Extensions: []string{"toskr-backup", "json", "bak"}}}})
 	if err != nil || len(paths) == 0 {
 		return
 	}
@@ -741,7 +741,7 @@ func (a *app) inspectBackup(c *ui.Context) {
 	}
 	p, err := a.store.InspectBackup(paths[0])
 	if err != nil {
-		a.showHUD("warn", "备份无法使用："+err.Error())
+		a.showHUD("warn", tr("备份无法使用：")+errText(err))
 		return
 	}
 	importPreview = p
@@ -762,7 +762,7 @@ func (a *app) inspectTauriSnapshot(path string) {
 		}
 		a.onMain(func() {
 			if err != nil {
-				a.showHUD("warn", tr("保险档无法使用：")+err.Error())
+				a.showHUD("warn", tr("保险档无法使用：")+errText(err))
 				return
 			}
 			importPreview = p
@@ -813,9 +813,9 @@ func (a *app) secretSections(c *ui.Context, k tokens, s settingsTokens, st store
 		}})
 	}
 	keys = append(keys, setRow{title: tr("添加共享密钥"), hint: tr("与对方约定相同的暗号（中文、字符皆可），备注写清给谁、何时设置"), below: func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
 			textField(c, k, s, &a.newKeyLabel, 120, tr("给谁 / 场景"), false)
-			textField(c, k, s, &a.newKeyPass, 200, tr("共享密钥"), true)
+			textField(c, k, s, &a.newKeyPass, 200, trAs("共享密钥", "Shared key"), true)
 			textField(c, k, s, &a.newKeyNote, 160, tr("备注（可选）"), false)
 			if button(c, s, "添加") {
 				if strings.TrimSpace(a.newKeyPass) == "" {

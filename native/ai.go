@@ -104,7 +104,7 @@ func (a *app) runAI(n store.Note, act aiAction) {
 				if errors.Is(err, ai.ErrNoKey) {
 					a.openSettings()
 				}
-				a.showHUD("warn", err.Error())
+				a.showHUD("warn", errText(err))
 				return
 			}
 			_, _, _ = a.store.Add(store.Note{Section: n.Section, Text: out, SourceApp: "AI · " + tr(act.label)})

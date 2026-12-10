@@ -250,9 +250,12 @@ func dueLabel(t, now time.Time) string {
 	case d == 2:
 		return tr("后天 ") + hm
 	case d > 0 && d < 7:
-		return tr("周") + weekdayLabel(int(t.Weekday())) + " " + hm
+		return weekdayLabel(int(t.Weekday())) + " " + hm
 	}
-	return fmt.Sprintf(tr("%d 月 %d 日 "), t.Month(), t.Day()) + hm
+	if langEN.Load() {
+		return t.Format("Jan 2 ") + hm
+	}
+	return fmt.Sprintf("%d 月 %d 日 ", t.Month(), t.Day()) + hm
 }
 
 // clipPickPopover：「收到哪里」浮层（底栏「收下」旁的小箭头、浮钮长按都弹它；窗口级，挂在触发处上方）。

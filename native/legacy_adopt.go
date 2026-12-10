@@ -86,7 +86,7 @@ func adoptSummary(rep *store.TauriReport) (kind, msg string) {
 // adoptReason：横幅里给用户看的原因。文件夹不可用要原样说（用户能自己解决）；其余技术细节只进诊断日志。
 func adoptReason(err error) string {
 	if strings.Contains(err.Error(), "打不开") {
-		return err.Error()
+		return errText(err)
 	}
 	return tr("旧版的数据文件读不出来（详情见 设置 → 诊断）")
 }

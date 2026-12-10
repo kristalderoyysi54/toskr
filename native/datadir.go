@@ -146,7 +146,7 @@ func (a *app) pickDataDir() {
 func (a *app) previewDataDir(target string) {
 	p, err := a.planDataDir(target)
 	if err != nil {
-		a.showHUD("warn", tr("不能切换到该目录：")+err.Error())
+		a.showHUD("warn", tr("不能切换到该目录：")+errText(err))
 		return
 	}
 	a.dirPlan = p
@@ -196,7 +196,7 @@ func (a *app) dataDirRows(c *ui.Context, k tokens, s settingsTokens) []setRow {
 				if button(c, s, act) {
 					a.dirPlan = nil
 					if err := a.applyDataDir(p); err != nil {
-						a.showHUD("warn", err.Error())
+						a.showHUD("warn", errText(err))
 						return
 					}
 					a.restartApp()
@@ -251,7 +251,7 @@ func (a *app) runAutoBackup(manual bool, now time.Time) {
 	fail := func(err error) {
 		backupFailAt.Store(now.UnixNano())
 		diag.Push("自动备份失败: %v", err)
-		onUI(func() { a.showHUDForce("warn", tr("自动备份失败：")+err.Error()) })
+		onUI(func() { a.showHUDForce("warn", tr("自动备份失败：")+errText(err)) })
 	}
 	if !filepath.IsAbs(dir) {
 		fail(errors.New(tr("备份目录必须是绝对路径")))
@@ -299,7 +299,7 @@ func (a *app) autoBackupRows(c *ui.Context, k tokens, s settingsTokens) []setRow
 		last, lastHint = st.AutoBackupAt.Format("2006-01-02 15:04"), ""
 	}
 	rows = append(rows,
-		setRow{title: tr("上次备份") + "：" + last, hint: lastHint, control: func() {
+		setRow{title: tr("上次备份") + tr("：") + last, hint: lastHint, control: func() {
 			label := "立即备份"
 			if autoBackupRunning.Load() {
 				label = "备份中…"
@@ -343,7 +343,7 @@ func (a *app) autoBackupRows(c *ui.Context, k tokens, s settingsTokens) []setRow
 // useDefaultDir：自定义目录没接上时，用户明确改用默认目录——清掉指针、解除只读（此后的修改存在默认目录）。
 func (a *app) useDefaultDir() {
 	if err := setDataDirPointer(""); err != nil {
-		a.showHUD("warn", err.Error())
+		a.showHUD("warn", errText(err))
 		return
 	}
 	a.dataDirMissing = ""

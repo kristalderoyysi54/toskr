@@ -118,9 +118,9 @@ func (a *app) outcomeSections(c *ui.Context, k tokens, s settingsTokens, st stor
 				}
 			}},
 			{title: tr("统计保留时间"), hint: tr("最多保留 500 条，到期后自动清理。"), control: func() {
-				settingsSelect(c, k, s, fmt.Sprintf(tr("%d 天"), retain), func(mm *ui.Menu) {
+				settingsSelect(c, k, s, fmt.Sprintf(trAs("%d 天", "%d days"), retain), func(mm *ui.Menu) {
 					for _, d := range []int{7, 30, 90} {
-						if mm.Item(fmt.Sprintf(tr("%d 天"), d)).Radio(d == retain).Chosen() {
+						if mm.Item(fmt.Sprintf(trAs("%d 天", "%d days"), d)).Radio(d == retain).Chosen() {
 							a.store.SetOutcomeRetention(d, a.now())
 						}
 					}

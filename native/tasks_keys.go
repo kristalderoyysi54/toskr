@@ -141,7 +141,7 @@ func init() {
 	for k, v := range map[string]string{
 		"已改到%s %s": "Moved to %s %s", "已移到「%s」": "Moved to “%s”",
 		"任务：到期改到今天 / 明天 / 下周一": "Tasks: due today / tomorrow / next Monday", "任务：优先级 高 / 中 / 低 / 无": "Tasks: priority high / medium / low / none",
-		"任务：移到下一个分组": "Tasks: move to next section",
+		"任务：移到下一个分组": "Tasks: move to next group",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

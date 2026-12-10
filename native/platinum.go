@@ -231,7 +231,7 @@ func (a *app) ptTabRow(c *ui.Context, k tokens) {
 					label = "提醒"
 				}
 				on := a.page == i
-				t := ui.Row(c).Width(48).Radius(5, 5, 0, 0).Justify(ui.Center).AlignItems(ui.Start).Key("pt-tab-" + label)
+				t := ui.Row(c).Width(max(48, textW(c, tr(label), 12, 600)+24)).Radius(5, 5, 0, 0).Justify(ui.Center).AlignItems(ui.Start).Key("pt-tab-" + label)
 				if i > 0 {
 					t.Margin(0, 0, 0, -1)
 				}

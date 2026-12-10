@@ -5,7 +5,7 @@ package main
 func init() {
 	for k, v := range map[string]string{
 		"刚刚": "Just now", "%d 分钟前": "%dm ago", "%d 小时前": "%dh ago", "%d 天前": "%dd ago",
-		"1 小时内": "Past hour", "今天": "Today", "昨天": "Yesterday", "7 天内": "Past 7 days", "更早": "Earlier",
+		"1 小时内": "Past hour", "今天": "Today", "昨天": "Yesterday", "更早": "Earlier",
 		"按时间": "By time", "按来源": "By source", "代码": "Code",
 		"发送 %d 张": "Send %d", "取消勾选": "Deselect", "记下待办": "Add task",
 		"添加今天的任务，回车保存（": "Add a task for today, ⏎ to save (due ", " 到期）…": ")…",

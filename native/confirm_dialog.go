@@ -34,7 +34,7 @@ type confirmSpec struct {
 func (s confirmSpec) String() string {
 	parts := []string{s.title, s.body}
 	for _, f := range s.facts {
-		parts = append(parts, f.label+"："+f.value+strings.Join(f.tags, "、"))
+		parts = append(parts, f.label+tr("：")+f.value+strings.Join(f.tags, tr("、")))
 	}
 	return strings.Join(append(parts, s.note, s.ok), "\n")
 }

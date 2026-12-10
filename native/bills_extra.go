@@ -98,7 +98,7 @@ func (a *app) billPeriodEditor(c *ui.Context, k tokens, b store.Bill, cur string
 		a.reload()
 	}
 	ui.Row(c).Margin(6, 0, 0, 32).Gap(6).AlignItems(ui.Center).Key("period-" + b.ID).Children(func() {
-		text(c, fmt.Sprintf(tr("%d月账单金额"), b.NextDueAt.Month()), 10, 14, 400, k.muted)
+		text(c, fmt.Sprintf(tr("%s账单金额"), monthName(b.NextDueAt.Month())), 10, 14, 400, k.muted)
 		ui.Row(c).Width(80).Height(22).Padding(0, 6).Radius(rr(8)).Border(1, k.inputBorder).AlignItems(ui.Center).Children(func() {
 			ui.TextInputBase(c, &a.periodAmount).Grow(1).Font(fontSans).FontSize(12).FixedLineHeight(17).TextColor(k.fg).Focus().Label(tr("本期账单金额")).
 				OnTextKey(func(key ui.TextKey) bool {
@@ -138,9 +138,9 @@ func billChip(c *ui.Context, k tokens, key, label string, click bool) bool {
 
 func init() {
 	for k, v := range map[string]string{
-		"还在用吗？": "Still using it?", "还在用": "Keep", "已扣 %d 期": "%d charges so far", "%d月账单金额": "Statement for month %d",
+		"还在用吗？": "Still using it?", "还在用": "Keep", "已扣 %d 期": "%d charges so far",
 		"本期账单金额": "This statement", "「%s」本期账单 %s": "“%s” statement %s", "填本期金额": "Enter statement", "试用剩 %d 天": "Trial: %d days left",
-		"试用今天结束": "Trial ends today", "首次扣款": "First charge", "%s · %d 笔": "%s · %d due", "%s 没有到期": "Nothing due %s",
+		"试用今天结束": "Trial ends today", "首次扣款": "First charge", "%s · %d 笔": "%s · %d due", "%s 没有到期": "%s: nothing due",
 		"%d 笔 · %s": "%d · %s", "30 天内": "Within 30 days", "未来 30 天没有到期账单": "Nothing due in the next 30 days",
 		"%s 免费试用今天结束，之后自动扣 %s；不用了记得取消": "%s free trial ends today, then charges %s. Cancel if you don't need it",
 		"%s 免费试用明天结束，之后自动扣 %s；不用了记得取消": "%s free trial ends tomorrow, then charges %s. Cancel if you don't need it",

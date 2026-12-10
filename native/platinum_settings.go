@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"github.com/egoist/mygo/ui"
 	"strconv"
 )
@@ -98,7 +99,7 @@ func (a *app) ptSettingsShell(c *ui.Context, k tokens, s settingsTokens, pages [
 						subs := p.subs
 						a.setSub = min(a.setSub, max(len(subs)-1, 0))
 						if len(subs) > 0 {
-							ui.Row(c).Height(22).Margin(12, 0, 0, 0).Padding(0, 0, 0, 8).AlignItems(ui.End).Children(func() {
+							ui.Row(c).Wrap().MinHeight(22).Margin(12, 0, 0, 0).Padding(0, 0, 0, 8).AlignItems(ui.End).Children(func() {
 								for i, sub := range subs {
 									if ptFolderTab(c, sub, a.setSub == i, i > 0) {
 										a.setSub = i
@@ -131,7 +132,7 @@ func (a *app) ptSettingsShell(c *ui.Context, k tokens, s settingsTokens, pages [
 
 // ptFolderTab：文件夹页签（选中 22 高、#ddd、底边并入下方内容框；其余 19 高、#ccc）。
 func ptFolderTab(c *ui.Context, label string, on, overlap bool) bool {
-	t := ui.Row(c).Padding(0, 11).Radius(5, 5, 0, 0).AlignItems(ui.Center).Key("pt-sub-" + label)
+	t := ui.Row(c).Padding(0, 11).Radius(5, 5, 0, 0).AlignItems(ui.Center).Shrink(0).Key("pt-sub-" + label)
 	if overlap {
 		t.Margin(0, 0, 0, -1)
 	}
@@ -175,17 +176,17 @@ func ptSection(c *ui.Context, k tokens, s settingsTokens, sec setSection) {
 					row.BorderWidth(0, 0, 1, 0).BorderColor(ui.Transparent)
 				}
 				row.Children(func() {
-					ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Wrap().GapX(16).GapY(8).AlignItems(ui.Center).Children(func() {
 						if r.icon != "" {
 							licon(c, r.icon, 16, ptBlack).Margin(0, -4, 0, 0)
 						}
-						ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
+						ui.Column(c).Grow(1).Basis(setLabelMinW).Gap(2).Children(func() {
 							w, label := 400, r.title
 							if r.icon != "" {
 								w = 700
 							}
 							if r.badge != "" {
-								label += "（" + r.badge + "）"
+								label += fmt.Sprintf(tr("（%s）"), r.badge)
 							}
 							tightText(c, label, 13, 18, w, ptBlack)
 							if r.hint != "" {
@@ -326,13 +327,13 @@ func ptSlider(c *ui.Context, v *float64, lo, hi, step float64) bool {
 
 // ptButton：斜面按钮（黑框 + 双层内斜面）。
 func ptButton(c *ui.Context, label string) bool {
-	b := ui.Row(c).Height(22).Padding(0, 12).Radius(4).Background(ptG300).Border(1, ptBlack).AlignItems(ui.Center).Key("ptb-" + label)
+	b := ui.Row(c).Height(22).Padding(0, 12).Radius(4).Background(ptG300).Border(1, ptBlack).AlignItems(ui.Center).Shrink(0).Key("ptb-" + label)
 	if b.Pressed() {
 		b.Background(ptG700).InsetShadow(1, 1, 0, 0, ui.RGB(68, 68, 68)).InsetShadow(-1, -1, 0, 0, ui.RGB(136, 136, 136))
 	} else {
 		b.InsetShadow(1, 1, 0, 0, ptG300).InsetShadow(-1, -1, 0, 0, ui.RGB(119, 119, 119)).
 			InsetShadow(2, 2, 0, 0, ptWhite).InsetShadow(-2, -2, 0, 0, ui.RGB(170, 170, 170))
 	}
-	b.Children(func() { text(c, tr(label), 12, 17, 400, ptBlack) })
+	b.Children(func() { text(c, tr(label), 12, 17, 400, ptBlack).SingleLine() })
 	return b.Clicked()
 }
