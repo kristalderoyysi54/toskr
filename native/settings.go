@@ -84,6 +84,7 @@ func (a *app) createSettingsWin(place func(o *mygo.WindowOptions)) {
 		a.refreshLocalTranslate(false)
 		a.permPolled = time.Time{}
 		a.querySysPerms()
+		a.queryAIKey()
 	})
 	a.settingsWin.OnClose(func(e *mygo.CloseEvent) {
 		if !a.quitting { // 退出时放行，否则会取消整个退出
@@ -127,6 +128,7 @@ func (a *app) openSettingsState() {
 	a.setCompan = strings.Join(st.Companion, "\n")
 	a.axTrusted = macos.AXTrusted(false)
 	a.querySysPerms()
+	a.queryAIKey()
 	a.recovery = a.store.RecoveryPoints()
 	a.openAtLogin = a.panel != nil && mygo.App.OpenAtLogin() // 无 App 运行（视图测试）时查询会阻塞
 }

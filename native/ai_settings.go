@@ -37,7 +37,8 @@ func matchAIPreset(base string) string {
 type aiUI struct {
 	models             []string
 	fetching, testing  bool
-	deleting, keyKnown bool
+	deleting           bool
+	keyKnown, keySaved bool   // 钥匙串里有没有密钥（queryAIKey）
 	newLabel, newInstr string // 自定义动作的新增草稿
 }
 
@@ -51,10 +52,27 @@ func (a *app) aiDraftConfig() ai.Config {
 	return ai.Config{Endpoint: strings.TrimSpace(a.setAIEnd), Key: aiKey(), Model: strings.TrimSpace(a.setAIModel)}
 }
 
+// queryAIKey：钥匙串里有没有 AI 密钥。首次读约 20ms（正式版还要启动辅助程序），而设置窗每帧都构建所有页，
+// 所以不在绘制时读：打开设置窗、保存或删除密钥后放后台查，界面只读结果。
+func (a *app) queryAIKey() {
+	calAsync(func() {
+		saved := aiKey() != ""
+		a.onMain(func() {
+			if !a.aiUI.keyKnown || saved != a.aiUI.keySaved {
+				a.aiUI.keyKnown, a.aiUI.keySaved = true, saved
+				a.redrawSettings()
+			}
+		})
+	})
+}
+
 func (a *app) aiSettingsRows(c *ui.Context, k tokens, s settingsTokens, st store.Settings, changed *bool) []setRow {
-	configured := aiKey() != ""
+	configured := a.aiUI.keySaved
 	keyHint := tr("未配置；保存后只能覆盖或删除，不会回显")
-	if configured {
+	switch {
+	case !a.aiUI.keyKnown:
+		keyHint = tr("检查中…")
+	case configured:
 		keyHint = tr("已配置")
 	}
 	preset := matchAIPreset(a.setAIEnd)
@@ -115,6 +133,7 @@ func (a *app) aiSettingsRows(c *ui.Context, k tokens, s settingsTokens, st store
 						a.showHUD("warn", tr("保存失败：")+errText(err))
 					} else {
 						a.setAIKey = ""
+						a.queryAIKey()
 						a.showHUD("ok", tr("已存入钥匙串"))
 					}
 				}
@@ -303,6 +322,7 @@ func (a *app) deleteAIKey() {
 	a.aiUI.deleting = true
 	err := aiDeleteKey()
 	a.aiUI.deleting = false
+	a.queryAIKey()
 	if err != nil {
 		a.showHUD("warn", tr("AI 密钥删除失败；原密钥仍保留"))
 		return

@@ -119,11 +119,15 @@ func TestPermissionPagePollsCalendar(t *testing.T) {
 	}
 }
 
-// 输入监控 / 屏幕录制的系统查询每次约 10ms，而设置窗每帧都构建所有页：绘制时不能查，只在打开设置窗和权限页轮询时查。
+// 输入监控 / 屏幕录制的系统查询每次约 10ms，读钥匙串里的 AI 密钥首次约 20ms，而设置窗每帧都构建所有页：
+// 绘制时都不能查，只在打开设置窗、权限页轮询、改密钥后查。
 func TestSettingsFramesDoNotQueryPermissions(t *testing.T) {
 	stubPermissions(t)
 	n, allowed := 0, false
 	listenAllowed = func() bool { n++; return allowed }
+	keyReads, oldKey := 0, aiKey
+	aiKey = func() string { keyReads++; return "" }
+	t.Cleanup(func() { aiKey = oldKey })
 	a, _ := testApp(t)
 	a.openSettingsState()
 	if n != 1 {
@@ -141,6 +145,9 @@ func TestSettingsFramesDoNotQueryPermissions(t *testing.T) {
 	set.Frame()
 	if n != 2 || a.permSys.listen {
 		t.Fatalf("进权限页应只补查一次（2 秒内不重复），共 %d 次", n)
+	}
+	if keyReads != 1 {
+		t.Fatalf("AI 密钥只应在打开设置窗时读一次，读了 %d 次", keyReads)
 	}
 	allowed = true
 	a.permPolled = time.Time{} // 满 2 秒，或切回设置窗、点过「授权」
