@@ -10,9 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/macos"
 )
 
@@ -116,6 +119,9 @@ func helperCall(path, slot, op string, value []byte) (int32, []byte, error) {
 	spec := activeHelper()
 	req := fmt.Sprintf(`identifier "%s" and certificate leaf = H"%s" and (cdhash H"%s" or cdhash H"%s")`, spec.identifier, certLeaf, spec.cdhash, spec.cdhashX86)
 	if err := macos.CheckAuditToken(token, req); err != nil {
+		arch := sliceArch()
+		diag.Push("密钥辅助程序身份校验失败: %s（%s）指纹 %s，应为 %s / %s：%v",
+			filepath.Base(path), arch, signedCDHash(path, arch), spec.cdhash, spec.cdhashX86, err)
 		return 0, nil, fmt.Errorf("辅助程序身份校验失败，已停止访问钥匙串：%w", err)
 	}
 
@@ -153,6 +159,26 @@ func helperCall(path, slot, op string, value []byte) (int32, []byte, error) {
 		return 0, nil, errors.New("辅助程序返回无效数据")
 	}
 	return 0, got, nil
+}
+
+// sliceArch 是本进程跑的切片名（codesign -a 的写法）：起辅助程序时系统选同一种架构。
+func sliceArch() string {
+	if runtime.GOARCH == "amd64" {
+		return "x86_64"
+	}
+	return runtime.GOARCH
+}
+
+// signedCDHash 读 path 里 arch 那一片的签名指纹，只在校验失败时用：日志里直接看出实际指纹与锁定值差在哪
+// （打包参数变了、文件被换、没签名），不用再让用户截图。
+func signedCDHash(path, arch string) string {
+	out, _ := exec.Command("/usr/bin/codesign", "-dvvv", "-a", arch, path).CombinedOutput()
+	for _, line := range strings.Split(string(out), "\n") {
+		if h, ok := strings.CutPrefix(line, "CDHash="); ok {
+			return h
+		}
+	}
+	return "读不到"
 }
 
 // helperDataKey 经辅助程序取数据密钥；首次运行（数据文件不存在）生成并存入。

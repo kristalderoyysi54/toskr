@@ -50,7 +50,7 @@ func main() {
 		}
 		var err error
 		if a, err = start(); err != nil {
-			log.Print(err)
+			diag.Push("启动失败: %v", err) // 弹窗之外日志里也留一行：用户只截弹窗时，诊断日志能对上原因
 			_, _ = mygo.Dialog.Message(mygo.MessageOptions{Title: appName() + tr(" 无法启动"), Message: errText(err)})
 			mygo.App.Quit()
 		}
