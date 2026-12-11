@@ -54,7 +54,7 @@ p, v = sys.argv[1], sys.argv[2]
 c = json.load(open(p)); c["version"] = v
 json.dump(c, open(p, "w"), indent=2, ensure_ascii=False)
 PY
-  (cd "$WORK/src" && go tool mygo build -o "$2" >"$WORK/build-$1.log" 2>&1) \
+  (cd "$WORK/src" && "$ROOT/script/mygo.sh" build -o "$2" >"$WORK/build-$1.log" 2>&1) \
     || { echo "✗ 打包 v$1 失败："; tail -20 "$WORK/build-$1.log"; exit 1; }
 }
 build "$V1" "$WORK/b1"

@@ -1,0 +1,12 @@
+#!/bin/bash
+# 只给 script/mygo.sh 用：签密钥辅助程序时固定 4K 页，其余原样转给系统 codesign。
+# 钥匙串授权绑在辅助程序的 CDHash 上，页大小是 CDHash 的一部分；系统 codesign 给 arm64 的默认值会变
+# （2026-12-10 系统 / 命令行工具更新后由 4K 变成 16K），不写死的话同一份产物重签出来指纹就不一样。
+for a in "$@"; do
+  if [[ "$a" == --sign ]]; then
+    case "${!#}" in
+      */com.toskr.native.keychain-helper | */com.toskr.keychain-helper.bin) exec /usr/bin/codesign --pagesize 4096 "$@" ;;
+    esac
+  fi
+done
+exec /usr/bin/codesign "$@"

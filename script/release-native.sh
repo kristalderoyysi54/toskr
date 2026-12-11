@@ -10,7 +10,7 @@
 #   SKIP_TESTS=1  跳过 go test（仅 DRY_RUN 下允许）
 #   ALLOW_RECENT_EDITS=1  最近 5 分钟有文件被改过也照常发版（确认是自己改的；默认拦下，防并行会话的半成品进包）
 # 正式运行建的是 **草稿** Release：实机走完「旧版点更新 → 原生版」后再手动发布（末尾会打印命令）。
-# 迭代期的预发布不走这里：native/ 下 `go tool mygo build -upload`（tagPrefix=native-v，不占 latest）。
+# 迭代期的预发布不走这里：native/ 下 `../script/mygo.sh build -upload`（tagPrefix=native-v，不占 latest）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -70,7 +70,7 @@ PY
 # 2. 打包（.app + dmg + 原生更新包与清单）：Apple Silicon 与 Intel 各一份。
 #    旧版只发过 Apple Silicon，所以旧版更新物料（latest.json）只需要 arm64；Intel 包给新装用户，之后走原生更新。
 rm -rf "$OUT/darwin-arm64" "$OUT/darwin-amd64"
-(cd native && go tool mygo build -platform darwin/arm64,darwin/amd64 -o build-release)
+(cd native && ../script/mygo.sh build -platform darwin/arm64,darwin/amd64 -o build-release)
 [[ -d "$APP" && -d "$OUT/darwin-amd64/Toskr.app" ]] || { echo "缺少 $APP 或 Intel 包"; exit 1; }
 
 # 门禁 3：包身份、签名、辅助程序指纹（两种架构逐个过）

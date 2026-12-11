@@ -18,13 +18,21 @@ STAMP=$(mktemp)
 trap 'rm -f "$STAMP"' EXIT
 
 # 构建失败直接退出（set -e），不会走到重启：正在跑的旧实例保持不动
-go tool mygo build
+../script/mygo.sh build
 [[ "$BIN" -nt "$STAMP" ]] \
   || { echo "✗ 二进制没有更新（$(stat -f '%Sm' "$BIN")），未重启"; exit 1; }
 echo "→ 已构建 v${VERSION}（二进制 $(stat -f '%Sm' "$BIN")）"
 
 codesign --verify --deep --strict "$APP" \
   || { echo "✗ 签名校验失败，未重启"; exit 1; }
+# 包内密钥辅助程序的指纹必须是 identity.go 锁定的那几个，否则应用一启动就打不开数据
+for H in com.toskr.native.keychain-helper com.toskr.keychain-helper.bin; do
+  for A in arm64 x86_64; do
+    GOT=$(codesign -dvvv -a "$A" "$APP/Contents/Resources/$H" 2>&1 | sed -n 's/^CDHash=//p')
+    [[ -n "$GOT" ]] && grep -F "file: \"$H\"" identity.go | grep -qF "\"$GOT\"" \
+      || { echo "✗ 密钥辅助程序 ${H}（${A}）指纹是 ${GOT}，与 identity.go 锁定的不符，未重启"; exit 1; }
+  done
+done
 echo "→ 已校验签名"
 
 # open 不会重启已在运行的应用：先杀旧进程并等它退出
@@ -46,4 +54,13 @@ EXE=$(ps -o comm= -p "$PID")
   || { echo "✗ 运行中的是 ${EXE}，不是本轮构建"; exit 1; }
 grep -aqF "启动 v$VERSION pid=$PID" "$LOG" \
   || { echo "✗ 诊断日志没有「启动 v${VERSION} pid=${PID}」"; exit 1; }
-echo "→ 已启动 pid=${PID}，诊断日志自报 v${VERSION}"
+# 「启动」一行写在读密钥之前：必须等到数据载入才算真的打开了
+LOADED=""
+for _ in {1..40}; do
+  LOADED=$(awk -v m="启动 v$VERSION pid=$PID" 'index($0, m) {on=1} on && /数据水合完成/ {print "1"; exit}' "$LOG")
+  [[ -n "$LOADED" ]] && break
+  sleep 0.25
+done
+[[ -n "$LOADED" ]] \
+  || { echo "✗ 启动后 10 秒内没有载入数据（诊断日志缺「数据水合完成」），看屏幕上有没有报错或钥匙串授权弹窗"; exit 1; }
+echo "→ 已启动 pid=${PID}，诊断日志自报 v${VERSION}，数据已载入"
