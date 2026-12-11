@@ -7,4 +7,6 @@ func init() {
 	lucide["monitor"] = `<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>`
 	lucide["play"] = `<polygon points="6 3 20 12 6 21 6 3"/>`                                                                               // 今天页时间块「开始专注」；lucide 经典三角（早期版本的写法，未核对 v1.28.0 的路径）
 	lucide["circle-pause"] = `<circle cx="12" cy="12" r="10"/><line x1="10" x2="10" y1="15" y2="9"/><line x1="14" x2="14" y1="15" y2="9"/>` // 剪贴页「暂停记录中」细条（lucide 经典写法）
+	// 自绘（不是 lucide）：截图「马赛克」工具与遮法里的马赛克选项，4×4 黑白棋盘格（用户 2026-12-11 从 7 个候选里选定）。
+	lucide["mosaic"] = `<rect width="18" height="18" x="3" y="3" rx="2"/><path fill="currentColor" stroke="none" d="M3 7.5V5a2 2 0 0 1 2-2h2.5v4.5zM12 3h4.5v4.5H12zM7.5 7.5H12V12H7.5zM16.5 7.5H21V12h-4.5zM3 12h4.5v4.5H3zM12 12h4.5v4.5H12zM7.5 16.5H12V21H7.5zM16.5 16.5H21V19a2 2 0 0 1-2 2h-2.5z"/>`
 }

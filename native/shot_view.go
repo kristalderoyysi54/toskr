@@ -1142,7 +1142,7 @@ var shotTools = []shotToolDef{
 	{shot.Arrow, "move-up-right", "箭头", "箭头"},
 	{shot.Pen, "pencil", "画笔", "画笔"},
 	{shot.Text, "type", "文字", "文字"},
-	{shot.Mosaic, "grid-3x3", "马赛克", "马赛克"},
+	{shot.Mosaic, "mosaic", "马赛克", "马赛克"},
 	{shot.Spotlight, "focus", "聚光灯", "聚光灯"},
 	{shot.Number, "hash", "序号", "序号"},
 	{shot.Callout, "message-square-text", "批注", "批注"},

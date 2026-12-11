@@ -30,7 +30,7 @@ const (
 )
 
 var redactFills = []struct{ val, icon, tip string }{
-	{redactMosaic, "grid-3x3", "马赛克"},
+	{redactMosaic, "mosaic", "马赛克"},
 	{redactBlack, "", "黑色"},
 	{redactWhite, "", "白色"},
 	{redactPick, "pipette", "取色（框外平均色）"},
