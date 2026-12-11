@@ -14,20 +14,30 @@ import (
 
 	"golang.org/x/image/draw"
 	"golang.org/x/image/font"
-	"golang.org/x/image/font/basicfont"
+	"golang.org/x/image/font/gofont/goregular"
+	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
 )
 
+// 测试图用矢量字体、抗锯齿渲染，像屏幕上的真实文字。原来用 7×13 点阵字体最近邻放大 6 倍，
+// macOS 27.2.1 起系统把这张图里的「OCR」读成「DCR」（放大 4 / 8 倍、双线性放大都读得对）：
+// 测的是识别通路，不该押在系统模型对极端点阵图的判读上。
 func TestOCRReadsRenderedText(t *testing.T) {
-	small := image.NewRGBA(image.Rect(0, 0, 160, 24))
-	draw.Draw(small, small.Bounds(), image.White, image.Point{}, draw.Src)
-	d := font.Drawer{Dst: small, Src: image.NewUniform(color.Black), Face: basicfont.Face7x13, Dot: fixed.P(6, 17)}
+	tt, err := opentype.Parse(goregular.TTF)
+	if err != nil {
+		t.Fatal(err)
+	}
+	face, err := opentype.NewFace(tt, &opentype.FaceOptions{Size: 32, DPI: 72, Hinting: font.HintingFull})
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 400, 64))
+	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
+	d := font.Drawer{Dst: img, Src: image.NewUniform(color.Black), Face: face, Dot: fixed.P(16, 44)}
 	d.DrawString("TOSKR OCR 2026")
-	big := image.NewRGBA(image.Rect(0, 0, 160*6, 24*6))
-	draw.NearestNeighbor.Scale(big, big.Bounds(), small, small.Bounds(), draw.Src, nil)
 	path := filepath.Join(t.TempDir(), "ocr.png")
 	f, _ := os.Create(path)
-	_ = png.Encode(f, big)
+	_ = png.Encode(f, img)
 	f.Close()
 	got, err := OCR(path, []string{"en-US"})
 	if err != nil {
