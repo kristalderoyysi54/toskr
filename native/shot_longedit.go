@@ -734,10 +734,12 @@ func (a *app) longPage(c *ui.Context, le *longEditor, pal shotPalette, fr shotFr
 			}
 			if le.crop != nil {
 				cr := le.crop
-				var hole ui.Path
-				rectPath(&hole, 0, 0, r.W, r.H, 0, false)
-				rectPath(&hole, f32(cr.X*z), f32(cr.Y*z), f32(cr.W*z), f32(cr.H*z), 0, true)
-				p.FillPath(&hole, ui.RGBA(0, 0, 0, 0.45))
+				// 压暗是一圈宽到盖住整页的描边（单个矩形 op）：不用「整页挖洞」的路径（大窗口里会整条不画，见 dimOutside），
+				// 也不用矩形拼——这里随滚动平移，落在半个像素上时拼接处会多出一条浅线。
+				far := f32(math.Ceil(float64(r.W + r.H))) // 取整：描边宽度按设备像素取整，框内沿才与裁剪框的描边对齐
+				p.Clip(ui.Rect{W: r.W, H: r.H}, 0, func() {
+					p.Stroke(ui.Rect{X: f32(cr.X*z) - far, Y: f32(cr.Y*z) - far, W: f32(cr.W*z) + 2*far, H: f32(cr.H*z) + 2*far}, ui.RGBA(0, 0, 0, 0.45), 0, far)
+				})
 				p.Stroke(ui.Rect{X: f32(cr.X*z) - 1, Y: f32(cr.Y*z) - 1, W: f32(cr.W*z) + 2, H: f32(cr.H*z) + 2}, pal.primary, 0, 1)
 				le.paintCropGuides(p, r, pal.primary.Alpha(0.8))
 			}

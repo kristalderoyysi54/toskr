@@ -954,10 +954,7 @@ func (a *app) paintShotBase(p *ui.Painter, d *shotDisplay, active *shot.Rect, sh
 		if e.sel != nil {
 			radius = f32(shot.ClampRadius(fr.Radius, active.W, active.H))
 		}
-		var hole ui.Path
-		rectPath(&hole, 0, 0, f32(d.W), f32(d.H), 0, false)
-		rectPath(&hole, ar.X, ar.Y, ar.W, ar.H, radius, true)
-		p.FillPath(&hole, dim)
+		dimOutside(p, ui.Rect{W: f32(d.W), H: f32(d.H)}, ar, radius, dim)
 		if e.sel != nil && fr.Shadow > 0 {
 			blur, offY := shot.ShadowGeometry(fr.Shadow)
 			p.Shadow(ar, radius, 0, f32(offY), f32(blur), 0, ui.RGBA(0, 0, 0, f32(fr.ShadowAlpha/100)))

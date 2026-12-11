@@ -20,21 +20,48 @@ func f32(v float64) float32 { return float32(v) }
 
 func uiRect(r shot.Rect) ui.Rect { return ui.Rect{X: f32(r.X), Y: f32(r.Y), W: f32(r.W), H: f32(r.H)} }
 
-// rectPath：圆角矩形路径（ccw 为逆时针，用于在填充里挖洞）。
-func rectPath(p *ui.Path, x, y, w, h, r float32, ccw bool) {
+// rectPath：圆角矩形路径。
+func rectPath(p *ui.Path, x, y, w, h, r float32) {
 	r = min(r, w/2, h/2)
 	const k = 0.5523
-	if !ccw {
-		p.MoveTo(x+r, y).LineTo(x+w-r, y).CubeTo(x+w-r+r*k, y, x+w, y+r-r*k, x+w, y+r).
-			LineTo(x+w, y+h-r).CubeTo(x+w, y+h-r+r*k, x+w-r+r*k, y+h, x+w-r, y+h).
-			LineTo(x+r, y+h).CubeTo(x+r-r*k, y+h, x, y+h-r+r*k, x, y+h-r).
-			LineTo(x, y+r).CubeTo(x, y+r-r*k, x+r-r*k, y, x+r, y).Close()
+	p.MoveTo(x+r, y).LineTo(x+w-r, y).CubeTo(x+w-r+r*k, y, x+w, y+r-r*k, x+w, y+r).
+		LineTo(x+w, y+h-r).CubeTo(x+w, y+h-r+r*k, x+w-r+r*k, y+h, x+w-r, y+h).
+		LineTo(x+r, y+h).CubeTo(x+r-r*k, y+h, x, y+h-r+r*k, x, y+h-r).
+		LineTo(x, y+r).CubeTo(x, y+r-r*k, x+r-r*k, y, x+r, y).Close()
+}
+
+// dimOutside：把 bounds 内、圆角矩形 hole 之外盖上 c——四条矩形带围住洞，圆角处再补四个小角片。
+// 不能画成「整块挖洞」的一条路径：mygo 对超过 4095px 的路径分片出掩码，边线触及的片多到图集放不下时
+// 整条路径不画（5K 屏上选区一大，压暗整层消失）。洞先对齐设备像素，矩形带之间、带与角片之间都不留缝。
+func dimOutside(p *ui.Painter, bounds, hole ui.Rect, radius float32, c ui.Color) {
+	s := p.Scale()
+	snap := func(v float32) float32 { return float32(math.Round(float64(v*s))) / s }
+	x0, y0, x1, y1 := snap(hole.X), snap(hole.Y), snap(hole.X+hole.W), snap(hole.Y+hole.H)
+	bx1, by1 := bounds.X+bounds.W, bounds.Y+bounds.H
+	band := func(l, t, r, b float32) {
+		if r > l && b > t {
+			p.Fill(ui.Rect{X: l, Y: t, W: r - l, H: b - t}, c, 0)
+		}
+	}
+	if x1 <= x0 || y1 <= y0 {
+		band(bounds.X, bounds.Y, bx1, by1)
 		return
 	}
-	p.MoveTo(x+r, y).CubeTo(x+r-r*k, y, x, y+r-r*k, x, y+r).
-		LineTo(x, y+h-r).CubeTo(x, y+h-r+r*k, x+r-r*k, y+h, x+r, y+h).
-		LineTo(x+w-r, y+h).CubeTo(x+w-r+r*k, y+h, x+w, y+h-r+r*k, x+w, y+h-r).
-		LineTo(x+w, y+r).CubeTo(x+w, y+r-r*k, x+w-r+r*k, y, x+w-r, y).Close()
+	band(bounds.X, bounds.Y, bx1, y0)
+	band(bounds.X, y1, bx1, by1)
+	band(bounds.X, y0, x0, y1)
+	band(x1, y0, bx1, y1)
+	r := min(radius, (x1-x0)/2, (y1-y0)/2)
+	if r <= 0 {
+		return
+	}
+	const k = 0.5523 // 与 rectPath 同一条圆角曲线
+	for _, q := range [4][4]float32{{x0, y0, 1, 1}, {x1, y0, -1, 1}, {x1, y1, -1, -1}, {x0, y1, 1, -1}} {
+		cx, cy, dx, dy := q[0], q[1], q[2]*r, q[3]*r
+		var corner ui.Path
+		corner.MoveTo(cx, cy).LineTo(cx+dx, cy).CubeTo(cx+dx*(1-k), cy, cx, cy+dy*(1-k), cx, cy+dy).Close()
+		p.FillPath(&corner, c)
+	}
 }
 
 func ellipsePath(p *ui.Path, cx, cy, rx, ry float32) {
@@ -186,7 +213,7 @@ func drawShape(p *ui.Painter, s *shot.Shape, n int) {
 	switch s.Kind {
 	case shot.RectK:
 		b := shot.Box(s)
-		rectPath(&path, f32(b.X), f32(b.Y), f32(b.W), f32(b.H), 0, false)
+		rectPath(&path, f32(b.X), f32(b.Y), f32(b.W), f32(b.H), 0)
 		p.StrokePath(path.Join(ui.RoundJoin), lw, col)
 	case shot.Ellipse:
 		b := shot.Box(s)
@@ -230,7 +257,7 @@ func drawShape(p *ui.Painter, s *shot.Shape, n int) {
 		b := shot.Box(s)
 		t := shot.CalloutTag(s, n)
 		c := math.Min(t.R, math.Min(b.W/2, b.H/2))
-		rectPath(&path, f32(b.X), f32(b.Y), f32(b.W), f32(b.H), f32(c), false)
+		rectPath(&path, f32(b.X), f32(b.Y), f32(b.W), f32(b.H), f32(c))
 		p.FillPath(&path, col.Alpha(shot.CalloutTint))
 		p.StrokePath(&path, lw, col)
 		x, y, w, h, r := f32(t.X), f32(t.Y), f32(t.W), f32(t.H), f32(t.R)
