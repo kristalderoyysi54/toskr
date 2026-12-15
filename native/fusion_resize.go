@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,7 +65,6 @@ func (a *app) fuseResizeHandles(c *ui.Context, f *fusion) {
 		fadeColor(b.Radius(3), "edge", color, tweenControl)
 		a.fuseResizeInput(b, f, edge)
 	}
-	a.fuseMoveHandles(c, f)
 	if f.split != nil && f.overview == nil {
 		a.fuseDividerView(c, f)
 	}
@@ -84,11 +84,9 @@ func (a *app) fuseResizeInput(b ui.Element, f *fusion, edge string) {
 	b.HandleInput(a.fuseResizeHandler(f, edge))
 }
 
+// 外框四边、四角：拖动调整大小，双击最大化 / 还原（原来四边中间的移动抓手已去掉，用户 2026-12-15；移动靠右栏留白和窗口标题栏）。
 func (a *app) fuseResizeHandler(f *fusion, edge string) func(ui.InputEvent) bool {
-	handle := edge == fuseMoveHandle
-	if handle {
-		edge = fusePan
-	}
+	zoomable := slices.Contains([]string{"w", "e", "n", "s", "nw", "ne", "sw", "se"}, edge)
 	return func(ev ui.InputEvent) bool {
 		if a.fuse != f {
 			return false
@@ -113,7 +111,7 @@ func (a *app) fuseResizeHandler(f *fusion, edge string) func(ui.InputEvent) bool
 			f.mark.Store(nil)
 			f.hoverN, f.awayAt = 0, time.Time{}
 			a.fdrag = fuseDrag{}
-			if handle && ev.Clicks == 2 {
+			if zoomable && ev.Clicks == 2 {
 				r := f.resize
 				r.edge, r.want, r.up = fuseZoom, f.zoomTarget(r.work), true
 				a.fuseResizeApply(f, r)

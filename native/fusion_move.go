@@ -12,9 +12,8 @@ import (
 )
 
 const (
-	fusePan        = "move"
-	fuseMoveHandle = "handle"
-	fuseZoom       = "zoom"
+	fusePan  = "move"
+	fuseZoom = "zoom"
 )
 
 // 留白单独命中，不能在父容器拦下应用图标的排序、分屏或按钮点击。
@@ -26,7 +25,7 @@ func (a *app) fuseSidebarPan(b ui.Element, f *fusion) {
 	a.fuseResizeInput(b, f, fusePan)
 }
 
-// 最大化使用抓手所在屏幕的可用区域，保留菜单栏和程序坞。
+// 最大化使用双击处所在屏幕的可用区域，保留菜单栏和程序坞。
 func (f *fusion) zoomTarget(work mygo.Rectangle) mygo.Rectangle {
 	if f.frame == f.zoomed && f.unzoom.Width > 0 {
 		return f.unzoom
@@ -37,46 +36,6 @@ func (f *fusion) zoomTarget(work mygo.Rectangle) mygo.Rectangle {
 		}
 	}
 	return work
-}
-
-// 移动区与悬停时的抓手等长，不能随窗口变宽而占用两侧的缩放区。
-func (a *app) fuseMoveHandles(c *ui.Context, f *fusion) {
-	const span = 64
-	w, h := c.Size()
-	x, y := (w-span)/2, (h-span)/2
-	tint := a.fuseTintsOf(tok(c))
-	active := f.resize != nil && f.resize.edge == fusePan
-	for edge, r := range [4]ui.Rect{
-		fuseEdgeTop:    {X: x, W: span, H: fusePad - fuseGripY},
-		fuseEdgeRight:  {X: w - fusePad, Y: y, W: fusePad, H: span},
-		fuseEdgeBottom: {X: x, Y: h - fusePad + fuseGripY, W: span, H: fusePad - fuseGripY},
-		fuseEdgeLeft:   {Y: y, W: 6, H: span},
-	} {
-		b := ui.Box(c).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Center().Key("fusion-move-" + itoa(edge)).
-			Label(trAs("拖动移动融合窗口，双击最大化或还原", "Drag to move, double-click to maximize or restore")).Cursor(ui.CursorGrab)
-		ink := fuseInkOn(fuseStopAt(tint.stops(edge), .5)).fg
-		line, length := ink.Alpha(.28), float32(42)
-		if active {
-			b.Cursor(ui.CursorGrabbing)
-			line, length = stok(c).primary, 72
-		} else if b.Hovered() && f.resize == nil {
-			line, length = ink.Alpha(.74), span
-		}
-		b.Children(func() {
-			bar := ui.Box(c).Radius(2).PassThrough()
-			scale := length / 42
-			if !reduceMotion(c) {
-				scale = bar.AnimateTo("stretch", scale, tw(150, easeMInOut))
-			}
-			if r.H > r.W {
-				bar.Size(2, 42).Scale(1, scale)
-			} else {
-				bar.Size(42, 2).Scale(scale, 1)
-			}
-			fadeColor(bar, "ink", line, tweenControl)
-		})
-		a.fuseResizeInput(b, f, fuseMoveHandle)
-	}
 }
 
 // fuseTowState：按着鼠标拖当前窗口（标题栏）时整个融合跟着走的这一回。steps/slow/jump 只为诊断日志。

@@ -161,11 +161,11 @@ func TestFuseOuterConstraints(t *testing.T) {
 	if f.frame != start || f.resize != nil {
 		t.Fatalf("取消拖动未还原 %+v", f.frame)
 	}
-	p.X = start.X + 2
-	tt.Press(2, 100)
+	p.X, p.Y = start.X+2, start.Y+300 // 换个位置按，免得和上一次按下连成双击（双击边缘是最大化）
+	tt.Press(2, 300)
 	tt.Frame()
 	p.X -= 500
-	tt.Release(-498, 100)
+	tt.Release(-498, 300)
 	tt.Frame()
 	if f.frame.X != fuseTestWork.X || f.frame.Width != start.Width+start.X {
 		t.Fatalf("向左放大到屏幕边缘 %+v", f.frame)
@@ -233,11 +233,11 @@ func TestFuseOuterReleaseOnSpine(t *testing.T) {
 		t.Fatal("离开后回到悬停区未展开")
 	}
 	pb := a.fusePanelBounds()
-	pt.X = f.frame.X + f.frame.Width - 2
-	tt.Press(float32(b.Width-2), 30)
+	pt.X, pt.Y = f.frame.X+f.frame.Width-2, b.Y+120 // 换个位置按，免得和上一次按下连成双击（双击边缘是最大化）
+	tt.Press(float32(b.Width-2), 120)
 	tt.Frame()
 	pt.X += 35
-	tt.Release(float32(b.Width+33), 30)
+	tt.Release(float32(b.Width+33), 120)
 	tt.Frame()
 	a.fuseTick()
 	*now = now.Add(time.Second)
@@ -247,7 +247,7 @@ func TestFuseOuterReleaseOnSpine(t *testing.T) {
 	}
 }
 
-// 沿同一条边经过抓手。中段两侧直到四角都能缩放，尤其是原先半条边的隐藏移动区。
+// 沿同一条边走：中段（原来的移动抓手，用户 2026-12-15 去掉）两侧直到四角都能缩放。
 func TestFuseOuterCursorBoundaries(t *testing.T) {
 	a, _, _, _ := fuseTestApp(t)
 	a.fuseEnterTarget()
@@ -265,9 +265,6 @@ func TestFuseOuterCursorBoundaries(t *testing.T) {
 	}
 	for _, d := range []int{-90, -33, -31, 0, 31, 33, 90} {
 		x, y := ui.CursorResizeEW, ui.CursorResizeNS
-		if d >= -32 && d < 32 {
-			x, y = ui.CursorGrab, ui.CursorGrab
-		}
 		check(w/2+d, 2, y)
 		check(w/2+d, h-3, y)
 		check(2, h/2+d, x)

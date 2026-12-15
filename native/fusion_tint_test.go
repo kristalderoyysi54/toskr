@@ -509,7 +509,6 @@ func TestFuseGradedRender(t *testing.T) {
 			x, y int
 			want ui.Color
 		}{
-			// 中央是移动抓手，底色在抓手旁取样。
 			{"上边那条带子中段", 400, 3, dark},
 			{"下边那条带子中段", 400, hh - 4, white},
 			{"左边（轨道）上段", 3, 120, dark}, // 贴着轨道外沿取：总览移到顶上后图标列下移，x=22 会落在图标上
@@ -524,8 +523,8 @@ func TestFuseGradedRender(t *testing.T) {
 				t.Errorf("%s = %v，应为 %v（Toskr dark=%v）", c.name, got, c.want, appDark)
 			}
 		}
-		if grip := pxAt(fr, w, 450, 3); grip.R < dark.R+30 || grip.A != 255 {
-			t.Errorf("上沿抓手应与深色底带可区分：%v", grip)
+		if mid := pxAt(fr, w, 450, 3); !fuseColorNear(mid, dark, 14) { // 四边的移动抓手已去掉（用户 2026-12-15），中段就是底带
+			t.Errorf("上沿中段应是深色底带，不再有抓手：%v", mid)
 		}
 		if got := pxAt(fr, w, 450, 280); got.A != 0 {
 			t.Fatalf("舞台应是洞：%v", got)
