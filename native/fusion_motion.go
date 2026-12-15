@@ -80,7 +80,7 @@ func (a *app) fuseSlidePanel() {
 		a.fuseResetSlide(f)
 		return
 	}
-	if f.parked || !a.panel.IsVisible() {
+	if f.hidesSpine() || !a.panel.IsVisible() {
 		a.fuseApplyPanel()
 		return
 	}

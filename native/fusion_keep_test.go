@@ -2,9 +2,13 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
@@ -140,5 +144,76 @@ func TestFuseDefaultSet(t *testing.T) {
 	}
 	if a.fuseOpenSet() != a.fuseLastSet() {
 		t.Fatal("没有默认组合时按钮恢复上次融合")
+	}
+}
+
+// 同一应用开着融合外的窗口、用户在那扇里发送：不定向到融合里那扇（否则等不到它聚焦、什么都没粘贴），和不融合时一样发给前台窗口。
+func TestFuseDeliveryWindowOutsideMember(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t)
+	a.fuseEnterTarget()
+	f := a.fuse
+	fuseTicks(a, fuseSettleTicks)
+	a.target.PID = f.cur.PID
+	if got := a.deliveryWindow(); got != f.cur.ID {
+		t.Fatalf("目标就是融合里的那扇：应定向到它，得到 %d", got)
+	}
+	h.add(macos.Win{ID: 30, PID: f.cur.PID, App: "Cursor", Bundle: "com.example.cursor", Title: "融合外的窗口", Frame: fuseWinB})
+	h.order = append([]uint32{30}, slices.DeleteFunc(h.order, func(id uint32) bool { return id == 30 })...)
+	fuseTicks(a, 2)
+	if f.has(30) {
+		t.Fatal("新开的窗口不该自动并入融合")
+	}
+	if got := a.deliveryWindow(); got != 0 {
+		t.Fatalf("同应用融合外的窗口在最上面：不定向，得到 %d", got)
+	}
+}
+
+// 前台换成融合外的应用（推推）：融合暂停（不执行区域提醒的动作），侧脊不藏、悬停照常展开，发送目标仍是那个应用；
+// 外框不在当前桌面这类原因照旧藏（用户 2026-12-15：点融合外的软件侧脊就消失，点不到也划不出）。
+func TestFuseAwayKeepsSpine(t *testing.T) {
+	a, _, _, now := fuseTestApp(t)
+	sys := &frontSys{front: macos.FrontApp{PID: 42}}
+	a.sys = sys
+	a.fuseEnterTarget()
+	f := a.fuse
+	fuseTicks(a, fuseSettleTicks)
+	sys.front = macos.FrontApp{PID: 1865, BundleID: "mac.im.qihoo.net", Name: "推推"}
+	fuseTicks(a, fuseApartTicks+2)
+	if !f.parked || f.park&fuseParkAway == 0 || f.hidesSpine() {
+		t.Fatalf("前台是别的应用：应暂停但侧脊不藏 parked=%v park=%b", f.parked, f.park)
+	}
+	a.target = sys.front // 发送目标跟随前台
+	sp := ui.NewTester(a.panelView, fuseSpineW, 560)
+	sp.Frame()
+	sp.Frame()
+	if _, ok := sp.Find("打开完整 Toskr · 发送到 推推"); !ok {
+		t.Fatal("侧脊「完整」应标出发送对象是推推")
+	}
+	if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" {
+		for _, dark := range []bool{false, true} {
+			sp.SetDark(dark)
+			sp.Frame()
+			sp.Advance(time.Second)
+			sp.Frame()
+			save(t, filepath.Join(dir, "fuse-spine-away-"+map[bool]string{false: "light", true: "dark"}[dark]+".png"), sp.Image())
+		}
+	}
+	pb := a.fusePanelBounds()
+	pt := mygo.Point{X: pb.X + pb.Width/2, Y: pb.Y + 20}
+	fuseCursor = func() mygo.Point { return pt }
+	fuseTicks(a, fuseHoverTicks+2)
+	if !f.open || f.park&fuseParkAway == 0 {
+		t.Fatalf("前台是别的应用时悬停侧脊应照常展开，且规则动作仍暂停 open=%v park=%b", f.open, f.park)
+	}
+	pt = mygo.Point{X: pb.X - 400, Y: pb.Y + 20}
+	a.fuseTick()
+	*now = now.Add(fuseLeaveGrace)
+	fuseTicks(a, fuseApartTicks+2)
+	if f.open || !f.parked || f.hidesSpine() {
+		t.Fatalf("移开后收回，仍暂停、侧脊仍不藏 open=%v parked=%v", f.open, f.parked)
+	}
+	f.park |= fuseParkSpace
+	if !f.hidesSpine() {
+		t.Fatal("外框不在当前桌面时照旧藏侧脊")
 	}
 }

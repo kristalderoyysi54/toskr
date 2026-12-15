@@ -1,6 +1,8 @@
 package main
 
 import (
+	"cmp"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/store"
@@ -90,6 +92,7 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 	folder := a.fuseFolder(f.cur.Bundle)
 	var hover fuseSpineTip
 	watching, pending := a.fuseToolsBadge()
+	away, awayName := a.fuseAwayTarget()
 	var action func()
 	var trigger string
 	var keyboard bool
@@ -133,7 +136,7 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 		}
 		b := ui.Column(c).Absolute().Top(top).Left(3).Size(w-6, ch).Center().Gap(2).Radius(rr(8)).Key("spine-" + icon).
 			Role(ui.RoleButton).Label(tip).Focusable()
-		if !f.open && !f.parked && !f.shot && !f.slide.active {
+		if !f.open && !f.hidesSpine() && !f.shot && !f.slide.active {
 			ui.TooltipBase(c, b, func(t ui.Element) {
 				t.AccessHidden(true)
 				hover = fuseSpineTip{tip, float32(y) + float32(cell)/2}
@@ -165,6 +168,19 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 				if hudLogo != nil {
 					size := min(ch-2, float32(20))
 					ui.Image(c, hudLogo).Size(size, size)
+				}
+				if away {
+					// 前台是融合外的应用：右上角叠它的图标，表示发送对象是它（同计数角标的位置）。
+					size, ring := 15/z, 1.5/z
+					offset := max(-4/z, ch/2-22)
+					ui.Box(c).Absolute().Top(offset).Right(1.5/z-3).Size(size+2*ring, size+2*ring).Radius(5 / z).Background(ground).Center().
+						PassThrough().Key("spine-away-target").Children(func() {
+						if img := a.appIcon(a.target.BundleID); img != nil {
+							ui.Image(c, img).Size(size, size).Radius(4 / z)
+						} else {
+							ui.Box(c).Size(size, size).Radius(4 / z).Background(ink.track).Center().Children(func() { licon(c, "app-window", 9/z, ink.fg) })
+						}
+					})
 				}
 			} else {
 				// 最短窗口加上文件夹后每格只有 20 点，图标仍保留至少 12 点。
@@ -209,7 +225,11 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 		}
 		y += cell
 	}
-	button("toskr", trAs("完整", "Full"), trAs("打开完整 Toskr", "Open Toskr"), 0, func() { a.fuseShowMain(-1, false) })
+	full := trAs("打开完整 Toskr", "Open Toskr")
+	if away {
+		full += trAs(" · 发送到 ", " · Sends to ") + awayName
+	}
+	button("toskr", trAs("完整", "Full"), full, 0, func() { a.fuseShowMain(-1, false) })
 	// 不改「完整」的命中范围和 HUD 锚点。多出文件夹时，剩下六格等分可用高度。
 	const folderGap = 8
 	if folder != "" {
@@ -220,6 +240,9 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 	icon, label, tip := "blend", trAs("融合", "Tools"), trAs("当前窗口的融合工具", "Fusion tools for this window")
 	if watching {
 		icon, label, tip = "focus", trAs("监听", "Live"), trAs("正在监听，查看融合规则", "Monitoring · View rules")
+		if away {
+			icon, label, tip = "circle-pause", trAs("暂停", "Paused"), trAs("前台是 ", "Paused while ")+awayName+trAs("，规则暂停", " is in front")
+		}
 	}
 	if pending > 0 {
 		tip = trAs("查看待处理建议", "View suggestions")
@@ -271,4 +294,13 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 			})
 		})
 	}
+}
+
+// fuseAwayTarget：前台是融合外的应用、侧脊仍留着时，返回 true 和发送目标的名字（侧脊角标与提示用）。
+func (a *app) fuseAwayTarget() (bool, string) {
+	f := a.fuse
+	if f == nil || f.park&fuseParkAway == 0 || f.hidesSpine() || a.target.BundleID == "" {
+		return false, ""
+	}
+	return true, cmp.Or(a.target.Name, a.target.BundleID)
 }

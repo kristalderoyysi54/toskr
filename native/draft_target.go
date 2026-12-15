@@ -23,11 +23,22 @@ var targetAlive = func(pid int32, started int64) bool {
 	return now != 0 && (started == 0 || now == started)
 }
 
+// deliveryWindow：发给融合的当前窗口时定向到它；目标应用最上面那扇不是它（同一应用开着融合外的窗口，用户在那扇里）时不定向，
+// 和不融合时一样发给前台窗口（用户 2026-12-15：融合不能影响非融合的发送）。
 func (a *app) deliveryWindow() uint32 {
-	if f := a.fuse; f != nil && f.cur != nil && f.cur.PID == a.target.PID {
-		return f.cur.ID
+	f := a.fuse
+	if f == nil || f.cur == nil || f.cur.PID != a.target.PID {
+		return 0
 	}
-	return 0
+	for _, w := range f.stack {
+		if w.PID == a.target.PID && w.Layer == 0 {
+			if !f.has(w.ID) { // 另一扇融合里的窗口在上面：正切换中，照旧按当前窗口
+				return 0
+			}
+			break
+		}
+	}
+	return f.cur.ID
 }
 
 func (a *app) freezeDraftTarget() {

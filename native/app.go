@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"image"
@@ -1320,6 +1321,7 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 	if id, f := opt.WindowID, a.fuse; id != 0 {
 		opt.Current = func() bool { return !f.done.Load() && f.curID.Load() == id }
 	}
+	opt.Unkey = a.unkeyForPaste
 	go func() {
 		check, err := core.DeliverWith(a.sys, target, core.Payload{Steps: steps}, opt)
 		steps = steps[:count]
@@ -1796,4 +1798,72 @@ func searchSecrets(list []store.Secret, q string) []store.Secret {
 	return slices.DeleteFunc(list, func(x store.Secret) bool {
 		return !strings.Contains(strings.ToLower(x.KeyLabel), q) && !strings.Contains(strings.ToLower(x.SourceApp), q)
 	})
+}
+
+// unkeyForPaste（投递协程调用）：目标已到前台、粘贴之前，看 Toskr 自己的窗口是否还拿着键盘，每次发送记一行。
+// 面板不激活应用，目标本来就在前台时激活它不会把键盘从 Toskr 的面板拿走；融合开着时面板一藏，AppKit 还会把键盘
+// 转给外框、底板（keyback.go），⌘V 落进 Toskr（用户 2026-12-15：融合中发给推推总失败，不融合时同样操作能核对成功）。
+// 只在融合开着时交还：取消激活，150ms 后仍在 Toskr 就把那扇窗藏一下再显示。不融合时只记录，行为不变。
+func (a *app) unkeyForPaste() {
+	main := func(fn func()) {
+		done := make(chan struct{})
+		a.onMain(func() { defer close(done); fn() })
+		select {
+		case <-done:
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	var held string
+	fused, handed := false, false
+	main(func() {
+		held, _ = a.toskrKeyWindow()
+		fused = a.fuse != nil
+		if held != "" && fused {
+			a.yieldUntil = time.Now().Add(600 * time.Millisecond)
+			handed = handBackKey()
+		}
+	})
+	switch {
+	case held == "":
+		diag.Push("发送: 粘贴前键盘不在 Toskr 上")
+		return
+	case !fused:
+		diag.Push("发送: 粘贴前键盘在 Toskr 的%s上（未融合，不处理）", held)
+		return
+	}
+	time.Sleep(150 * time.Millisecond)
+	main(func() {
+		still, w := a.toskrKeyWindow()
+		if still != "" {
+			a.yieldUntil = time.Now().Add(600 * time.Millisecond)
+			a.unkeyHide(w)
+		}
+		after, _ := a.toskrKeyWindow()
+		diag.Push("发送: 粘贴前键盘在 Toskr 的%s上，取消激活=%v，150ms 后在%s，藏一下后在%s", held, handed,
+			cmp.Or(still, "目标应用"), cmp.Or(after, "目标应用"))
+	})
+}
+
+// unkeyHide：把拿着键盘的那扇 Toskr 窗口藏一下再不取焦点地显示。外框、底板同 fuseYieldAll 一起藏，只藏一个键盘会转给另一个。
+func (a *app) unkeyHide(w *mygo.Window) {
+	f := a.fuse
+	if f == nil || (w != f.win && w != f.mat) {
+		w.Hide()
+		w.ShowInactive()
+		return
+	}
+	mat := f.mat != nil && f.mat.IsVisible()
+	if mat {
+		f.mat.Hide()
+	}
+	f.win.Hide()
+	if a.panel != nil && a.panel.IsFocused() {
+		a.panel.Hide()
+		a.panel.ShowInactive()
+	}
+	if mat {
+		fuseSetMat(f, f.matAnchor())
+	}
+	f.win.ShowInactive()
+	f.z = 0
 }
