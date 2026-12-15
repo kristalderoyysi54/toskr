@@ -84,7 +84,7 @@ func (a *app) recentDrawer(c *ui.Context, k tokens) {
 	for _, d := range all {
 		_, has := reply(d)
 		switch {
-		case d.Status == "failed" || d.Status == "blocked":
+		case d.Status == "failed" || d.Status == "blocked" || d.Status == "unconfirmed":
 			attention = append(attention, d)
 		case d.Status == "sent" && !has:
 			waiting = append(waiting, d)
@@ -227,7 +227,7 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 				})
 				pick.Children(func() { text(c, label, 10, 14, 400, k.muted) })
 			}
-			if (d.Status == "failed" || d.Status == "blocked") && len(src) > 0 {
+			if (d.Status == "failed" || d.Status == "blocked" || d.Status == "unconfirmed") && len(src) > 0 {
 				if footLink(c, k, tr("重新准备"), "re-"+d.ID) {
 					a.drawerOpen = false
 					a.outRetry = true // 统计里的「重试次数」（同 Tauri retry-prepared）

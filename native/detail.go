@@ -34,6 +34,7 @@ type detailState struct {
 	pickAnchor, pickEnd int // 选词区间（段下标，-1 未选）
 	tagDraft            string
 	tagOn               bool
+	refsOpen            bool
 	full                ui.ImageSource
 	enter               bool              // 正文待播进场（每次打开一条内容）
 	enterDelay          time.Duration     // 进场推迟多久（窗口从卡片长出来时等它展开过半）
@@ -520,7 +521,7 @@ func (a *app) detailChromeVisible() bool {
 	if theme().DetailChromePinned() {
 		return true
 	}
-	return !d.chromeHidden || d.chromeHold || d.edit || d.pick || d.tagOn || d.altEdit
+	return !d.chromeHidden || d.chromeHold || d.edit || d.pick || d.tagOn || d.altEdit || d.refsOpen
 }
 
 // holdDetailChrome：chrome 里的原生下拉菜单（发送 / 存入分组）构建时调用。菜单常向窗外展开，选完时光标在窗外；
@@ -636,6 +637,8 @@ func (a *app) detailKeys(c *ui.Context, n store.Note) {
 	}
 	if c.Shortcut(0, ui.KeyEscape) {
 		switch {
+		case a.detail.refsOpen:
+			a.detail.refsOpen = false
 		case a.detail.altEdit: // 图片说明：Esc 保存并退出（同图片备注条）
 			a.commitImageAlt(n)
 		case a.detail.gallery: // 看图层先退回正文（编辑草稿原样保留）
@@ -692,6 +695,7 @@ func (a *app) detailSourceAndSave(c *ui.Context, k tokens, n store.Note) {
 			Children(func() { ui.Image(c, img).Size(20, 20) })
 	}
 	a.detailSaveToNotes(c, k, n)
+	a.detailRuleChip(c, k, n, a.detailRules(n))
 }
 
 // detailCanSave：还没收下的剪贴卡才给「存入笔记分组」入口（只读合并预览不给）。
@@ -726,6 +730,10 @@ func (a *app) detailHeader(c *ui.Context, k tokens, n store.Note) {
 	// 极简居中（用户 2026-11-25 选定）：只有一行。居中「标题 · 来源 · 创建时间」，右端「存入分组 · 标签钮 · 固定」；
 	// 具体时间与字数在悬停提示里，标签行默认收起（detailTagChip）。左右两格等宽，中间那段才落在窗口正中。
 	side := float32(22) // 固定钮
+	rules := a.detailRules(n)
+	if len(rules) > 0 {
+		side += detailRuleWidth(c, len(rules)) + 4
+	}
 	if a.detail.virt == nil {
 		side += 28 + 4 // 标签钮（「#N」胶囊 28；没有标签时是 22 的图标钮，按宽的留）
 	}
@@ -779,6 +787,7 @@ func (a *app) detailHeader(c *ui.Context, k tokens, n store.Note) {
 		})
 		ui.Row(c).Width(side).Shrink(0).Gap(4).Justify(ui.End).AlignItems(ui.Center).Children(func() {
 			a.detailSaveToNotes(c, k, n)
+			a.detailRuleChip(c, k, n, rules)
 			a.detailTagChip(c, k, n)
 			pinTip := tr("固定窗口：发送后保持打开，新开的卡另开一扇窗")
 			if a.detail.pinned {
@@ -1003,10 +1012,10 @@ func (a *app) detailBody(c *ui.Context, k tokens, s settingsTokens, n store.Note
 				}
 				ui.Box(c).FillWidth().Margin(5.85, 0, 0, 0).Key("detail-ta").Children(func() { // 外包一层：拖放插入光标画在编辑器同一坐标系
 					ta := ui.TextAreaBase(c, &a.detail.text).FillWidth().Lines(12, 1000).Font(fontSans).FontSize(13).
-						FixedLineHeight(21.125).TextColor(k.fg).AutoFocus().OnPaste(func(t string) bool { return a.pasteIntoDetail(n, t) }) // 只在进编辑时聚焦一次：每帧 Focus 会抢走标题输入框的焦点（标题输入不了）
+						FixedLineHeight(21.125).TextColor(k.fg).AutoFocus(ui.FocusOptions{PreventScroll: true}).OnPaste(func(t string) bool { return a.pasteIntoDetail(n, t) }) // 只在进编辑时聚焦一次：每帧 Focus 会抢走标题输入框的焦点（标题输入不了）
 					placed := false
 					if sel := a.detail.editSel; sel[0] >= 0 { // 双击 / 划词进编辑 / 外部插入后：落在同一处（同 Tauri pendingSelectionRef）
-						ta.Focus().SetTextSelection(sel[0], sel[1])
+						ta.Focus(ui.FocusOptions{PreventScroll: true}).SetTextSelection(sel[0], sel[1])
 						a.detail.editSel, placed = [2]int{-1, -1}, true
 					}
 					prev := a.detail.editRange
@@ -1045,7 +1054,7 @@ func (a *app) detailBody(c *ui.Context, k tokens, s settingsTokens, n store.Note
 						// 查找中的代码 / 原文：逐行成块（视觉同整段等宽文本），命中才能定位到行；代码着色暂让位给命中标记
 						ui.Column(c).Children(func() {
 							for i, line := range strings.Split(n.Text, "\n") {
-								mdText(c, k, cmpOr(line, " "), 13, 21.125, 400, true).Wrap().Key("fl-" + itoa(i))
+								mdText(c.Key("fl-"+itoa(i)), k, cmpOr(line, " "), 13, 21.125, 400, true).Wrap()
 							}
 						})
 					} else if isCode(n) && !a.detail.raw { // 代码卡着色（同 Tauri 详情 highlightCode）
@@ -1987,8 +1996,12 @@ func (a *app) detailImageView(c *ui.Context, k tokens, s settingsTokens, n store
 	ro := a.detail.virt != nil
 	cur := files[a.detail.img]
 	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).Height(38).Padding(8, 12).Gap(6).AlignItems(ui.Center).DragWindow().Children(func() {
-			ui.Box(c).Width(52)   // 系统红绿灯占位
+		// 系统按钮不随内容缩放：绿钮右缘在 72pt，中心高 20pt。留 12pt 间距，标题和返回钮共用起点。
+		left, shift := float32(70), float32(0)
+		if !k.th.SquareWindows() {
+			left, shift = 84/c.Zoom(), 20/c.Zoom()-19
+		}
+		ui.Row(c).Height(38).Padding(8+shift, 12, 8-shift, left).Gap(6).AlignItems(ui.Center).DragWindow().Children(func() {
 			if a.detail.gallery { // 从图文卡点开：返回正文
 				if ghostIconButton(c, k, "img-back", "chevron-left", tr("返回正文（Esc）"), 22, 14, false, true).Clicked() {
 					if a.detail.altEdit {

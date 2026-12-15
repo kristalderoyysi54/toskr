@@ -94,13 +94,20 @@ func Snapshot() []Item {
 	return items
 }
 
-// Write 清空剪贴板并写入若干项；transient 为真时附加临时标记。返回新的 changeCount。
+// Write 清空剪贴板并写入若干项；transient 为真时附加临时标记。返回新的 changeCount，写入失败返回 -1。
 func Write(items []Item, transient bool) int {
+	n, ok := WriteChecked(items, transient)
+	if !ok {
+		return -1
+	}
+	return n
+}
+
+// WriteChecked 写入失败时返回本次清空时的版本，供投递方判断是否仍能安全还原。
+func WriteChecked(items []Item, transient bool) (n int, ok bool) {
 	load()
-	n := 0
 	withPool(func() {
 		pb := general()
-		pb.Send(sel("clearContents"))
 		arr := class("NSMutableArray").Send(sel("array"))
 		for _, item := range items {
 			pi := class("NSPasteboardItem").Send(sel("alloc")).Send(sel("init")).Send(sel("autorelease"))
@@ -112,10 +119,13 @@ func Write(items []Item, transient bool) int {
 			}
 			arr.Send(sel("addObject:"), pi)
 		}
-		objc.Send[bool](pb, sel("writeObjects:"), arr)
-		n = objc.Send[int](pb, sel("changeCount"))
+		n = objc.Send[int](pb, sel("clearContents"))
+		ok = len(items) == 0 || objc.Send[bool](pb, sel("writeObjects:"), arr)
+		if ok {
+			n = objc.Send[int](pb, sel("changeCount"))
+		}
 	})
-	return n
+	return n, ok
 }
 
 func nsData(b []byte) objc.ID {

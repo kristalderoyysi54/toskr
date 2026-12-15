@@ -71,7 +71,7 @@ func TestRewriteStreamFallbacks(t *testing.T) {
 	if _, err := RewriteStream(context.Background(), bad, "i", "t", nil); err == nil || !strings.Contains(err.Error(), "invalid key") {
 		t.Fatalf("%v", err)
 	}
-	if _, err := RewriteStream(context.Background(), Config{Endpoint: plain.Endpoint, Model: "m"}, "i", "t", nil); err != ErrNoKey {
+	if _, err := RewriteStream(context.Background(), Config{Endpoint: "https://api.example.com", Model: "m"}, "i", "t", nil); err != ErrNoKey { // 远程没密钥；本机网关不要求（TestLocalGatewayWithoutKey）
 		t.Fatalf("%v", err)
 	}
 }

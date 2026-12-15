@@ -131,6 +131,7 @@ func start() (*app, error) {
 	})
 	a.panelCorner = 18 // 与上面的 CornerRadius 一致；之后随主题改（panelView）
 	a.panel.SetActiveAppearance(true)
+	a.initLocalOCR()
 	a.panel.SetAlwaysOnTop(!st.Settings().PanelNotOnTop)
 	// 退出时 mygo 先逐个关窗，任何一个 PreventDefault 都会取消退出；只在非退出时把「关闭」改成隐藏
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
@@ -162,10 +163,13 @@ func start() (*app, error) {
 	})
 	a.startEdgeSupervisor()
 	a.startCompanionTracker()
-	a.panel.OnFocus(func() { diag.Push("面板获焦") }) // 与「面板失焦」成对：点了面板有没有拿到键盘，看这两行
+	a.panel.OnFocus(func() {
+		a.yieldUntil = time.Time{} // 再次获焦后，上一次主动让出键盘的保护不能吞掉新的失焦。
+		diag.Push("面板获焦")
+	}) // 与「面板失焦」成对：点了面板有没有拿到键盘，看这两行
 	// 面板不激活应用：发送后以不取焦点的方式重新显示，之后点窗内输入框偶发没拿到键盘，键入进了目标应用（用户 2026-11-27）。
 	// 点击派发前补成键盘窗口，覆盖面板里所有输入框
-	macos.KeyOnClick(a.panel.NativeHandle(), func() { diag.Push("面板: 点击时不是键盘窗口，补取焦点") })
+	macos.KeyOnClick(a.panel.NativeHandle(), func() bool { return a.fuse != nil && a.deliverBusy }, func() { diag.Push("面板: 点击时不是键盘窗口，补取焦点") })
 	// 应用不在前台时也跟踪悬停：发送后焦点交回目标应用 / 点去别的应用后，钉住的面板上悬停照样出操作行与侧边速览
 	diag.Push("面板: 悬停跟踪改为始终 %d 处", macos.HoverAlways(a.panel.NativeHandle()))
 	a.panel.OnBlur(func() {
@@ -208,6 +212,7 @@ func start() (*app, error) {
 	}
 	st.OnConflict, st.OnError = a.storeConflict, a.storeError
 	mygo.App.OnQuit(func() {
+		a.fuseQuit() // 融合开着：把别的应用的窗口放回原位
 		a.saveDraftState()
 		a.shutdownIM()()
 		if err := st.Flush(); err != nil {
@@ -238,5 +243,8 @@ func start() (*app, error) {
 	if !mygo.App.WasOpenedAtLogin() {
 		a.showPanel()
 	}
+	agentTrimEvents()
+	a.fuseRecoverAtStart()
+	a.runFuseCheckIfAsked()
 	return a, nil
 }

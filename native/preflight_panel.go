@@ -425,6 +425,9 @@ func (a *app) pfCombined(policy string) (pfEval, pfEval) {
 
 // pfSend 按当前副本发出；保留了高风险原文时强制不回车。图片有遮挡时发遮挡副本。
 func (a *app) pfSend(e pfEval) {
+	if a.deliverBusy {
+		return
+	} // 不消费本批的确认内容，也不覆盖在途发送
 	if a.pfSourceChanged() { // 预检开着时在详情窗 / 列表里改了或删了源卡：手里是旧快照，发出去并标已发送就错了
 		diag.Push("发送: 预检期间源卡片已改动，中止")
 		a.cancelPending()
@@ -669,7 +672,12 @@ func (a *app) preflightBar(c *ui.Context) {
 				ui.Row(c).Padding(10, 12).Gap(8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(line).Children(func() {
 					ui.Column(c).Grow(1).Basis(0).Children(func() {
 						text(c, tr("发送预检"), 13, 18, 600, k.fg).SingleLine()
-						text(c, tr("确认目标、内容与粘贴后动作"), 11, 16, 400, k.muted).SingleLine()
+						if len(texts) == 0 { // 纯图片没有下方的目标卡
+							state, tone := a.pasteFocusLabel(k)
+							text(c, state, 11, 16, 400, tone).SingleLine()
+						} else {
+							text(c, tr("确认目标、内容与粘贴后动作"), 11, 16, 400, k.muted).SingleLine()
+						}
 					})
 					if len(texts) > 0 {
 						if v, ok := miniSegmented(c, k, itoa(p.tab), [][2]string{{"0", "概览"}, {"1", "内容"}}); ok {
@@ -698,7 +706,8 @@ func (a *app) preflightBar(c *ui.Context) {
 								ui.Box(c).Size(28, 28).Radius(rr(8)).Background(k.track).Center().Children(func() { licon(c, "app-window", 14, k.muted) })
 								ui.Column(c).Grow(1).Basis(0).Children(func() {
 									text(c, cmpOr(a.target.Name, tr("未识别目标")), 12, 17, 600, k.fg).SingleLine()
-									text(c, tr("可发送"), 10, 14, 400, k.muted)
+									state, tone := a.pasteFocusLabel(k)
+									text(c, state, 10, 14, 400, tone)
 								})
 								ui.Box(c).Padding(2, 6).Radius(rr(6)).Background(k.track).Children(func() { text(c, profileName(r.Profile), 10, 14, 500, k.fg).SingleLine() })
 							})

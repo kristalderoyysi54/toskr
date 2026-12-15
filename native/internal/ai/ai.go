@@ -51,10 +51,33 @@ func (c Config) validate() (string, error) {
 	if c.Off {
 		return "", ErrDisabled
 	}
-	if strings.TrimSpace(c.Key) == "" {
-		return "", ErrNoKey
+	if err := c.keyErr(); err != nil {
+		return "", err
 	}
 	return c.url("chat/completions")
+}
+
+// Local：Base URL 指向本机（localhost / 127.0.0.1 / ::1）。
+func (c Config) Local() bool {
+	u, err := url.Parse(strings.TrimSpace(c.Endpoint))
+	return err == nil && loopback(u.Hostname())
+}
+
+func loopback(host string) bool { return host == "localhost" || host == "127.0.0.1" || host == "::1" }
+
+// keyErr：远程服务必须配密钥；本机网关多数不验密钥，没配也照发（用户 2026-12-12：配了本机网关仍被要求先存密钥）。
+func (c Config) keyErr() error {
+	if strings.TrimSpace(c.Key) == "" && !c.Local() {
+		return ErrNoKey
+	}
+	return nil
+}
+
+// setAuth：有密钥才带 Authorization 头——空的「Bearer 」会被一些网关当成错误密钥拒掉。
+func (c Config) setAuth(req *http.Request) {
+	if strings.TrimSpace(c.Key) != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Key)
+	}
 }
 
 // url 拼接口地址：与 Tauri 一致，Base URL 不带 /v1 时补上（https://api.deepseek.com → …/v1/chat/completions）；
@@ -64,7 +87,7 @@ func (c Config) url(suffix string) (string, error) {
 	if err != nil || u.Host == "" || u.User != nil {
 		return "", ErrBadEndpoint
 	}
-	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"
+	local := loopback(u.Hostname())
 	if u.Scheme != "https" && !(u.Scheme == "http" && local) {
 		return "", ErrBadEndpoint
 	}
@@ -77,8 +100,8 @@ func (c Config) url(suffix string) (string, error) {
 
 // ListModels 取服务端模型列表（GET /v1/models，同 Tauri ai_list_models），去重排序。
 func ListModels(ctx context.Context, cfg Config) ([]string, error) {
-	if strings.TrimSpace(cfg.Key) == "" {
-		return nil, ErrNoKey
+	if err := cfg.keyErr(); err != nil {
+		return nil, err
 	}
 	endpoint, err := cfg.url("models")
 	if err != nil {
@@ -87,7 +110,7 @@ func ListModels(ctx context.Context, cfg Config) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	req.Header.Set("Authorization", "Bearer "+cfg.Key)
+	cfg.setAuth(req)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, err
@@ -165,7 +188,7 @@ func post(ctx context.Context, cfg Config, endpoint, system, user string) (strin
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+cfg.Key)
+	cfg.setAuth(req)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return "", err

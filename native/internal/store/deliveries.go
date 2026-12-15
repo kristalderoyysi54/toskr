@@ -11,13 +11,13 @@ type Delivery struct {
 	At           time.Time `json:"at"`
 	TargetName   string    `json:"targetName,omitempty"`
 	TargetBundle string    `json:"targetBundle,omitempty"`
-	Status       string    `json:"status"` // sent | failed | blocked
+	Status       string    `json:"status"` // sent | unconfirmed | failed | blocked
 	Err          string    `json:"err,omitempty"`
 	SourceIDs    []string  `json:"sourceIds,omitempty"`
 	TextChars    int       `json:"textChars,omitempty"`
 	ImageCount   int       `json:"imageCount,omitempty"`
 	Redactions   int       `json:"redactions,omitempty"`
-	Unconfirmed  bool      `json:"unconfirmed,omitempty"` // 已粘贴但输入框未变化
+	Unconfirmed  bool      `json:"unconfirmed,omitempty"` // 已尝试粘贴，未核实结果
 	ResultNoteID string    `json:"resultNoteId,omitempty"`
 	Profile      string    `json:"profile,omitempty"` // 发送方案名
 	Fanout       string    `json:"fanout,omitempty"`  // 多目标发送的组编号：同一组的回复可并排对比

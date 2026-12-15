@@ -272,12 +272,12 @@ func (a *app) detailBlocksEdit(c *ui.Context, k tokens, n store.Note) {
 			})
 			d := a.detail
 			if first && d.blkActive == 0 {
-				ta.AutoFocus() // 只聚焦一次，不抢标题框焦点
+				ta.AutoFocus(ui.FocusOptions{PreventScroll: true}) // 只聚焦一次，不抢标题框焦点
 			}
 			first = false
 			placed := false
 			if d.blkSet[0] == i+1 { // 工具条改写后 / 进编辑定位：选区落回这一块
-				ta.Focus().SetTextSelection(d.blkSet[1], d.blkSet[2])
+				ta.Focus(ui.FocusOptions{PreventScroll: true}).SetTextSelection(d.blkSet[1], d.blkSet[2])
 				d.blkSet, placed = [3]int{}, true
 			}
 			if ta.Focused() { // 同纯文字卡：当前块的选区驱动划词工具条（发送选中 / 复制 / 链接 / 粗斜体 / 段落格式 / 处理）

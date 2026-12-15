@@ -1,0 +1,407 @@
+package main
+
+import (
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/toskr/native/internal/diag"
+)
+
+// 保持左栏的顺序。常用尺寸下尽量一屏容纳所有窗口，窄窗用纵向滚动。
+func fuseOverviewGrid(w, h float32, n int) (cols int, width, height, gap float32) {
+	gap = min(24, max(12, w*.02))
+	cols = min(max(n, 1), max(1, min(3, int((w-gap)/254))))
+	rows := max(1, (n+cols-1)/cols)
+	aspect := min(2, max(1.25, w/h))
+	width = min(474, (w-gap*float32(cols+1))/float32(cols))
+	room := (h-56-gap*float32(rows+1))/float32(rows) - 52
+	width = min(width, max(224, room*aspect))
+	height = min(width/aspect, max(100, room))
+	return
+}
+
+func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fuseSlot) (pick *fuseSlot, add, closeView, endSplit bool, drop func()) {
+	v := f.overview
+	w, h := c.Size()
+	r := fuseStage(int(w), int(h))
+	sw, sh := float32(r.Width), float32(r.Height)
+	n := len(f.slots)
+	if n < fuseMaxSlots {
+		n++
+	}
+	compact := sw < 530
+	cols, cw, ch, gap := fuseOverviewGrid(sw, sh, n)
+	if f.resize == nil {
+		closeView = c.Shortcut(0, ui.KeyEscape)
+		if closeView && v.selecting {
+			v.selecting, v.left, closeView = false, nil, false
+		}
+	}
+	opaque, done := v.advance(c, f)
+	closeView = closeView || done
+	previews := make([]fuseOverviewPreview, len(f.slots))
+	panel := ui.Column(c).Absolute().Left(float32(r.X)).Top(float32(r.Y)).Size(sw, sh).Material(a.fuseOverviewGlass(k, v, opaque)).
+		Radius(fuseHoleRadius).Clip().Key("fusion-overview")
+	if !opaque {
+		panel.Opacity(0)
+	} else if v.out > 0 {
+		panel.Opacity(1 - v.out)
+	}
+	// 卡片之外的空白处按住拖动，整个融合跟着走（用户 2026-12-14）。面板先于卡片收到按下，
+	// 落在卡片和按钮上（上一帧的位置）就不接，照常点开、拖去左栏。
+	if f.resize != nil && f.resize.edge == fusePan {
+		panel.Cursor(ui.CursorGrabbing)
+	}
+	var solid []ui.Rect
+	pan := a.fuseResizeHandler(f, fusePan)
+	panel.HandleInput(func(ev ui.InputEvent) bool {
+		if ev.Kind == ui.InputPointerDown {
+			x, y := float32(r.X)+ev.X, float32(r.Y)+ev.Y
+			for _, b := range solid {
+				if x >= b.X && x < b.X+b.W && y >= b.Y && y < b.Y+b.H {
+					return false
+				}
+			}
+		}
+		return pan(ev)
+	})
+	panel.Children(func() {
+		ui.Row(c).Opacity(v.grid).FillWidth().Height(52).AlignItems(ui.Center).Padding(0, 14).Gap(8).Children(func() {
+			if !compact {
+				ui.Row(c).Width(146).AlignItems(ui.Center).Gap(6).Children(func() {
+					if v.capture {
+						ui.Box(c).Size(6, 6).Radius(3).Background(k.ok)
+						text(c, trAs("实时预览", "Live preview"), 11, 16, 500, k.muted)
+					} else {
+						text(c, trAs("无录屏权限", "Recording off"), 11, 16, 500, k.muted)
+					}
+				})
+				ui.Box(c).Grow(1)
+			}
+			title, count := trAs("窗口总览", "Overview"), itoa(len(f.slots))
+			if v.selecting {
+				title, count = trAs("选左窗", "Choose left"), "1/2"
+				if v.left != nil {
+					title, count = trAs("选右窗", "Choose right"), "2/2"
+				}
+			}
+			text(c, title, 15, 21, 600, k.fg).SingleLine().Role(ui.RoleHeading).Level(1).Focusable().AutoFocus(ui.FocusOptions{PreventScroll: true})
+			if sw >= 320 {
+				text(c, count, 12, 17, 600, k.muted).Padding(1, 6).Radius(6).Background(k.track)
+			}
+			ui.Box(c).Grow(1)
+			actions := ui.Row(c).AlignItems(ui.Center).Gap(6)
+			if !compact {
+				actions.Width(146)
+			}
+			actions.Children(func() {
+				if !compact {
+					ui.Box(c).Grow(1)
+				}
+				if len(f.slots) > 1 {
+					label := trAs("并排", "Split")
+					if v.selecting {
+						label = trAs("取消", "Cancel")
+					} else if f.split != nil {
+						label = trAs("结束并排", "End split")
+					}
+					b := ui.Row(c).Key("overview-split").Height(27).Padding(0, 9).Gap(5).Radius(rr(8)).AlignItems(ui.Center).Role(ui.RoleButton).Focusable().Label(label)
+					bg := k.track
+					if b.Hovered() {
+						bg = k.fg.Alpha(.14)
+					}
+					fadeColor(b, "bg", bg, tweenControl)
+					b.Children(func() {
+						if !compact && !v.selecting && f.split == nil {
+							licon(c, "panel-left", 14, k.fg)
+						}
+						text(c, label, 12, 17, 500, k.fg).SingleLine()
+					})
+					solid = append(solid, b.Bounds())
+					if b.Clicked() && f.resize == nil {
+						if f.split != nil {
+							endSplit = true
+						} else {
+							if v.zoom != nil {
+								v.reverse()
+							}
+							v.selecting, v.left = !v.selecting, nil
+							c.Invalidate()
+						}
+					}
+				}
+				if !compact {
+					kbdHint(c, "⌘0", k.muted)
+				}
+				closeBtn := a.iconButtonElement(c, k, "x", 28, 15, trAs("关闭总览", "Close overview")).Focusable()
+				solid = append(solid, closeBtn.Bounds())
+				if closeBtn.Clicked() {
+					closeView = true
+				}
+			})
+		})
+		list := ui.Scroll(c).FillWidth().Grow(1).Basis(0).Scrollbars(false)
+		list.Children(func() {
+			ui.Column(c).FillWidth().Gap(gap).Padding(gap, 0).AlignItems(ui.Center).Children(func() {
+				for start := 0; start < n; start += cols {
+					ui.Row(c).AlignItems(ui.Start).Width(cw*float32(cols) + gap*float32(cols-1)).Gap(gap).Children(func() {
+						for i := start; i < min(n, start+cols); i++ {
+							if i == len(f.slots) {
+								if v.selecting {
+									break
+								}
+								label := trAs("添加窗口", "Add windows")
+								tile := ui.Box(c).Opacity(v.tileAlpha(i)).Size(cw-12, ch-12).Margin(6).Center().Key("overview-add").Role(ui.RoleButton).Focusable().Label(label).Radius(rr(10)).Border(1, k.floatBorder)
+								bg := k.fg.Alpha(.035)
+								if tile.Hovered() {
+									bg = k.fg.Alpha(.08)
+								}
+								fadeColor(tile, "add", bg, tweenControl)
+								tile.Children(func() { licon(c, "plus", 32, k.muted) })
+								solid = append(solid, tile.Bounds())
+								add = tile.Clicked()
+							} else if a.fuseOverviewTile(c, k, f, i, cw, ch, compact, railPick == f.slots[i] && !v.selecting, &previews[i]) {
+								pick = f.slots[i]
+							}
+						}
+					})
+				}
+			})
+		})
+		for _, item := range previews {
+			a.fuseOverviewImageView(c, k, f, item)
+			if item.button != (ui.Element{}) {
+				solid = append(solid, item.button.Bounds())
+			}
+		}
+	})
+	d := v.drag
+	v.drag = nil
+	for _, item := range previews {
+		if item.button.Dragging() {
+			if d == nil || d.source != item.slot {
+				d = a.fuseRailBegin(f, item.slot)
+			}
+			v.drag = d
+			a.fuseSplitDragHint(c, k, f, d)
+			break
+		}
+		if pt, ok := item.button.DragMissed(); ok && d != nil && d.source == item.slot {
+			drop = a.fuseSplitRelease(c, f, d, pt, previews)
+			break
+		}
+	}
+	return
+}
+
+func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h float32, compact, fromRail bool, item *fuseOverviewPreview) bool {
+	s := f.slots[i]
+	v := f.overview
+
+	card, loaded := v.cards[s]
+	title := card.title
+	if title == "" {
+		title = s.Title
+	}
+	away := fuseAwayName(s.absence)
+
+	state := f.stateOf(s)
+	status := tr(fuseStateNames[state])
+	if state == fuseAsk {
+		status = trAs("需要你处理", "Needs attention")
+	}
+	key := "⌘" + itoa(i+1)
+	desc := s.App + " · " + status + " · " + key
+	item.slot, item.alpha = s, v.tileAlpha(i)
+	tile := ui.Column(c).Opacity(item.alpha).Width(w).Gap(6).Key("overview-slot-" + itoa(int(s.ID)))
+	accent := stok(c).primary
+	line := ui.Transparent
+	if (v.selecting && v.left == s) || (!v.selecting && s == f.cur) {
+		line = accent
+	} else if tile.Hovered() {
+		line = k.muted.Alpha(.46)
+	}
+	var preview ui.Element
+	tile.Children(func() {
+		ui.Box(c).Size(w, h).Padding(4).Border(2, line).Radius(rr(15)).Children(func() {
+			preview = ui.Box(c).Fill().Radius(rr(10)).Clip().Center().Background(k.card).Padding(1)
+			item.box = preview
+			if s == f.cur && v.zoom == nil {
+				if v.enter.slot == s && v.enter.from.W == 0 {
+					preview.ScrollIntoView()
+				}
+				v.enter.from = preview.Bounds()
+			}
+			if card.thumb != nil && !s.away {
+				return
+			}
+			preview.Children(func() {
+				ui.Column(c).AlignItems(ui.Center).Gap(8).Children(func() {
+					size := float32(30)
+					if a.appIcon(s.Bundle) != nil {
+						size = 38
+					}
+					item.icon = ui.Box(c).Size(size, size)
+					switch {
+					case away != "":
+						text(c, away, 12, 17, 500, k.muted)
+					case !v.capture && compact:
+						text(c, trAs("未授权录屏", "Recording off"), 11, 16, 450, k.muted)
+					case loaded:
+						text(c, trAs("预览不可用", "Preview unavailable"), 11, 16, 450, k.muted)
+					}
+				})
+			})
+		})
+		ui.Column(c).FillWidth().Padding(0, 6).Gap(2).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				if img := a.appIcon(s.Bundle); img != nil {
+					ui.Image(c, img).Size(18, 18).Shrink(0)
+				}
+				text(c, s.App, 13, 19, 600, k.fg).Grow(1).Basis(0).SingleLine()
+				side := ""
+				if v.left == s || (f.split != nil && f.split.slots[0] == s) {
+					side = trAs("左侧", "Left")
+				} else if f.split != nil && f.split.slots[1] == s {
+					side = trAs("右侧", "Right")
+				}
+				if side != "" {
+					text(c, side, 11, 16, 500, k.muted).Padding(1, 5).Background(k.track).Radius(5).Shrink(0).SingleLine()
+				}
+				if state != fuseQuiet {
+					fg, bg := k.muted, k.track
+					switch state {
+					case fuseAsk:
+						fg, bg = ui.RGB(52, 39, 0), ui.RGB(255, 220, 72)
+					case fuseRun:
+						fg, bg = accent, accent.Alpha(.12)
+					case fuseNews:
+						fg = fuseNewsColor(k.window, fuseInkOn(k.window))
+						bg = fg.Alpha(.12)
+					case fuseDone:
+						fg = fuseDoneColor(k.window, fuseInkOn(k.window))
+						bg = fg.Alpha(.12)
+					}
+					text(c, status, 11, 16, 600, fg).Padding(1, 6).Background(bg).Radius(5).Shrink(0).SingleLine()
+				}
+				text(c, key, 11, 16, 500, k.muted).FontFeatures("tnum").Shrink(0)
+			})
+			if title != "" && title != s.App {
+				text(c, title, 11, 16, 400, k.muted).FillWidth().SingleLine()
+			} else {
+				ui.Box(c).Height(16)
+			}
+		})
+		// 用空的命中层拖动，避免 mygo 复制整张卡片。窗口号不会被左栏排序接收。
+		item.button = ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+			Role(ui.RoleButton).Focusable().Label(desc).Description(title).Drag(s.ID)
+	})
+	if !v.reduced && v.zoom == nil && v.enter.slot != s {
+		tile.AnimatePose(ui.Pose{Scale: pressScale(item.button.Pressed() && !item.button.Dragging(), .985)}, tweenControl)
+	}
+	// 左栏点击也在对应卡片上取起点，包含当前滚动偏移。
+	if !item.button.Clicked() && !fromRail {
+		return false
+	}
+	v.keyboard = !fromRail && item.button.FocusVisible()
+	v.origin = ui.Rect{}
+	if !reduceMotion(c) && !v.selecting && !s.away {
+		v.origin = preview.Bounds()
+	}
+	return true
+}
+
+func (a *app) fuseOverviewPick(f *fusion, s *fuseSlot) {
+	idx := slices.Index(f.slots, s)
+	if idx < 0 || a.fuse != f || f.overview == nil || f.resize != nil || a.fuseDropBusy() {
+		return
+	}
+	if owner, ok := f.host.Owner(s.ID); !ok || owner != s.PID {
+		a.showHUD("warn", trAs("窗口已变化，请重新选择", "Window changed. Choose again."))
+		return
+	}
+	if v := f.overview; v.selecting {
+		switch {
+		case v.left == s:
+			v.left = nil
+		case s.away || !f.host.OnScreen(s.ID):
+			a.showHUD("warn", trAs("请选择当前桌面上的窗口", "Choose windows on this desktop"))
+		case v.left == nil:
+			v.left = s
+		default:
+			left := v.left
+			v.left = nil
+			a.fuseStartSplit(f, left, s)
+		}
+		a.fuseRepaint()
+		return
+	}
+	v := f.overview
+	if f.shot || f.railSort.active != "" {
+		return
+	}
+	if v.origin.W > 0 && v.origin.H > 0 && !s.away {
+		if v.expanding(s) {
+			v.reverse()
+			a.fuseRepaint()
+			return
+		}
+		begin := float32(0)
+		if v.enter.slot == s {
+			begin = v.enter.position
+		}
+		// 改选时，上一张已离开列表的卡片从原位置收回。
+		if v.zoom != nil {
+			v.enter = *v.zoom
+		} else if v.enter.slot == s {
+			v.enter.slot = nil
+		}
+		v.enter.begin = v.enter.position
+		v.zoom = &fuseOverviewZoom{slot: s, from: v.origin, begin: begin, position: begin, gridFrom: v.grid, keyboard: v.keyboard}
+	}
+	a.fuseChooseSlot(idx, v.keyboard)
+}
+
+// fuseOverviewGlass：总览底和主面板一样，是液态玻璃加一层半透明面板色（用户 2026-12-14：原来的实色底发黑不好看）。
+// 系统玻璃模糊的是外框后面的真实窗口。以下情况用不透明的主题色：没有系统玻璃（macOS 26 以前、减少透明度）、
+// 玻璃设为「无」、不透明主题；以及点开窗口放大到位之后——预览已盖满舞台，接着要淡出露出真窗口，
+// 而系统玻璃不跟元素透明度，留着它淡出到最后会一下消失。面板透明度为 0（等首图、减弱动态收起）时
+// 也关掉：透明度 0 在 mygo 里不算不可见，系统玻璃照样放上去。
+type fuseOverviewGlass struct {
+	on           bool
+	style        int
+	tint, opaque ui.Color
+	v            *fuseOverview // 每次打开总览记一次系统玻璃是否生效
+}
+
+func (a *app) fuseOverviewGlass(k tokens, v *fuseOverview, shown bool) fuseOverviewGlass {
+	g := fuseOverviewGlass{opaque: ui.RGB(k.window.R, k.window.G, k.window.B), tint: k.window, v: v}
+	glass := a.store.Settings().Glass
+	if !shown || k.th.Opaque() || glass == "none" || v.zoom != nil && v.zoom.position >= 1 {
+		return g
+	}
+	g.on = true
+	if glass == "clear" {
+		g.style = 1
+	}
+	g.tint = k.window.Alpha(float32(a.store.Settings().PanelAlpha() / 0.62)) // 与主面板同一浓度（Alpha 是相乘）
+	return g
+}
+
+func (g fuseOverviewGlass) NativeGlass() (ui.NativeGlassSpec, bool) {
+	return ui.NativeGlassSpec{Style: g.style}, g.on
+}
+
+func (g fuseOverviewGlass) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
+	native := p.NativeGlassSupported() && !p.Preferences().ReduceTransparency
+	if g.on && g.v != nil && g.v.glassLogged.CompareAndSwap(false, true) {
+		diag.Push("融合: 总览底 系统玻璃=%t（支持=%t 减少透明度=%t）", native, p.NativeGlassSupported(), p.Preferences().ReduceTransparency)
+	}
+	if g.on && native {
+		p.Hole(box, radii) // 系统玻璃从这里透上来
+		p.Fill(box, g.tint, radii[0])
+		return
+	}
+	p.Fill(box, g.opaque, radii[0])
+}

@@ -133,7 +133,14 @@ var (
 func tok(c *ui.Context) tokens {
 	buildCtx = c
 	motionGate(c)
-	if lib := *c.Theme(); theme().LibTheme(&lib) { // 主题要改库主题（提示气泡底色等）：每帧首次取变量时换上
+	lib := *c.Theme()
+	changed := theme().LibTheme(&lib) // 主题要改库主题（提示气泡底色等）：每帧首次取变量时换上
+	if lib.InactiveAccent != lib.Accent {
+		// 界面库 v0.11 起，非键盘窗口里滑杆、单选的强调色默认褪成灰。本应用的键盘焦点常在主面板上，
+		// 详情、设置等窗口多数时候都算「非键盘窗口」：保持强调色（同升级前）
+		lib.InactiveAccent, changed = lib.Accent, true
+	}
+	if changed {
 		c.SetTheme(&lib)
 	}
 	if c.Theme().Dark {

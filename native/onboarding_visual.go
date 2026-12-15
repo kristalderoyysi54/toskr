@@ -31,6 +31,11 @@ func flow(c *ui.Context, k tokens, id string, steps ...vstep) {
 		hot = int(time.Since(flowEpoch).Milliseconds()/1100) % len(steps)
 		c.AnimationFrame()
 	}
+	flowTiles(c, k, id, hot, steps...)
+}
+
+// flowTiles：不轮播的流程条，hot 为 -1 时没有高亮格（融合介绍画在整块外框上，不逐帧重画）。
+func flowTiles(c *ui.Context, k tokens, id string, hot int, steps ...vstep) {
 	p := stok(c).primary
 	tight := len(steps) > 3 && coachNarrow(c) && k.th.SquareWindows() // 直角窗主题的窗框、列表井与滚动条占掉一截宽：四格带箭头放不下键名
 	ui.Row(c).Gap(4).AlignItems(ui.Center).Key("flow-" + id).Children(func() {

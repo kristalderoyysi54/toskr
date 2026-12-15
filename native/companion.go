@@ -96,7 +96,7 @@ func dockBeside(f macos.Rect, wa mygo.Rectangle, w int, left bool, gap int) mygo
 
 // rememberPanelFrame：用户拖动 / 拉伸面板后记住宽、高（与铺满高度相同则记为自动）与自由移动位置。
 func (a *app) rememberPanelFrame() {
-	if a.panel == nil || !a.panel.IsVisible() {
+	if a.panel == nil || !a.panel.IsVisible() || a.fuse != nil { // 融合时面板的位置大小由融合框定（侧脊只有 46 宽）：不写进记忆
 		return
 	}
 	b := a.panel.Bounds()
@@ -115,6 +115,10 @@ func (a *app) rememberPanelFrame() {
 }
 
 func (a *app) placePanel() {
+	if a.fuse != nil { // 融合时面板的位置由融合框定
+		a.fuseApplyPanel()
+		return
+	}
 	a.placed = a.panelBounds()
 	a.applySizeLimits()
 	// 程序摆放是机器移动（同 Tauri mark_machine_move）：否则 OnMove 把它当用户拖动——清掉锚点、

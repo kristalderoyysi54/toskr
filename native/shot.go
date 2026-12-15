@@ -75,6 +75,9 @@ func (a *app) screenshot() {
 		a.hidePanelNow()
 	}
 	if hideSelf {
+		a.fuseShotHide() // 融合开着：外框和侧脊也藏
+	}
+	if hideSelf {
 		for _, p := range a.pins {
 			if p.win != nil && p.win.IsVisible() {
 				p.win.Hide()
@@ -215,7 +218,7 @@ func (a *app) openShot(s *shotSession, displays []mygo.Display, frames []*image.
 		s.displays = append(s.displays, sd)
 	}
 	if len(s.displays) == 0 {
-		a.shot = nil
+		a.endShot(true)
 		a.showHUD("warn", tr("截图失败，详情见诊断日志"))
 		return
 	}
@@ -362,7 +365,8 @@ func (a *app) endShot(reopen bool) {
 		macos.ReleaseFreeMemory()
 		diag.Push("截图: 关闭后整理内存 实占 %dMB", macos.PhysFootprint(int32(os.Getpid()))>>20)
 	})
-	if reopen && s.wasVisible && a.panel != nil {
+	a.fuseShotShow()
+	if reopen && s.wasVisible && a.panel != nil && a.fuse == nil { // 融合时面板回到侧脊（上一行），不展开
 		a.panel.Show()
 	}
 	for _, p := range s.hiddenPins {

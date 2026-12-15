@@ -48,7 +48,7 @@ func schemaFields() []string {
 // 字段指纹：持久化结构体增删字段时这里会失败——把 SchemaVersion +1，再把下面的指纹换成报出来的新值。
 // 不改版本号的后果：旧版本应用读到带新字段的数据不会进只读，一保存就把新字段抹掉。
 func TestSchemaFingerprint(t *testing.T) {
-	const version, want = 10, "aeb7c2077bd3adeb"
+	const version, want = 25, "f6d606f0c3158340"
 	sum := sha256.Sum256([]byte(strings.Join(schemaFields(), "\n")))
 	got := hex.EncodeToString(sum[:8])
 	if SchemaVersion != version || got != want {
@@ -94,5 +94,80 @@ func TestNewerSchemaIsReadOnly(t *testing.T) {
 	_ = s2.Flush()
 	if now, _ := os.ReadFile(path); !bytes.Equal(now, sealed) {
 		t.Fatal("只读期间文件不该被改写")
+	}
+}
+
+func TestTerminalRuleUpgrade(t *testing.T) {
+	dir, key := t.TempDir(), bytes.Repeat([]byte{2}, 32)
+	st := DefaultSettings()
+	st.FusionRules = []FusionRule{{ID: "old", Bundle: "test", Kind: "area", Pattern: "FAIL", Area: FusionRect{W: 1, H: 1}}}
+	raw, err := json.Marshal(snapshot{Version: 21, Settings: st})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := Seal(key, PurposeData, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, DataFile), sealed, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenDir(dir, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := FusionRule{Kind: "area", Bundle: "test", Pane: "local:t7:123:42:one", TerminalEvent: "quiet", QuietSeconds: 30}
+	if _, err = s.SaveFusionRule(rule, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	next, err := OpenDir(dir, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := next.Settings().FusionRules
+	if len(rules) != 2 || rules[0].Pattern != "FAIL" || rules[0].TerminalEvent != "" || rules[0].Pane != "" || rules[1].Pane != rule.Pane || rules[1].TerminalEvent != "quiet" || rules[1].QuietSeconds != 30 {
+		t.Fatal(rules)
+	}
+}
+
+func TestFusionAfterKeyUpgrade(t *testing.T) {
+	dir, key := t.TempDir(), bytes.Repeat([]byte{3}, 32)
+	st := DefaultSettings()
+	st.FusionRules = []FusionRule{{ID: "old", Kind: "area", Bundle: "io.appmakes.otty", Action: "write", Param: "demo\\n"}}
+	raw, err := json.Marshal(snapshot{Version: 22, Settings: st})
+	if err != nil || bytes.Contains(raw, []byte("afterKey")) {
+		t.Fatal("旧规则不应含新字段", err)
+	}
+	sealed, err := Seal(key, PurposeData, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, DataFile), sealed, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenDir(dir, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := s.Settings().FusionRules[0]
+	if old.AfterKey != "" || old.Param != "demo\\n" {
+		t.Fatal("旧规则不应被转换成按键")
+	}
+	old.ID, old.AfterKey, old.Param = "new", "enter", "demo"
+	if _, err = s.SaveFusionRule(old, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ReloadFromDisk(); err != nil {
+		t.Fatal(err)
+	}
+	rules := s.Settings().FusionRules
+	if len(rules) != 2 || rules[0].AfterKey != "" || rules[0].Param != "demo\\n" || rules[1].AfterKey != "enter" || rules[1].Param != "demo" {
+		t.Fatal(rules)
 	}
 }

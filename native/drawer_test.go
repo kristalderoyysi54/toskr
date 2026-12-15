@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,10 +20,15 @@ func TestRecentDeliveryDrawer(t *testing.T) {
 	a, tt := testApp(t, "怎么写周报")
 	a.sys = &recSys{}
 	a.target = macos.FrontApp{PID: 42, Name: "ChatGPT", BundleID: "com.openai.chat"}
-	tt.Frame() // 目标就绪后头部不再有「重新识别」钮，按新布局点
-	if err := tt.Click("最近发送"); err != nil {
-		t.Fatal(err)
+	tt.Frame()
+	if _, ok := tt.Find("最近发送"); ok {
+		t.Fatal("目标条不再放最近发送钮，入口在 ⌘K「最近发送记录」")
 	}
+	i := slices.IndexFunc(a.commandItems("最近发送"), func(it cmdItem) bool { return it.id == "recent" })
+	if i < 0 {
+		t.Fatal("命令面板缺少最近发送记录")
+	}
+	a.commandItems("最近发送")[i].run()
 	tt.Frame()
 	if !tt.HasText("暂无发送记录") {
 		t.Fatalf("空态 %v", tt.Texts())

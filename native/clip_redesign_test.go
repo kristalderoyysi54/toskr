@@ -780,4 +780,11 @@ func TestClipSecretTTL(t *testing.T) {
 	n4 := add("SLACK_TOKEN="+testAPIKey()+"w", false)
 	a.finishDeliver(a.target, []string{n4.ID}, []string{n4.Text}, nil, 0, sendRedaction{}, "默认", core.CheckUnchanged, nil)
 	mustNote(t, a, n4.ID)
+	// Claude 输入框不可读：按键已执行也不能消耗「用一次就删」。
+	a.target.BundleID = macos.ClaudeDesktop
+	n5 := add("SLACK_TOKEN="+testAPIKey()+"v", false)
+	a.finishDeliver(a.target, []string{n5.ID}, []string{n5.Text}, nil, 0, sendRedaction{}, "默认", core.CheckUnknown, nil)
+	if mustNote(t, a, n5.ID).SendCount != 0 {
+		t.Fatal("Claude 未核实不应标记已发")
+	}
 }

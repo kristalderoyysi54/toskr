@@ -83,6 +83,10 @@ func snippetLabel(sn store.PromptSnippet) string {
 }
 
 var enMsgs = map[string]string{
+	"剪贴板已变化，已停止后续粘贴，请核对目标内容":      "Clipboard changed. Pasting stopped. Check the destination.",
+	"写入剪贴板失败，已停止粘贴":               "Couldn't write to the clipboard. Pasting stopped.",
+	"未能定位 Claude 输入框，请点回对话输入框后重试": "Click the message box in Claude, then try again.",
+
 	"该原文已存在于词典":  "This text is already in the dictionary",
 	"没有可发送的目标应用": "No target app to send to",
 	"目标应用未能回到前台，已中止发送（未粘贴、未标记完成）":        "The target app didn't come to the front. Nothing was pasted or marked done",

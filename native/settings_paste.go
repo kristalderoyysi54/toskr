@@ -143,7 +143,7 @@ func (a *app) pasteRuleSections(c *ui.Context, k tokens, s settingsTokens, st st
 			body: func() { a.pasteRuleInspector(c, k, s, st) }},
 		a.currentTargetSection(c, k, s),
 		{rows: adv},
-		{title: tr("多段粘贴"), rows: []setRow{a.pasteStepRow(c, k, st)}},
+		{title: tr("多段粘贴"), rows: a.pasteStepRows(c, k, s, st)},
 	}
 }
 

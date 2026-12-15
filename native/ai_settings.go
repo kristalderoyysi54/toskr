@@ -68,12 +68,15 @@ func (a *app) queryAIKey() {
 
 func (a *app) aiSettingsRows(c *ui.Context, k tokens, s settingsTokens, st store.Settings, changed *bool) []setRow {
 	configured := a.aiUI.keySaved
+	local := ai.Config{Endpoint: a.setAIEnd}.Local()
 	keyHint := tr("未配置；保存后只能覆盖或删除，不会回显")
 	switch {
 	case !a.aiUI.keyKnown:
 		keyHint = tr("检查中…")
 	case configured:
 		keyHint = tr("已配置")
+	case local: // 本机网关多数不验密钥：不填也能用
+		keyHint = tr("本机地址可不填；网关要求密钥时再保存")
 	}
 	preset := matchAIPreset(a.setAIEnd)
 	modelHint := tr("手动填写，或从服务获取列表")
@@ -128,13 +131,20 @@ func (a *app) aiSettingsRows(c *ui.Context, k tokens, s settingsTokens, st store
 				if configured {
 					label = "覆盖"
 				}
-				if button(c, s, label) && strings.TrimSpace(a.setAIKey) != "" {
-					if err := saveAIKey(strings.TrimSpace(a.setAIKey)); err != nil {
-						a.showHUD("warn", tr("保存失败：")+errText(err))
-					} else {
-						a.setAIKey = ""
-						a.queryAIKey()
-						a.showHUD("ok", tr("已存入钥匙串"))
+				if button(c, s, label) {
+					switch key := strings.TrimSpace(a.setAIKey); {
+					case key == "" && local:
+						a.showHUD("info", tr("本机地址不填密钥也能用，可直接测试连接"))
+					case key == "":
+						a.showHUD("info", tr("先在左边输入密钥"))
+					default:
+						if err := saveAIKey(key); err != nil {
+							a.showHUD("warn", tr("保存失败：")+errText(err))
+						} else {
+							a.setAIKey = ""
+							a.queryAIKey()
+							a.showHUD("ok", tr("已存入钥匙串"))
+						}
 					}
 				}
 				if configured {
@@ -259,8 +269,9 @@ func (a *app) aiActionEditor(c *ui.Context, k tokens, s settingsTokens) {
 	})
 }
 
-func (a *app) requireAIKey() bool {
-	if aiKey() != "" {
+// requireAIKey：远程服务要先存密钥；本机地址没存也放行（ai.Config.Local）。
+func (a *app) requireAIKey(cfg ai.Config) bool {
+	if cfg.Key != "" || cfg.Local() {
 		return true
 	}
 	a.showHUD("info", tr("请先把 AI API Key 存入 macOS 钥匙串"))
@@ -268,10 +279,10 @@ func (a *app) requireAIKey() bool {
 }
 
 func (a *app) fetchAIModels() {
-	if !a.requireAIKey() {
+	cfg := a.aiDraftConfig()
+	if !a.requireAIKey(cfg) {
 		return
 	}
-	cfg := a.aiDraftConfig()
 	a.aiUI.fetching = true
 	go func() {
 		ids, err := aiListModels(context.Background(), cfg)
@@ -288,10 +299,10 @@ func (a *app) fetchAIModels() {
 }
 
 func (a *app) testAIConnection() {
-	if !a.requireAIKey() {
+	cfg := a.aiDraftConfig()
+	if !a.requireAIKey(cfg) {
 		return
 	}
-	cfg := a.aiDraftConfig()
 	a.aiUI.testing = true
 	go func() {
 		err := aiTest(context.Background(), cfg)
@@ -330,4 +341,16 @@ func (a *app) deleteAIKey() {
 	a.setAIKey = ""
 	a.aiUI.models = nil
 	a.showHUD("ok", tr("AI 密钥已删除"))
+}
+
+func init() {
+	for k, v := range map[string]string{
+		"本机地址可不填；网关要求密钥时再保存":  "Optional for local URLs; save one if your gateway asks for it",
+		"本机地址不填密钥也能用，可直接测试连接": "Local URLs work without a key; just test the connection",
+		"先在左边输入密钥":            "Enter a key on the left first",
+	} {
+		if _, ok := en[k]; !ok {
+			en[k] = v
+		}
+	}
 }

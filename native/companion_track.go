@@ -56,7 +56,7 @@ func (a *app) startCompanionTracker() {
 // 不在列表里则保持现状（同原版：切到列表外的应用不追，也不放弃原吸附目标）。
 func (a *app) syncCompanionTracking() {
 	st := a.store.Settings()
-	if a.panel == nil || !a.panel.IsVisible() || st.CompanionOff {
+	if a.panel == nil || !a.panel.IsVisible() || st.CompanionOff || a.fuse != nil { // 融合时面板跟着融合框，不跟应用窗口
 		a.stopCompanionTracking()
 		return
 	}
@@ -80,7 +80,7 @@ func (a *app) stopCompanionTracking() {
 
 // companionApply：主线程上处理一拍轮询结果。
 func (a *app) companionApply(pid int32, front macos.FrontApp, frame macos.Rect, ok bool) {
-	if a.comp.pid.Load() != pid || a.panel == nil || !a.panel.IsVisible() || a.panelHiding {
+	if a.comp.pid.Load() != pid || a.panel == nil || !a.panel.IsVisible() || a.panelHiding || a.fuse != nil {
 		return
 	}
 	st := a.store.Settings()

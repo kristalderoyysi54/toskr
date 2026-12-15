@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -89,6 +90,68 @@ func (n Note) MediaFiles() []string {
 	return out
 }
 
+// FusionRect 的四个值均按当前成员窗口归一化，原点为左上角。
+type FusionRect struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
+}
+
+type FusionWebTarget struct {
+	Origin string  `json:"origin"`
+	Role   string  `json:"role"`
+	Label  string  `json:"label,omitempty"`
+	Page   string  `json:"page,omitempty"` // 只保留网址摘要，阻止同站其他页面误触发
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+}
+
+type FusionBarkOptions struct {
+	Frequency   string `json:"frequency,omitempty"`
+	Seconds     int    `json:"seconds,omitempty"`
+	Results     bool   `json:"results,omitempty"`
+	Success     string `json:"success,omitempty"`
+	Failure     string `json:"failure,omitempty"`
+	Timeout     string `json:"timeout,omitempty"`
+	IdleSeconds int    `json:"idleSeconds,omitempty"`
+}
+
+// FusionRule 只保留匹配条件、命中动作和授权范围。监听状态、目标窗口、命中原文和待确认内容限本次融合。
+type FusionRule struct {
+	ID            string            `json:"id"`
+	Bundle        string            `json:"bundle"`
+	Kind          string            `json:"kind"`
+	Pattern       string            `json:"pattern,omitempty"`
+	Action        string            `json:"action,omitempty"` // 空值沿用仅提醒
+	BarkOptions   FusionBarkOptions `json:"barkOptions,omitzero"`
+	Bark          bool              `json:"bark,omitempty"`
+	BarkText      string            `json:"barkText,omitempty"` // 用户填写的固定提醒语，设备密钥单独存入钥匙串
+	Param         string            `json:"param,omitempty"`    // 用户设置的动作文本，不写入命中原文
+	AfterKey      string            `json:"afterKey,omitempty"` // 仅按显式配置派发，旧规则默认为空
+	Change        bool              `json:"change,omitempty"`
+	Web           FusionWebTarget   `json:"web,omitzero"`
+	Next          string            `json:"next,omitempty"`
+	Confirm       bool              `json:"confirm,omitempty"`
+	Success       string            `json:"success,omitempty"`
+	Failure       string            `json:"failure,omitempty"`
+	ResultArea    FusionRect        `json:"resultArea,omitzero"`
+	Regex         bool              `json:"regex,omitempty"`
+	Pane          string            `json:"pane,omitempty"`
+	TerminalEvent string            `json:"terminalEvent,omitempty"`
+	QuietSeconds  int               `json:"quietSeconds,omitempty"`
+	Note          string            `json:"note,omitempty"`
+	NoteIDs       []string          `json:"noteIDs,omitempty"` // 多篇正文引用，按本步骤首次出现的顺序编号
+	Rows          []int             `json:"rows,omitempty"`
+	Digest        string            `json:"digest,omitempty"`
+	Section       string            `json:"section,omitempty"`
+	Area          FusionRect        `json:"area,omitzero"`
+	Exclude       []FusionRect      `json:"exclude,omitempty"`
+	Follow        bool              `json:"follow,omitempty"` // 仅保存吸附方式，控件身份限本次融合
+
+	WaitSeconds int `json:"waitSeconds,omitempty"` // 0 表示首步持续监听，后续默认 60 秒，静默步骤至少多留 5 秒
+}
+
 type Settings struct {
 	TriggerModifier  string   `json:"triggerModifier"` // shift | control | option
 	TriggerGapMs     int      `json:"triggerGapMs"`
@@ -104,6 +167,21 @@ type Settings struct {
 	ClipAppRetention map[string]int `json:"clipAppRetentionDays,omitempty"`
 	PasteThenEnter   bool           `json:"pasteThenEnter"`          // 粘贴后回车（终端类目标默认关闭）
 	NewNoteKey       string         `json:"newNoteHotkey,omitempty"` // 全局新建笔记（空 = 不注册）
+	// 融合布局里换应用的全局快捷键（只在融合开着时注册）。nil = 没设过，用默认；指向 "" = 用户清掉了，不注册
+	FuseNextKey *string `json:"fuseNextKey,omitempty"`
+	FusePrevKey *string `json:"fusePrevKey,omitempty"`
+	// 融合的另外三个全局快捷键：进入 / 退出、加入前台窗口、分离当前窗口。空 = 不注册（默认）
+	FuseToggleKey string `json:"fuseToggleKey,omitempty"`
+	FuseAddKey    string `json:"fuseAddKey,omitempty"`
+	FuseDetachKey string `json:"fuseDetachKey,omitempty"`
+	// 启动时恢复上次融合（没开着的成员应用会被打开）。默认关
+	FuseRestoreOnLaunch bool `json:"fuseRestoreOnLaunch,omitempty"`
+	// 第一次进融合的三步走查看过了（或跳过了）：只出现一次
+	FuseTourSeen bool `json:"fuseTourSeen,omitempty"`
+	// 目标行融合入口的新功能卡看过了（升级用户只出一次；新装用户看完首启导览即记为已看）
+	FuseEntryTipSeen bool              `json:"fuseEntryTipSeen,omitempty"`
+	FusionRules      []FusionRule      `json:"fusionRules,omitempty"`
+	FusionFolders    map[string]string `json:"fusionFolders,omitempty"` // 应用 Bundle ID → 现有笔记分组
 	// 双击行为（同 Tauri doubleTapCaptureOnly：true = 只划词捕获，无选中时不开关面板）与捕获存入的分组（空 = 收件箱）
 	DoubleTapCaptureOnly bool   `json:"doubleTapCaptureOnly,omitempty"`
 	CaptureSection       string `json:"captureSectionId,omitempty"`
@@ -145,10 +223,13 @@ type Settings struct {
 	EdgeHide          bool         `json:"edgeHide"`
 	Currency          string       `json:"currency"`
 	BillRemind        []int        `json:"billDefaultReminderOffsets"`
-	PasteStepMs       int          `json:"pasteStepGapMs,omitempty"` // 多段粘贴（文字 / 图片逐段）之间的等待毫秒，0 = 350 // 新建账单默认提前天数（同 Tauri；nil = 默认 3 / 1，空 = 不提醒）
+	PasteStepMs       int          `json:"pasteStepGapMs,omitempty"` // 0 = 自动，多图 600ms，其他 350ms
 	DueReminders      bool         `json:"dueReminders"`
 	ReminderVia       string       `json:"taskReminderChannel,omitempty"` // 任务提醒方式 hud | system | both（同 Tauri taskReminderChannel，空 = hud）
 	DuePresets        *[]DuePreset `json:"duePresets,omitempty"`          // 到期快捷档（同 Tauri duePresets）；nil = 默认七档，空 = 全删了
+
+	PasteStepByApp map[string]int `json:"pasteStepByApp,omitempty"` // Bundle ID → 毫秒，未设置跟随全局
+
 	// 与 Tauri 一致的可选功能域（默认关闭）：订阅进「提醒」页第三个子视图，秘文进「内容」页
 	SubscriptionsEnabled bool   `json:"subscriptionsEnabled"`
 	BillView             string `json:"billView,omitempty"` // 订阅页「周 / 月」视图记忆（同 Tauri localStorage）
@@ -256,7 +337,7 @@ type ShotPrefs struct {
 	ShadowAlpha    float64 `json:"shadowAlpha,omitempty"` // 阴影浓淡 %，0 = 默认 45
 	Crosshair      string  `json:"crosshair,omitempty"`   // sky | white | lime | magenta
 	CrosshairAlpha float64 `json:"crosshairAlpha,omitempty"`
-	RedactStyle    int     `json:"redactStyle,omitempty"` // 打码新框样式：0 马赛克 / 1 黑 / 2 白 / 3 取色
+	RedactStyle    int     `json:"redactStyle,omitempty"`  // 打码新框样式：0 马赛克 / 1 黑 / 2 白 / 3 取色
 	TextHintSeen   bool    `json:"textHintSeen,omitempty"` // 文字工具的「⏎ 换行 · ⌘⏎ 完成」提示已出过
 }
 
@@ -289,7 +370,7 @@ func evaluationDefaults() Settings {
 // SchemaVersion：数据文件的格式版本。两种身份（迭代期 / 正式版）可能读写同一份数据，而反序列化会丢掉不认识的字段——
 // 旧版本一保存，新版本写的字段就没了。所以读到比自己新的版本一律只读（ErrNewer）。
 // 给持久化的结构体增删字段时把它 +1（schema_test.go 的字段指纹会在忘了改时失败）。
-const SchemaVersion = 10
+const SchemaVersion = 25
 
 type snapshot struct {
 	Version      int            `json:"version"`
@@ -487,6 +568,25 @@ func (s *Store) Section(section string) []Note {
 		}
 	}
 	return out
+}
+
+// FusionShortcuts 每帧只取前三条可见文字，避免复制整个分组。
+func (s *Store) FusionShortcuts(id string) []Note {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if g, ok := s.section(id); !ok || g.Blur || id == SectionClipboard {
+		return nil
+	}
+	var notes []Note
+	for _, n := range s.notes {
+		if n.Section == id && !n.Done && !n.Blur && strings.TrimSpace(n.Text) != "" {
+			notes = append(notes, n)
+			if len(notes) == 3 {
+				break
+			}
+		}
+	}
+	return notes
 }
 
 // AIAction：用户自定义的 AI 改写动作。
@@ -891,6 +991,54 @@ func (s *Store) ClearSection(section string) int {
 	return removed
 }
 
+var ErrFusionNote = errors.New("请选择可用的分组，避开模糊笔记")
+
+// SaveFusionRule 和可选的新文字笔记一起入库，避免规则保存失败时留下孤立笔记。
+// 同分组同正文沿用原笔记，不改变已有笔记的内容、授权或位置。
+func (s *Store) SaveFusionRule(r FusionRule, draft *Note) (FusionRule, error) {
+	var invalid bool
+	err := s.mutate(func() bool {
+		if draft != nil {
+			g, ok := s.section(draft.Section)
+			body := strings.TrimRight(draft.Text, "\n")
+			if !ok || g.Blur || g.ID == SectionClipboard || strings.TrimSpace(body) == "" {
+				invalid = true
+				return false
+			}
+			i := slices.IndexFunc(s.notes, func(n Note) bool {
+				return n.Section == g.ID && n.Text == body && n.ImageFile == "" && len(n.Attachments) == 0
+			})
+			if i < 0 {
+				r.Note = newID()
+				s.notes = slices.Insert(s.notes, 0, Note{ID: r.Note, Section: g.ID, Text: body, CreatedAt: time.Now()})
+			} else if s.notes[i].Blur {
+				invalid = true
+				return false
+			} else {
+				r.Note = s.notes[i].ID
+			}
+		}
+		if r.ID == "" {
+			r.ID = rand.Text()
+		}
+		r.NoteIDs = slices.Clone(r.NoteIDs)
+		r.Rows = slices.Clone(r.Rows)
+		r.Exclude = slices.Clone(r.Exclude)
+		rules := slices.Clone(s.settings.FusionRules)
+		if i := slices.IndexFunc(rules, func(x FusionRule) bool { return x.ID == r.ID }); i >= 0 {
+			rules[i] = r // 编辑范围时保留规则和页面标记的顺序
+		} else {
+			rules = append(rules, r)
+		}
+		s.settings.FusionRules = rules
+		return true
+	})
+	if invalid {
+		return FusionRule{}, ErrFusionNote
+	}
+	return r, err
+}
+
 func (s *Store) SetSettings(st Settings) error {
 	return s.mutate(func() bool { s.settings = st; return true })
 }
@@ -1097,4 +1245,28 @@ func (s Settings) PasteStep() time.Duration {
 		return DefaultPasteStepMs * time.Millisecond
 	}
 	return time.Duration(s.PasteStepMs) * time.Millisecond
+}
+
+// PasteStepFor：应用单独设置优先，然后是全局手动档位。均未指定时，多图预留 600ms 读取时间。
+func (s Settings) PasteStepFor(bundle string, images int) time.Duration {
+	if ms := s.PasteStepByApp[bundle]; slices.Contains(PasteStepOptions, ms) {
+		return time.Duration(ms) * time.Millisecond
+	}
+	if images > 1 && !slices.Contains(PasteStepOptions, s.PasteStepMs) {
+		return 600 * time.Millisecond
+	}
+	return s.PasteStep()
+}
+
+// Settings 是浅拷贝，更新时不要改变已有快照。
+func (s *Settings) SetPasteStepFor(bundle string, ms int) {
+	s.PasteStepByApp = maps.Clone(s.PasteStepByApp)
+	if !slices.Contains(PasteStepOptions, ms) {
+		delete(s.PasteStepByApp, bundle)
+		return
+	}
+	if s.PasteStepByApp == nil {
+		s.PasteStepByApp = make(map[string]int)
+	}
+	s.PasteStepByApp[bundle] = ms
 }

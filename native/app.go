@@ -158,6 +158,25 @@ type app struct {
 	draftImgs                   []pastedImage      // 输入区暂存的粘贴 / 拖入图片（提交时与草稿合成一张卡）
 	bigImgs                     *imgCache          // 详情窗内嵌大图缓存
 	docked                      bool               // 面板当前停靠在伴随应用窗口旁（位置不由自己记）
+	fuse                        *fusion            // 融合布局开着（fusion.go）；nil = 没开
+	batch                       *fuseBatch         // 当前批量选窗或主动恢复
+	localOCR                    fusionOCRModel
+	bark                        fuseBarkDevice
+	lastSet, defaultSet         *fuseSet           // 上次组合，仅保存在本机
+	fuseStartPicker             fusePicker         // 尚未进入融合时标题栏的候选窗口
+	fuseGiving                  bool               // 正在把分出去的窗口放回原位（期间不接受再摆窗口进来）
+	fuseDeskCheck               time.Time          // 等待原屏或桌面重新可用
+	fuseRecoverAfter            time.Time          // 锁屏时保留清单，解锁后再启动归位
+	fuseGiveN                   int                // 还有几批窗口在放回
+	fuseGiven                   func()             // 放完之后要做的事：撤销退出 / 分离（fusion_undo.go）
+	fuseNew                     fuseNewWin         // 盯成员应用的新窗口（fusion_newwin.go）
+	fuseTourFor                 *fusion            // 已经判断过要不要出走查的那个融合（fusion_tour.go）
+	fuseOwed                    []fuseDock         // 分出去、还没放回原位的窗口（恢复清单里也记着）
+	fusePending                 []*fuseRejoin      // 应用重启时等新窗口回来，只留在内存
+	fdrag                       fuseDrag           // 别的应用的窗口正被拖着（fusion_drag.go）
+	fullDrag                    fuseFullDrag       // 放满之后拖窗口过来：只为松手时说明原因（fusion_full.go）
+	dropGuideSeen               bool               // 本次运行已经显示过融合首次拖入引导
+	dropEsc                     atomic.Uint32      // 按下 Esc 的序号，供鼠标松手前核对
 	comp                        companionTracker   // 伴随跟随（companion_track.go）
 	vdrag                       vDrag              // 上 / 下缘把手拖动中
 	dragExp                     dragExpand         // 拖拽悬停在折叠分组头上（500ms 后自动展开）
@@ -380,6 +399,8 @@ type app struct {
 	hudGen           int
 	hudUndo          func()           // 可撤销气泡的撤销动作
 	hudHover         bool             // 光标在气泡上（关闭穿透、显出撤销）
+	hudDock          mygo.Rectangle   // 上次定位时的融合右栏，屏幕坐标
+	hudSide          bool             // 气泡贴在融合右栏左侧
 	hudTarget        string           // 点气泡查看时定位的卡片（捕获类）
 	hudSrc, hudTag   string           // 捕获气泡：来源应用 bundle（状态圆右下角叠小图标）与内容类型小标（图文 ×3 / 链接 / sql…）
 	hudDue           []string         // 任务到期气泡的任务
@@ -388,6 +409,9 @@ type app struct {
 	hudResendTo      string           // 改发目标的应用名（气泡钮文字）
 	hudReplace       func()           // 捕获气泡「替换相似旧卡」
 	hudReplaceTo     string           // 相似旧卡的预览（气泡钮文字）
+	hudAct           func()           // 气泡第二行的通用操作钮（hud_action.go）
+	hudActLabel      string           // 操作钮文字；空 = 没有
+	hudActIcon       string           // 操作钮图标
 	detailAway       bool             // 详情窗开着时用户点去了别的应用（Toskr 没有键盘窗口）：面板里发剪贴卡改回外发，详情窗重新获焦后清除
 
 	logHits   map[string]logHit         // 报错卡判定缓存（按原文）
@@ -437,11 +461,12 @@ type app struct {
 	triageOn       bool                      // 收件箱「逐条整理」进行中
 	triageSkip     map[string]bool           // 逐条整理里按空格跳过的条目
 	remindPick     string                    // 弹出「提醒我」浮层的剪贴卡
-	deliverBusy    bool                      // 有投递在进行（主线程读写；deliver 起、收尾清）
-	actsHold       string                    // 最近一次浮出操作条的剪贴行：不显示了也照常构建（见 objectActs）
-	remindAt       ui.Rect                   // 浮层挂靠的「提醒」链接位置
-	remindText     string                    // 浮层里输入的时间
-	rowSec         string                    // 构建中的行所在分组与其在分组框内的纵坐标（悬停浅底按它滑动）
+	pasteFocus     pasteFocusCheck
+	deliverBusy    bool    // 有投递在进行（主线程读写；deliver 起、收尾清）
+	actsHold       string  // 最近一次浮出操作条的剪贴行：不显示了也照常构建（见 objectActs）
+	remindAt       ui.Rect // 浮层挂靠的「提醒」链接位置
+	remindText     string  // 浮层里输入的时间
+	rowSec         string  // 构建中的行所在分组与其在分组框内的纵坐标（悬停浅底按它滑动）
 	rowY           float32
 	glideHov       rowGlideAt // 上一帧的悬停行
 	glideNext      rowGlideAt
@@ -457,6 +482,9 @@ type app struct {
 	foldSeen       map[string]bool // 各分组上一帧是否折叠（发现变化 = 刚折叠 / 展开）
 	foldSpan       float32         // 刚折叠 / 展开的分组内容高度
 	foldUntil      time.Time       // 折叠动画结束时刻
+	foldOnly       string          // 手风琴：刚点开的分组，下一帧收起其余分组（openOnlySection）
+	foldShift      float32         // 手风琴：点开的组上方要收起的内容高度（提交时从滚动量里减掉，组头留在原位）
+	foldJump       bool            // 手风琴提交后的那一帧：分组整组不做跟随平移（与滚动补偿同帧到位）
 	dockComp       float32         // 坞滑出时给列表补上的滚动量（收起时原样减回）
 	dockNaming     []string        // 拖到「新建分组」后待放入的卡（坞留下来起名）
 	dockNewName    string
@@ -579,7 +607,12 @@ func (a *app) reload() {
 	a.blurBySection(a.quickBase)
 	a.quickFor = "\x00" // 让 syncQuickTarget 按当前目标重排
 	a.syncQuickTarget()
-	reduceMotionPref = st.ReduceMotion
+	if reduceMotionPref != st.ReduceMotion {
+		reduceMotionPref = st.ReduceMotion
+		if f := a.fuse; f != nil && f.win != nil {
+			f.win.Invalidate() // 让已显示的监听框立即停下或恢复呼吸。
+		}
+	}
 	a.noteIdx = make(map[string]int, len(a.notes))
 	for i, n := range a.notes {
 		a.noteIdx[n.ID] = i
@@ -630,8 +663,9 @@ func (a *app) togglePanel() { a.toggleWith(false) }
 func (a *app) toggleFromShortcut() { a.toggleWith(true) }
 
 // toggleFromDoubleTap：双击触发键开关面板。同 Tauri：面板钉住时双击不收起（只提示），专用面板快捷键（force）照常收起。
+// 融合时没有「保持展开」：双击照常收回侧脊。
 func (a *app) toggleFromDoubleTap() {
-	if a.pinned && a.panel.IsVisible() && !a.panelHiding && !a.edgeHidden {
+	if a.fuse == nil && a.pinned && a.panel.IsVisible() && !a.panelHiding && !a.edgeHidden {
 		a.showHUD("info", tr("面板已固定 · 按 Esc 或取消图钉可收起"))
 		return
 	}
@@ -639,6 +673,16 @@ func (a *app) toggleFromDoubleTap() {
 }
 
 func (a *app) toggleWith(hold bool) {
+	if a.fuse != nil { // 融合时面板常驻成侧脊：开关 = 展开 / 收回
+		a.fuse.slide.keyboard = hold
+		if a.fuse.open {
+			a.hidePanel()
+		} else {
+			a.holdNext = hold
+			a.showPanel()
+		}
+		return
+	}
 	if a.panel.IsVisible() && !a.panelHiding && !a.edgeHidden { // 贴边滑出时意图必然是唤出（同 Tauri edgeHidden 分支）
 		a.hidePanel()
 		return
@@ -648,18 +692,26 @@ func (a *app) toggleWith(hold bool) {
 }
 
 func (a *app) showPanel() {
+	if a.fuse != nil && a.deliverBusy {
+		a.holdNext = false
+		return
+	}
 	if a.panelCorner == 0 { // 直角窗：唤出后按画出来的形状重算阴影
 		a.refreshPanelShadow()
 	}
 	a.trimGen++ // 取消排着的内存整理
-	a.holdOpen, a.holdNext = a.holdNext, false
+	// 融合时不挂保持展开：侧脊按眼前的事项保持（fuseHoldPanel）
+	a.holdOpen, a.holdNext = a.holdNext && a.fuse == nil, false
+	a.fuseSetOpen(true) // 融合时唤出 = 展开侧脊（没开融合时什么都不做）
 	if f, ok := a.sys.Frontmost(); ok && f.PID != a.sys.SelfPID() {
 		a.target = f
 		a.targetStarted = macos.ProcessStartMs(f.PID)
 	}
 	a.syncTargetShown()                                                  // 隐藏期间换的目标：唤出时直接显示，不补播切换动效
 	if st := a.store.Settings(); !st.FreeMove || a.companionTarget(st) { // 自由移动：保留用户拖到的位置；跟随应用的目标优先
-		a.placePanel()
+		if a.fuse == nil || !a.fuse.slide.active { // 保留刚由快捷键启动的侧脊过渡
+			a.placePanel()
+		}
 	}
 	a.reload()
 	a.maybeOpenMigrate()
@@ -675,11 +727,16 @@ func (a *app) showPanel() {
 
 // hidePanel 收起面板：先播离场（向停靠边退 16px 并淡出，140ms easeIn），播完再藏窗，同 Tauri onAnimationComplete → hidePanel。
 func (a *app) hidePanel() {
+	a.fuseDismissBatch()
 	a.holdOpen = false
 	a.closeGroupPeek("面板收起", false)
 	a.closeClipPeek("面板收起", false)
 	a.saveDraftState()
 	a.remaskAll() // 秘文：面板收起即回遮罩，明文丢弃
+	if a.fuse != nil {
+		a.fuseSetOpen(false) // 融合时面板不藏：收回侧脊
+		return
+	}
 	if a.panel == nil || !a.panel.IsVisible() || a.panelHiding {
 		return
 	}
@@ -716,7 +773,8 @@ func (a *app) revealPanel(hold bool) {
 		a.reload()
 	}
 	a.panelHiding = false
-	if hold {
+	a.fuseSetOpen(true)        // 融合时确认条在展开的面板里：先展开
+	if hold && a.fuse == nil { // 融合按实际待确认项保护，确认结束后下一次展开不能继承它。
 		a.holdOpen, a.edgeArmed, a.edgeAway = true, false, 0 // 等用户确认：不随失焦收起、不贴边滑走（Esc / 拖动照常解除）
 	}
 	if a.edgeHidden {
@@ -731,6 +789,11 @@ func (a *app) revealPanel(hold bool) {
 // 面板是不激活应用的浮窗：目标应用本就在前台时，激活它不会把键盘焦点从仍是 key 的面板拿走，⌘V 会落到面板上。
 // 隐藏后不抢焦点地重新显示（同 HUD 的 ShowInactive）；期间的失焦不触发自动收起。
 func (a *app) yieldPanelFocus() {
+	if a.fuse != nil { // 融合时发送目标就在面板旁边：收回侧脊并让出键盘
+		a.fuseSetOpen(false)
+		a.fuseYieldKey()
+		return
+	}
 	if a.panel == nil || !a.panel.IsVisible() {
 		return
 	}
@@ -742,11 +805,17 @@ func (a *app) yieldPanelFocus() {
 
 // hidePanelNow 立即藏窗（发送、截图：焦点必须马上还给目标应用，不能等离场动画）。
 func (a *app) hidePanelNow() {
+	a.fuseDismissBatch()
 	a.holdOpen = false
 	a.closeGroupPeek("面板收起", false)
 	a.closeClipPeek("面板收起", false)
 	a.remaskAll()
 	a.panelHiding = false
+	if a.fuse != nil { // 融合时面板不藏：收回侧脊并让出键盘
+		a.fuseSetOpen(false)
+		a.fuseYieldKey()
+		return
+	}
 	if a.panel != nil {
 		a.panel.Hide()
 	}
@@ -1061,6 +1130,10 @@ func (a *app) sendWithTemplate(notes []store.Note, sn store.PromptSnippet) {
 
 // sendT：tmpl 为本次提示词模板（空 = 不套模板），随挂起状态一起保存，取消即丢弃。
 func (a *app) sendT(notes []store.Note, tmpl string) {
+	// 普通模式允许提前准备下一份预检。融合模式须先把键盘留给当前目标，避免预检再次唤起窄栏。
+	if a.fuse != nil && a.rejectBusySend() {
+		return
+	}
 	a.pfRehearsal = false // 演练预检由 openSafeRehearsalPreflight 在这之后单独标记
 	if len(notes) == 0 {
 		return
@@ -1129,10 +1202,18 @@ func (a *app) askEnter(notes []store.Note, rawKept bool, tmpl string) {
 	}
 }
 
+// 预检会写入本次的正文覆盖、遮挡副本和目标，也必须在这些状态被改写之前挡住重复发送。
+func (a *app) rejectBusySend() bool {
+	if !a.deliverBusy {
+		return false
+	}
+	diag.Push("发送: 已有发送进行中，忽略这次")
+	a.showHUD("info", tr("已有发送正在进行"))
+	return true
+}
+
 func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
-	if a.deliverBusy { // 上一次投递还没收尾（Pin 时连点发送、快捷键连按）：不排队再粘一遍
-		diag.Push("发送: 已有发送进行中，忽略这次")
-		a.showHUD("info", tr("已有发送正在进行"))
+	if a.rejectBusySend() {
 		return
 	}
 	rehearsal := a.pfRehearsal
@@ -1198,10 +1279,6 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 			payload, texts = final, []string{final}
 		}
 	}
-	var png []byte
-	if len(imgs) > 0 {
-		png = imgs[0]
-	}
 	steps := deliverySteps(notes, payload, imgs, tmpl == "" && final == "" && mode == "plain")
 	hid := !a.pinned && !keep && !rehearsal
 	solo := a.fanout == nil // 多目标发送失败由 finishFanout 汇总，不在中途唤回面板
@@ -1216,15 +1293,36 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 	}
 	out := a.outcomeStarted()
 	onClip := func(result string) {
-		a.onMain(func() { a.outcomeClipboard(out, result) })
-		if result == "skippedUserChanged" { // 发送期间用户复制了新内容：保留新的，原剪贴板回不来了，要告诉用户
+		a.panelUpdate(func() { a.outcomeClipboard(out, result) })
+		if result == "restoreFailed" {
+			a.panelUpdate(func() { a.showHUD("warn", tr("原剪贴板未能还原，请检查剪贴板内容")) })
+		} else if result == "skippedUserChanged" { // 发送期间用户复制了新内容：保留新的，原剪贴板回不来了，要告诉用户
 			a.panelUpdate(func() { a.showHUD("info", tr("发送期间你复制了新内容，原剪贴板没有还原")) })
 		}
 	}
 	a.beginBand(ids)
 	a.deliverBusy = true
+	count, image := 0, 0
+	band := a.band
+	opt := core.Options{
+		Enter: enter, Firewall: !a.scanRules().Off, StartedMs: a.targetStarted,
+		OnClipboard: onClip, Trace: diag.Push, ExpectCaret: a.caretApps[target.BundleID],
+		WindowID: a.deliveryWindow(), OnStep: func() {
+			count++
+			if len(imgs) > 1 && len(steps[count-1].PNG) != 0 {
+				image++
+				at := image
+				a.panelUpdate(func() { a.imageProgress(band, at, len(imgs)) })
+			}
+		},
+	}
+	opt.StepGap = a.store.Settings().PasteStepFor(target.BundleID, len(imgs))
+	if id, f := opt.WindowID, a.fuse; id != 0 {
+		opt.Current = func() bool { return !f.done.Load() && f.curID.Load() == id }
+	}
 	go func() {
-		check, err := core.DeliverWith(a.sys, target, core.Payload{Steps: steps}, core.Options{Enter: enter, Firewall: !a.scanRules().Off, StartedMs: a.targetStarted, OnClipboard: onClip, StepGap: a.store.Settings().PasteStep(), Trace: diag.Push, ExpectCaret: a.caretApps[target.BundleID]})
+		check, err := core.DeliverWith(a.sys, target, core.Payload{Steps: steps}, opt)
+		steps = steps[:count]
 		diag.Push("发送: %d 条 → %s 方案=%s 格式=%s enter=%v check=%s err=%v", len(notes), target.BundleID, r.Profile.ID, mode, enter, check, err)
 		a.panelUpdate(func() { // 无窗口的测试里排队，由 drainUpdates 执行（多目标发送要靠这段收尾接着发下一个）
 			a.deliverBusy = false // 先放行：多目标发送在这段末尾接着发下一个
@@ -1243,23 +1341,23 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 					open = append(open, id)
 				}
 			}
-			a.finishDeliver(target, ids, texts, png, redactions, ph, profile, check, err)
+			d := a.finishDeliver(target, ids, texts, steps, redactions, ph, profile, check, err)
 			var undo []string
 			for _, id := range open {
 				if n, ok := a.store.Note(id); ok && n.Done {
 					undo = append(undo, id)
 				}
 			}
-			a.settleBand(err != nil, err == nil && check != core.CheckUnchanged && check != core.CheckNoCaret, enter && err == nil, undo)
-			if err == nil {
+			a.settleBand(err != nil, d.Status == "sent" && !d.Unconfirmed, enter && err == nil, undo)
+			if d.Status == "sent" {
 				a.afterDelivered(ids, rehearsal)
 				if !rehearsal {
 					a.tasksSent(ids)
 				}
 			}
 			a.out = prev
-			a.fanoutDelivered(err == nil)  // 多目标发送：接着发下一个
-			if err != nil && hid && solo { // 发送前藏了面板、没发出去：唤回面板（目标与选中不变），用户能直接改完重发
+			a.fanoutDelivered(d)                            // 多目标发送：接着发下一个
+			if err != nil && hid && solo && a.fuse == nil { // 普通模式唤回隐藏的面板；融合保留窄栏与失败提示
 				diag.Push("发送: 失败，面板已唤回")
 				a.revealPanel(false)
 			}
@@ -1268,11 +1366,13 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 }
 
 // finishDeliver：投递结束后（主线程）记历史与「最近发送」、标记已发送、出 HUD。
-func (a *app) finishDeliver(target macos.FrontApp, ids, texts []string, png []byte, redactions int, ph sendRedaction, profile string, check core.Check, err error) {
+func (a *app) finishDeliver(target macos.FrontApp, ids, texts []string, steps []core.Step, redactions int, ph sendRedaction, profile string, check core.Check, err error) store.Delivery {
 	d := store.Delivery{TargetName: target.Name, TargetBundle: target.BundleID, Status: "sent", SourceIDs: ids,
-		TextChars: utf8.RuneCountInString(sendText(texts)), Unconfirmed: check == core.CheckUnchanged || check == core.CheckNoCaret, Profile: profile}
-	if png != nil {
-		d.ImageCount = 1
+		TextChars: utf8.RuneCountInString(sendText(texts)), Profile: profile}
+	for _, step := range steps {
+		if len(step.PNG) > 0 {
+			d.ImageCount++
+		}
 	}
 	d.Redactions = redactions
 	if a.fanout != nil && a.fanout.delivering {
@@ -1280,31 +1380,39 @@ func (a *app) finishDeliver(target macos.FrontApp, ids, texts []string, png []by
 	}
 	if err != nil {
 		d.Status, d.Err = "failed", err.Error()
+	} else if d.ImageCount > 0 || (target.BundleID == macos.ClaudeDesktop && check != core.CheckVerified) {
+		// 输入框文字变化也不能证明附件已收齐。Claude 文本同样需要明确的核验结果。
+		d.Status, d.Unconfirmed = "unconfirmed", true
+	} else {
+		d.Unconfirmed = check == core.CheckUnchanged || check == core.CheckNoCaret
 	}
 	d.ID = a.out.id
-	saved := a.store.AddDelivery(d)
-	a.outcomeFinal(saved.ID, redactions, err)
-	if err == nil {
-		a.rememberRedactionMap(saved.ID, ph)
-	}
+	d = a.store.AddDelivery(d)
+	a.outcomeFinal(d, err)
 	if err != nil {
 		a.showHUD("warn", errText(err))
-		return
+		return d
 	}
-	_ = a.store.MarkSent(ids, time.Now())
-	if check == core.CheckUnchanged {
-		a.showHUD("warn", tr("已粘贴，但目标输入框内容没有变化，请确认是否发送成功"))
-		return
+	if d.Status == "sent" {
+		a.rememberRedactionMap(d.ID, ph)
+		_ = a.store.MarkSent(ids, time.Now())
 	}
-	if check == core.CheckNoCaret {
+	switch {
+	case d.ImageCount > 0:
+		a.showHUD("warn", trn("已尝试粘贴 %d 张图片，请核对", d.ImageCount))
+	case check == core.CheckNoCaret:
 		a.showHUD("warn", fmt.Sprintf(tr("%s 里没有光标，内容可能没粘贴进去"), target.Name))
-		return
+	case d.Status == "unconfirmed":
+		a.showHUD("warn", fmt.Sprintf(tr("已尝试粘贴，请核对 %s 的输入框"), target.Name))
+	case check == core.CheckUnchanged:
+		a.showHUD("warn", tr("已粘贴，但目标输入框内容没有变化，请确认是否发送成功"))
+	default:
+		msg := fmt.Sprintf(tr("已发送 %d 条到 %s"), len(ids), target.Name)
+		if !a.dropUsedSecrets(ids, "sent", msg) {
+			a.showHUD("sent", msg)
+		}
 	}
-	msg := fmt.Sprintf(tr("已发送 %d 条到 %s"), len(ids), target.Name)
-	if a.dropUsedSecrets(ids, "sent", msg) { // 含密钥的剪贴「用一次就删」（A4）：删除并进这个气泡
-		return
-	}
-	a.showHUD("sent", msg)
+	return d
 }
 
 func (a *app) sendSelected() {
@@ -1512,8 +1620,11 @@ func (a *app) startTap() {
 		switch ev.Type {
 		case macos.EventKeyDown:
 			a.shotKeyOverMenu(ev)
-			if ev.Keycode == 53 && a.longEsc() { // 长截屏中按 Esc：焦点在被截的应用上，由这里转为取消
-				diag.Push("长截屏: Esc 取消")
+			if ev.Keycode == 53 { // 键盘焦点在被拖动或被截屏的应用上。
+				a.dropEsc.Add(1)
+				if a.longEsc() {
+					diag.Push("长截屏: Esc 取消")
+				}
 			}
 			in = detector.Event{Kind: detector.Other}
 		case macos.EventFlagsChanged:

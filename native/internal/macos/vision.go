@@ -72,6 +72,11 @@ type OCRLine struct {
 // OCRLines 同 OCR，但逐行带位置（图内翻译要把译文盖回原处）；w/h 为图片像素尺寸。
 // 语言固定简体中文 + 英文（与 Rust ocr.rs 一致）。
 func OCRLines(path string, w, h int) ([]OCRLine, error) {
+	return ocrLines(path, 0, w, h)
+}
+
+// 融合监听直接传入已遮盖的 CGImage，不经文件或剪贴板。
+func ocrLines(path string, img uintptr, w, h int) ([]OCRLine, error) {
 	load()
 	var loadErr error
 	visionOnce.Do(func() {
@@ -83,9 +88,14 @@ func OCRLines(path string, w, h int) ([]OCRLine, error) {
 	var out []OCRLine
 	var err error
 	withPool(func() {
-		url := class("NSURL").Send(sel("fileURLWithPath:"), nsString(path))
 		opts := class("NSDictionary").Send(sel("dictionary"))
-		handler := class("VNImageRequestHandler").Send(sel("alloc")).Send(sel("initWithURL:options:"), url, opts)
+		handler := class("VNImageRequestHandler").Send(sel("alloc"))
+		if img != 0 {
+			handler = handler.Send(sel("initWithCGImage:options:"), img, opts)
+		} else {
+			url := class("NSURL").Send(sel("fileURLWithPath:"), nsString(path))
+			handler = handler.Send(sel("initWithURL:options:"), url, opts)
+		}
 		defer handler.Send(sel("release"))
 		req := class("VNRecognizeTextRequest").Send(sel("alloc")).Send(sel("init"))
 		defer req.Send(sel("release"))

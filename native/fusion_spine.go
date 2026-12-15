@@ -1,0 +1,274 @@
+package main
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	"github.com/toskr/native/internal/store"
+)
+
+// 侧脊窗口只有 46 点宽。悬停和键盘时机仍交给按钮，提示文字由旁边的融合外框绘制。
+type fuseSpineTip struct {
+	label string
+	y     float32 // 距侧脊上沿的窗口点数
+}
+
+func (f *fusion) setSpineTip(tip fuseSpineTip) {
+	if f.spineTip == tip {
+		return
+	}
+	f.spineTip = tip
+	if f.win != nil {
+		f.win.Invalidate()
+	}
+}
+
+// 完整面板下方固定一个当前窗口入口（待看建议数作为它的角标），再列出主面板的快捷页。
+// 用窗口坐标算高度，让缩放后的图标与 fuseTick 看到的悬停区对齐。短窗先收起文字，保留每个入口。
+const fuseSpinePad = 6
+
+func fuseSpineCellH(h int) int {
+	return min(48, (h-2*fuseSpinePad-2*10-3*4)/6) // 两条分隔带，三处按钮间距
+}
+
+func fuseSpineHover(y, h int) bool {
+	return y >= fuseSpinePad && y < fuseSpinePad+fuseSpineCellH(h)
+}
+
+// page 为 -1 时按上次停留的页签和子页打开。收件箱走现有笔记抽屉。
+func (a *app) fuseShowMain(page int, inbox bool) {
+	if a.fuse == nil {
+		return
+	}
+	a.fuse.tools.stopSample()
+	a.fuse.tools.visible = false
+	a.fuseToolsRepaint()
+	if inbox {
+		page = pageNotes
+		a.searchOpen, a.query, a.noteFilter = false, "", ""
+		a.chosen.Clear()
+		if a.drawerMode() && a.counts[store.SectionInbox] > 0 {
+			if !a.inboxDrawerOpen() {
+				a.patchSettings(func(s *store.Settings) { s.InboxOpen = true })
+			}
+		} else {
+			a.noteFilter = store.SectionInbox
+			for _, s := range a.store.Sections() {
+				if s.ID == store.SectionInbox && s.Collapsed {
+					s.Collapsed = false
+					_ = a.store.UpdateSection(s)
+				}
+			}
+			a.scrollPageTop(pageNotes)
+		}
+		if a.page == pageNotes {
+			a.reload() // 没有换页时，手动刷新抽屉和分组。
+		}
+	} else if page == pageNotes && a.noteFilter == store.SectionInbox {
+		a.pickNoteGroup("")
+	}
+	if page == pageNotes {
+		a.noteSub = subNotes
+	} else if page == pageTasks && a.taskSub == 2 {
+		a.taskSub = 0 // 离开订阅子页
+	}
+	if page >= 0 {
+		a.switchPage(page)
+	}
+	a.fuseSetOpen(true)
+	if a.panel != nil {
+		a.panel.Invalidate()
+	}
+}
+
+func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
+	_, h := c.Size()
+	z := c.Zoom()
+	w := fuseSpineW / z
+	height := int(h*z + 0.5)
+	cell := fuseSpineCellH(height)
+	f := a.fuse
+	folder := a.fuseFolder(f.cur.Bundle)
+	var hover fuseSpineTip
+	watching, pending := a.fuseToolsBadge()
+	var action func()
+	var trigger string
+	var keyboard bool
+	y := fuseSpinePad
+	divider := func(gap int) {
+		mid := float32(y+gap/2) / z
+		ui.Box(c).Absolute().Top(mid).Left(w/4).Size(w/2, 1/z).Background(fuseInkOn(groundAt(mid)).sel)
+		y += gap
+	}
+	button := func(icon, label, tip string, count int, run func()) {
+		ch := float32(cell) / z
+		top := float32(y) / z
+		ground := groundAt(top + ch/2)
+		ink := fuseInkOn(ground)
+		fg, badge := ink.fg.Alpha(0.8), ink.fg.Alpha(0.72)
+		active := icon == "focus"
+		bg := ui.Transparent
+		if active {
+			// 侧栏跟随窗口取色。状态用成对的前景与底色，避免在彩色网页上失去辨识度。
+			if fuseLuma(ground) < .18 {
+				fg, bg = ui.RGB(148, 201, 255), ui.RGB(25, 55, 92)
+			} else {
+				fg, bg = ui.RGB(20, 87, 202), ui.RGB(224, 237, 255)
+			}
+			badge = fg
+		} else if icon == "blend" {
+			fg = ink.fg
+			dark, light := ui.RGB(36, 96, 211), ui.RGB(148, 196, 255)
+			if contrast(dark, ground) >= 4.5 {
+				fg = dark
+			} else if contrast(light, ground) >= 4.5 {
+				fg = light
+			}
+		}
+		if count > 0 && (icon == "blend" || icon == "focus") {
+			// 待看建议数用琥珀色角标，与收件、任务的灰色计数区分。
+			badge = ui.RGB(153, 66, 0)
+			if fuseLuma(ground) < .18 {
+				badge = ui.RGB(255, 198, 111)
+			}
+		}
+		b := ui.Column(c).Absolute().Top(top).Left(3).Size(w-6, ch).Center().Gap(2).Radius(rr(8)).Key("spine-" + icon).
+			Role(ui.RoleButton).Label(tip).Focusable()
+		if !f.open && !f.parked && !f.shot && !f.slide.active {
+			ui.TooltipBase(c, b, func(t ui.Element) {
+				t.AccessHidden(true)
+				hover = fuseSpineTip{tip, float32(y) + float32(cell)/2}
+			})
+		}
+		if !f.open && f.spineFocus == icon {
+			b.Focus(ui.FocusOptions{PreventScroll: true})
+			f.spineFocus = ""
+		}
+		if active {
+			b.Border(1/z, fg.Alpha(.32))
+			if count > 0 {
+				// 给右上角的计数留白，各种位数共用同一图标位置。
+				b.Padding(5/z, 0, 0, 0).Gap(1 / z)
+			}
+			if b.Hovered() {
+				bg = fuseMixColor(bg, fg, .10)
+			}
+		} else if b.Hovered() {
+			bg = ink.track
+		}
+		fadeColor(b, "bg", bg, tweenControl)
+		if !reduceMotion(c) {
+			b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), .93)}, tweenControl)
+		}
+		b.Children(func() {
+			if icon == "toskr" {
+				hudLogoOnce.Do(loadHUDLogo)
+				if hudLogo != nil {
+					size := min(ch-2, float32(20))
+					ui.Image(c, hudLogo).Size(size, size)
+				}
+			} else {
+				// 最短窗口加上文件夹后每格只有 20 点，图标仍保留至少 12 点。
+				size := min(15, max(12/z, ch-12/z))
+				if active {
+					size = min(18, 20/z, max(12/z, ch-12/z))
+					if count > 0 && ch >= 36 {
+						size = min(size, ch-min(15, 16/z)-7/z)
+					}
+				}
+				licon(c, icon, size, fg)
+			}
+			if ch >= 36 {
+				if active {
+					text(c, label, min(11, 12/z), min(15, 16/z), 600, fg).SingleLine()
+				} else {
+					text(c, label, 9, 13, 500, fg).MaxWidth(w - 8).SingleLine()
+				}
+			}
+			if count > 0 {
+				// 角标独立贴在窄栏右上方，按窗口点计量，不参与图标和文字的居中。
+				num, size, bh := itoa(count), 8/z, 11/z
+				if active && count < 10 {
+					size, bh = 9/z, 12/z
+				}
+				if count > 99 {
+					num, size, bh = "99+", 7/z, 10/z
+				}
+				bw := max(bh, textW(c, num, size, 600)+3/z)
+				// 短窗允许借用上方 4 点按钮间隔，避免 99+ 压到图标。
+				offset, right := max(-4/z, ch/2-22), 1.5/z-3
+				if active {
+					offset, right = -3/z, -3
+				}
+				ui.Box(c).Absolute().Top(offset).Right(right).Size(bw, bh).Radius(bh / 2).Background(badge).Center().PassThrough().Children(func() {
+					text(c, num, size, bh, 600, fuseInkOn(badge).fg).SingleLine()
+				})
+			}
+		})
+		if b.Clicked() {
+			action, trigger, keyboard = run, icon, b.FocusVisible()
+		}
+		y += cell
+	}
+	button("toskr", trAs("完整", "Full"), trAs("打开完整 Toskr", "Open Toskr"), 0, func() { a.fuseShowMain(-1, false) })
+	// 不改「完整」的命中范围和 HUD 锚点。多出文件夹时，剩下六格等分可用高度。
+	const folderGap = 8
+	if folder != "" {
+		cell = fuseSpineCellH(height - cell - folderGap)
+	}
+	divider(10)
+	// 新建入口在面板里：没有规则时首页就是新建，有规则时列表标题旁有「新建区域提醒」。
+	icon, label, tip := "blend", trAs("融合", "Tools"), trAs("当前窗口的融合工具", "Fusion tools for this window")
+	if watching {
+		icon, label, tip = "focus", trAs("监听", "Live"), trAs("正在监听，查看融合规则", "Monitoring · View rules")
+	}
+	if pending > 0 {
+		tip = trAs("查看待处理建议", "View suggestions")
+	}
+	button(icon, label, tip, pending, func() { a.fuseToolsOpen(false) })
+	divider(10)
+	for _, p := range a.visiblePages() {
+		open := func() { a.fuseShowMain(p, false) }
+		switch p {
+		case pageClip:
+			button("clipboard-list", trAs("剪贴", "Clips"), trAs("打开剪贴板", "Open clipboard"), 0, open)
+		case pageNotes:
+			button("notebook-pen", trAs("笔记", "Notes"), trAs("打开笔记", "Open notes"), 0, func() {
+				if folder != "" && a.noteFilter == folder {
+					a.pickNoteGroup("")
+				}
+				open()
+			})
+		case pageTasks:
+			button("list-todo", trAs("任务", "Tasks"), trAs("打开任务", "Open tasks"), a.overdueCount(), open)
+		}
+		y += 4
+	}
+	button("inbox", trAs("收件", "Inbox"), trAs("打开收件箱", "Open inbox"), a.counts[store.SectionInbox], func() { a.fuseShowMain(pageNotes, true) })
+	if folder != "" {
+		divider(folderGap)
+		name := a.sectionName(folder)
+		button("folder", name, trAs("打开笔记文件夹 · ", "Open folder · ")+name, 0, func() { a.fuseOpenFolder(folder) })
+	}
+	f.setSpineTip(hover)
+	a.fuseTourSpineScrim(c, tok(c), f, w, float32(height)/z)
+	if blank := height - fuseSpinePad - y; blank > 0 && !f.open {
+		a.fuseSidebarPan(ui.Box(c).Absolute().Top(float32(y)/z).Left(0).Size(w, float32(blank)/z), f)
+	}
+	// 收起的侧栏是另一个窗口，拖动时由它接收 Esc。
+	if r := f.resize; r != nil && r.edge == fusePan && !r.up && c.Shortcut(0, ui.KeyEscape) {
+		a.fuseResizeTo(fuseCursor(), true, true)
+	}
+	// 窗口宽度要在本帧结束后再改。等待期间退出或切换窗口时不把动作带到另一格。
+	if action != nil && !f.open && !a.deliverBusy {
+		slot := f.cur
+		fuseAsync(func() {
+			a.onMain(func() {
+				if a.fuse == f && f.cur == slot && !f.open && !a.deliverBusy {
+					f.spineFocus, f.slide.keyboard = trigger, keyboard
+					action()
+					f.armed = true // 点击时已经进过侧脊，下一拍光标可能已经移开。
+				}
+			})
+		})
+	}
+}

@@ -201,11 +201,11 @@ func (a *app) openLongWindows(lc *longCapture) {
 
 // longFrameView：选区边框（画在选区外）；接不上时变警示色闪烁并提示往回滚。
 func (a *app) longFrameView(c *ui.Context, lc *longCapture) {
-	c.Root().Background(ui.Transparent)
 	lc.mu.Lock()
 	stalled := lc.stalled
 	lc.mu.Unlock()
 	k := tok(c)
+	c.Root().Background(ui.Transparent) // tok 可能重设窗口底色，取完主题再让框内透出原页面
 	col := stok(c).primary
 	if stalled {
 		col = k.amberText.Alpha(0.5 + 0.5*float32(math.Abs(math.Cos(float64(c.Root().Loop("pulse", 2*time.Second, ui.Linear))*math.Pi))))
@@ -220,10 +220,10 @@ func (a *app) longFrameView(c *ui.Context, lc *longCapture) {
 	})
 }
 
-// longPreviewView：整张长图等比缩放完整显示（越拼越长就越细），下方尺寸、提示与 ✕ / ✓。
+// longPreviewView：整张长图等比缩放完整显示（越拼越长就越细），下方显示尺寸、操作与提示。
 func (a *app) longPreviewView(c *ui.Context, lc *longCapture) {
-	c.Root().Background(ui.Transparent)
 	pal := shotColors(c)
+	c.Root().Background(ui.Transparent)
 	lc.mu.Lock()
 	if lc.preview.Rows != lc.bmRows && lc.preview.Rows > 0 {
 		img := image.NewRGBA(image.Rect(0, 0, shot.LongPreviewW, lc.preview.Rows))
@@ -232,65 +232,75 @@ func (a *app) longPreviewView(c *ui.Context, lc *longCapture) {
 	}
 	pw, ph, stalled := lc.pw, lc.ph, lc.stalled
 	lc.mu.Unlock()
-	W, H := c.Size()
-	stopWith := func(s shot.Stop) {
-		lc.done = true
-		lc.stop.Store(int32(s))
-	}
-	ui.Column(c).Fill().Gap(8).Children(func() {
-		area := ui.Box(c).Grow(1).AlignItems(ui.Start).Justify(ui.Center).Clip()
-		area.Children(func() {
-			if lc.bm == nil {
-				return
-			}
-			bw, bh := ui.ImageSize(lc.bm)
-			maxH := H - 8 - 52 // 下方工具条约 52pt
-			s := min(W/bw, maxH/bh)
-			ui.Image(c, lc.bm).Size(bw*s, bh*s).Radius(rr(6)).Border(1, gray(1, 0.7)).Shadow(0, 10, 15, -3, gray(0, 0.1)).Shadow(0, 4, 6, -4, gray(0, 0.1))
-		})
-		bar := ui.Column(c).Padding(6, 8).Gap(4).Radius(rr(8))
-		tip := ""
-		pal.float(bar).Children(func() {
-			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-				label := ""
+	ui.Column(c).Fill().Padding(0, 6, 6, 6).Gap(8).Children(func() {
+		// 按操作栏实际占用后的剩余高度缩放，提示换行时仍显示完整长图。
+		if bm := lc.bm; bm != nil {
+			ui.Box(c).Grow(1).Basis(0).Draw(func(p *ui.Painter, r ui.Rect) {
+				bw, bh := ui.ImageSize(bm)
+				s := min(r.W/bw, r.H/bh)
+				dst := ui.Rect{X: r.X + (r.W-bw*s)/2, Y: r.Y + r.H - bh*s, W: bw * s, H: bh * s}
+				p.Shadow(dst, 6, 0, 2, 6, 0, gray(0, 0.22))
+				p.Clip(dst, 6, func() { p.ImageRegion(bm, ui.Rect{}, dst, ui.ImageOptions{}) })
+				p.Stroke(dst, gray(1, 0.7), 6, 1)
+			})
+		} else {
+			ui.Spacer(c)
+		}
+		bar := ui.Column(c).Padding(10).Gap(8).Radius(rr(12)).Shrink(0)
+		pal.float(bar).Background(pal.k.floatBtn).Border(1, pal.primary.Alpha(0.55)).Children(func() {
+			ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+				licon(c, "scroll-text", 16, pal.primary)
+				text(c, trAs("长截屏", "Capture"), 13, 18, 600, pal.fg).SingleLine()
+				ui.Spacer(c)
 				if pw > 0 {
-					label = fmt.Sprintf("%d × %d", pw, ph)
+					text(c, fmt.Sprintf("%d × %d", pw, ph), 11, 16, 500, pal.muted).Font(fontMono).FontFeatures("tnum").SingleLine()
 				}
-				text(c, label, 11, 16, 400, pal.muted).Font(fontMono).FontFeatures("tnum").Grow(1)
-				if longIconButton(c, pal, "x", tr("取消"), tr("放弃长截屏"), &tip, lc.done, nil) {
-					stopWith(shot.StopCancelled)
-				}
-				primary := pal.primary
-				if longIconButton(c, pal, "check", tr("完成"), tr("完成长截屏"), &tip, lc.done, &primary) {
-					stopWith(shot.StopFinished)
-				}
+			})
+			tip := ""
+			ui.Row(c).Gap(8).Children(func() {
+				lc.actionButton(c, pal, shot.StopCancelled, &tip)
+				lc.actionButton(c, pal, shot.StopFinished, &tip)
 			})
 			hint, col := tr("上下滚动或拖动滚动条截取长图"), pal.muted
 			if stalled {
 				hint, col = tr("滚太快接不上，往回滚一点"), pal.k.amberText
 			}
-			if tip != "" { // 光标停在 ✕ / ✓ 上：这一行换成按钮说明（浮窗不激活应用，原生 tooltip 不出现）
+			if tip != "" {
 				hint, col = tip, pal.fg
 			}
-			text(c, hint, 10, 14, 400, col).Wrap()
+			text(c, hint, 11, 16, 400, col).Wrap()
 		})
 	})
 }
 
-// longIconButton：IconButton sm（24pt，图标 14）。悬停时把说明写进 *hover，由调用方显示。
-func longIconButton(c *ui.Context, pal shotPalette, icon, label, tip string, hover *string, disabled bool, iconColor *ui.Color) bool {
-	b := ui.Box(c).Size(22, 22).Radius(rr(8)).Center().Label(label).Role(ui.RoleButton).Key("lb-" + icon)
-	fg := pal.muted
-	if disabled {
+func (lc *longCapture) actionButton(c *ui.Context, pal shotPalette, stop shot.Stop, hover *string) {
+	b := ui.Row(c).Height(34).Radius(rr(8)).Gap(5).Center().Role(ui.RoleButton)
+	label, tip := tr("取消"), tr("放弃长截屏")
+	bg, fg := ui.Transparent, pal.fg
+	if stop == shot.StopFinished {
+		b.Grow(1).Key("lb-check")
+		label, tip = tr("完成"), tr("完成长截屏")
+		bg, fg = pal.primary, colWhite
+		if contrast(bg, colBlack) > contrast(bg, colWhite) {
+			fg = colBlack
+		}
+	} else {
+		b.Width(60).Key("lb-x")
+	}
+	if lc.done {
 		b.Opacity(0.45)
 	} else if b.Hovered() {
-		b.Background(pal.hover)
-		fg = pal.fg
 		*hover = tip
+		bg = pal.hover.Over(bg)
 	}
-	if iconColor != nil {
-		fg = *iconColor
+	b.Label(label).Background(bg).Children(func() {
+		if stop == shot.StopFinished {
+			licon(c, "check", 16, fg)
+		}
+		text(c, label, 13, 18, 600, fg).SingleLine()
+	})
+	if b.Clicked() && !lc.done {
+		lc.done = true
+		lc.stop.Store(int32(stop))
 	}
-	b.Children(func() { licon(c, icon, 14, fg) })
-	return b.Clicked() && !disabled
 }

@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -83,20 +84,51 @@ func (s *Store) Sections() []Section {
 
 // AddSection 新建分组（放在剪贴板之前），返回 ID。
 func (s *Store) AddSection(name string) string {
+	id, _ := s.AddSectionForApp(name, "")
+	return id
+}
+
+// AddSectionForApp 在同一次变更中新建笔记分组，并在指定应用时绑定它。
+func (s *Store) AddSectionForApp(name, bundle string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return ""
+		return "", nil
 	}
-	id := "sec-" + newID()
-	_ = s.mutate(func() bool {
+	var id string
+	err := s.mutate(func() bool {
+		id = "sec-" + newID()
 		at := slices.IndexFunc(s.sections, func(x Section) bool { return x.ID == SectionClipboard })
 		if at < 0 {
 			at = len(s.sections)
 		}
 		s.sections = slices.Insert(s.sections, at, Section{ID: id, Name: name})
+		if bundle != "" {
+			s.setFusionFolderLocked(bundle, id)
+		}
 		return true
 	})
-	return id
+	return id, err
+}
+
+// SetFusionFolder 用空 ID 解除当前应用的绑定。
+func (s *Store) SetFusionFolder(bundle, id string) error {
+	return s.mutate(func() bool {
+		s.setFusionFolderLocked(bundle, id)
+		return true
+	})
+}
+
+func (s *Store) setFusionFolderLocked(bundle, id string) {
+	folders := maps.Clone(s.settings.FusionFolders)
+	if id == "" {
+		delete(folders, bundle)
+	} else {
+		if folders == nil {
+			folders = make(map[string]string)
+		}
+		folders[bundle] = id
+	}
+	s.settings.FusionFolders = folders
 }
 
 func (s *Store) UpdateSection(sec Section) error {

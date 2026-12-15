@@ -44,6 +44,12 @@ func HasKeyWindow() bool {
 	return ok
 }
 
+// Deactivate 让本应用交出键盘：不激活应用的面板拿着键盘时，键盘回到前台应用，面板都留在屏上。须在主线程调用。
+func Deactivate() {
+	load()
+	withPool(func() { class("NSApplication").Send(sel("sharedApplication")).Send(sel("deactivate")) })
+}
+
 // Activate 把 pid 对应应用切到前台（NSApplicationActivateIgnoringOtherApps 已弃用，
 // macOS 14+ 用默认选项即可让出焦点）。
 func Activate(pid int32) bool {

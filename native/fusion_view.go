@@ -1,0 +1,465 @@
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/toskr/native/internal/macos"
+)
+
+// 融合布局的两块画面：外框（左缘图标轨 + 围住舞台的边）与侧脊（主面板收起后的 46 宽细条）。
+
+// 轨道上换应用时洞里那层盖板的淡入 / 淡出。
+var (
+	fuseVeilIn  = tw(90, easeStandard)
+	fuseVeilOut = tw(220, easeStandard)
+	// 当前窗口动起来时外框的淡出，和停稳后在新位置的淡入。
+	fuseFormOut = tw(90, easeStandard)
+	fuseFormIn  = tw(200, easeStandard)
+)
+
+// fuseFrameView 画外框。舞台那块是洞：不画，鼠标也穿过去（SetInputRegion）；洞的四角补成圆角，
+// 应用窗口自己的圆角外面露出来的是外框的颜色，不是后面的桌面。
+// 底色是当前窗口的边缘色，换色时渐变：四条边颜色一样时整个一个颜色（fuseTintOf）；不一样时四条带子各照着
+// 挨着的那条窗口边画（fuseBands）。轨道上的东西按它所在那一处底色的明暗取前景色，不看 Toskr 自己的浅 / 深色。
+// 轨道：停靠的窗口各一格（点了换到最上面），底部是「窗口总览」和「退出融合」。
+func (a *app) fuseFrameView(c *ui.Context) {
+	registerFonts()
+	k := tok(c)
+	c.Root().Background(ui.Transparent)
+	f := a.fuse
+	if f == nil {
+		return
+	}
+	a.fusePanelNumbers(c)
+	row := ui.Row(c).Fill()
+	// 当前窗口在改大小或被应用自己挪：整个外框淡出（fuseCastOff），停稳后在新位置淡回来。按着拖着走的不淡出（fuseTowStep）
+	if f.adrift || f.age < fuseFreshTicks { // 淡出着，或刚出现还没到淡进来的那一拍（fuseTick）
+		row.AnimatePose(ui.Pose{Fade: 1}, fuseFormOut)
+	} else {
+		row.AnimatePose(ui.Pose{}, fuseFormIn)
+	}
+	from, to, gen := a.fuseMix(k)
+	frac := fuseMixFrac(row, gen)
+	tint := row.AnimateColor("tint", to.key, fuseTintFade)
+	graded := !from.flat() || !to.flat() // 有哪条边的颜色和主色不一样：分边画
+	_, fh := c.Size()
+	// 轨道上离外框上沿 y 处的底色
+	groundAt := func(y float32) ui.Color {
+		if !graded {
+			return tint
+		}
+		return fuseSideAt(to, fuseEdgeLeft, fh-2*fusePad, y-fusePad)
+	}
+	// 换应用的转场：洞里先盖上一层外框的颜色，新窗口到了最上面再淡掉。不取窗口的图——颜色用按窗口记着的
+	veil, fade := ui.RGBA(0, 0, 0, 0), fuseVeilOut
+	if f.cover {
+		veil, fade = ui.RGB(0, 0, 0), fuseVeilIn
+	}
+	va := row.AnimateColor("veil", veil, fade).A
+	if va > 0 && va < 255 {
+		f.veilMeter.tick(c.Now())
+	} else if f.veilMeter.frames > 0 {
+		f.veilMeter.report("换窗口遮罩")
+	}
+	// 减弱动态时先交还命中和键盘，只让实色底板淡出，不保留窗口内容。
+	if !f.overviewFade.IsZero() {
+		t := float32(c.Now().Sub(f.overviewFade)) / float32(fuseOverviewFade)
+		if t >= 1 {
+			f.overviewFade = time.Time{}
+		} else {
+			va = max(va, uint8(255*(1-easeMInOut(t))))
+			c.AnimationFrame()
+		}
+	}
+	const top = fusePad + 4
+	gap, btn := float32(6), float32(28)
+	if fh < 320 {
+		gap, btn = 4, 20
+	} // 最矮外框为滚动区保留跨组拖动空间。
+	var overviewKey bool
+	// keys：左下角退出按钮的位置（融合介绍圈它）
+	var keys ui.Rect
+	button := func(icon, tip string, y float32) bool { // 按钮按它那一处的底色配
+		kk, ink := k, fuseInkOn(groundAt(y))
+		kk.fg, kk.muted, kk.track = ink.fg, ink.muted, ink.track
+		b := a.iconButtonElement(c, kk, icon, btn, 15, tip)
+		if icon == "log-out" {
+			keys = b.Bounds()
+		}
+		if icon == "window-overview" {
+			b.Focusable()
+			overviewKey = b.FocusVisible()
+			if f.overviewReturn {
+				b.Focus(ui.FocusOptions{PreventScroll: true})
+				f.overviewReturn = false
+			}
+		}
+		return b.Clicked()
+	}
+	var pick, detach *fuseSlot
+	var drop func()
+	var exit, toggle, add, endSplit bool
+	v := f.overview
+	var selectWindow *fuseSlot
+	row.Draw(func(p *ui.Painter, r ui.Rect) {
+		s := fuseStage(int(r.W), int(r.H))
+		hole := ui.Rect{X: float32(s.X), Y: float32(s.Y), W: float32(s.Width), H: float32(s.Height)}
+		switch {
+		case !graded:
+			dimOutside(p, r, hole, fuseHoleRadius, tint)
+		case frac >= 1:
+			fuseBands(p, r, hole, fuseHoleRadius, to, 1)
+		default: // 换色途中：旧的那套垫底，新的按进度叠上去
+			fuseBands(p, r, hole, fuseHoleRadius, from, 1)
+			fuseBands(p, r, hole, fuseHoleRadius, to, frac)
+		}
+		if va > 0 {
+			p.Fill(hole, tint.Alpha(float32(va)/255), 0) // 四角外面已经是外框的颜色：整块方的盖上去，圆角处不留细缝
+		}
+		if a.fdrag.id != 0 {
+			// 提示跟外框一起排在被拖窗口的下方，避免置顶侧脊压住它。
+			right := tint
+			if graded {
+				right = fuseSideAt(to, fuseEdgeRight, r.H-2*fusePad, 27)
+			}
+			a.fdrag.drawEdges(p, r, fuseInkOn(groundAt(top+fuseRailCell/2)), fuseInkOn(right), f.open)
+		}
+	}).Children(func() {
+		ui.Column(c).Width(fuseRailW).FillHeight().Padding(top, 0, top, 0).Gap(gap).AlignItems(ui.Center).Children(func() {
+			// 总览在左栏顶上，不随图标列滚动；退出单独留在底部，两者分开不误点（用户 2026-12-14）
+			toggle = button("window-overview", trAs("窗口总览", "Window overview"), top+btn/2)
+			pick, detach, drop = a.fuseRailList(c, f, top+btn+gap, gap, groundAt)
+			exit = button("log-out", tr("退出融合，全部放回原位"), fh-top-btn/2)
+		})
+		a.fuseMarkView(c, k, f)
+		a.fuseResizeHandles(c, f)
+	})
+	// 再点左栏从当前卡片还原。Esc、快捷键和自动关闭保持即时退出。
+	restore := toggle && v != nil && !v.selecting && !reduceMotion(c)
+	// 总览有自己的实色背景，不跟随透明外框的初始淡入。
+	if v != nil {
+		var closeView bool
+		var arrange func()
+		selectWindow, add, closeView, endSplit, arrange = a.fuseOverviewView(c, k, f, pick)
+		if arrange != nil {
+			drop = arrange
+		}
+		toggle = toggle || closeView
+	}
+	a.fusePreviewView(c, k, f)
+	a.fuseTourView(c, k, f, keys)
+	if tip := f.spineTip; tip.label != "" {
+		anchor := ui.Box(c).Absolute().Right(fusePad+fuseSpineW).Top(fusePad+tip.y-.5).Size(1, 1).PassThrough()
+		ui.Overlay(c, func() {
+			box := ui.Box(c).AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).MarginEnd(8).PassThrough().Role(ui.RoleTooltip)
+			fuseRailTip(c, box, k, tip.label)
+		})
+	}
+	if f.railDrag != nil {
+		a.fuseSplitDragHint(c, k, f, f.railDrag)
+	}
+	// 这些操作会换窗口的前后、关掉按钮所在的窗口：等这一帧画完再做
+	act := drop
+	switch {
+	case exit:
+		act = func() { a.fuseExitByUser("轨道上的退出按钮") }
+	case detach != nil:
+		act = func() {
+			if a.fuse == f {
+				a.fuseDetachByUser(detach)
+			}
+		}
+	case pick != nil && selectWindow == nil:
+		act = func() { a.fuseSwitch(pick) }
+	case toggle || add || endSplit || selectWindow != nil:
+		act = func() {
+			if a.fuse != f || f.overview != v {
+				return
+			}
+			switch {
+			case endSplit && f.split != nil && f.resize == nil:
+				a.fuseEndSplit()
+				a.fuseSwitch(f.cur)
+			case add:
+				f.closeOverview()
+				a.fuseOpenPicker()
+			case selectWindow != nil:
+				a.fuseOverviewPick(f, selectWindow)
+			case restore && v.zoom != nil:
+				v.reverse()
+				v.enter.keyboard = overviewKey
+				if f.win != nil {
+					f.win.Focus()
+				}
+				a.fuseRepaint()
+			case restore && v.enter.from.W > 0 && !f.cur.away && !a.fuseDropBusy():
+				v.origin, v.keyboard = v.enter.from, overviewKey
+				a.fuseOverviewPick(f, f.cur)
+			default:
+				a.fuseToggleOverview(f)
+				if f.overview != nil {
+					f.overview.enter.keyboard = overviewKey
+				}
+			}
+		}
+	}
+	if act != nil {
+		fuseAsync(func() { a.onMain(act) })
+	}
+}
+
+func fuseRailTip(c *ui.Context, t ui.Element, k tokens, desc string) {
+	w, _ := c.Size()
+	t.MaxWidth(min(270, w-fuseRailW-fuseSpineW-fusePad-16)).Padding(5, 9).Radius(rr(6)).Background(k.fg.Alpha(.95))
+	textColor := ui.RGB(255, 255, 255)
+	if k.dark {
+		textColor = ui.RGB(22, 23, 25)
+	}
+	t.Children(func() { text(c, desc, 12, 16, 500, textColor).Wrap() })
+}
+
+// fuseMatView：底板——垫在当前窗口正下方、和外框同一个颜色的一块。
+func (a *app) fuseMatView(c *ui.Context) {
+	k := tok(c)
+	box := ui.Box(c).Fill()
+	box.Background(box.AnimateColor("tint", a.fuseTintOf(k), fuseTintFade))
+}
+
+func fuseAwayName(reason macos.Absence) string {
+	switch reason {
+	case macos.FullScreen:
+		return trAs("全屏", "Full screen")
+	case macos.OtherSpace:
+		return trAs("其他桌面", "Other desktop")
+	case macos.HiddenWindow:
+		return trAs("已隐藏", "Hidden")
+	}
+	return ""
+}
+
+// 悬停时才刷新计时。先列正在执行的任务，常驻服务排在后面。
+func fuseClaudeTooltip(c *ui.Context, t ui.Element, k tokens, s *fuseSlot, tip string, index int) {
+	w, h := c.Size()
+	limit := max(1, int((h-72)/68))
+	t.Width(min(304, w-58)).Padding(10, 12).Gap(7).Radius(rr(12)).Background(k.card.Alpha(1)).
+		Border(1, k.floatBorder).Shadow(0, 8, 24, -4, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			text(c, tip, 12, 17, 600, k.fg).SingleLine().Grow(1)
+			text(c, "⌘"+itoa(index+1), 11, 16, 500, k.muted).Shrink(0)
+		})
+		shown := 0
+		now := fuseNow()
+		for _, service := range []bool{false, true} {
+			for _, task := range s.claudeDetails {
+				if task.Service != service || shown >= limit {
+					continue
+				}
+				shown++
+				ui.Box(c).FillWidth().Height(1).Background(k.floatBorder)
+				ui.Column(c).FillWidth().Gap(2).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
+						label, fg := tr("运行中"), stok(c).primary
+						if service {
+							label, fg = tr("常驻服务"), k.muted
+						}
+						ui.Box(c).Size(6, 6).Radius(3).Background(fg)
+						text(c, label, 11, 15, 550, fg).Grow(1)
+						elapsed := trAs("时长未知", "Time unknown")
+						if !task.Started.IsZero() {
+							sec := max(0, int(now.Sub(task.Started)/time.Second))
+							elapsed = fmt.Sprintf("%02d:%02d:%02d", sec/3600, sec/60%60, sec%60)
+							c.After(time.Second)
+						}
+						text(c, elapsed, 12, 16, 550, k.fg).FontFeatures("tnum").Shrink(0)
+					})
+					text(c, task.Name, 12, 17, 450, k.fg).Wrap().MaxLines(2).FillWidth()
+				})
+			}
+		}
+		if more := s.claudeTasks - shown; more > 0 {
+			hint := trn("另有 %d 个后台任务", more)
+			if shown == 0 {
+				hint = trAs("在 Claude 打开「后台任务」可查看详情", "Open Background tasks in Claude for details")
+			}
+			text(c, hint, 11, 16, 450, k.muted).Wrap()
+		}
+	})
+}
+
+func (f *fusion) multiWindow(s *fuseSlot) bool {
+	return s.Title != "" && slices.ContainsFunc(f.slots, func(o *fuseSlot) bool { return o != s && o.Bundle == s.Bundle })
+}
+
+// fuseRailApp：轨道上的一格——应用图标，当前窗口的那格带底，右上角是它的状态（任务事件或 Dock 更新，空闲不画）。
+// 取不到图标时用应用名首字。ground 是这一格所在那一处的底色。
+func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, s *fuseSlot, index int) ui.Element {
+	ink := fuseInkOn(ground)
+	cur, tip, st := s == f.cur, s.App, f.stateOf(s)
+	multi := f.multiWindow(s)
+	if multi {
+		tip += " · " + clipRunes(s.Title, 28) // 同一个应用的两个窗口：带上标题才分得清
+	}
+	tip += " · " + tr(fuseStateNames[st])
+	if s.claudeTasks > 0 {
+		tip += " · " + trn("%d 个后台命令", s.claudeTasks)
+	}
+	away := fuseAwayName(s.absence)
+	if away != "" {
+		tip += " · " + away
+	}
+	desc := tip + "  ·  " + tr(s.fuseGroup()) + "  ⌘" + itoa(index+1)
+	if _, own := fuseHookOffers(s); own {
+		desc += "  ·  " + tr("未接入状态，右键接入")
+	}
+	cell := ui.Box(c).Size(fuseRailCell, fuseRailCell).Radius(rr(9)).Center().Key("fuse-slot-" + strconv.FormatUint(uint64(s.ID), 10)).Role(ui.RoleButton).Label(tip).Description(desc)
+	// 提示放在轨道右侧，避免挡住分类标题和上一格图标。
+	// 任何应用都查：有两个以上窗口才出预览，否则照旧出文字提示。有后台任务时那张任务卡优先。
+	if s.claudeTasks == 0 && cell.Hovered() && !cell.Pressed() && a.fuseCanPreview(f) {
+		// 滑过其他图标时立即让出尚未显示的预览，已经展开的浮层保留原有移出宽限。
+		if p := f.preview; p != nil && p.slot != s && p.rect.Width == 0 {
+			f.closePreview()
+		}
+		if r := cell.Bounds(); f.preview == nil && r.H > 0 {
+			f.preview = &fusePreview{slot: s, y: int(r.Y + r.H/2), since: fuseNow()}
+		}
+	}
+	// 文字提示一直在，直到查出两个以上窗口才让给预览：现在每个应用都查，查的那一小会儿不该压住状态提示。
+	if p := f.preview; p == nil || p.slot != s || !p.ready || len(p.rows) < 2 {
+		ui.TooltipBase(c, cell, func(t ui.Element) {
+			k := tok(c)
+			t.AttachTo(cell, ui.AnchorEnd, ui.AnchorStart).MarginStart(10)
+			if s.claudeTasks > 0 {
+				header := tip
+				if away == "" && !multi && (st == fuseService || st == fuseRun && s.claudeTasks > s.claudeServices) {
+					header = s.App + " · " + trn("%d 个后台命令", s.claudeTasks)
+				}
+				fuseClaudeTooltip(c, t, k, s, header, index)
+				return
+			}
+			fuseRailTip(c, t, k, desc)
+		})
+	}
+	bg := ui.Transparent
+	switch {
+	case cur && f.railSort.active != "":
+		bg = ink.sel
+	case !cur && cell.Hovered():
+		bg = ink.track
+	}
+	fadeColor(cell, "bg", bg, tweenControl)
+	cell.Children(func() {
+		a.fuseStateMark(c, st, ground, ink)
+		if img := a.appIcon(s.Bundle); img != nil {
+			ui.Image(c, img).Size(22, 22)
+		} else {
+			first := "·"
+			if r := []rune(s.App); len(r) > 0 {
+				first = string(r[0])
+			}
+			text(c, first, 13, 16, 600, ink.muted)
+		}
+		if away != "" {
+			icon := "layers"
+			if s.absence == macos.FullScreen {
+				icon = "maximize-2"
+			}
+			ui.Box(c).Absolute().Right(-1).Bottom(-1).Size(14, 14).Radius(rr(5)).Center().Background(ink.fg).Border(1, ground).PassThrough().Children(func() {
+				licon(c, icon, 10, fuseInkOn(ink.fg).fg).PassThrough()
+			})
+		}
+		if f.showNumbers && f.railSort.active == "" && f.resize == nil {
+			ui.Box(c).Absolute().Left(-2).Bottom(-1).Size(15, 15).Radius(5).Center().Background(ink.fg).PassThrough().Children(func() {
+				text(c, itoa(index+1), 11, 14, 650, fuseInkOn(ink.fg).fg).FontFeatures("tnum").PassThrough()
+			})
+		}
+	})
+	return cell
+}
+
+// fuseRailAdd：轨道上的「+」——点开批量选择，右键保留原来的单选菜单。
+// 这一格一直在（放满时除外），不随悬停显隐：菜单的选择下一帧才送达，那时它得还在。
+func (a *app) fuseRailAdd(c *ui.Context, ink fuseInk) {
+	tip := tr("加入窗口")
+	cell := tipOf(c, ui.Box(c).Size(32, 32).Radius(rr(9)).Center().Key("fuse-add"), tip).Role(ui.RoleButton).Label(tip)
+	bg := ui.Transparent
+	if cell.Hovered() {
+		bg = ink.track
+		a.fuseScout() // 菜单打开前先把窗口列好
+	}
+	fadeColor(cell, "bg", bg, tweenControl)
+	if !reduceMotion(c) {
+		cell.AnimatePose(ui.Pose{Scale: pressScale(cell.Pressed(), 0.94)}, tweenControl)
+	}
+	cell.Children(func() { licon(c, "plus", 15, ink.muted) })
+	cell.ContextMenu(a.fuseAddMenu)
+	if cell.Clicked() {
+		fuseAsync(func() { a.onMain(a.fuseOpenPicker) })
+	}
+}
+
+// fuseDropHint：有窗口被拖到面板上时盖在面板上的提示（没开融合，或融合时面板展开着）。松手就摆进融合。
+func (a *app) fuseDropHint(c *ui.Context, k tokens) {
+	if !a.fdrag.over() || a.fdrag.side == fuseDropRail || a.fdrag.side == fuseDropCenter {
+		return
+	}
+	w, h := c.Size()
+	ready := a.fdrag.hot >= fuseDropTicks
+	title := trAs("稍停一下", "Hold here")
+	if ready {
+		title = tr("松开融合")
+		if a.fuse != nil {
+			title = tr("松开加入")
+		}
+	}
+	accent := fuseDropColor(k, ready, false)
+	ground := k.window
+	ground.A = 198
+	ui.Overlay(c, func() {
+		veil := ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Center().
+			Background(ground).Border(1.5, accent).Radius(rr(14)).Key("fuse-drop").PassThrough()
+		veil.Children(func() {
+			if h < 100 || w < 196 {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					licon(c, "blend", 16, accent)
+					text(c, title, 13, 18, 600, k.fg).SingleLine()
+				})
+				return
+			}
+			a.fuseDropCard(c, k, w, title, accent, ready, false, 0)
+		})
+	})
+}
+
+// 侧脊与外框的右边缘共用底色，各按钮按所在位置的底色配前景色。
+func (a *app) fuseSpineView(c *ui.Context, k tokens) {
+	// 开合时窄栏固定在最右侧。
+	col := ui.Column(c).Absolute().Right(0).Top(0).Bottom(0).Width(fuseSpineW / c.Zoom())
+	if slide := a.fuse.slide; slide.active {
+		col.Opacity(slide.opacity).Disabled(a.fuse.open).DimDisabled(false).AccessHidden(a.fuse.open)
+	}
+	from, to, gen := a.fuseMix(k)
+	frac := fuseMixFrac(col, gen)
+	tint := col.AnimateColor("tint", to.key, fuseTintFade)
+	_, sh := c.Size()
+	groundAt := func(y float32) ui.Color { return tint } // 离侧脊上沿 y 处的底色
+	if !from.flat() || !to.flat() {
+		groundAt = func(y float32) ui.Color { return fuseSideAt(to, fuseEdgeRight, sh, y) }
+		col.Draw(func(p *ui.Painter, r ui.Rect) {
+			side := func(t fuseTints, alpha float32) {
+				p.FillGradient(r, ui.LinearGradient{Angle: 180, Stops: fuseSideStops(t, fuseEdgeRight, r.H, alpha)}, 0)
+			}
+			if frac < 1 {
+				side(from, 1)
+			}
+			side(to, frac)
+		})
+	} else {
+		col.Background(tint)
+	}
+	col.Children(func() { a.fuseSpineItems(c, groundAt) })
+}

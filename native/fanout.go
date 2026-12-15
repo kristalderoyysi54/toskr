@@ -25,7 +25,9 @@ type fanout struct {
 	idx        int
 	notes      []store.Note
 	sent       []string // 已发成功的应用名
-	delivering bool     // 当前目标已进入投递（deliver 已启动）
+	checkApps  []string // 已尝试粘贴，需用户核对的应用
+	imageCount int
+	delivering bool // 当前目标已进入投递（deliver 已启动）
 }
 
 // startFanout：依次发到 targets。
@@ -65,13 +67,17 @@ func (a *app) fanoutStep() {
 }
 
 // fanoutDelivered：一个目标投递结束（deliver 的收尾里调用）。
-func (a *app) fanoutDelivered(ok bool) {
+func (a *app) fanoutDelivered(d store.Delivery) {
 	f := a.fanout
 	if f == nil || !f.delivering {
 		return
 	}
-	if ok {
+	switch d.Status {
+	case "sent":
 		f.sent = append(f.sent, f.targets[f.idx].Name)
+	case "unconfirmed":
+		f.checkApps = append(f.checkApps, f.targets[f.idx].Name)
+		f.imageCount = d.ImageCount
 	}
 	f.idx++
 	a.fanoutStep()
@@ -83,6 +89,18 @@ func (a *app) finishFanout() {
 		return
 	}
 	a.fanout = nil
+	if len(f.checkApps) > 0 {
+		names := strings.Join(f.checkApps, "、")
+		msg := fmt.Sprintf(tr("已尝试粘贴，请核对 %s 的输入框"), names)
+		if f.imageCount > 0 {
+			msg = trn("已尝试粘贴 %d 张图片，请核对 %s", f.imageCount, names)
+		}
+		if failed := len(f.targets) - len(f.sent) - len(f.checkApps); failed > 0 {
+			msg += trn("，另有 %d 个应用发送失败", failed)
+		}
+		a.showHUD("warn", msg)
+		return
+	}
 	switch len(f.sent) {
 	case 0:
 		a.showHUD("warn", tr("没有发到任何应用"))

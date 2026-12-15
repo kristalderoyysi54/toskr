@@ -265,6 +265,10 @@ func (a *app) ptTabRow(c *ui.Context, k tokens) {
 // ptToolButton：22×20 斜面工具钮（#666 描边），按下态凹陷。
 // on = 开启态（aria-pressed / aria-expanded，如搜索栏开着、菜单开着）：#808080 底黑框、图标反白。
 func ptToolButton(c *ui.Context, icon, tip string, on bool) bool {
+	return ptTool(c, icon, tip, on).Clicked()
+}
+
+func ptTool(c *ui.Context, icon, tip string, on bool) ui.Element {
 	b := tipOf(c, ui.Box(c).Size(22, 20).Background(ptG300).Border(1, ptG800).Center(), tip).Role(ui.RoleButton).Label(tip)
 	col := ptBlack
 	switch {
@@ -277,14 +281,14 @@ func ptToolButton(c *ui.Context, icon, tip string, on bool) bool {
 		ptBevel(b, ptG600)
 	}
 	b.Children(func() { licon(c, icon, 14, col) })
-	return b.Clicked()
+	return b
 }
 
 func (a *app) ptTargetBar(c *ui.Context, k tokens) {
 	bar := ui.Column(c).Padding(0, 6).Background(ptG200).Border(1, ptG700)
 	ptBevel(bar, ptG500).Children(func() {
 		ui.Row(c).Height(28).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Gap(6).Grow(1).AlignItems(ui.Center).Children(func() {
+			a.targetLens(c, ptG300, ptMuted, func() {
 				ui.Box(c).Size(16, 16).Radius(1.8).Background(ptG200).Center().Children(func() { licon(c, "app-window", 8, ptMuted) })
 				if a.target.PID == 0 {
 					text(c, tr("未识别目标"), 11, 16, 600, ptBlack)
@@ -292,18 +296,18 @@ func (a *app) ptTargetBar(c *ui.Context, k tokens) {
 				}
 				text(c, a.target.Name, 11, 16, 600, ptBlack).SingleLine()
 				text(c, "·", 10, 14, 400, ptMuted)
-				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(6, 6).Radius(3).Background(k.ok)
-					text(c, tr("可发送"), 10, 14, 500, ptMuted)
+				ui.Row(c).Gap(4).Shrink(0).AlignItems(ui.Center).Children(func() { // 窄面板先截应用名，状态保持一行
+					state, dot := a.pasteFocusLabel(k)
+					ui.Box(c).Size(6, 6).Radius(3).Background(dot)
+					text(c, state, 10, 14, 500, ptMuted).SingleLine()
 				})
 			})
-			ui.Row(c).Gap(2).Children(func() {
-				if a.iconButton(c, k, "rotate-ccw-clock", 20, 12, tr("最近发送")) {
-					a.drawerOpen = !a.drawerOpen
-				}
-				a.lensChevron(c, k)
+			ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() { // 融合入口跟发送目标放一行
+				a.fuseEntryMenu(ptTool(c, "blend", tr("融合"), a.fuse != nil))
+				ptTool(c, "chevron-down", trAs("融合选项", "Fusion options"), false).Menu(a.fuseOptionsMenu)
 			})
 		})
+		a.fuseEntryTip(c, k, false)
 		if a.lensOpen { // 展开区收在同一个斜面框里（同 Tauri [data-target-lens] section）
 			a.lensDetail(c, k)
 		}

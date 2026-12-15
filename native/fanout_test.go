@@ -25,7 +25,7 @@ func fanApps() []macos.AppInfo {
 // 同时发到多个应用：依次切目标逐个发送，记同一组编号；之后从这些应用捕获的回复自动关联，凑够两家可对比。
 func TestFanoutSendAndCompare(t *testing.T) {
 	a, _ := testApp(t, "解释一下 Go 的 range-over-func")
-	sys := &recSys{}
+	sys := &textValueSys{}
 	a.sys = sys
 	orig := runningTargets
 	t.Cleanup(func() { runningTargets = orig })
@@ -103,6 +103,24 @@ func TestFanoutSendAndCompare(t *testing.T) {
 	dt.Frame()
 	if a.detail.compare != "" || a.detail.id == "" {
 		t.Fatal("Esc 回到这张卡，不关窗")
+	}
+}
+
+func TestFanoutClaudeUnconfirmed(t *testing.T) {
+	a, _ := testApp(t, "整理反馈")
+	a.sys = &recSys{}
+	orig := runningTargets
+	t.Cleanup(func() { runningTargets = orig })
+	runningTargets = fanApps
+	a.startFanout(a.store.Notes()[:1], fanApps()[:2])
+	waitFor(t, func() bool {
+		submitPending(a)
+		a.drainUpdates()
+		return a.fanout == nil
+	})
+	ds := a.store.Deliveries()
+	if len(ds) != 2 || ds[0].Status != "unconfirmed" || ds[1].Status != "sent" || a.hudKind != "warn" || !strings.Contains(a.hudText, "请核对 Claude") {
+		t.Fatalf("普通文本沿用原逻辑，Claude 未核实需提示核对 %+v %q", ds, a.hudText)
 	}
 }
 

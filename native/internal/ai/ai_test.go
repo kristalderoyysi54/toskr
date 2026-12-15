@@ -78,8 +78,60 @@ func TestListModels(t *testing.T) {
 	if err != nil || strings.Join(ids, ",") != "a,b" {
 		t.Fatal(ids, err)
 	}
-	if _, err := ListModels(context.Background(), Config{Endpoint: srv.URL}); err != ErrNoKey {
-		t.Fatal(err)
+	if _, err := ListModels(context.Background(), Config{Endpoint: "https://api.example.com"}); err != ErrNoKey {
+		t.Fatal("远程服务没配密钥：不发请求", err)
+	}
+}
+
+// 本机网关没配密钥也照发，且不带 Authorization 头（空的 Bearer 会被一些网关当成错误密钥）；远程照旧要密钥（用户 2026-12-12）。
+func TestLocalGatewayWithoutKey(t *testing.T) {
+	var auths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auths = append(auths, r.Header.Get("Authorization"))
+		if r.URL.Path == "/v1/models" {
+			_, _ = w.Write([]byte(`{"data":[{"id":"m"}]}`))
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body["stream"] == true {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: [DONE]\n\n"))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"OK"}}]}`))
+	}))
+	defer srv.Close()
+	for _, ep := range []string{srv.URL, strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)} {
+		cfg := Config{Endpoint: ep, Model: "m"}
+		if !cfg.Local() {
+			t.Fatalf("%s 应算本机", ep)
+		}
+		if ids, err := ListModels(context.Background(), cfg); err != nil || len(ids) != 1 {
+			t.Fatal(ids, err)
+		}
+		if err := Test(context.Background(), cfg); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := RewriteStream(context.Background(), cfg, "润色", "x", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, h := range auths {
+		if h != "" {
+			t.Fatalf("没配密钥不带 Authorization 头：%q", auths)
+		}
+	}
+	if len(auths) != 6 {
+		t.Fatalf("应发出 6 个请求：%d", len(auths))
+	}
+	for _, ep := range []string{"https://api.deepseek.com", "https://127.0.0.1.example.com"} {
+		if (Config{Endpoint: ep}).Local() {
+			t.Fatalf("%s 不是本机", ep)
+		}
+		if err := Test(context.Background(), Config{Endpoint: ep, Model: "m"}); err != ErrNoKey {
+			t.Fatalf("%s 没配密钥：%v", ep, err)
+		}
 	}
 }
 

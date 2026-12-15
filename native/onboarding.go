@@ -63,6 +63,7 @@ func (a *app) leaveTour(rehearse bool) {
 	a.tourOpen = false
 	st := a.store.Settings()
 	st.WelcomeTourSeen = true
+	st.FuseEntryTipSeen = true // 新功能卡只给升级用户：新装用户从导览开始，不另外提示
 	if rehearse {
 		st.Onboarding = store.OnboardingAfter(st.Onboarding, store.OnboardingEvent{Type: "start"}, a.now().UnixMilli())
 	}
@@ -941,6 +942,16 @@ func (a *app) learningSection(c *ui.Context, s settingsTokens, st store.Settings
 					a.showPanel()
 				}
 				a.showHUD("ok", tr("导览已就绪，回到主面板查看"))
+			}
+		}},
+		{title: tr("融合介绍"), hint: tr("左栏、拖动、右栏、退出，四步图示"), control: func() {
+			if button(c, s, "重看") {
+				if a.fuse != nil { // 设置窗口这一帧画完再换外框焦点
+					fuseAsync(func() { a.onMain(a.fuseTourReplay) })
+					return
+				}
+				a.patchSettings(func(st *store.Settings) { st.FuseTourSeen = false })
+				a.showHUD("ok", tr("下次进入融合时显示"))
 			}
 		}},
 	}}

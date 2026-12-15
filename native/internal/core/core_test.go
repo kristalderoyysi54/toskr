@@ -268,3 +268,29 @@ func TestDeliverBlocksUnscannableText(t *testing.T) {
 	}
 	WaitIdle()
 }
+
+func TestFillTextRestoredClipboard(t *testing.T) {
+	WaitIdle()
+	f := &fake{count: 12345, items: []macos.Item{{macos.TypeString: []byte("test")}}}
+	for range 2 {
+		if err := PasteDraft(f, "sample", func() bool { return true }, func() {}); err != nil {
+			t.Fatal(err)
+		}
+		WaitIdle()
+		f.items[0][macos.TypeTransient] = []byte{}
+		if got, ok := ReadFillText(f); !ok || got != "test" {
+			t.Fatal("还原后无法继续使用普通文字")
+		}
+	}
+	f.count++
+	if _, ok := ReadFillText(f); ok {
+		t.Fatal("不应读取外部临时内容")
+	}
+	if err := PasteDraft(f, "sample", func() bool { return true }, func() {}); err != nil {
+		t.Fatal(err)
+	}
+	WaitIdle()
+	if _, ok := ReadFillText(f); ok {
+		t.Fatal("还原不能使原本的临时内容可用")
+	}
+}

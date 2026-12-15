@@ -14,6 +14,7 @@ type draftTarget struct {
 	pid     int32
 	started int64
 	name    string
+	window  uint32
 }
 
 // targetAlive：目标进程还在且没重启（启动时刻对得上）。测试替换。
@@ -22,15 +23,22 @@ var targetAlive = func(pid int32, started int64) bool {
 	return now != 0 && (started == 0 || now == started)
 }
 
+func (a *app) deliveryWindow() uint32 {
+	if f := a.fuse; f != nil && f.cur != nil && f.cur.PID == a.target.PID {
+		return f.cur.ID
+	}
+	return 0
+}
+
 func (a *app) freezeDraftTarget() {
-	a.draftTarget = draftTarget{a.target.PID, a.targetStarted, a.target.Name}
+	a.draftTarget = draftTarget{a.target.PID, a.targetStarted, a.target.Name, a.deliveryWindow()}
 }
 
 // draftTargetChanged 在投递入口调用：冻结过且与当前目标不同 → 作废这次准备并提示，返回 true。
 func (a *app) draftTargetChanged() bool {
 	d := a.draftTarget
 	a.draftTarget = draftTarget{}
-	if d.pid == 0 || (d.pid == a.target.PID && d.started == a.targetStarted) {
+	if d.pid == 0 || (d.pid == a.target.PID && d.started == a.targetStarted && d.window == a.deliveryWindow()) {
 		return false
 	}
 	a.sendMode, a.sendPNG, a.sendPH, a.lastRedactions, a.sendFinal, a.sendKeep = "", nil, sendRedaction{}, 0, "", nil

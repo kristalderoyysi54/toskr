@@ -1,0 +1,492 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/egoist/mygo"
+
+	"github.com/toskr/native/internal/diag"
+	"github.com/toskr/native/internal/macos"
+)
+
+// 上次组合与崩溃后归位清单分开。只记本机应用、用户指定的分类和布局，不记窗口号、标题或监听内容。
+type fuseMember struct{ Bundle, App, Group string }
+
+// 左右位置指向同一份 Members，即使同一个应用有多个窗口也按选窗顺序匹配。
+type fuseSavedSplit struct {
+	Left, Right int
+	Ratio       float64
+	OldestRight bool `json:",omitempty"`
+}
+
+func (p fuseSavedSplit) valid(n int) bool {
+	return p.Left >= 0 && p.Left < n && p.Right >= 0 && p.Right < n && p.Left != p.Right && p.Ratio > 0 && p.Ratio < 1
+}
+
+type fuseSet struct {
+	Members []fuseMember
+	Active  int
+	Frame   mygo.Rectangle
+	Split   fuseSavedSplit `json:",omitzero"`
+	Section string         `json:",omitempty"` // 绑定的笔记分组（fusion_bind.go）
+}
+
+func fuseSetPath() string { return filepath.Join(filepath.Dir(fuseRestorePath()), "fusion-last.json") }
+
+// 默认组合：用户在融合菜单里手动存的一份，融合按钮优先打开它。融合过程中不改它（上次融合才跟着实时存）。
+func fuseDefaultPath() string {
+	return filepath.Join(filepath.Dir(fuseRestorePath()), "fusion-default.json")
+}
+
+func fuseReadSet(path string) *fuseSet {
+	raw, err := os.ReadFile(path)
+	var set fuseSet
+	if err == nil && json.Unmarshal(raw, &set) == nil && len(set.Members) <= fuseMaxSlots &&
+		!slices.ContainsFunc(set.Members, func(m fuseMember) bool { return m.Bundle == "" }) {
+		return &set
+	}
+	return &fuseSet{}
+}
+
+func fuseWriteSet(path string, set fuseSet) error {
+	if len(set.Members) == 0 {
+		if err := os.Remove(path); !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	raw, _ := json.Marshal(set)
+	if err := os.WriteFile(path+".tmp", raw, 0600); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
+}
+
+func (a *app) fuseLastSet() *fuseSet {
+	if a.lastSet == nil {
+		a.lastSet = fuseReadSet(fuseSetPath())
+	}
+	return a.lastSet
+}
+
+func (a *app) fuseDefaultSet() *fuseSet {
+	if a.defaultSet == nil {
+		a.defaultSet = fuseReadSet(fuseDefaultPath())
+	}
+	return a.defaultSet
+}
+
+// fuseOpenSet：融合按钮和进入快捷键要打开的那一份——默认组合优先，其次上次融合；都没有返回 nil（打开选窗）。
+func (a *app) fuseOpenSet() *fuseSet {
+	if set := a.fuseDefaultSet(); len(set.Members) > 0 {
+		return set
+	}
+	if set := a.fuseLastSet(); len(set.Members) > 0 {
+		return set
+	}
+	return nil
+}
+
+func (a *app) fuseSaveSet(set fuseSet) {
+	if old := a.lastSet; old != nil && old.Active == set.Active && old.Frame == set.Frame && old.Split == set.Split && old.Section == set.Section && slices.Equal(old.Members, set.Members) {
+		return
+	}
+	err := fuseWriteSet(fuseSetPath(), set)
+	a.lastSet = &set
+	if err != nil {
+		diag.Push("融合: 上次融合写入失败: %v", err)
+		a.showHUD("warn", trAs("未能保存上次融合", "Could not save the last Fusion"))
+	}
+}
+
+// fuseSaveDefault：存 / 清除默认组合（空的 = 清除）。
+func (a *app) fuseSaveDefault(set fuseSet) {
+	if err := fuseWriteSet(fuseDefaultPath(), set); err != nil {
+		diag.Push("融合: 默认组合写入失败: %v", err)
+		a.showHUD("warn", trAs("未能保存默认组合", "Could not save the default set"))
+		return
+	}
+	a.defaultSet = &set
+	if len(set.Members) == 0 {
+		diag.Push("融合: 清除默认组合")
+		return
+	}
+	diag.Push("融合: 存为默认组合（%d 个窗口）", len(set.Members))
+	a.showHUD("ok", fmt.Sprintf(trAs("已存为默认组合 · %d 个窗口", "Saved as default set · %d windows"), len(set.Members)))
+}
+
+// 暂未恢复的成员保留原位置。补选同一应用后，用加入的真实窗口取代它。
+type fuseMissingMember struct {
+	member fuseMember
+	index  int
+}
+
+func (a *app) fuseSnapshot() {
+	if set, ok := a.fuseCurrentSet(); ok {
+		a.fuseSaveSet(set)
+	}
+}
+
+// fuseCurrentSet：现在这份融合（含暂时不在的成员）作为一份组合；没开融合或一个窗口都没有时 false。
+func (a *app) fuseCurrentSet() (fuseSet, bool) {
+	f := a.fuse
+	if f == nil || len(f.slots) == 0 {
+		return fuseSet{}, false
+	}
+	set := fuseSet{Frame: f.frame, Section: f.bind, Members: make([]fuseMember, 0, len(f.slots)+len(f.missing))}
+	left, right := -1, -1
+	for _, s := range f.slots {
+		if s.Bundle == "" {
+			continue
+		}
+		if s == f.cur {
+			set.Active = len(set.Members)
+		}
+		if p := f.split; p != nil {
+			switch s {
+			case p.slots[0]:
+				left = len(set.Members)
+			case p.slots[1]:
+				right = len(set.Members)
+			}
+		}
+		set.Members = append(set.Members, fuseMember{s.Bundle, s.App, s.group})
+	}
+	for _, m := range f.missing {
+		if len(set.Members) == fuseMaxSlots {
+			break
+		}
+		idx := min(m.index, len(set.Members))
+		set.Members = slices.Insert(set.Members, idx, m.member)
+		if idx <= left {
+			left++
+		}
+		if idx <= right {
+			right++
+		}
+		if idx <= set.Active {
+			set.Active++
+		}
+	}
+	if left >= 0 && right >= 0 {
+		set.Split = fuseSavedSplit{Left: left, Right: right, Ratio: f.split.ratio, OldestRight: f.split.oldestRight}
+	} else if f.retrySplit && a.lastSet != nil && slices.Equal(set.Members, a.lastSet.Members) {
+		set.Split = a.lastSet.Split
+	}
+	return set, true
+}
+
+type fuseBatch struct {
+	parent            *fusion
+	collapse          bool
+	cancel            context.CancelFunc
+	restore           *fuseSet
+	choices, selected []macos.Win
+	matched           []macos.Win // 与上次组合逐项对应，不能唯一确定的留空
+	loading, applying bool
+	overview          bool // 点融合按钮新进融合：接入后先开窗口总览（fusion_entry_tip.go）
+}
+
+func (a *app) fuseDismissBatch() {
+	if p := a.batch; p != nil {
+		p.cancel()
+		a.batch = nil
+		if p.collapse && p.parent == a.fuse {
+			a.fuseSetOpen(false)
+		}
+	}
+}
+
+func (a *app) fuseOpenPicker() { a.fuseStartBatch(nil) }
+
+func (a *app) fuseStartBatch(set *fuseSet) { a.fuseStartBatchFrom(set, false) }
+
+// fuseStartBatchFrom：overview 为真时接入后先开窗口总览（融合按钮新进融合，fusion_entry_tip.go）。
+func (a *app) fuseStartBatchFrom(set *fuseSet, overview bool) {
+	switch { // 开不了选窗时说明原因，不能点了没反应
+	case a.batch != nil:
+		return
+	case a.fuseGiving:
+		diag.Push("融合: 没开选窗：窗口还在放回原位")
+		a.showHUD("info", tr("窗口还在放回原位，稍等再试"))
+		return
+	case a.deliverBusy || len(a.pending) > 0 || len(a.enterAsk) > 0:
+		diag.Push("融合: 没开选窗：有发送在进行或等确认")
+		a.showHUD("info", tr("有内容正在发送或等你确认，处理完再融合"))
+		return
+	}
+	h, f := a.fuseDragHost(), a.fuse
+	if !h.Trusted() {
+		a.showHUD("warn", tr("融合需要辅助功能授权"))
+		return
+	}
+	if f != nil && len(f.slots) >= fuseMaxSlots {
+		a.showHUD("info", tr("融合里的窗口已经放满了"))
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	p := &fuseBatch{parent: f, collapse: f != nil && !f.open, restore: set, cancel: cancel, loading: true, overview: overview && f == nil}
+	a.batch = p
+	a.fuseSetOpen(true)
+	if a.panel != nil {
+		a.panel.Focus()
+		a.panel.Invalidate()
+	}
+	// 仅点「融合」走启动路径，打开选择器、悬停均不会打开别的应用；启动 Toskr 也不会，
+	// 除非用户开了「启动时恢复上次融合」（fusion_launch.go，那一行的说明里写了会打开应用）。
+	fuseAsync(func() {
+		var ws []macos.Win
+		if set == nil {
+			ws = h.Windows()
+		} else {
+			ws = fuseLaunchSet(ctx, h, set)
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		a.onMain(func() {
+			if a.batch != p {
+				return
+			}
+			if a.fuse != f || a.fuseGiving {
+				a.fuseDismissBatch()
+				return
+			}
+			p.loading = false
+			for _, w := range ws {
+				if (f == nil || !f.has(w.ID)) && !fuseFullDisplay(w.Frame) {
+					p.choices = append(p.choices, w)
+				}
+			}
+			if set == nil {
+				return
+			}
+			p.resolve()
+			if len(p.choices) == 0 {
+				a.fuseBatchApply(p)
+			}
+		})
+	})
+}
+
+var fuseLaunchApp = func(ctx context.Context, bundle string) error {
+	return exec.CommandContext(ctx, "/usr/bin/open", "-g", "-b", bundle).Run()
+}
+
+// 启动时可能先出现启动画面，连续两次看到同一个候选窗口再接入。超时只跳过缺的成员。
+func fuseLaunchSet(ctx context.Context, h fuseHost, set *fuseSet) []macos.Win {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	wait := map[string]uint32{}
+	seen := map[string]bool{}
+	for _, m := range set.Members {
+		if ctx.Err() != nil {
+			break
+		}
+		if seen[m.Bundle] {
+			continue
+		}
+		seen[m.Bundle] = true
+		if len(h.Running(m.Bundle)) == 0 {
+			if err := fuseLaunchApp(ctx, m.Bundle); err != nil {
+				diag.Push("融合: %s 未能启动: %v", m.Bundle, err)
+				continue
+			}
+			wait[m.Bundle] = 0
+		}
+	}
+	// 等待启动期间只读屏幕窗口列表，避免反复向所有应用查询标题。
+	for len(wait) > 0 && ctx.Err() == nil {
+		stack := h.Stack()
+		for bundle, last := range wait {
+			pids := h.Running(bundle)
+			i := slices.IndexFunc(stack, func(w macos.StackWin) bool {
+				return w.Layer == 0 && w.Frame.W >= 120 && w.Frame.H >= 80 && slices.Contains(pids, w.PID)
+			})
+			if i < 0 {
+				wait[bundle] = 0
+				continue
+			}
+			if stack[i].ID == last {
+				delete(wait, bundle)
+			} else {
+				wait[bundle] = stack[i].ID
+			}
+		}
+		if len(wait) == 0 {
+			break
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(350 * time.Millisecond):
+		}
+	}
+	if ctx.Err() == context.Canceled {
+		return nil
+	}
+	return slices.DeleteFunc(h.Windows(), func(w macos.Win) bool { _, pending := wait[w.Bundle]; return pending })
+}
+
+func (p *fuseBatch) resolve() {
+	counts := map[string]int{}
+	for _, m := range p.restore.Members {
+		counts[m.Bundle]++
+	}
+	byApp := map[string][]macos.Win{}
+	for _, w := range p.choices {
+		byApp[w.Bundle] = append(byApp[w.Bundle], w)
+	}
+	p.matched = make([]macos.Win, len(p.restore.Members))
+	p.choices = nil
+	for i, m := range p.restore.Members {
+		ws := byApp[m.Bundle]
+		if counts[m.Bundle] == 1 && len(ws) == 1 {
+			p.matched[i] = ws[0]
+		} else {
+			p.choices = append(p.choices, ws...)
+		}
+		delete(byApp, m.Bundle)
+	}
+}
+
+func (p *fuseBatch) canAdd(w macos.Win) bool {
+	if p.restore != nil {
+		n := 0
+		for _, m := range p.restore.Members {
+			if m.Bundle == w.Bundle {
+				n++
+			}
+		}
+		for _, s := range p.selected {
+			if s.Bundle == w.Bundle {
+				n--
+			}
+		}
+		return n > 0
+	}
+	return p.parent == nil && len(p.selected) < fuseMaxSlots || p.parent != nil && len(p.selected)+len(p.parent.slots) < fuseMaxSlots
+}
+
+// 勾选顺序决定同一应用的窗口分别放到哪个槽位，归位仍按每个窗口加入时的真实位置。
+func (a *app) fuseBatchApply(p *fuseBatch) {
+	if a.batch != p {
+		return
+	}
+	defer a.fuseDismissBatch()
+	if a.fuse != p.parent || a.fuseGiving || a.deliverBusy || len(a.pending) > 0 || len(a.enterAsk) > 0 {
+		return
+	}
+	p.applying = true
+	ws := p.selected
+	if p.restore != nil {
+		ws = p.matched
+		for _, w := range p.selected {
+			for i, m := range p.restore.Members {
+				if m.Bundle == w.Bundle && ws[i].ID == 0 {
+					ws[i] = w
+					break
+				}
+			}
+		}
+	}
+	h := a.fuseDragHost()
+	var active, left, right *fuseSlot
+	var missing []fuseMissingMember
+	added := 0
+	for i, w := range ws {
+		if !a.fuseAdmitChoice(h, w) {
+			if p.restore != nil {
+				missing = append(missing, fuseMissingMember{p.restore.Members[i], i})
+			}
+			continue
+		}
+		added++
+		if p.restore != nil {
+			a.fuse.cur.group = p.restore.Members[i].Group
+			if sp := p.restore.Split; sp.valid(len(ws)) {
+				switch i {
+				case sp.Left:
+					left = a.fuse.cur
+				case sp.Right:
+					right = a.fuse.cur
+				}
+			}
+			if i == p.restore.Active {
+				active = a.fuse.cur
+			}
+		}
+	}
+	if added == 0 {
+		a.showHUD("warn", trAs("未找到可用窗口，请重新选择", "No matching windows. Choose again."))
+		return
+	}
+	f := a.fuse
+	if p.restore != nil {
+		f.missing = missing
+		order := map[uint32]int{}
+		for i, w := range ws {
+			order[w.ID] = i
+		}
+		slices.SortStableFunc(f.slots, func(a, b *fuseSlot) int { return order[a.ID] - order[b.ID] })
+		f.fuseGroupSlots()
+		if active != nil {
+			a.fuseSetCur(active, "恢复上次融合")
+		}
+		a.fuseBindRestore(f, p.restore.Section)
+		a.fuseRepaint()
+	}
+	// 批量选窗时禁止切换布局。成员全部核对后再恢复，仅将这两侧按最终焦点顺序置前。
+	if p.restore != nil && p.restore.Split.valid(len(ws)) {
+		f.retrySplit = true
+		if left != nil && right != nil {
+			a.fuseDismissBatch()
+			if active != right {
+				active = left
+			}
+			sp := p.restore.Split
+			a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{left, right}, ratio: sp.Ratio, oldestRight: sp.OldestRight}, active)
+		}
+	}
+	if f.split == nil {
+		f.want, f.wantAt = f.cur, fuseNow()
+		a.fuseRaiseJoined()
+	}
+	if p.overview && p.parent == nil {
+		f.enterOverview = fuseNow()
+	}
+	a.fuseSnapshot()
+	if f.retrySplit && left != nil && right != nil {
+		return // 保留布局失败的具体提示
+	}
+	if added < len(ws) {
+		a.showHUD("warn", fmt.Sprintf(trAs("已加入 %d 个，%d 个窗口不可用", "Added %d, %d unavailable"), added, len(ws)-added))
+	} else if p.restore != nil && p.restore == a.defaultSet {
+		a.showHUD("ok", fmt.Sprintf(trAs("已打开默认组合 · %d 个窗口", "Opened default set · %d windows"), added))
+	} else if p.restore != nil {
+		a.showHUD("ok", fmt.Sprintf(trAs("已恢复 %d 个窗口", "Restored %d windows"), added))
+	} else {
+		a.showHUD("ok", fmt.Sprintf(trAs("已加入 %d 个窗口", "Added %d windows"), added))
+	}
+}
+
+// 选窗期间可能已经关窗或切换桌面，执行前再核对进程和实际位置。
+func (a *app) fuseAdmitChoice(h fuseHost, w macos.Win) bool {
+	if w.ID == 0 || a.fuse != nil && a.fuse.has(w.ID) {
+		return false
+	}
+	pid, ok := h.Owner(w.ID)
+	r, on := h.Bounds(w.ID)
+	if !ok || !on || pid != w.PID || !h.OnScreen(w.ID) || fuseFullDisplay(r) {
+		return false
+	}
+	at := mygo.Point{X: int(r.X + r.W/2), Y: int(r.Y + r.H/2)}
+	a.fuseAdmit(h, w, r, at, nil, fuseTints{}, false)
+	return a.fuse != nil && a.fuse.cur.ID == w.ID
+}

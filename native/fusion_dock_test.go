@@ -1,0 +1,509 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/toskr/native/internal/macos"
+)
+
+// fakeFuseHost：一组假窗口。busy 是「接下来几次调用答复忙」，minW 模拟应用的最小宽度。
+type fakeFuseHost struct {
+	locked     bool
+	screenLost bool
+	untrusted  bool
+	beforeSet  func() // 每次写位置之前调用
+	wins       map[uint32]*fakeWin
+	order      []uint32 // 自顶向下
+	calls      []string
+	moves      int           // 只挪位置的调用次数
+	noRaise    bool          // 置前的请求照收，但窗口不上来（应用没照办）
+	tint       ui.Color      // 取色给的颜色
+	edges      [4][]fuseStop // 取色给的各边沿途的颜色（空 = 整条就是 tint）
+	tintOK     bool          // 取得到色（有屏幕录制授权）
+	tints      int           // 取了几次
+	tintAt     []int         // 每次取色时已经有几次挪动 / 置前（看先后）
+}
+
+type fakeWin struct {
+	win        macos.Win
+	busy       int
+	minW       float64
+	hidden     bool
+	otherSpace bool
+	fullScreen bool
+	layer      int32
+}
+
+func newFakeFuseHost(ws ...macos.Win) *fakeFuseHost {
+	h := &fakeFuseHost{wins: map[uint32]*fakeWin{}}
+	for _, w := range ws {
+		h.wins[w.ID] = &fakeWin{win: w}
+		h.order = append(h.order, w.ID)
+	}
+	return h
+}
+
+func (h *fakeFuseHost) Absence(id uint32) macos.Absence {
+	w := h.wins[id]
+	switch {
+	case w == nil || h.untrusted:
+		return macos.UnknownAbsence
+	case w.fullScreen:
+		return macos.FullScreen
+	case w.hidden:
+		return macos.HiddenWindow
+	case w.otherSpace:
+		return macos.OtherSpace
+	}
+	return macos.UnknownAbsence
+}
+
+func (h *fakeFuseHost) PreviewWindows(pid int32) []macos.Win {
+	var out []macos.Win
+	for _, id := range h.order {
+		if w := h.wins[id]; w != nil && w.win.PID == pid {
+			out = append(out, w.win)
+		}
+	}
+	return out
+}
+
+func (h *fakeFuseHost) Running(bundle string) []int32 {
+	var out []int32
+	for _, w := range h.wins {
+		if w.win.Bundle == bundle && !slices.Contains(out, w.win.PID) {
+			out = append(out, w.win.PID)
+		}
+	}
+	return out
+}
+
+func (h *fakeFuseHost) RestartWindows(pid int32, since time.Time) []macos.Win {
+	return slices.DeleteFunc(h.Windows(), func(w macos.Win) bool { return w.PID != pid })
+}
+
+func (h *fakeFuseHost) Locked() bool  { return h.locked }
+func (h *fakeFuseHost) Trusted() bool { return !h.untrusted }
+
+func (h *fakeFuseHost) Windows() []macos.Win {
+	var out []macos.Win
+	for _, id := range h.order {
+		if w := h.wins[id]; w != nil && !w.hidden && !w.otherSpace {
+			out = append(out, w.win)
+		}
+	}
+	return out
+}
+
+func (h *fakeFuseHost) get(id uint32) (*fakeWin, error) {
+	if h.untrusted {
+		return nil, macos.ErrNotTrusted
+	}
+	w := h.wins[id]
+	if w == nil {
+		return nil, macos.ErrNoWindow
+	}
+	if w.busy > 0 {
+		w.busy--
+		return nil, macos.ErrWindowBusy
+	}
+	return w, nil
+}
+
+func (h *fakeFuseHost) Frame(id uint32) (macos.Rect, error) {
+	w, err := h.get(id)
+	if err != nil {
+		return macos.Rect{}, err
+	}
+	return w.win.Frame, nil
+}
+
+func (h *fakeFuseHost) SetFrame(id uint32, r macos.Rect) (macos.Rect, error) {
+	h.calls = append(h.calls, "set")
+	if h.beforeSet != nil {
+		h.beforeSet()
+	}
+	w, err := h.get(id)
+	if err != nil {
+		return macos.Rect{}, err
+	}
+	r.W = max(r.W, w.minW)
+	w.win.Frame = r
+	return r, nil
+}
+
+func (h *fakeFuseHost) Move(id uint32, x, y float64) {
+	h.moves++
+	if w := h.wins[id]; w != nil {
+		w.win.Frame.X, w.win.Frame.Y = x, y
+	}
+}
+
+// add：屏上再多一个窗口（排在最上面）。
+func (h *fakeFuseHost) add(w macos.Win) {
+	h.wins[w.ID] = &fakeWin{win: w}
+	h.order = append([]uint32{w.ID}, h.order...)
+}
+
+func (h *fakeFuseHost) ExitFullScreen(id uint32) (bool, error) {
+	w, err := h.get(id)
+	if err != nil || !w.fullScreen {
+		return false, err
+	}
+	w.fullScreen, w.otherSpace = false, false
+	w.win.Frame = fuseWinB
+	return true, nil
+}
+
+func (h *fakeFuseHost) Raise(id uint32) error {
+	h.calls = append(h.calls, "raise")
+	if _, err := h.get(id); err != nil {
+		return err
+	}
+	if h.noRaise {
+		return nil
+	}
+	for i, v := range h.order {
+		if v == id {
+			h.order = append([]uint32{id}, append(h.order[:i:i], h.order[i+1:]...)...)
+			break
+		}
+	}
+	return nil
+}
+
+func (h *fakeFuseHost) Stack() []macos.StackWin {
+	var out []macos.StackWin
+	for _, id := range h.order {
+		if w := h.wins[id]; w != nil && !w.hidden && !w.otherSpace {
+			out = append(out, macos.StackWin{ID: id, PID: w.win.PID, Layer: w.layer, Frame: w.win.Frame})
+		}
+	}
+	return out
+}
+
+func (h *fakeFuseHost) Bounds(id uint32) (macos.Rect, bool) {
+	if w := h.wins[id]; w != nil && !w.hidden && !w.otherSpace {
+		return w.win.Frame, true
+	}
+	return macos.Rect{}, false
+}
+
+func (h *fakeFuseHost) Owner(id uint32) (int32, bool) {
+	if w := h.wins[id]; w != nil {
+		return w.win.PID, true
+	}
+	return 0, false
+}
+
+func (h *fakeFuseHost) OnScreen(id uint32) bool {
+	w := h.wins[id]
+	return w != nil && !w.hidden && !w.otherSpace
+}
+
+func (h *fakeFuseHost) Forget(uint32) {}
+
+func (h *fakeFuseHost) Tint(id uint32, _ macos.Rect) (fuseTints, bool) {
+	h.tints++
+	h.tintAt = append(h.tintAt, len(h.calls))
+	return fuseTints{key: h.tint, edge: h.edges}, h.tintOK && h.wins[id] != nil
+}
+
+func noFuseSleep(t *testing.T) {
+	t.Helper()
+	old := fuseSleep
+	fuseSleep = func(time.Duration) {}
+	t.Cleanup(func() { fuseSleep = old })
+}
+
+// 放回原位：应用忙时重试到成功；窗口关了算成功；没授权直接报错；一直放不准时报出停在哪。
+func TestFuseGiveBack(t *testing.T) {
+	noFuseSleep(t)
+	origin := macos.Rect{X: 100, Y: 80, W: 900, H: 600}
+	h := newFakeFuseHost(macos.Win{ID: 7, PID: 42, App: "终端", Frame: macos.Rect{X: 64, Y: 52, W: 1375, H: 866}})
+	d := fuseDock{ID: 7, PID: 42, App: "终端", Origin: origin}
+
+	h.wins[7].busy = 2
+	if err := fuseGiveBack(h, d, fuseGiveBackTries); err != nil || h.wins[7].win.Frame != origin || len(h.calls) != 3 {
+		t.Fatalf("忙两次后应放回：err=%v frame=%+v 调用 %d 次", err, h.wins[7].win.Frame, len(h.calls))
+	}
+
+	if err := fuseGiveBack(h, fuseDock{ID: 99, Origin: origin}, fuseGiveBackTries); err != nil {
+		t.Fatalf("窗口已关应算放回成功：%v", err)
+	}
+
+	h.wins[7].win.Frame = macos.Rect{X: 64, Y: 52, W: 1375, H: 866}
+	h.wins[7].busy = 99
+	if err := fuseGiveBack(h, d, fuseGiveBackTries); err == nil {
+		t.Fatal("应用一直忙应报错")
+	}
+	h.wins[7].busy = 0
+
+	h.wins[7].minW = 1000 // 应用不让窗口回到 900 宽（比如中途改了内容）
+	err := fuseGiveBack(h, d, fuseGiveBackTries)
+	if err == nil || !strings.Contains(err.Error(), "1000") {
+		t.Fatalf("放不准应报出实际停在哪：%v", err)
+	}
+	h.wins[7].minW = 0
+
+	// 退出时只试一次：应用忙就放弃，不拖住退出
+	h.wins[7].busy = 3
+	n := len(h.calls)
+	if err := fuseGiveBack(h, d, 1); err == nil || len(h.calls) != n+1 {
+		t.Fatalf("只试一次：err=%v 调了 %d 次", err, len(h.calls)-n)
+	}
+	h.wins[7].busy = 0
+
+	h.untrusted = true
+	n = len(h.calls)
+	if err := fuseGiveBack(h, d, fuseGiveBackTries); err == nil || len(h.calls) != n+1 {
+		t.Fatalf("没授权应立即报错、不重试：err=%v 多调了 %d 次", err, len(h.calls)-n)
+	}
+}
+
+// 恢复清单：写入再读出一致、不含窗口标题；空清单等于删除。
+func TestFuseRestoreFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fusion-restore.json")
+	docks := []fuseDock{{ID: 7, PID: 42, App: "终端", Bundle: "com.apple.Terminal", Title: "ssh 生产库", Origin: macos.Rect{X: 100, Y: 80, W: 900, H: 600}}}
+	if err := saveFuseRestore(path, docks); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	if strings.Contains(string(raw), "生产库") {
+		t.Fatalf("恢复清单不应写入窗口标题：%s", raw)
+	}
+	got := loadFuseRestore(path)
+	if len(got) != 1 || got[0].ID != 7 || got[0].PID != 42 || got[0].Bundle != "com.apple.Terminal" || got[0].Origin != docks[0].Origin {
+		t.Fatalf("读回 %+v", got)
+	}
+	if err := saveFuseRestore(path, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("空清单应删除文件")
+	}
+	if err := saveFuseRestore(path, nil); err != nil {
+		t.Fatalf("文件本来就不在时不应报错：%v", err)
+	}
+}
+
+// 崩溃后恢复：窗口号仍属于原进程的放回；窗口没了或窗口号已归别的进程的不动；都处理完清单即删，没放回的留着下次再试。
+func TestFuseRecover(t *testing.T) {
+	noFuseSleep(t)
+	path := filepath.Join(t.TempDir(), "fusion-restore.json")
+	staged := macos.Rect{X: 64, Y: 52, W: 1375, H: 866}
+	origin := macos.Rect{X: 100, Y: 80, W: 900, H: 600}
+	h := newFakeFuseHost(
+		macos.Win{ID: 7, PID: 42, App: "终端", Frame: staged},
+		macos.Win{ID: 9, PID: 500, App: "别的应用", Frame: staged}, // 窗口号 9 重启后归了别的进程
+	)
+	docks := []fuseDock{
+		{ID: 7, PID: 42, App: "终端", Origin: origin},
+		{ID: 8, PID: 43, App: "已退出", Origin: origin},
+		{ID: 9, PID: 44, App: "旧进程", Origin: origin},
+	}
+	if err := saveFuseRestore(path, docks); err != nil {
+		t.Fatal(err)
+	}
+	var logs []string
+	restored, total := fuseRecover(h, path, func(s string) { logs = append(logs, s) })
+	if restored != 1 || total != 3 {
+		t.Fatalf("放回 %d / %d，应为 1 / 3；日志 %v", restored, total, logs)
+	}
+	if h.wins[7].win.Frame != origin {
+		t.Fatalf("窗口 7 应回到原位：%+v", h.wins[7].win.Frame)
+	}
+	if h.wins[9].win.Frame != staged {
+		t.Fatalf("窗口号已归别的进程的窗口不应被挪动：%+v", h.wins[9].win.Frame)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("恢复后应删除清单")
+	}
+	if len(logs) != 3 {
+		t.Fatalf("每个窗口应有一行日志：%v", logs)
+	}
+	if r, n := fuseRecover(h, path, func(string) {}); r != 0 || n != 0 {
+		t.Fatalf("没有清单时应什么都不做：%d / %d", r, n)
+	}
+
+	// 应用一直没答复：这次放不回，清单留着
+	h.wins[7].win.Frame = staged
+	_ = saveFuseRestore(path, docks[:1])
+	h.wins[7].busy = 99
+	if r, n := fuseRecover(h, path, func(string) {}); r != 0 || n != 1 {
+		t.Fatalf("应用忙：放回 %d / %d", r, n)
+	}
+	if left := loadFuseRestore(path); len(left) != 1 || left[0].ID != 7 {
+		t.Fatalf("没放回的应留在清单里：%+v", left)
+	}
+	h.wins[7].busy = 0
+
+	// 没授权：不动窗口，清单留着，授权后下次启动放回
+	h.untrusted = true
+	logs = nil
+	if r, n := fuseRecover(h, path, func(s string) { logs = append(logs, s) }); r != 0 || n != 1 || len(logs) != 1 {
+		t.Fatalf("没授权：放回 %d / %d 日志 %v", r, n, logs)
+	}
+	if h.wins[7].win.Frame != staged || len(loadFuseRestore(path)) != 1 {
+		t.Fatal("没授权时不应挪动窗口，清单应留着")
+	}
+	h.untrusted = false
+	if r, _ := fuseRecover(h, path, func(string) {}); r != 1 || h.wins[7].win.Frame != origin {
+		t.Fatalf("授权后应放回：%d %+v", r, h.wins[7].win.Frame)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("都放回后应删除清单")
+	}
+}
+
+func TestFuseGiveBackActualPosition(t *testing.T) {
+	noFuseSleep(t)
+	h := newFakeFuseHost(macos.Win{ID: 7, PID: 42, Frame: fuseTestOrigin})
+	d := fuseDock{ID: 7, PID: 42, Origin: fuseTestOrigin}
+	w := h.wins[7]
+	w.busy = 99
+	if err := fuseGiveBack(h, d, 5); err != nil || len(h.calls) > 0 {
+		t.Fatal("已在原位不应再请求 AX", err)
+	}
+	w.win.Frame.X += 30
+	h.beforeSet = func() { w.win.Frame = d.Origin }
+	if err := fuseGiveBack(h, d, 1); err != nil || len(h.calls) != 1 {
+		t.Fatal("报忙后窗口已到位", err)
+	}
+	w.win.Frame.X += 30
+	w.win.PID++
+	if err := fuseGiveBack(h, d, 5); err != nil || len(h.calls) != 1 {
+		t.Fatal("窗口属于新进程时不能改动", err)
+	}
+	for _, closed := range []bool{true, false} {
+		h.add(macos.Win{ID: 7, PID: 42, Frame: fuseWinB})
+		h.wins[7].busy = 1
+		h.beforeSet = nil
+		n := len(h.calls)
+		fuseSleep = func(time.Duration) {
+			if closed {
+				delete(h.wins, 7)
+			} else {
+				h.wins[7].win.PID = 73
+			}
+		}
+		if err := fuseGiveBack(h, d, 5); err != nil || len(h.calls) != n+1 {
+			t.Fatal("重试前窗口已关闭或被复用", err)
+		}
+	}
+}
+
+func TestFuseRecoverLocked(t *testing.T) {
+	noFuseSleep(t)
+	a, _, h, now := fuseTestApp(t)
+	a.fuseEnterTarget()
+	stage := h.wins[7].win.Frame
+	n := len(h.calls)
+	h.locked = true
+	a.fuseQuit()
+	if len(h.calls) != n || len(loadFuseRestore(fuseRestorePath())) != 1 {
+		t.Fatal("锁屏时退出只能保留清单")
+	}
+	a.fuseOwed = nil
+	a.fuseRecoverAtStart()
+	*now = now.Add(2 * time.Second)
+	a.fuseTick()
+	a.fuseEnterTarget()
+	if !a.fuseGiving || a.fuse != nil || len(h.calls) != n || h.wins[7].win.Frame != stage {
+		t.Fatal("锁屏期间不应写入或丢失清单")
+	}
+	h.locked = false
+	*now = now.Add(2 * time.Second)
+	a.fuseTick()
+	if a.fuseGiving || h.wins[7].win.Frame != fuseTestOrigin || len(loadFuseRestore(fuseRestorePath())) != 0 || len(h.calls) != n+1 {
+		t.Fatal("解锁后应自动放回")
+	}
+}
+
+func TestFuseRecoverKeepsOrigin(t *testing.T) {
+	noFuseSleep(t)
+	a, _, h, _ := fuseTestApp(t)
+	a.fuseEnterTarget()
+	w := h.wins[7]
+	w.busy = 99
+	a.fuseQuit()
+	a.fuseOwed = nil
+	a.fuseRecoverAtStart()
+	if len(a.fuseOwed) != 1 || a.fuseGiving {
+		t.Fatal("启动恢复失败仍须记住原位，允许继续融合")
+	}
+	w.busy = 0
+	a.fuseEnterTarget()
+	if a.fuse == nil || a.fuse.cur.Origin != fuseTestOrigin || len(a.fuseOwed) != 0 {
+		t.Fatal("重新加入不得覆盖原位")
+	}
+	a.fuseExit("test")
+	if w.win.Frame != fuseTestOrigin {
+		t.Fatal("原位丢失")
+	}
+}
+
+type fuseAXMissing struct{ *fakeFuseHost }
+
+func (h fuseAXMissing) SetFrame(uint32, macos.Rect) (macos.Rect, error) {
+	return macos.Rect{}, macos.ErrNoWindow
+}
+
+// 锁屏或桌面切换时 AX 可能看不见窗口，窗口服务器仍确认它存在且位置不对。
+func TestFuseRecoverWhenAXUnavailable(t *testing.T) {
+	noFuseSleep(t)
+	h := fuseAXMissing{newFakeFuseHost(macos.Win{ID: 7, PID: 42, Frame: fuseWinB})}
+	path := filepath.Join(t.TempDir(), fuseRestoreFile)
+	d := fuseDock{ID: 7, PID: 42, Origin: fuseTestOrigin}
+	if err := saveFuseRestore(path, []fuseDock{d}); err != nil {
+		t.Fatal(err)
+	}
+	if restored, _ := fuseRecover(h, path, func(string) {}); restored != 0 || len(loadFuseRestore(path)) != 1 {
+		t.Fatal("AX 暂时找不到真实窗口时不能丢掉清单")
+	}
+	h.wins[7].win.Frame = fuseTestOrigin
+	if restored, _ := fuseRecover(h, path, func(string) {}); restored != 1 || len(loadFuseRestore(path)) != 0 {
+		t.Fatal("确认到位后应清除记录")
+	}
+}
+
+func (h *fakeFuseHost) HasDisplay(macos.Rect) bool { return !h.screenLost }
+
+func TestFuseRecoverMissingDesktop(t *testing.T) {
+	a, _, h, now := fuseTestApp(t)
+	a.fuseEnterTarget()
+	other := fuseWinB
+	fuseAddWin(a, h, 8, 43, "Editor", other)
+	a.fuseEnterTarget()
+	n := len(h.calls)
+	h.screenLost = true
+	a.fuseExit("测试")
+	if a.fuseGiving || len(h.calls) != n || len(a.fuseOwed) != 2 {
+		t.Fatal("断屏期间不应请求移动或阻止融合")
+	}
+	a.fuseOwed = nil
+	a.fuseRecoverAtStart()
+	if a.fuseGiving || len(a.fuseOwed) != 2 || len(h.calls) != n {
+		t.Fatal("断屏启动应保留记录，允许继续融合")
+	}
+	h.screenLost = false
+	h.wins[8].otherSpace = true
+	*now = now.Add(3 * time.Second)
+	a.fuseTick()
+	if h.wins[7].win.Frame != fuseTestOrigin || len(h.calls) != n+1 || len(a.fuseOwed) != 1 {
+		t.Fatal("只处理自己桌面已就绪的窗口")
+	}
+	h.wins[8].otherSpace = false
+	*now = now.Add(3 * time.Second)
+	a.fuseTick()
+	if len(a.fuseOwed) != 0 || h.wins[8].win.Frame != other || len(h.calls) != n+2 {
+		t.Fatal("桌面恢复后应归位")
+	}
+}

@@ -33,7 +33,7 @@ func stubUpdater(t *testing.T, up *mygo.Update) (checks, installs *int) {
 		}
 		return nil
 	}
-	relaunch = func() {}
+	relaunch = func(...string) {}
 	return &c, &i
 }
 
@@ -94,7 +94,7 @@ func TestAboutRowsManualInstallAndLinks(t *testing.T) {
 	var opened string
 	openLink = func(u string) { opened = u }
 	restarted := false
-	relaunch = func() { restarted = true }
+	relaunch = func(...string) { restarted = true }
 	a.openSettingsAt(99, 1) // 夹紧到最后一页「帮助与更新」→ 子页「关于」
 	v := ui.NewTester(a.settingsView, 1040, 2400)
 	v.Frame()

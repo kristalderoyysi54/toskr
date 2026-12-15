@@ -25,7 +25,7 @@ func barEdge(st store.Settings) string {
 }
 
 // hbar：本次唤出是横栏形态（伴随停靠接管时仍按竖栏画）。
-func (a *app) hbar() bool { return barEdge(a.store.Settings()) != "" && !a.docked }
+func (a *app) hbar() bool { return barEdge(a.store.Settings()) != "" && !a.docked && a.fuse == nil } // 融合时展开的面板是竖的
 
 // barRect 同 Tauri window.rs sidebar_rect 的 2|3 分支。
 func barRect(wa mygo.Rectangle, edge string) mygo.Rectangle {

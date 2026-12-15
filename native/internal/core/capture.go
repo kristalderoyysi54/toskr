@@ -35,6 +35,15 @@ func WriteOwn(sys System, items []macos.Item) int {
 	return n
 }
 
+// TryWriteOwn 自动复制遇到正在进行的捕获或投递直接跳过，不打断剪贴板还原。
+func TryWriteOwn(sys System, items []macos.Item) bool {
+	if !pbMu.TryLock() {
+		return false
+	}
+	defer pbMu.Unlock()
+	return WriteOwn(sys, items) >= 0
+}
+
 func isOwn(n int) bool {
 	ownWrites.Lock()
 	defer ownWrites.Unlock()

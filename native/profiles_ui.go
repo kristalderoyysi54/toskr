@@ -10,7 +10,7 @@ import (
 	"github.com/toskr/native/internal/store"
 )
 
-// 发送方案（同 Tauri TargetLensBar 展开区 + TargetProfileQuickSwitch）：目标条 chevron 展开「方案 [名称 ▾] 自动匹配 / 临时指定」，
+// 发送方案（同 Tauri TargetLensBar 展开区 + TargetProfileQuickSwitch）：点目标条的名称与状态展开「方案 [名称 ▾] 自动匹配 / 临时指定」，
 // 名称处弹快速切换：前 3 个候选方案（与当前的差异摘要）、本次生效规则台账（前四项可本次覆盖）、以后都用此方案、恢复自动匹配、编辑方案。
 
 type opt struct{ v, label string }
@@ -157,20 +157,40 @@ func (a *app) setRule(fn func(*store.RuleOverrides)) {
 	fn(&a.ruleOv)
 }
 
-// lensChevron：目标条的展开钮（展开发送详情）。
-func (a *app) lensChevron(c *ui.Context, k tokens) {
-	icon := "chevron-down"
-	if a.lensOpen {
-		icon = "chevron-up"
+// targetLens：目标条左侧「图标 名称 · 状态」整段是按钮，body 画这段内容，末尾跟一个淡色小图标提示能点。
+// 识别到目标：展开 / 收起发送详情（▾ / ▴），展开时保持浅底。没识别到或目标已失效：点了重新识别（↻），右侧不再另放刷新钮。
+// hover 是悬停和展开时的底色，muted 是提示图标的颜色。
+func (a *app) targetLens(c *ui.Context, hover, muted ui.Color, body func()) {
+	lost := a.target.PID == 0 || !targetAlive(a.target.PID, a.targetStarted)
+	tip, icon := tr("展开发送详情"), "chevron-down"
+	switch {
+	case lost:
+		tip, icon = tr("重新识别发送目标"), "refresh-cw"
+	case a.lensOpen:
+		tip, icon = tr("收起发送详情"), "chevron-up"
 	}
-	tip := tr("展开发送详情")
-	if a.lensOpen {
-		tip = tr("收起发送详情")
+	b := tipOf(c, ui.Row(c).Key("target-lens").Height(24).Margin(0, 0, 0, -4).Padding(0, 4).Gap(6).Grow(1).Basis(0).
+		AlignItems(ui.Center).Radius(rr(6)), tip).Role(ui.RoleButton).Label(tip)
+	bg, hint := ui.Transparent, muted.Alpha(0.45)
+	if b.Hovered() {
+		bg, hint = hover, muted
+	} else if a.lensOpen && !lost {
+		bg = hover
 	}
-	if a.iconButton(c, k, icon, 20, 12, tip) {
-		a.lensOpen = !a.lensOpen
-		a.quickOpen = false
+	fadeColor(b, "bg", bg, tweenControl)
+	if b.Clicked() {
+		if lost {
+			a.lensOpen = false
+			a.refreshTarget()
+		} else {
+			a.lensOpen = !a.lensOpen
+			a.quickOpen = false
+		}
 	}
+	b.Children(func() {
+		body()
+		licon(c, icon, 10, hint)
+	})
 }
 
 // lensDetail：展开区「方案 [名称 ▾] 自动匹配 / 临时指定」+ 失效原因 / 暂停的临时方案确认。
@@ -179,6 +199,26 @@ func (a *app) lensDetail(c *ui.Context, k tokens) {
 	box := ui.Column(c).Margin(4, 0, 0, 0).Padding(6, 8).Radius(rr(10)).Background(k.track.Alpha(0.6)).Gap(4).Key("lens-detail")
 	k.th.LensDetail(box)
 	box.Children(func() {
+		defer func() { // 最后一行（在规则台账之后）：最近发送记录，原来是目标条上的时钟钮
+			ui.Box(c).FillWidth().Height(1).Margin(4, 0, 0, 0).Background(k.inputBorder.Alpha(0.6))
+			label := tr("最近发送记录")
+			b := ui.Row(c).Key("lens-recent").Height(24).Margin(0, -4).Padding(0, 4).Gap(5).Radius(rr(6)).AlignItems(ui.Center).
+				Role(ui.RoleButton).Label(label)
+			fg := k.muted
+			if b.Hovered() {
+				fg = k.fg
+				b.Background(k.hoverBg)
+			}
+			b.Children(func() {
+				licon(c, "rotate-ccw-clock", 12, fg)
+				text(c, label, 11, 16, 500, fg).SingleLine()
+				ui.Box(c).Grow(1)
+				licon(c, "chevron-right", 11, fg)
+			})
+			if b.Clicked() {
+				a.drawerOpen = true
+			}
+		}()
 		if a.target.PID != 0 { // 同 Tauri：识别到目标时提醒确认的只是应用
 			text(c, tr("仅确认目标应用，未确认输入位置"), 10, 12.5, 400, k.muted)
 		}
@@ -270,7 +310,7 @@ func (a *app) quickSwitch(c *ui.Context, k tokens) {
 			text(c, fmt.Sprintf(tr("发送到 %s"), a.target.Name), 12, 17, 600, k.fg).SingleLine()
 			text(c, a.matchReason(r, stale), 10, 14, 400, k.muted).Wrap()
 		})
-		status, fg := tr("可发送"), k.ok
+		status, fg := a.pasteFocusLabel(k)
 		if !ready {
 			status, fg = tr("未识别"), k.danger
 		}

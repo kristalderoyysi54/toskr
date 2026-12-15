@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/store"
@@ -37,9 +36,11 @@ func (a *app) queueKeys(c *ui.Context) {
 			a.openPasteAs(ns[0])
 		}
 	}
-	for i, key := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9} {
-		if c.Shortcut(ui.Cmd, key) && i < len(a.notes) { // Paste 式快发
-			a.sendFromList([]store.Note{a.notes[i]})
+	if a.fuse == nil {
+		for i, key := range digitKeys {
+			if c.Shortcut(ui.Cmd, key) && i < len(a.notes) {
+				a.sendFromList([]store.Note{a.notes[i]})
+			}
 		}
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyM) {
@@ -242,8 +243,17 @@ func (a *app) cardMenu(c *ui.Context, m *ui.Menu, i int, n store.Note) {
 		}
 	}
 	section(m, parts["send"])
+	a.fuseSendMenu(m, a.chosenNotes) // 融合里：发到 ▸ 各格（fusion_sendto.go）
 	m.Separator()
 	section(m, parts["main"])
+	if f := a.fuse; f != nil && f.open && isFuseAI(f.cur.Bundle) && !multi && !isClip && !n.Blur && !a.sectionBlurred(n.Section) && strings.TrimSpace(n.Text) != "" {
+		if m.Item(trAs("关联提问补全…", "Link to question completion…")).Chosen() {
+			a.fuseToolsOpen(false)
+			if f.tools.visible {
+				a.fuseRuleEdit(store.FusionRule{Kind: fuseAnswer, Note: n.ID})
+			}
+		}
+	}
 	if files := n.MediaFiles(); len(files) > 0 && !multi { // 原生版图片工具（Tauri 在预览窗里）：一张直接作用，多张（多图 / 图文卡）选哪一张
 		m.Separator()
 		tool := func(label string, do func(string)) {
@@ -380,10 +390,7 @@ func (a *app) menuEntry(c *ui.Context, m *ui.Menu, id string, n store.Note, mult
 		a.templateMenu(m, tr("用模板发送"), a.chosenNotes)
 	case "copy": // 同 Tauri：多选时仍在，作用于被右键的这张
 		if m.Item(tr("复制原文（不脱敏）")).Chosen() {
-			if !a.copyNoteMedia(n) {
-				mygo.Clipboard.WriteText(n.Text)
-				a.showHUD("ok", tr("已复制"))
-			}
+			a.copyNote(n)
 		}
 	case "copy-list":
 		plus := a.chosen.Len()

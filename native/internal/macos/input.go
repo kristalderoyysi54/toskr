@@ -18,21 +18,36 @@ var (
 	CGEventSetFlags             func(ev uintptr, flags uint64)
 	CGEventGetIntegerValueField func(ev uintptr, field uint32) int64
 	CGEventSetIntegerValueField func(ev uintptr, field uint32, v int64)
+	cgSetWindowLocation         func(uintptr, cgPoint)
+	cgCreateMouseEvent          func(uintptr, uint32, cgPoint, uint32) uintptr
 	CGEventCreateKeyboardEvent  func(src uintptr, key uint16, down bool) uintptr
 	CGEventPost                 func(tap uint32, ev uintptr)
 	CGEventSourceFlagsState     func(state int32) uint64
+	inputIdleSeconds            func(int32, uint32) float64
 )
 
 func loadCG() {
+	// 定向鼠标事件需要窗口内坐标。此符号在各版本中不保证可用，缺失时不发送。
+	if fn, err := purego.Dlsym(cg, "CGEventSetWindowLocation"); err == nil && fn != 0 {
+		purego.RegisterFunc(&cgSetWindowLocation, fn)
+	}
 	for name, fn := range map[string]any{
 		"CGEventTapCreate": &CGEventTapCreate, "CGEventTapEnable": &CGEventTapEnable,
 		"CGEventGetFlags": &CGEventGetFlags, "CGEventSetFlags": &CGEventSetFlags,
 		"CGEventGetIntegerValueField": &CGEventGetIntegerValueField, "CGEventSetIntegerValueField": &CGEventSetIntegerValueField,
+		"CGEventCreateMouseEvent":    &cgCreateMouseEvent,
 		"CGEventCreateKeyboardEvent": &CGEventCreateKeyboardEvent, "CGEventPost": &CGEventPost,
-		"CGEventSourceFlagsState": &CGEventSourceFlagsState,
+		"CGEventSourceFlagsState":                &CGEventSourceFlagsState,
+		"CGEventSourceSecondsSinceLastEventType": &inputIdleSeconds,
 	} {
 		purego.RegisterLibFunc(fn, cg, name)
 	}
+}
+
+// InputIdleSeconds 只查询上一次硬件输入距今多久，不收集按键或鼠标内容。
+func InputIdleSeconds() float64 {
+	load()
+	return inputIdleSeconds(1, ^uint32(0)) // kCGEventSourceStateHIDSystemState, kCGAnyInputEventType
 }
 
 // 事件类型与修饰键位（CGEventTypes.h）。

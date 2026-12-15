@@ -1,0 +1,240 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"time"
+
+	"github.com/toskr/native/internal/macos"
+)
+
+// 融合框停靠的是别的应用的真实窗口：进融合时记下它原来的位置，退出时放回去。
+// 这里是不碰界面的那部分——窗口调用的接口（测试替换）、放回原位、崩溃后的恢复清单。
+
+// fuseHost 是融合用到的窗口调用。
+type fuseHost interface {
+	Locked() bool
+	HasDisplay(macos.Rect) bool
+	Trusted() bool
+	Absence(id uint32) macos.Absence
+	PreviewWindows(pid int32) []macos.Win
+	Running(bundle string) []int32
+	RestartWindows(pid int32, since time.Time) []macos.Win
+	Windows() []macos.Win
+	Frame(id uint32) (macos.Rect, error)
+	SetFrame(id uint32, r macos.Rect) (macos.Rect, error)
+	Move(id uint32, x, y float64) // 只挪位置、不读回：其余窗口跟着当前窗口走时用。要等应用答复，不在界面线程调
+	Raise(id uint32) error
+	ExitFullScreen(id uint32) (bool, error)
+	Stack() []macos.StackWin             // 屏上所有窗口自顶向下：只问窗口服务器，可以每拍都调
+	Bounds(id uint32) (macos.Rect, bool) // 一个窗口现在在哪：只问窗口服务器，窗口拖动时一帧问一次
+	Owner(id uint32) (pid int32, ok bool)
+	OnScreen(id uint32) bool
+	Forget(id uint32)
+	Tint(id uint32, fr macos.Rect) (fuseTints, bool) // 窗口（位置 fr）的边缘色；没有屏幕录制授权或没取到时 false。会等出图，不在界面线程调
+}
+
+type sysFuseHost struct{}
+
+// 窗口消失要连续观察几拍才能确认，允许应用在此期间已经重启。排除早就在运行的另一份实例。
+func (sysFuseHost) RestartWindows(pid int32, since time.Time) []macos.Win {
+	if macos.ProcessStartMs(pid) < since.Add(-2*time.Second).UnixMilli() {
+		return nil
+	}
+	return macos.WindowsForPID(pid)
+}
+
+func (sysFuseHost) Absence(id uint32) macos.Absence      { return macos.WindowAbsence(id) }
+func (sysFuseHost) PreviewWindows(pid int32) []macos.Win { return macos.PreviewWindows(pid) }
+func (sysFuseHost) Running(bundle string) []int32        { return macos.RunningPIDs(bundle) }
+func (sysFuseHost) Stack() []macos.StackWin              { return macos.WindowStack() }
+func (sysFuseHost) Bounds(id uint32) (macos.Rect, bool)  { return macos.WindowBounds(id) }
+func (sysFuseHost) HasDisplay(r macos.Rect) bool         { return macos.HasDisplay(r) }
+func (sysFuseHost) Locked() bool {
+	if macos.ScreenLocked() {
+		return true
+	}
+	front, ok := macos.Frontmost()
+	return ok && front.BundleID == "com.apple.loginwindow"
+}
+
+func (sysFuseHost) Trusted() bool                       { return macos.AXTrusted(false) }
+func (sysFuseHost) Windows() []macos.Win                { return macos.Windows() }
+func (sysFuseHost) Frame(id uint32) (macos.Rect, error) { return macos.WindowFrame(id) }
+func (sysFuseHost) SetFrame(id uint32, r macos.Rect) (macos.Rect, error) {
+	return macos.SetWindowFrame(id, r)
+}
+func (sysFuseHost) ExitFullScreen(id uint32) (bool, error) {
+	return macos.ExitWindowFullScreen(id)
+}
+func (sysFuseHost) Move(id uint32, x, y float64)  { macos.MoveWindow(id, x, y) }
+func (sysFuseHost) Raise(id uint32) error         { return macos.RaiseWindow(id) }
+func (sysFuseHost) Owner(id uint32) (int32, bool) { return macos.WindowOwner(id) }
+func (sysFuseHost) OnScreen(id uint32) bool       { return macos.WindowOnScreen(id) }
+func (sysFuseHost) Forget(id uint32)              { macos.ForgetWindow(id) }
+func (sysFuseHost) Tint(id uint32, fr macos.Rect) (fuseTints, bool) {
+	return fuseSampleTint(id, fr)
+}
+
+// fuseDock 是停靠在融合框里的一个窗口。
+type fuseDock struct {
+	waitDesktop bool       // 仅本次运行，重启时按当前屏幕重新判断
+	ID          uint32     `json:"id"`
+	PID         int32      `json:"pid"`
+	App         string     `json:"app"`
+	Bundle      string     `json:"bundle"`
+	Title       string     `json:"-"` // 窗口标题可能带用户内容：只留在内存里，不进恢复清单和日志
+	Origin      macos.Rect `json:"origin"`
+}
+
+const (
+	fuseGiveBackTries = 5
+	fuseGiveBackWait  = 80 * time.Millisecond
+)
+
+var fuseSleep = time.Sleep // 测试改为不等
+
+// fuseNear：两个位置大小各项相差不超过 1pt（应用会把窗口对齐到整像素）。
+func fuseNear(a, b macos.Rect) bool {
+	return math.Abs(a.X-b.X) <= 1 && math.Abs(a.Y-b.Y) <= 1 && math.Abs(a.W-b.W) <= 1 && math.Abs(a.H-b.H) <= 1
+}
+
+// 退出登录界面、换桌面时 AX 可能暂时找不到仍在的窗口，归位状态以窗口服务器为准。
+func fuseAtOriginOrGone(h fuseHost, d fuseDock) bool {
+	if pid, ok := h.Owner(d.ID); !ok || pid != d.PID {
+		return true
+	}
+	bounds, ok := h.Bounds(d.ID)
+	return ok && fuseNear(bounds, d.Origin)
+}
+
+var errFuseWaitDesktop = errors.New("等待原屏幕和窗口可见")
+
+// fuseGiveBack 把窗口放回进融合前的位置，最多试 tries 次：应用暂时没答复、或第一次没放准时重试。
+// 窗口已经关掉算放回成功（没有东西可放）。返回 nil 表示窗口已在原位或已不存在。
+// 应用退出时只试一次（tries=1）：目标应用卡住时不能把退出拖住，没放回的留在恢复清单里下次启动再放。
+func fuseGiveBack(h fuseHost, d fuseDock, tries int) error {
+	var err error
+	for i := range tries {
+		if i > 0 {
+			fuseSleep(fuseGiveBackWait)
+		}
+		// 重试时窗口号可能已经被复用。先查窗口服务器，已到位无需等待应用。
+		if h.Locked() {
+			return errFuseWaitDesktop
+		}
+		if fuseAtOriginOrGone(h, d) {
+			h.Forget(d.ID)
+			return nil
+		}
+		// 已确认隐藏的窗口仍能归位；其他桌面上的窗口等切回后再操作。
+		if !h.HasDisplay(d.Origin) || !h.OnScreen(d.ID) && h.Absence(d.ID) != macos.HiddenWindow {
+			return errFuseWaitDesktop
+		}
+		var got macos.Rect
+		got, err = h.SetFrame(d.ID, d.Origin)
+		switch {
+		case err == nil && fuseNear(got, d.Origin):
+			h.Forget(d.ID)
+			return nil
+		case errors.Is(err, macos.ErrNoWindow) || errors.Is(err, macos.ErrWindowBusy):
+			if !h.Locked() && fuseAtOriginOrGone(h, d) {
+				h.Forget(d.ID)
+				return nil
+			}
+			err = macos.ErrWindowBusy
+		case errors.Is(err, macos.ErrNotTrusted):
+			return err
+		case err == nil:
+			err = fmt.Errorf("停在 %.0f,%.0f %.0f×%.0f，原位是 %.0f,%.0f %.0f×%.0f", got.X, got.Y, got.W, got.H, d.Origin.X, d.Origin.Y, d.Origin.W, d.Origin.H)
+		}
+	}
+	return err
+}
+
+// 恢复清单：进融合时写、正常退出时删。应用崩溃或被强杀后它还在，下次启动按它把窗口放回原位。
+
+func saveFuseRestore(path string, docks []fuseDock) error {
+	if len(docks) == 0 {
+		err := os.Remove(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	raw, err := json.Marshal(docks)
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func loadFuseRestore(path string) []fuseDock {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var docks []fuseDock
+	if json.Unmarshal(raw, &docks) != nil {
+		return nil
+	}
+	return docks
+}
+
+// fuseRecover：上次没来得及放回的窗口，按恢复清单放回原位。放回了的和窗口已不在的从清单里去掉；
+// 这次仍没放回的（应用没答复、没有辅助功能授权）留在清单里，下次启动再试。
+// 只放回「窗口号还属于清单里那个进程」的窗口：重启电脑后窗口号会重新分配，不能按旧号去挪别人的窗口。
+// 返回放回了几个、清单里一共几个。
+func fuseRecover(h fuseHost, path string, logf func(string)) (restored, total int) {
+	restored, total, _ = fuseRecoverPending(h, path, logf)
+	return
+}
+
+func fuseRecoverPending(h fuseHost, path string, logf func(string)) (restored, total int, left []fuseDock) {
+	docks := loadFuseRestore(path)
+	if len(docks) == 0 {
+		return 0, 0, nil
+	}
+	trusted := h.Trusted()
+	for i, d := range docks {
+		if h.Locked() {
+			left = append(left, docks[i:]...)
+			break
+		}
+		pid, ok := h.Owner(d.ID)
+		if !ok || pid != d.PID {
+			logf(fmt.Sprintf("融合: 上次停靠的 %s 窗口 %d 已不存在，跳过", d.App, d.ID))
+			continue
+		}
+		if !trusted {
+			left = append(left, d)
+			continue
+		}
+		if err := fuseGiveBack(h, d, fuseGiveBackTries); err != nil {
+			d.waitDesktop = err == errFuseWaitDesktop
+			if d.waitDesktop {
+				logf(fmt.Sprintf("融合: %s 窗口 %d 等待原屏幕和窗口可见", d.App, d.ID))
+			} else {
+				logf(fmt.Sprintf("融合: 放回 %s 窗口 %d 失败，下次启动再试: %v", d.App, d.ID, err))
+			}
+			left = append(left, d)
+			continue
+		}
+		restored++
+		logf(fmt.Sprintf("融合: 已把上次停靠的 %s 窗口 %d 放回原位", d.App, d.ID))
+	}
+	if !trusted && len(left) > 0 {
+		logf(fmt.Sprintf("融合: 上次有 %d 个窗口没放回原位，现在没有辅助功能授权，授权后下次启动再放", len(left)))
+	}
+	if err := saveFuseRestore(path, left); err != nil {
+		logf(fmt.Sprintf("融合: 恢复清单没写成: %v", err))
+	}
+	return restored, len(docks), left
+}

@@ -42,3 +42,35 @@ func TestDetailImageViewFitsMinWidth(t *testing.T) {
 		t.Fatalf("标题应单行 %+v", r)
 	}
 }
+
+// 系统按钮固定在窗口坐标里，内容缩放时，图片标题和图文预览的返回按钮都要避开它们。
+func TestDetailImageTrafficLights(t *testing.T) {
+	a, _ := testApp(t)
+	file, _ := a.store.SaveImage(whitePNG(t, 100, 80))
+	n, _, err := a.store.Add(store.Note{Section: store.SectionInbox, Kind: "image", Text: "图片 100×80", ImageFile: file, ImageW: 100, ImageH: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	*a.detail = detailState{id: n.ID}
+	a.detailImageAt(n, 0)
+	for _, zoom := range store.ZoomLevels {
+		a.patchSettings(func(s *store.Settings) { s.UIZoom = zoom })
+		for _, gallery := range []bool{false, true} {
+			a.detail.gallery = gallery
+			dt := ui.NewTester(a.detailView, 380, 300)
+			dt.SetScale(2)
+			dt.Frame()
+			leading := "图片"
+			if gallery {
+				leading = "返回正文（Esc）"
+			}
+			first, ok := dt.Find(leading)
+			title, hasTitle := dt.Find("图片")
+			pin, hasPin := dt.Find("固定窗口：发送后保持打开")
+			if !ok || !hasTitle || !hasPin || !near(first.X, 84, 0.5) || !near(first.Y+first.H/2, 20, 0.5) ||
+				!near(title.Y+title.H/2, 20, 0.5) || title.X+title.W > pin.X || pin.X+pin.W > 380 {
+				t.Errorf("缩放 %d%%，%s=%v，标题=%v，固定=%v", zoom, leading, first, title, pin)
+			}
+		}
+	}
+}

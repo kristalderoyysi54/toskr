@@ -17,7 +17,8 @@ import (
 // 合上的分组悬停速览（用户 2026-11-18 选定：面板外侧飞出 + 单行 + 停留 0.4 秒，参照 Arc 的文件夹）：
 //   - 鼠标停在合上的分组头上 0.4 秒，面板外侧弹出一个带搜索框、可滚动的内容列表，点一条直接发送，不用先展开分组；
 //   - 弹过之后 1 秒内移到别的合上的分组立即切换；拖动卡片 / 分组期间不弹（那时悬停分组头的含义是「放进去」）；
-//   - 弹框不抢焦点，鼠标进了弹框才取焦点（直接打字就是搜索）；离开分组头和弹框约 0.3 秒收起。
+//   - 弹框不抢焦点，鼠标进了弹框才取焦点（直接打字就是搜索）；离开分组头和弹框约 0.3 秒收起；
+//   - 行悬停时放不下的文字向左滚出（跑马灯），停留 0.4 秒在弹框外侧弹出与剪贴页同一张速览卡（用户 2026-12-12）。
 // 只在合上的分组上启用：展开的分组、收件箱抽屉条都不弹。
 
 const (
@@ -55,6 +56,7 @@ type groupPeek struct {
 	frame                    mygo.Rectangle // 卡片（含投影留白）应占的屏幕位置；窗口本身是贴着面板的整条
 	placeJump                bool           // 下一帧卡片位置直接到位，不过渡
 	mouseOn                  bool           // 窗口当前接收鼠标（光标在卡片范围内）；其余时候整条窗鼠标穿透
+	listScroll               ui.ScrollState // 列表滚动位置：滚动即收行上弹出的速览（cpStale）；换分组回到顶
 }
 
 // groupPeekHover 在合上的分组头渲染时调用，返回分组头是否画选中浅底（悬停着，或弹框属于它）。
@@ -143,6 +145,7 @@ func (a *app) openGroupPeek(g noteGroup, rect ui.Rect) {
 	p := &a.gp
 	p.gen++
 	p.sec, p.rect, p.query, p.cursor, p.away = g.sec.ID, rect, "", 0, 0
+	p.listScroll.X, p.listScroll.Y = 0, 0
 	p.viewSec, p.leaving = g.sec.ID, false // gen 已自增：挂着的「离场后藏窗」作废；离场中再弹出就从当前进度折返
 	diag.Push("分组速览: 打开「%s」%d 条", g.sec.Name, len(g.open))
 	a.closeClipPeek("分组速览", false) // 两张卡都贴在面板同一侧：只留一张
@@ -208,7 +211,10 @@ func (a *app) closeGroupPeek(why string, refocus bool) {
 	diag.Push("分组速览: 收起（%s）", why)
 	p.gen++
 	if strings.HasPrefix(a.rowHov.id, gpHoverPrefix) {
-		a.releaseRow() // 弹框里悬停出的原图窥视一起收
+		a.releaseRow() // 弹框里悬停的行（跑马灯）一起放开
+	}
+	if a.cp.inGP {
+		a.closeClipPeek("分组速览收起", false) // 弹框里的行弹出的速览一起收
 	}
 	was, blurred := p.focused, p.blurred
 	p.sec, p.arm, p.focused, p.blurred = "", "", false, false
@@ -294,6 +300,9 @@ func (a *app) gpCursorNear(cur mygo.Point) bool {
 	if in(hx0-m, hy0-m, hx1+m, hy1+m) || in(wb.X, wb.Y, wb.X+wb.Width, wb.Y+wb.Height) {
 		return true
 	}
+	if a.cp.inGP && a.cp.id != "" && !a.cp.leaving && a.cpCursorNear(cur) { // 在弹框里的行弹出的速览卡上（或去它的路上）
+		return true
+	}
 	if wb.X < pb.X { // 弹框在左：分组头左端到弹框右缘之间的缝
 		return in(wb.X+wb.Width-gpPad, wb.Y, hx0, wb.Y+wb.Height)
 	}
@@ -364,7 +373,7 @@ func (a *app) groupPeekView(c *ui.Context) {
 				text(c, capCount(len(items)), 10, 14, 500, k.muted).Font(fontMono)
 			})
 			// 换分组时列表交叉淡入：旧列表原地淡出（不占位，压在新列表下），新列表从下方 6pt 淡入，与卡片高度过渡同步
-			ui.Scroll(c).Grow(1).Shrink(1).Scrollbars(false).Key("gp-list-" + p.viewSec).Transition(gpListSwap).Children(func() {
+			ui.Scroll(c).Grow(1).Shrink(1).Scrollbars(false).Key("gp-list-" + p.viewSec).TrackScroll(&p.listScroll).Transition(gpListSwap).Children(func() {
 				ui.Column(c).Padding(4).Children(func() {
 					if len(items) == 0 {
 						text(c, fmt.Sprintf(tr("「%s」里没有匹配的内容"), sec.Name), 11, 16, 400, k.muted).Padding(8, 6).SingleLine()
@@ -383,9 +392,10 @@ func (a *app) groupPeekView(c *ui.Context) {
 								row.ScrollIntoView()
 							}
 						}
+						active := a.gpRowHover(c, row, n)
 						row.Children(func() {
 							a.gpLead(c, k, n)
-							text(c, title, 11.5, 16, 400, k.fg).SingleLine().Grow(1).Basis(0)
+							a.gpRowText(c, k, n, active)
 							if n.SendCount > 0 {
 								text(c, "×"+capCount(n.SendCount), 9.5, 14, 400, k.muted).Font(fontMono).Shrink(0)
 							}
@@ -398,7 +408,7 @@ func (a *app) groupPeekView(c *ui.Context) {
 							}
 							a.cardMenu(c, m, max(idx, 0), n)
 						})
-						a.gpImageHover(c, row, n)
+						a.clipPeekHover(c, row, n, row.Hovered(), true) // 停留弹与剪贴页同一张速览卡，接在弹框外侧（用户 2026-12-12）
 						if row.Clicked() {
 							a.gpSend(c, n)
 						}
@@ -486,29 +496,45 @@ var gpListSwap = ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: ea
 
 const gpHoverPrefix = "gp:"
 
-// gpImageHover：带图的行悬停 360ms 在光标旁弹原图窥视（同列表紧凑行；窥视窗鼠标穿透，离行 / 按下即收）。
-func (a *app) gpImageHover(c *ui.Context, row ui.Element, n store.Note) {
-	files := n.MediaFiles()
-	if len(files) == 0 || n.Blur {
-		return
-	}
+// gpRowHover：弹框里的行悬停认领（全局至多一行，同紧凑行 compactHover），返回这一行是否在悬停：驱动文字跑马灯。
+// 内容（含原图）由侧边速览接管（clipPeekHover），这里不再弹原图窥视。
+func (a *app) gpRowHover(c *ui.Context, row ui.Element, n store.Note) bool {
 	h, id := &a.rowHov, gpHoverPrefix+n.ID
 	if !row.Hovered() || row.Pressed() {
 		if h.id == id {
 			a.releaseRow()
 		}
-		return
+		return false
 	}
 	px, py, _ := c.Root().PointerPosition()
 	if h.id != id {
 		if px == h.px && py == h.py {
-			return // 指针没动：是列表滚动把行送到了指针下
+			return false // 指针没动：是列表滚动把行送到了指针下
 		}
 		a.releaseRow()
-		h.id, h.at = id, c.Now()
-		a.armPeek(files)
+		h.id, h.at, h.win = id, c.Now(), nil
 	}
-	h.px, h.py, h.rect, h.win = px, py, row.Bounds(), a.gp.win
+	h.px, h.py = px, py
+	return true
+}
+
+// gpRowText：行文字同紧凑行——命名过的「标题 — 正文」（正文淡色、摊平成一行），悬停且放不下时向左匀速滚出被截断的部分
+// （marqueeLine，用户 2026-12-12）；模糊的只写标题或类型，不露正文。
+func (a *app) gpRowText(c *ui.Context, k tokens, n store.Note, active bool) {
+	title, line := compactText(n)
+	if n.Blur {
+		title, line = "", gpTitle(n)
+	}
+	a.marqueeLine(c, n.ID, active, func() ui.Element {
+		if title == "" {
+			return text(c, cmpOr(line, cardTitle(n)), 11.5, 16, 400, k.fg)
+		}
+		spans := []ui.Span{{Text: title, Weight: 500, Color: k.fg}}
+		if line != "" {
+			spans = append(spans, ui.Span{Text: " — " + line, Color: k.muted})
+		}
+		return ui.RichText(c, spans...).Font(fontSans).FontSize(11.5).FixedLineHeight(16)
+	})
 }
 
 // gpLead：行首格（宽 18，标题对齐）——图片卡用 18 的小缩略图；其余是与笔记 / 剪贴列表同一套、同尺寸的来源图标（listIcon，用户 2026-12-01 统一）。

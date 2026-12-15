@@ -5,10 +5,21 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo"
+
 	"github.com/toskr/native/internal/core"
 	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
+
+// copyNote：笔记卡「复制原文（不脱敏）」——带图的写图 / 图文，其余写纯文字（行工具条与卡片右键菜单共用）。
+func (a *app) copyNote(n store.Note) {
+	if a.copyNoteMedia(n) {
+		return
+	}
+	mygo.Clipboard.WriteText(n.Text)
+	a.showHUD("ok", tr("已复制"))
+}
 
 // copyNoteMedia 同 Tauri copyNoteContent 的图片分支：图文卡写纯文本 + HTML（图片内嵌），单图卡写原生 PNG。
 // 纯文字卡返回 false，由调用方按原路径复制文字。

@@ -1,0 +1,263 @@
+package main
+
+import (
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+const fuseRailCell = 32
+
+// 一块固定大小的选中底只做绘制平移，不牵动图标布局、命中区或滚动位置。
+func fuseRailSelection(list ui.Element, y float32, color ui.Color, key, snap, reduced bool) {
+	ms := 280
+	if key {
+		ms = 190
+	}
+	if snap || reduced {
+		list.Jump("selection", y)
+	}
+	dy := list.AnimateTo("selection", y, tw(ms, easeMInOut))
+	last := ui.Local(list, "selectedY", func() float32 { return y })
+	if reduced && *last != y {
+		list.Jump("reveal", .6) // 首帧就能辨认选中项
+	}
+	*last = y
+	alpha := list.AnimateTo("reveal", 1, ui.Animation{Duration: 150 * time.Millisecond, Ease: easeMInOut, NonMotion: true})
+	list.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Transform(ui.Translation(0, dy), 0, 0, func() {
+			p.Fill(ui.Rect{X: r.X + (r.W-fuseRailCell)/2, Y: r.Y, W: fuseRailCell, H: fuseRailCell}, color.Alpha(alpha), rr(9))
+		})
+	})
+}
+
+type fuseRailLift struct {
+	grip, velocity ui.Point
+	at             time.Time
+	held           bool
+}
+
+// mygo 用同一个 cell 在指针处绘制拖动图标。栏内落下时按抓取点接回原图标，
+// 速度只交给回落弹簧；窗口并排始终按真实松手位置判定。
+func fuseRailIconMotion(c *ui.Context, slot, cell ui.Element, pressed, dragging, landed bool, x, y float32) {
+	if reduceMotion(c) {
+		cell.Jump("scale", 1)
+		cell.Jump("dx", 0)
+		cell.Jump("dy", 0)
+		return
+	}
+	const lifted = .82
+	d := ui.Local(cell, "lift", func() fuseRailLift { return fuseRailLift{} })
+	if dragging {
+		d.velocity.X, d.velocity.Y = cell.DragVelocity()
+		d.at = c.Now()
+		cell.Jump("scale", lifted)
+		cell.Scale(lifted, lifted)
+		return
+	}
+	if cell.Pressed() && !d.held {
+		px, py, _ := cell.PointerPosition()
+		d.grip = ui.Point{X: px - fuseRailCell/2, Y: py - fuseRailCell/2}
+	}
+	d.held = cell.Pressed()
+	sx, sy := springControl.Spring, springControl.Spring
+	if landed {
+		cell.Jump("dx", x-lifted*d.grip.X)
+		cell.Jump("dy", y-lifted*d.grip.Y)
+		if c.Now().Sub(d.at) <= 50*time.Millisecond {
+			// 约束高速松手的余量，避免图标越过相邻槽位。
+			sx.Velocity = max(-600, min(600, d.velocity.X))
+			sy.Velocity = max(-600, min(600, d.velocity.Y))
+		}
+	}
+	dx, dy := cell.Spring("dx", 0, sx), cell.Spring("dy", 0, sy)
+	k := cell.AnimateTo("scale", pressScale(pressed, .94), tweenControl)
+	if k != 1 {
+		cell.Scale(k, k)
+	}
+	if dx != 0 || dy != 0 {
+		slot.ZIndex(1)
+		cell.Translate(dx, dy)
+	}
+}
+
+// 轨道按窗口号区分图标。同一应用的多个窗口彼此独立，栏内排序，舞台并排，框外分离。
+func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt func(float32) ui.Color) (pick, detach *fuseSlot, drop func()) {
+	ids := make([]string, len(f.slots))
+	for i, s := range f.slots {
+		ids[i] = strconv.FormatUint(uint64(s.ID), 10)
+	}
+	st := &f.railSort
+	sc := ui.Scroll(c).Grow(1).Basis(0).Width(fuseRailW).Scrollbars(false).TrackScroll(&f.railScroll)
+	sc.Children(func() {
+		list := ui.Column(c).Width(fuseRailW).Gap(gap).AlignItems(ui.Center)
+		if t := f.tour; t != nil { // 融合介绍只圈图标那一截，不圈下面的空白
+			t.list, t.view = list.Bounds(), sc.Bounds()
+		}
+		var jump, seen bool
+		sortListBegin[*fuseSlot](st, list, &jump, &seen, func(from, to string) {
+			i, j := slices.Index(ids, from), slices.Index(ids, to)
+			if i < 0 || j < 0 { // 拖动期间有窗口关掉
+				return
+			}
+			s := f.slots[i]
+			if toGroup := f.slots[j].fuseGroup(); s.fuseGroup() != toGroup {
+				s.group = toGroup
+			}
+			f.slots = slices.Insert(slices.Delete(f.slots, i, i+1), j, s)
+			ids = slices.Insert(slices.Delete(ids, i, i+1), j, from)
+		})
+		if st.active != "" {
+			if x, _, over := c.Root().PointerPosition(); !over || x >= fuseRailW {
+				st.over = st.active
+			} else {
+				sortAutoScroll(c, sc, &f.railScroll)
+			}
+		}
+		// 分类名称与细分隔线共用固定位置，悬停不移动图标，也不占快捷键编号。
+		const header = 16 // 首组也在滚动区内留足标题与圆角的空间
+		var offset [fuseMaxSlots + 1]float32
+		var heads [fuseMaxSlots]bool
+		for i, s := range f.slots {
+			heads[i] = i == 0 || s.fuseGroup() != f.slots[i-1].fuseGroup()
+			if heads[i] {
+				offset[i] += header
+			}
+			offset[i+1] = offset[i] + fuseRailCell + gap
+		}
+		at := func(i int) ui.Color {
+			return groundAt(top + offset[i] + fuseRailCell/2 - f.railScroll.Y)
+		}
+		if idx := slices.Index(f.slots, f.cur); idx >= 0 && st.active == "" {
+			fuseRailSelection(list, offset[idx], fuseInkOn(at(idx)).sel, f.railKey, jump, reduceMotion(c))
+		}
+		f.railKey = false
+		px, py, over := list.PointerPosition()
+		var regroup bool
+		list.Children(func() {
+			for i, s := range f.slots {
+				if heads[i] {
+					end := i + 1
+					for end < len(f.slots) && !heads[end] {
+						end++
+					}
+					y := offset[i] - header
+					h := offset[end-1] + fuseRailCell - y
+					ink := fuseInkOn(at(i))
+					hot := over && py >= y-gap/2 && py < y+h+gap/2 && st.active == ""
+					box := ui.Column(c).Absolute().Left(3).Top(y).Size(fuseRailW-6, h+2).Radius(rr(9)).AlignItems(ui.Center).PassThrough().Key("rail-group-" + s.fuseGroup())
+					if hot {
+						box.Background(ink.fg.Alpha(.055)).Padding((header-12)/2, 0, 0, 0).Children(func() {
+							title := tr(s.fuseGroup())
+							if langEN.Load() {
+								switch s.fuseGroup() {
+								case "开发":
+									title = "Dev"
+								case "终端":
+									title = "Term"
+								}
+							}
+							text(c, title, 9, 12, 600, ink.muted).SingleLine()
+						})
+					} else if i > 0 {
+						box.Children(func() { ui.Box(c).Size(17, 1).Margin(header/2, 0, 0, 0).Background(ink.fg.Alpha(.22)) })
+					}
+				}
+				id := ids[i]
+				var pad float32
+				if heads[i] {
+					pad = header
+				}
+				slot := ui.Box(c).Size(fuseRailCell, fuseRailCell+pad).Padding(pad, 0, 0, 0).Key("rail-" + id)
+				if f.railReveal && s == f.cur && st.active == "" {
+					slot.ScrollIntoView()
+					f.railReveal = false
+				}
+				sortTrack(st, slot, id)
+				slot.Children(func() {
+					inner := ui.Box(c).Fill()
+					landed := st.active == "" && f.railDrag != nil && f.railDrag.source == s
+					// 让位的图标按列表内坐标连续运动，提前松手换序也不会跳到终点。
+					y := offset[i]
+					last := ui.Local(inner, "slotY", func() float32 { return y })
+					// 还未开始让位就已换序，直接交还新槽位，避免旧位置遮住紧接着的点击。
+					if reduceMotion(c) || st.active == id || landed || *last != y && inner.Velocity("sort") == 0 {
+						inner.Jump("sort", y)
+					} else if v := inner.AnimateTo("sort", y+st.offset(ids, id, gap), tw(250, easeMInOut)); v != y {
+						inner.Translate(0, v-y)
+					}
+					*last = y
+					inner.Children(func() {
+						cell := a.fuseRailApp(c, at(i), f, s, i)
+						cell.Drag(s)
+						if p, ok := cell.DragMissed(); ok {
+							drop = a.fuseRailRelease(c, f, s, p)
+						}
+						dragging := cell.Dragging()
+						if dragging {
+							inner.Opacity(0)
+							if f.railDrag == nil {
+								f.railDrag = a.fuseRailBegin(f, s)
+								f.closePreview()
+							}
+							st.begin(id)
+							seen = true
+						}
+						fuseRailIconMotion(c, slot, cell, cell.Pressed() && s != f.cur, dragging, landed, px-fuseRailW/2, py-offset[i]-fuseRailCell/2)
+						cell.ContextMenu(func(m *ui.Menu) {
+							m.Submenu(tr("窗口分类"), func(m *ui.Menu) {
+								if m.Item(tr("自动分类")).Checked(s.group == "").Chosen() {
+									s.group = ""
+									regroup = true
+								}
+								m.Separator()
+								for _, g := range fuseGroups {
+									if m.Item(tr(g)).Checked(s.group == g).Chosen() {
+										s.group = g
+										regroup = true
+									}
+								}
+							})
+							a.fuseHookMenu(m, s)
+							m.Separator()
+							if m.Item(tr("移除")).Chosen() {
+								detach = s
+							}
+						})
+						if cell.Clicked() {
+							pick = s
+						}
+					})
+					if st.active != "" && st.over == id && over {
+						slotMark(c)
+					}
+				})
+			}
+			if len(f.slots) < fuseMaxSlots {
+				a.fuseRailAdd(c, fuseInkOn(at(len(f.slots))))
+			}
+		})
+		// 只使用列表末项以下的空白，滚动区仍负责长列表。
+		end := offset[len(f.slots)]
+		if len(f.slots) < fuseMaxSlots {
+			end += fuseRailCell
+		} else {
+			end -= gap
+		}
+		a.fuseSidebarPan(ui.Box(c).Absolute().Left(0).Right(0).Top(end).Bottom(0), f)
+		sortListEnd(st, seen)
+		if !seen && f.railDrag != nil {
+			f.railDrag.remove.close()
+			f.railDrag = nil
+			c.Invalidate()
+		}
+		if regroup {
+			f.fuseGroupSlots()
+			f.railReveal = true
+			c.Invalidate()
+		}
+	})
+	return
+}

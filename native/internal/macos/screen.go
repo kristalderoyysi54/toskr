@@ -17,6 +17,8 @@ import (
 
 var (
 	scrOnce                                sync.Once
+	cgGetDisplaysWithRect                  func(cgRect, uint32, *uint32, *uint32) int32
+	cgSessionCopyCurrentDictionary         func() uintptr
 	cgPreflightScreenCaptureAccess         func() bool
 	cgRequestScreenCaptureAccess           func() bool
 	cgWindowListCopyWindowInfo             func(option, relative uint32) uintptr
@@ -45,6 +47,8 @@ type cgRect struct{ X, Y, W, H float64 }
 func loadScreen() {
 	scrOnce.Do(func() {
 		load()
+		purego.RegisterLibFunc(&cgGetDisplaysWithRect, cg, "CGGetDisplaysWithRect")
+		purego.RegisterLibFunc(&cgSessionCopyCurrentDictionary, cg, "CGSessionCopyCurrentDictionary")
 		purego.RegisterLibFunc(&cgPreflightScreenCaptureAccess, cg, "CGPreflightScreenCaptureAccess")
 		purego.RegisterLibFunc(&cgRequestScreenCaptureAccess, cg, "CGRequestScreenCaptureAccess")
 		purego.RegisterLibFunc(&cgWindowListCopyWindowInfo, cg, "CGWindowListCopyWindowInfo")
@@ -400,4 +404,24 @@ func CursorLocation() (x, y float64) {
 		}
 	})
 	return
+}
+
+// HasDisplay 检查原位是否仍有屏幕覆盖，不能把断开的屏幕当作应用无响应。
+func HasDisplay(r Rect) bool {
+	loadScreen()
+	var id, n uint32
+	return cgGetDisplaysWithRect(cgRect(r), 1, &id, &n) == 0 && n > 0
+}
+
+// ScreenLocked 供窗口归位和录屏可用性检查共用。
+func ScreenLocked() bool {
+	loadScreen()
+	d := cgSessionCopyCurrentDictionary()
+	if d == 0 {
+		return false
+	}
+	defer CFRelease(d)
+	key := cfString("CGSSessionScreenIsLocked")
+	defer CFRelease(key)
+	return cfDictionaryGetValue(d, key) == kCFBooleanTrue
 }

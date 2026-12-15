@@ -10,9 +10,10 @@ import (
 )
 
 var (
-	procOnce    sync.Once
-	procPidinfo func(pid int32, flavor int32, arg uint64, buf unsafe.Pointer, size int32) int32
-	procRusage  func(pid int32, flavor int32, buf unsafe.Pointer) int32
+	procOnce      sync.Once
+	procPidinfo   func(pid int32, flavor int32, arg uint64, buf unsafe.Pointer, size int32) int32
+	procPidfdinfo func(pid, fd, flavor int32, buf unsafe.Pointer, size int32) int32
+	procRusage    func(pid int32, flavor int32, buf unsafe.Pointer) int32
 )
 
 func loadProc() {
@@ -20,6 +21,7 @@ func loadProc() {
 		lib, err := purego.Dlopen("/usr/lib/libproc.dylib", purego.RTLD_NOW)
 		if err == nil {
 			purego.RegisterLibFunc(&procPidinfo, lib, "proc_pidinfo")
+			purego.RegisterLibFunc(&procPidfdinfo, lib, "proc_pidfdinfo")
 			purego.RegisterLibFunc(&procRusage, lib, "proc_pid_rusage")
 		}
 	})

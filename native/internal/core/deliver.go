@@ -9,12 +9,15 @@ import (
 )
 
 var (
-	ErrNoTarget      = errors.New("没有可发送的目标应用")
-	ErrTargetFocus   = errors.New("目标应用未能回到前台，已中止发送（未粘贴、未标记完成）")
-	ErrTargetExited  = errors.New("发送中止：目标应用已退出（未粘贴、未标记完成）")
-	ErrTargetChanged = errors.New("目标应用已重启（进程身份变化），已中止发送：请切回目标后重新唤出面板")
-	ErrEmpty         = errors.New("没有可发送的内容")
-	ErrFocusDrift    = errors.New("发送中途目标应用失去前台，已停止后续粘贴（未标记完成）")
+	ErrClipboardChanged = errors.New("剪贴板已变化，已停止后续粘贴，请核对目标内容")
+	ErrPasteWrite       = errors.New("写入剪贴板失败，已停止粘贴")
+	ErrClaudeInput      = errors.New("未能定位 Claude 输入框，请点回对话输入框后重试")
+	ErrNoTarget         = errors.New("没有可发送的目标应用")
+	ErrTargetFocus      = errors.New("目标应用未能回到前台，已中止发送（未粘贴、未标记完成）")
+	ErrTargetExited     = errors.New("发送中止：目标应用已退出（未粘贴、未标记完成）")
+	ErrTargetChanged    = errors.New("目标应用已重启（进程身份变化），已中止发送：请切回目标后重新唤出面板")
+	ErrEmpty            = errors.New("没有可发送的内容")
+	ErrFocusDrift       = errors.New("发送中途目标应用失去前台，已停止后续粘贴（未标记完成）")
 	// ErrPrivacyIncomplete 同 Tauri PrivacyIncomplete：隐私检查开着，但文本超出本地扫描上限，无法在发送前复核。
 	ErrPrivacyIncomplete = errors.New("发送中止：文本超出本地隐私扫描上限，无法在发送前复核")
 )
@@ -67,9 +70,12 @@ func (s Step) item() macos.Item {
 
 // Options 是发送方案。
 type Options struct {
-	Enter     bool  // 粘贴后补回车
-	Firewall  bool  // 隐私检查开着：实发文字超出扫描上限即中止（同 Tauri firewall_text_enabled，最后一道闸）
-	StartedMs int64 // 目标进程启动时刻（面板唤出时锁定）；非 0 时发送前核对，防 pid 复用 / 目标重启
+	WindowID  uint32      // 仅在发送给当前融合窗口时指定
+	Current   func() bool // 后台核对融合窗口仍为同一扇
+	OnStep    func()      // 一次粘贴按键已经发出，不能作为目标已接收的凭据
+	Enter     bool        // 粘贴后补回车
+	Firewall  bool        // 隐私检查开着：实发文字超出扫描上限即中止（同 Tauri firewall_text_enabled，最后一道闸）
+	StartedMs int64       // 目标进程启动时刻（面板唤出时锁定）；非 0 时发送前核对，防 pid 复用 / 目标重启
 	// OnClipboard 报告剪贴板还原结果（同 Tauri ClipboardOutcome）：restored | skippedUserChanged | nothingToRestore。
 	// 粘贴成功时在后台还原后才回调（另一个 goroutine）。
 	OnClipboard func(string)
@@ -106,6 +112,20 @@ const (
 // identity 与 valueReader 是可选能力（真实系统实现，测试替身可不实现）。
 type identity interface{ ProcessStartMs(pid int32) int64 }
 type valueReader interface{ FocusedValue() (string, bool) }
+type pasteWriter interface {
+	WritePaste([]macos.Item) (int, bool)
+}
+
+// 只在需要锁定窗口或编辑控件时创建。Ready 可在首段前尝试恢复焦点，之后只读核对。
+type pasteTarget interface {
+	Ready() bool
+	Valid() bool
+	PostKey(uint16, uint64)
+	Close()
+}
+type targetSystem interface {
+	pasteTarget(macos.FrontApp, uint32) pasteTarget
+}
 
 // KeyReturn 是回车键的虚拟键码（kVK_Return）。
 const KeyReturn = 36
@@ -148,25 +168,69 @@ func DeliverWith(sys System, target macos.FrontApp, p Payload, opt Options) (Che
 		}
 	}
 	pbMu.Lock()
+	originalCount := sys.ChangeCount()
+	written := originalCount
 	original := sys.Snapshot()
+	owned := false
+	stop := func(err error) (Check, error) {
+		opt.trace("发送: 已停止 %v", err)
+		if owned {
+			restoreClipboard(sys, original, originalCount, written, opt, 0)
+		} else {
+			pbMu.Unlock()
+			opt.clip("nothingToRestore")
+		}
+		return CheckUnknown, err
+	}
+	current := func() bool { return opt.Current == nil || opt.Current() }
+	front := func() bool {
+		f, ok := sys.Frontmost()
+		return ok && f.PID == target.PID && current()
+	}
+	if !current() {
+		return stop(ErrTargetFocus)
+	}
 	sys.Activate(target.PID)
-	ready := false
-	for waited := time.Duration(0); waited < focusWait; waited += focusPoll {
-		if f, ok := sys.Frontmost(); ok && f.PID == target.PID {
-			ready = true
-			break
+	for waited := time.Duration(0); !front(); waited += focusPoll {
+		if waited >= focusWait || !current() {
+			return stop(ErrTargetFocus)
 		}
 		sys.Sleep(focusPoll)
 	}
-	if !ready {
-		pbMu.Unlock()
-		opt.clip("nothingToRestore")
-		return CheckUnknown, ErrTargetFocus
+	var dest pasteTarget
+	post := sys.PostKey
+	if host, ok := sys.(targetSystem); ok {
+		dest = host.pasteTarget(target, opt.WindowID)
+		if dest != nil {
+			defer dest.Close()
+			post = dest.PostKey
+		}
 	}
 	sys.Sleep(activateSettle)
+	if dest != nil {
+		until := time.Now().Add(1500 * time.Millisecond)
+		for waited := time.Duration(0); ; waited += focusPoll {
+			if !front() {
+				return stop(ErrTargetFocus)
+			}
+			if dest.Ready() {
+				break
+			}
+			if waited >= 1500*time.Millisecond || time.Now().After(until) {
+				if target.BundleID == macos.ClaudeDesktop {
+					return stop(ErrClaudeInput)
+				}
+				return stop(ErrTargetFocus)
+			}
+			sys.Sleep(focusPoll)
+		}
+	}
 	vr, canVerify := sys.(valueReader)
+	if reader, ok := dest.(valueReader); ok {
+		vr, canVerify = reader, true
+	}
 	before, hasBefore := "", false
-	if canVerify { // 等焦点落到可读的输入框（读不到的应用不硬等）
+	if canVerify {
 		for waited := time.Duration(0); ; waited += focusPoll {
 			if before, hasBefore = vr.FocusedValue(); hasBefore || waited >= focusReadyWait {
 				break
@@ -174,39 +238,60 @@ func DeliverWith(sys System, target macos.FrontApp, p Payload, opt Options) (Che
 			sys.Sleep(focusPoll)
 		}
 	}
-	opt.trace("发送: 目标就绪 段数=%d 焦点输入框可读=%v", len(steps), hasBefore)
+	opt.trace("发送: 目标就绪 段数=%d 焦点输入框可读=%v 窗口=%d 定向=%v", len(steps), hasBefore, opt.WindowID, dest != nil)
 	gap := opt.StepGap
 	if gap <= 0 {
 		gap = stepGap
 	}
-	written := 0
+	// 不能用前台进程替代键盘焦点。写前、按键前和回车前分别核对，期间不再抢回焦点。
+	guard := func(posted int) error {
+		if (dest != nil && !dest.Valid()) || !front() {
+			if posted == 0 {
+				return ErrTargetFocus
+			}
+			return ErrFocusDrift
+		}
+		if sys.ChangeCount() != written {
+			return ErrClipboardChanged
+		}
+		return nil
+	}
 	for i, s := range steps {
-		if i > 0 || len(s.PNG) > 0 { // 同 Tauri：图片段与后续段之前留时间给目标消化上一段
+		if i > 0 || len(s.PNG) > 0 {
 			sys.Sleep(gap)
 		}
-		if f, ok := sys.Frontmost(); !ok || f.PID != target.PID { // 同 Tauri ValidationGate::Frontmost：每段粘贴前核对
-			opt.trace("发送: 第 %d/%d 段前目标失去前台（当前 pid=%d），停止", i+1, len(steps), f.PID)
-			if written != 0 {
-				markOwn(sys.Write(original, true))
-				opt.clip("restored")
-			} else {
-				opt.clip("nothingToRestore")
-			}
-			pbMu.Unlock()
-			if i == 0 {
-				return CheckUnknown, ErrTargetFocus
-			}
-			return CheckUnknown, ErrFocusDrift
+		if err := guard(i); err != nil {
+			return stop(err)
 		}
-		written = sys.Write([]macos.Item{s.item()}, true)
+		items := []macos.Item{s.item()}
+		if writer, ok := sys.(pasteWriter); ok {
+			var success bool
+			written, success = writer.WritePaste(items)
+			owned = true
+			if !success {
+				return stop(ErrPasteWrite)
+			}
+		} else {
+			written = sys.Write(items, true)
+			owned = written >= 0
+			if !owned {
+				return stop(ErrPasteWrite)
+			}
+		}
 		markOwn(written)
 		sys.Sleep(pasteGap)
-		sys.PostKey(macos.KeyV, macos.FlagCommand)
+		if err := guard(i); err != nil {
+			return stop(err)
+		}
+		post(macos.KeyV, macos.FlagCommand)
+		if opt.OnStep != nil {
+			opt.OnStep()
+		}
 		kind := "文字"
 		if len(s.PNG) > 0 {
 			kind = "图片"
 		}
-		opt.trace("发送: 第 %d/%d 段（%s）已粘贴", i+1, len(steps), kind)
+		opt.trace("发送: 第 %d/%d 段（%s）已发出粘贴按键", i+1, len(steps), kind)
 	}
 	check := CheckUnknown
 	if canVerify && !hasBefore && opt.ExpectCaret {
@@ -214,34 +299,82 @@ func DeliverWith(sys System, target macos.FrontApp, p Payload, opt Options) (Che
 	}
 	if hasBefore {
 		sys.Sleep(verifyWait)
-		if after, ok := vr.FocusedValue(); ok {
-			check = CheckUnchanged
-			if after != before {
-				check = CheckVerified
+		if front() && (dest == nil || dest.Valid()) {
+			if after, ok := vr.FocusedValue(); ok {
+				check = CheckUnchanged
+				if after != before {
+					check = CheckVerified
+				}
 			}
 		}
 	}
 	var err error
-	if opt.Enter { // 回车前再核对一次前台：粘贴后焦点被抢走（弹窗、用户切走），回车会落进别的应用
-		sys.Sleep(enterGap)
-		if f, ok := sys.Frontmost(); ok && f.PID == target.PID {
-			sys.PostKey(KeyReturn, 0)
+	if opt.Enter {
+		pause := enterGap
+		if len(steps[len(steps)-1].PNG) > 0 {
+			pause = max(pause, gap)
+		}
+		sys.Sleep(pause)
+		if err = guard(len(steps)); err == nil {
+			post(KeyReturn, 0)
 		} else {
-			opt.trace("发送: 回车前目标失去前台（当前 pid=%d），不回车", f.PID)
-			err = ErrFocusDrift
+			opt.trace("发送: 回车前检查未通过，不回车 %v", err)
 		}
 	}
-	go func() {
-		defer pbMu.Unlock()
-		sys.Sleep(restoreDelay)
-		if sys.ChangeCount() == written { // 期间用户没复制别的，才还原
-			markOwn(sys.Write(original, true))
-			opt.clip("restored")
-		} else {
-			opt.clip("skippedUserChanged")
-		}
-	}()
+	go restoreClipboard(sys, original, originalCount, written, opt, restoreDelay)
 	return check, err
+}
+
+// PasteDraft 只向已在前台的输入框填一段文字，不抢焦点，不排队。写入前和按键前都要核对同一空输入框。
+func PasteDraft(sys System, text string, ready func() bool, paste func()) error {
+	if !ready() {
+		return ErrTargetFocus
+	}
+	if !pbMu.TryLock() {
+		return errors.New("剪贴板正在使用，请稍后再试")
+	}
+	before := sys.ChangeCount()
+	original := sys.Snapshot()
+	if sys.ChangeCount() != before {
+		pbMu.Unlock()
+		return errors.New("剪贴板已变化，请重新确认")
+	}
+	written := sys.Write([]macos.Item{{macos.TypeString: []byte(text)}}, true)
+	markOwn(written)
+	sys.Sleep(pasteGap)
+	if value, _ := sys.ReadString(); value != text || sys.ChangeCount() != written {
+		restoreClipboard(sys, original, before, written, Options{}, 0)
+		return errors.New("剪贴板已变化，请重新确认")
+	}
+	if !ready() || sys.ChangeCount() != written {
+		restoreClipboard(sys, original, before, written, Options{}, 0)
+		return ErrTargetFocus
+	}
+	paste()
+	go restoreClipboard(sys, original, before, written, Options{}, restoreDelay)
+	return nil
+}
+
+func restoreClipboard(sys System, original []macos.Item, originalCount, written int, opt Options, delay time.Duration) {
+	defer pbMu.Unlock()
+	sys.Sleep(delay)
+	if sys.ChangeCount() == written { // 期间用户没复制别的，才还原
+		n := sys.Write(original, true)
+		if n < 0 {
+			opt.trace("发送: 原剪贴板还原失败")
+			opt.clip("restoreFailed")
+			return
+		}
+		if len(original) > 0 {
+			if _, transient := original[0][macos.TypeTransient]; !transient || originalCount > 0 && originalCount == restoredPlain {
+				restoredPlain = n
+			}
+		}
+		markOwn(n)
+		opt.clip("restored")
+	} else {
+		opt.clip("skippedUserChanged")
+	}
 }
 
 // WaitIdle 等待进行中的剪贴板事务结束（测试与退出时用）。

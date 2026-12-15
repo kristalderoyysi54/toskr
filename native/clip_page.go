@@ -450,7 +450,7 @@ func (a *app) clipCard(c *ui.Context, k tokens, n store.Note, layout string) {
 	isLink := n.Kind == "link"
 	box.Children(func() {
 		active := a.compactHover(c, box, n)
-		a.clipPeekHover(c, box, n, active) // 停留弹侧边速览（clip_peek.go）
+		a.clipPeekHover(c, box, n, active, false) // 停留弹侧边速览（clip_peek.go）
 		a.clipPeekFocus(c, box, n, focused)
 		a.clipRow(c, k, n, hovered, isLink, active)
 		if n.Blur {

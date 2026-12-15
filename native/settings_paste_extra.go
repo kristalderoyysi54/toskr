@@ -172,7 +172,7 @@ func (a *app) currentTargetSection(c *ui.Context, k tokens, s settingsTokens) se
 	status, tone := tr("尚未识别"), k.muted
 	switch {
 	case known && a.targetReady():
-		status, tone = tr("可粘贴"), k.ok
+		status, tone = a.pasteFocusLabel(k)
 	case known:
 		status, tone = tr("应用已退出"), k.danger
 	}
@@ -213,7 +213,7 @@ func (a *app) currentTargetSection(c *ui.Context, k tokens, s settingsTokens) se
 			})
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				if button(c, s, "检查规则") {
-					u.checkMsg = a.checkTargetRule()
+					u.checkMsg = a.checkTargetRule(k)
 				}
 				if linkButton(c, k, "paste-target-refresh", tr("重新识别目标")) {
 					a.refreshTargetFromFront()
@@ -229,15 +229,9 @@ func (a *app) currentTargetSection(c *ui.Context, k tokens, s settingsTokens) se
 }
 
 // checkTargetRule：重新计算当前目标的规则并说明结果（同 Tauri testCurrentTarget），不执行粘贴或回车。
-func (a *app) checkTargetRule() string {
+func (a *app) checkTargetRule(k tokens) string {
 	r, _ := a.resolution()
-	avail := tr("尚未识别粘贴目标")
-	switch {
-	case a.target.PID != 0 && a.targetReady():
-		avail = tr("已识别目标应用，输入位置未确认")
-	case a.target.PID != 0:
-		avail = tr("请重新选择目标输入框")
-	}
+	avail, _ := a.pasteFocusLabel(k)
 	return fmt.Sprintf(tr("规则已重新计算：%s · %s。未执行粘贴或回车。"), profileName(r.Profile), avail)
 }
 

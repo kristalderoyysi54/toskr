@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -32,6 +33,88 @@ func (s *stepSys) Write(items []macos.Item, own bool) int {
 }
 
 func (s *stepSys) got() []string { s.smu.Lock(); defer s.smu.Unlock(); return slices.Clone(s.steps) }
+
+// 输入框能读到粘贴后的文字，但不暴露图片附件。
+type textValueSys struct{ recSys }
+
+func (s *textValueSys) FocusedValue() (string, bool) { return strings.Join(s.sent(), ""), true }
+
+type interruptedImageSys struct{ stepSys }
+
+func (s *interruptedImageSys) PostKey(key uint16, flags uint64) {
+	if key == macos.KeyV && len(s.got()) == 2 {
+		s.Activate(7)
+	}
+}
+
+func TestImagePasteCountsOnlyAttemptedSteps(t *testing.T) {
+	a, _ := testApp(t)
+	a.sys = &interruptedImageSys{}
+	a.target = macos.FrontApp{PID: 42, Name: "微信", BundleID: "com.tencent.xinWeChat"}
+	fs := addColorImages(t, a, 3)
+	n, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Kind: "image", Text: "图片 40×30", ImageFile: fs[0], Attachments: fs[1:]})
+	a.deliver([]store.Note{n}, false, "")
+	waitFor(t, func() bool { a.drainUpdates(); return !a.deliverBusy })
+	d := a.store.Deliveries()[0]
+	if d.ImageCount != 2 || d.Status != "failed" || d.Unconfirmed || mustNote(t, a, n.ID).Done {
+		t.Fatalf("第 2 张后失去前台，历史只记录尝试过的两张，整次标失败 %+v", d)
+	}
+}
+
+func TestImagePasteUnconfirmedEvenWhenTextChanges(t *testing.T) {
+	a, tt := testApp(t)
+	sys := &textValueSys{}
+	a.sys = sys
+	a.target = macos.FrontApp{PID: 42, Name: "微信", BundleID: "com.tencent.xinWeChat"}
+	fs := addColorImages(t, a, 3)
+	n, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "方案", ImageFile: fs[0], Attachments: fs[1:2]})
+	m, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "附录", ImageFile: fs[1], Attachments: fs[2:]})
+	a.deliver([]store.Note{n, m}, false, "")
+	waitFor(t, func() bool { a.drainUpdates(); return !a.deliverBusy })
+	d := a.store.Deliveries()[0]
+	if len(sys.sent()) != 4 || d.ImageCount != 3 || d.Status != "unconfirmed" || !d.Unconfirmed {
+		t.Fatalf("两张卡去重后应尝试 1 段文字和 3 张图，不能用文字变化确认附件 %+v", d)
+	}
+	if a.hudKind != "warn" || a.hudText != "已尝试粘贴 3 张图片，请核对" {
+		t.Fatalf("提示 %s %q", a.hudKind, a.hudText)
+	}
+	for _, id := range d.SourceIDs {
+		if got := mustNote(t, a, id); got.Done || got.SendCount != 0 || !got.SentAt.IsZero() {
+			t.Fatalf("未核实不应标为已发 %+v", got)
+		}
+	}
+	if a.band == nil || a.band.phase != "unconfirmed" || a.band.pasted || len(a.band.undoIDs) != 0 {
+		t.Fatalf("未核实不显示成功回执 %+v", a.band)
+	}
+	tt.Frame()
+	if !tt.HasText("粘贴未确认 · 未按回车") {
+		t.Fatalf("状态带应提示未确认 %v", tt.Texts())
+	}
+	a.drawerOpen = true
+	tt.Frame()
+	if !tt.HasText("需处理") || !tt.HasText("投递结果不确定，请核对目标") || tt.HasText("等待回复") {
+		t.Fatalf("未核实应在「需处理」中 %v", tt.Texts())
+	}
+}
+
+func TestClaudeUnknownDoesNotAdvanceTask(t *testing.T) {
+	a, _ := testApp(t)
+	a.sys = &recSys{}
+	a.target = macos.FrontApp{PID: 42, Name: "Claude", BundleID: "com.anthropic.claudefordesktop"}
+	task := a.store.AddTask(store.Task{Text: "整理反馈", Status: "todo"})
+	a.deliver([]store.Note{taskAsNote(task)}, false, "")
+	waitFor(t, func() bool { a.drainUpdates(); return !a.deliverBusy })
+	d := a.store.Deliveries()[0]
+	if d.Status != "unconfirmed" || !d.Unconfirmed || a.hudKind != "warn" || !strings.Contains(a.hudText, "Claude") {
+		t.Fatalf("Claude 无法核实输入时应提示核对 %+v %s %q", d, a.hudKind, a.hudText)
+	}
+	if got, ok := a.taskByID(task.ID); !ok || got.Status != "todo" || a.store.Settings().Onboarding.Sent {
+		t.Fatalf("不应推进任务和上手进度 %+v", got)
+	}
+	if m := a.outcomeMetrics(a.store.Settings(), a.store.Outcomes()); m.Attempts != 1 || m.Sent != 0 || len(m.Failed) != 0 {
+		t.Fatalf("未核实只计尝试 %+v", m)
+	}
+}
 
 func sendAndWait(t *testing.T, a *app, sys *stepSys, n store.Note, want int) []string {
 	t.Helper()
@@ -111,4 +194,38 @@ func TestDetailTitleEditable(t *testing.T) {
 		t.Fatalf("标题应可输入 title=%q body=%q", a.detail.title, a.detail.text)
 	}
 	_ = ui.KeyEnter
+}
+
+func TestClipPasteSequence(t *testing.T) {
+	a, _ := testApp(t)
+	a.target = macos.FrontApp{PID: 42, Name: "Mock"}
+	a.sys = &stepSys{}
+	for _, f := range addColorImages(t, a, 3) {
+		if _, _, err := a.store.Add(store.Note{Section: store.SectionClipboard, Kind: "image", ImageFile: f, Text: "图片 40×30"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.switchPage(pageClip)
+	a.reload()
+	for _, order := range [][]int{{2, 0, 1}, {1, 2, 0}} {
+		for _, idx := range order {
+			a.cardClick(a.notes[idx].ID, idx, ui.Cmd)
+			a.syncChosenOrder()
+		}
+		selected := a.chosenNotes()
+		i := order[0]
+		a.cardClick(a.notes[i].ID, i, 0)
+		a.syncChosenOrder()
+		a.cardDoubleClick(a.notes[i], i, true)
+		if len(a.pending) != 3 {
+			t.Fatalf("多图预检实际 %d 张", len(a.pending))
+		}
+		for j, n := range selected {
+			if a.pending[j].ID != n.ID {
+				t.Fatalf("双击发送顺序与第 %d 张选择顺序不同", j+1)
+			}
+		}
+		a.cancelPending()
+		a.syncChosenOrder()
+	}
 }

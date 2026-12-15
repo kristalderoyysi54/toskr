@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -176,7 +177,7 @@ func TestGroupPeekFrame(t *testing.T) {
 	}
 }
 
-// 弹框行：右键是卡片菜单（删除生效）；带图的行悬停认领原图窥视，弹框收起时一并放开。
+// 弹框行：右键是卡片菜单（删除生效）；带图的行悬停认领这一行并弹侧边速览，弹框收起时一并放开、收起。
 func TestGroupPeekRowMenuAndImageHover(t *testing.T) {
 	a, _, sec := peekApp(t)
 	f, _ := a.store.SaveImage(whitePNG(t, 400, 300))
@@ -206,18 +207,120 @@ func TestGroupPeekRowMenuAndImageHover(t *testing.T) {
 	if _, items := a.gpNotes(); len(items) != 5 || a.gp.sec != sec {
 		t.Fatalf("删除后剩 5 条且弹框还在：%d sec=%q", len(items), a.gp.sec)
 	}
-	r, ok := pv.Find("登录页截图")
+	r, ok := pv.Find("发送：登录页截图")
 	if !ok {
 		t.Fatal(pv.Texts())
 	}
 	pv.Move(r.X+r.W/2, r.Y+r.H/2)
 	pv.Frame()
-	if a.rowHov.id != gpHoverPrefix+img.ID {
-		t.Fatalf("带图的行悬停应认领窥视：%q", a.rowHov.id)
+	if a.rowHov.id != gpHoverPrefix+img.ID || a.peekOn {
+		t.Fatalf("带图的行悬停认领这一行（跑马灯），不再弹原图窥视：%q peek=%v", a.rowHov.id, a.peekOn)
+	}
+	pv.Advance(gpDelay + 10*time.Millisecond)
+	pv.Frame()
+	if a.cp.id != img.ID || !a.cp.inGP {
+		t.Fatalf("停留 0.4 秒弹侧边速览（大图在速览卡里看）：id=%q inGP=%v", a.cp.id, a.cp.inGP)
 	}
 	a.closeGroupPeek("测试", true)
+	if a.rowHov.id != "" || a.cp.id != "" {
+		t.Fatalf("弹框收起应放开这一行、收起速览：row=%q cp=%q", a.rowHov.id, a.cp.id)
+	}
+}
+
+// 弹框行（用户 2026-12-12）：命名过的写「标题 — 正文」；悬停时放不下的文字向左滚出（跑马灯）；停留 0.4 秒弹与剪贴页同一张速览卡，
+// 弹框列表一滚动 / 这一条不在弹框里了就收；模糊的不露正文。
+func TestGroupPeekRowMarqueeAndPeek(t *testing.T) {
+	a, _, sec := peekApp(t)
+	long := strings.TrimSpace(strings.Repeat("很长的一段提示词用来测试弹框里的跑马灯 ", 5))
+	n, _, _ := a.store.Add(store.Note{Section: sec, Title: "长提示", Text: long})
+	a.store.Add(store.Note{Section: sec, Title: "账号", Text: "不该露出的正文", Blur: true})
+	a.reload()
+	var g noteGroup
+	for _, x := range a.noteGroups {
+		if x.sec.ID == sec {
+			g = x
+		}
+	}
+	a.openGroupPeek(g, ui.Rect{Y: 120, W: 300, H: 20})
+	pv := ui.NewTester(a.groupPeekView, gpW+2*gpPad, gpHeight(len(g.open)))
+	pv.Frame()
+	if !pv.HasText("长提示 — 很长的一段提示词") {
+		t.Fatalf("命名过的行写「标题 — 正文」：%v", pv.Texts())
+	}
+	if pv.HasText("不该露出的正文") || !pv.HasText("账号") {
+		t.Fatalf("模糊的只写标题：%v", pv.Texts())
+	}
+	var r ui.Rect
+	for _, s := range pv.Texts() {
+		if strings.HasPrefix(s, "长提示 — ") {
+			r, _ = pv.Find(s)
+		}
+	}
+	row := func() []uint8 {
+		img := pv.Image()
+		y := int(r.Y + r.H/2)
+		return append([]uint8(nil), img.Pix[y*img.Stride:(y+1)*img.Stride]...)
+	}
+	rest := row()
+	pv.Move(r.X+20, r.Y+r.H/2)
+	pv.Frame()
+	if a.rowHov.id != gpHoverPrefix+n.ID {
+		t.Fatalf("悬停认领这一行：%q", a.rowHov.id)
+	}
+	before := row()
+	pv.Advance(1500 * time.Millisecond)
+	if string(row()) == string(before) || a.rowHov.id != gpHoverPrefix+n.ID { // 认领还在：变化来自滚动，不是丢了悬停改回省略号
+		t.Fatalf("悬停 1.5s 后放不下的文字应在滚动：%q", a.rowHov.id)
+	}
+	if a.cp.id != n.ID || !a.cp.inGP || a.cpStale() != "" {
+		t.Fatalf("停留后弹速览：id=%q inGP=%v stale=%q", a.cp.id, a.cp.inGP, a.cpStale())
+	}
+	if p := shotPath("group-peek-marquee-light.png"); p != "" {
+		save(t, p, pv.Image())
+	}
+	a.gp.listScroll.Y += 20
+	if why := a.cpStale(); why != "列表滚动" {
+		t.Fatalf("弹框列表滚动即收：%q", why)
+	}
+	a.gp.listScroll.Y -= 20
+	a.gp.query = "没有这样的内容"
+	if why := a.cpStale(); why != "这一条不在列表里了" {
+		t.Fatalf("搜索把这一条滤掉即收：%q", why)
+	}
+	a.gp.query = ""
+	pv.Move(r.X+20, float32(gpHeight(len(g.open)))-gpPad-4) // 底栏键位提示上
+	pv.Frame()
+	pv.Advance(300 * time.Millisecond)
 	if a.rowHov.id != "" {
-		t.Fatal("弹框收起应放开窥视")
+		t.Fatalf("离行放开：%q", a.rowHov.id)
+	}
+	if string(row()) == string(before) && string(row()) != string(rest) {
+		t.Fatal("离行文字回位")
+	}
+}
+
+// 速览窗的一整条：贴面板时优先左侧（面板贴屏幕左边改右侧）；接在分组速览弹框外侧时朝弹框所在那侧，放不下才换边。
+func TestClipPeekStrip(t *testing.T) {
+	wa := mygo.Rectangle{X: 0, Y: 25, Width: 1440, Height: 875}
+	const w = cpW + 2*cpPad
+	panel := mygo.Rectangle{X: 1060, Y: 100, Width: 380, Height: 720}
+	if s := cpStrip(panel, wa, true); s.X+w-cpPad > panel.X || s.Y != wa.Y || s.Height != wa.Height {
+		t.Fatalf("右侧停靠的面板：速览在左边、与工作区等高：%+v", s)
+	}
+	if s := cpStrip(mygo.Rectangle{X: 0, Y: 100, Width: 380, Height: 720}, wa, true); s.X+cpPad < 380 {
+		t.Fatalf("面板贴屏幕左边：改到右侧：%+v", s)
+	}
+	gp := mygo.Rectangle{X: 790, Y: 200, Width: gpW, Height: 300} // 弹框在面板左边：接着往左
+	if s := cpStrip(gp, wa, true); s.X+w-cpPad > gp.X {
+		t.Fatalf("速览接在弹框左侧：%+v", s)
+	}
+	right := mygo.Rectangle{X: 390, Y: 200, Width: gpW, Height: 300} // 面板贴左边、弹框在面板右边：接着往右
+	if s := cpStrip(right, wa, false); s.X+cpPad < right.X+right.Width {
+		t.Fatalf("速览接在弹框右侧：%+v", s)
+	}
+	edge := mygo.Rectangle{X: 1440 - gpW - 10, Y: 200, Width: gpW, Height: 300} // 右边放不下：换到左侧
+	if s := cpStrip(edge, wa, false); s.X+w-cpPad > edge.X {
+		t.Fatalf("右边放不下改到左侧：%+v", s)
 	}
 }
 

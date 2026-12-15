@@ -24,7 +24,7 @@ var panelShortcuts = [][2]string{
 	{"⌘⏎", "发送勾选到对话"},
 	{"⇧⌘⏎", "剪贴：按内容推荐的模板发送"},
 	{"⌥⏎", "剪贴：粘贴为…（换格式再发）"},
-	{"⌘1-9", "快发第 N 张卡（按住 ⌘ 看角标）"},
+	{"⌘1-9", "快发第 N 张卡，融合时切换左栏窗口"},
 	{"⌘C", "复制勾选（多条转编号列表）"},
 	{"⌘⌫", "删除焦点卡片"},
 	{"t / m / w", "任务：到期改到今天 / 明天 / 下周一"},
@@ -80,7 +80,7 @@ func (a *app) shortcutHelp(c *ui.Context, k tokens) {
 
 // quickBadge：按住 ⌘ 时前 9 张卡左上角显示 ⌘N 快发角标（同 Tauri quickSlot）；top 为距顶偏移（紧凑行取垂直居中）。
 func (a *app) quickBadge(c *ui.Context, k tokens, idx int, top float32) {
-	if idx < 0 || idx >= 9 || c.Modifiers()&ui.Cmd == 0 || !held(macos.FlagCommand) {
+	if a.fuse != nil || idx < 0 || idx >= 9 || c.Modifiers()&ui.Cmd == 0 || !held(macos.FlagCommand) {
 		return
 	}
 	// 浮起的浅色小键帽（用户 2026-12-03：原来的近黑底太重）：浮层底 + 细描边 + 轻投影，⌘ 用次要色、数字用正文色；

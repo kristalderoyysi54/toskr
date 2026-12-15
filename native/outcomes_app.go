@@ -62,10 +62,13 @@ func outcomeReason(err error) (typ, reason string) {
 	return store.OutFailed, "paste_failed"
 }
 
-func (a *app) outcomeFinal(deliveryID string, redactions int, err error) {
+func (a *app) outcomeFinal(d store.Delivery, err error) {
 	typ, reason := outcomeReason(err)
-	a.store.RecordOutcome(store.OutcomeEvent{DeliveryID: deliveryID, Type: typ, Reason: reason, Profile: a.out.profile,
-		Findings: a.out.findings, Redactions: redactions})
+	if d.Status == "unconfirmed" {
+		typ = store.OutUnconfirmed
+	}
+	a.store.RecordOutcome(store.OutcomeEvent{DeliveryID: d.ID, Type: typ, Reason: reason, Profile: a.out.profile,
+		Findings: a.out.findings, Redactions: d.Redactions})
 }
 
 func (a *app) outcomeClipboard(o outcomeDraft, result string) {

@@ -28,3 +28,12 @@ func (Mac) SelfPID() int32                               { return int32(os.Getpi
 
 func (Mac) ProcessStartMs(pid int32) int64 { return macos.ProcessStartMs(pid) }
 func (Mac) FocusedValue() (string, bool)   { return macos.FocusedValue() }
+
+func (Mac) WritePaste(items []macos.Item) (int, bool) { return macos.WriteChecked(items, true) }
+
+func (Mac) pasteTarget(app macos.FrontApp, window uint32) pasteTarget {
+	if window == 0 && app.BundleID != macos.ClaudeDesktop {
+		return nil
+	}
+	return macos.NewPasteTarget(app, window)
+}

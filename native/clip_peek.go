@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,6 +18,7 @@ import (
 // 剪贴页侧边速览（样张 tasks/clip-mockups/object-rows.html；用户 2026-11-30 两次改定）：
 //   - 剪贴页的物件行与紧凑行、笔记页展开分组里的行（含收件箱抽屉；用户 2026-11-30 加）：停留 0.4 秒，在面板外侧弹出这一条的完整内容（面板右侧停靠时在左边，
 //     面板贴着屏幕左边时换到右边），顶边对齐这一行；开着时移到别的行 90ms 后切换；
+//     合上文件夹的悬停弹框（分组速览）里的行同样弹（用户 2026-12-12），卡片接在弹框外侧，弹框收起时一起收；
 //     光标在这一行、卡片或两者之间的走廊里都不收，离开 0.3 秒收起；收起后 1 秒内再停留立即弹出；
 //   - 文字 / 代码内容超过 300pt 高时在卡片里滚动（鼠标停在卡片上用滚轮）；
 //   - 列表滚动、换页、切到图片视图、面板收起或挪动、按下这一行（开始拖动）、这一条不在列表里了都立即收；
@@ -57,10 +59,15 @@ type clipPeek struct {
 	kbAt               time.Time
 	kbWait             time.Duration
 	scroll             ui.ScrollState // 内容区的滚动位置（换一条回到顶）；上下还有内容时画渐隐
+	inGP               bool           // 这一行在分组速览弹框里（合上文件夹的弹窗，用户 2026-12-12）：卡片接在弹框外侧
+	origin             mygo.Point     // 这一行所在窗口的屏幕原点（rect 按它换算成屏幕位置）
+	hostB              mygo.Rectangle // 卡片贴着的那块：面板，或分组速览弹框的卡片
+	hostLeft           bool           // 优先弹在 hostB 左侧（面板总是；弹框在面板哪侧就接着往哪侧）
 }
 
-// clipPeekHover 在剪贴页的物件行 / 紧凑行渲染时调用。over：这一行是否悬停（紧凑行传 compactHover 的认领结果）。
-func (a *app) clipPeekHover(c *ui.Context, row ui.Element, n store.Note, over bool) {
+// clipPeekHover 在剪贴页的物件行 / 紧凑行、笔记页展开分组的行、分组速览弹框的行渲染时调用。
+// over：这一行是否悬停（紧凑行传 compactHover 的认领结果）；inGP：行在分组速览弹框里。
+func (a *app) clipPeekHover(c *ui.Context, row ui.Element, n store.Note, over, inGP bool) {
 	p := &a.cp
 	now := c.Now()
 	pressed := row.Pressed()
@@ -94,13 +101,20 @@ func (a *app) clipPeekHover(c *ui.Context, row ui.Element, n store.Note, over bo
 			p.armWait = gpDelay
 		}
 		a.cpEnsureWin()     // 建窗放在等待里做，弹出那一帧不再卡一下
-		if a.panel != nil { // 指针停着不动也要再出一帧，计时才能走到
-			time.AfterFunc(p.armWait+20*time.Millisecond, func() { a.panel.Update(a.panel.Invalidate) })
+		if a.panel != nil { // 指针停着不动也要再出一帧，计时才能走到；弹框里的行画在弹框窗里，要让那个窗出帧
+			time.AfterFunc(p.armWait+20*time.Millisecond, func() {
+				a.panel.Update(func() {
+					a.panel.Invalidate()
+					if inGP && a.gp.win != nil {
+						a.gp.win.Invalidate()
+					}
+				})
+			})
 		}
 	}
 	if now.Sub(p.armAt) >= p.armWait {
 		p.arm = ""
-		a.openClipPeek(n, winRect(c, row.Bounds()))
+		a.openClipPeek(n, winRect(c, row.Bounds()), inGP)
 	}
 }
 
@@ -149,7 +163,7 @@ func (a *app) clipPeekFocus(c *ui.Context, row ui.Element, n store.Note, focused
 	}
 	if p.kbArm == n.ID && now.Sub(p.kbAt) >= p.kbWait {
 		p.kbArm = ""
-		a.openClipPeek(n, winRect(c, row.Bounds()))
+		a.openClipPeek(n, winRect(c, row.Bounds()), false)
 		p.kb = true
 	}
 }
@@ -164,7 +178,7 @@ func (a *app) cpKbHold() bool {
 	return p.kbArm != "" || ok && cur.ID == p.id
 }
 
-func (a *app) openClipPeek(n store.Note, rect ui.Rect) {
+func (a *app) openClipPeek(n store.Note, rect ui.Rect, inGP bool) {
 	p := &a.cp
 	p.kb = false
 	switching := p.id != "" && !p.leaving
@@ -177,7 +191,7 @@ func (a *app) openClipPeek(n store.Note, rect ui.Rect) {
 		p.cardH = 0
 		diag.Push("剪贴速览: 打开 %s", n.ID)
 	}
-	p.id, p.viewID, p.rect, p.away, p.leaving = n.ID, n.ID, rect, 0, false
+	p.id, p.viewID, p.rect, p.away, p.leaving, p.inGP = n.ID, n.ID, rect, 0, false, inGP
 	p.scrollY, p.page = a.cpListScroll(), a.page
 	if a.panel == nil {
 		return
@@ -191,8 +205,15 @@ func (a *app) openClipPeek(n store.Note, rect ui.Rect) {
 	a.cpEnsureWin()
 	p.enterArm = !p.win.IsVisible() // 已显示（含离场中、换行）不重播进场
 	p.wa, p.panelB = d.WorkArea, pb
+	p.origin, p.hostB, p.hostLeft = mygo.Point{X: pb.X, Y: pb.Y}, pb, true
+	if inGP && a.gp.win != nil { // 弹框里的行：卡片接在弹框外侧（弹框在面板左边就再往左），不压住弹框
+		wb, f := a.gp.win.Bounds(), a.gp.frame
+		p.origin = mygo.Point{X: wb.X, Y: wb.Y}
+		p.hostB = mygo.Rectangle{X: f.X + gpPad, Y: f.Y + gpPad, Width: f.Width - 2*gpPad, Height: f.Height - 2*gpPad}
+		p.hostLeft = f.X < pb.X
+	}
 	// 窗口是贴着面板的一整条（工作区等高），卡片在窗内定位：换行时窗口不动、只有卡片过渡（同分组速览，边动画边改窗口尺寸会叠影）
-	if wr := cpStrip(pb, d.WorkArea); p.win.Bounds() != wr {
+	if wr := cpStrip(p.hostB, d.WorkArea, p.hostLeft); p.win.Bounds() != wr {
 		p.placeJump = true
 		p.win.SetBounds(wr)
 	}
@@ -222,7 +243,7 @@ func (a *app) cpEnsureWin() {
 	p.win.OnBlur(func() { // 万一拿过键盘又失焦：焦点回了面板就不动，去了别的应用按面板失焦处理
 		time.AfterFunc(120*time.Millisecond, func() {
 			a.panel.Update(func() {
-				if a.cp.id != "" && !a.cp.win.IsFocused() && !a.panel.IsFocused() {
+				if a.cp.id != "" && !a.cp.win.IsFocused() && !a.panel.IsFocused() && !(a.gp.win != nil && a.gp.win.IsFocused()) {
 					a.closeClipPeek("失焦", false)
 					a.blurHide()
 				}
@@ -286,8 +307,11 @@ func (a *app) clipPeekBlur() {
 	}
 }
 
-// cpListScroll：速览所在列表的滚动量。笔记页把分组列表与收件箱抽屉加在一起（哪个滚了都算滚动）。
+// cpListScroll：速览所在列表的滚动量。笔记页把分组列表与收件箱抽屉加在一起（哪个滚了都算滚动）；弹框里的行看弹框列表。
 func (a *app) cpListScroll() float32 {
+	if a.cp.inGP {
+		return a.gp.listScroll.Y
+	}
 	if a.page == pageNotes {
 		return a.noteScroll.Y + a.inboxScroll.Y
 	}
@@ -305,7 +329,14 @@ func (a *app) cpStale() string {
 	case a.panel != nil && a.panel.Bounds() != p.panelB:
 		return "面板挪动"
 	}
-	if _, ok := a.noteIdx[p.id]; !ok {
+	if p.inGP { // 合上的分组里的卡不在 noteIdx（键盘列表）里：按弹框里列出的核对
+		if a.gp.sec == "" || a.gp.leaving {
+			return "分组速览已收起"
+		}
+		if _, items := a.gpNotes(); !slices.ContainsFunc(items, func(x store.Note) bool { return x.ID == p.id }) {
+			return "这一条不在列表里了"
+		}
+	} else if _, ok := a.noteIdx[p.id]; !ok {
 		return "这一条不在列表里了"
 	}
 	if d := a.cpListScroll() - p.scrollY; !p.kb && (d > 2 || d < -2) { // 键盘弹出的跟着选中行走（clipPeekFocus）
@@ -357,26 +388,28 @@ func (a *app) cpMouse(cur mygo.Point, force bool) {
 // cpCursorNear：光标在这一行（四周放宽 6pt）、卡片上，或两者之间的走廊里（卡片高度范围内，斜着移过去不收）。
 func (a *app) cpCursorNear(cur mygo.Point) bool {
 	p := &a.cp
-	pb, f, r := a.panel.Bounds(), p.frame, p.rect
+	f, r := p.frame, p.rect
 	in := func(x0, y0, x1, y1 int) bool { return cur.X >= x0 && cur.X < x1 && cur.Y >= y0 && cur.Y < y1 }
 	const m = 6
-	rx0, ry0 := pb.X+int(r.X), pb.Y+int(r.Y)
+	rx0, ry0 := p.origin.X+int(r.X), p.origin.Y+int(r.Y)
 	rx1, ry1 := rx0+int(r.W), ry0+int(r.H)
 	if in(rx0-m, ry0-m, rx1+m, ry1+m) || in(f.X, f.Y, f.X+f.Width, f.Y+f.Height) {
 		return true
 	}
-	if f.X < pb.X { // 卡片在左
+	if f.X < p.hostB.X { // 卡片在左
 		return in(f.X+f.Width-cpPad, f.Y, rx0, f.Y+f.Height)
 	}
 	return in(rx1, f.Y, f.X+cpPad, f.Y+f.Height)
 }
 
-// cpStrip：速览窗——贴面板左缘、与工作区等高的一整条；左边放不下（面板贴着屏幕左边）改到右侧。
-func cpStrip(pb, wa mygo.Rectangle) mygo.Rectangle {
+// cpStrip：速览窗——贴着 hb（面板，或分组速览弹框）、与工作区等高的一整条。left：优先放左侧（放不下，如面板贴着
+// 屏幕左边，改到右侧）；否则优先放右侧，放不下改到左侧。
+func cpStrip(hb, wa mygo.Rectangle, left bool) mygo.Rectangle {
 	const w = cpW + 2*cpPad
-	x := pb.X - w + cpPad - 4
-	if x+cpPad < wa.X {
-		x = pb.X + pb.Width - cpPad + 4
+	lx, rx := hb.X-w+cpPad-4, hb.X+hb.Width-cpPad+4
+	x := lx
+	if left && lx+cpPad < wa.X || !left && rx+w-cpPad <= wa.X+wa.Width {
+		x = rx
 	}
 	return mygo.Rectangle{X: x, Y: wa.Y, Width: w, Height: wa.Height}
 }
@@ -388,9 +421,9 @@ func (a *app) cpFrame() mygo.Rectangle {
 	if p.cardH > 0 {
 		h = int(p.cardH) + 2*cpPad
 	}
-	y := p.panelB.Y + int(p.rect.Y) - cpPad - 14
+	y := p.origin.Y + int(p.rect.Y) - cpPad - 14
 	y = max(min(y, p.wa.Y+p.wa.Height-h), p.wa.Y)
-	return mygo.Rectangle{X: cpStrip(p.panelB, p.wa).X, Y: y, Width: cpW + 2*cpPad, Height: h}
+	return mygo.Rectangle{X: cpStrip(p.hostB, p.wa, p.hostLeft).X, Y: y, Width: cpW + 2*cpPad, Height: h}
 }
 
 // clipPeekView：速览卡——内容区（按类型）+ 来源与标题 + 一行功能。
@@ -470,10 +503,10 @@ func (a *app) cpPresence(c *ui.Context, shell ui.Element) func(card ui.Element) 
 	}
 	ox, oy := float32(0.5), float32(0.5)
 	if p.win != nil {
-		pb, f := p.panelB, p.frame
-		ox = map[bool]float32{true: 1, false: 0}[f.X < pb.X] // 卡片在面板左侧：原点在右缘
+		f := p.frame
+		ox = map[bool]float32{true: 1, false: 0}[f.X < p.hostB.X] // 卡片在面板（弹框）左侧：原点在右缘
 		if h := f.Height - 2*cpPad; h > 0 {
-			oy = min(max((float32(pb.Y-f.Y-cpPad)+p.rect.Y+p.rect.H/2)/float32(h), 0.05), 0.95)
+			oy = min(max((float32(p.origin.Y-f.Y-cpPad)+p.rect.Y+p.rect.H/2)/float32(h), 0.05), 0.95)
 		}
 	}
 	if !p.leaving {

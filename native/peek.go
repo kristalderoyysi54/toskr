@@ -113,7 +113,7 @@ func peekFrame(cx, cy float64, wa mygo.Rectangle, imgW, imgH float64) (x, y, w, 
 	return
 }
 
-// peekCard：触发窥视的是剪贴速览 / 分组速览卡里的图时，返回那张卡片的屏幕位置（去掉投影留白）。
+// peekCard：触发窥视的是剪贴速览卡里的图时，返回那张卡片的屏幕位置（去掉投影留白）。
 func (a *app) peekCard() (mygo.Rectangle, bool) {
 	w := a.rowHov.win
 	switch {
@@ -121,9 +121,6 @@ func (a *app) peekCard() (mygo.Rectangle, bool) {
 	case w == a.cp.win:
 		f := a.cp.frame
 		return mygo.Rectangle{X: f.X + cpPad, Y: f.Y + cpPad, Width: f.Width - 2*cpPad, Height: f.Height - 2*cpPad}, true
-	case w == a.gp.win:
-		f := a.gp.frame
-		return mygo.Rectangle{X: f.X + gpPad, Y: f.Y + gpPad, Width: f.Width - 2*gpPad, Height: f.Height - 2*gpPad}, true
 	}
 	return mygo.Rectangle{}, false
 }

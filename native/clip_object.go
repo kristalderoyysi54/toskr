@@ -71,7 +71,7 @@ func (a *app) objectRow(c *ui.Context, k tokens, n store.Note) {
 	box := ui.Row(c).Height(rowH).Padding(0, padR, 0, 12).Radius(k.th.CardRadius(10)).AlignItems(ui.Center).Key(n.ID)
 	hovered := box.Hovered()
 	a.bandHover(n.ID, hovered)
-	a.clipPeekHover(c, box, n, hovered)
+	a.clipPeekHover(c, box, n, hovered, false)
 	a.clipPeekFocus(c, box, n, focused)
 	peeking := a.cp.id == n.ID && !a.cp.leaving
 	out := hovered || focused || peeking

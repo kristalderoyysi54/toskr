@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -76,6 +77,8 @@ func (a *app) createSettingsWin(place func(o *mygo.WindowOptions)) {
 		place(&opts)
 	}
 	a.settingsWin = mygo.NewWindow(opts)
+	// 界面库 v0.11 起，窗口不是键盘窗口时侧栏材质会褪成不透明的灰。键盘焦点回到主面板是常态：保持材质（同升级前）
+	a.settingsWin.SetActiveAppearance(true)
 	if settingsWinSquare { // 直角窗（带标题栏的窗口一定是圆角）
 		macos.MakeSquare(a.settingsWin.NativeHandle())
 	}
@@ -89,6 +92,7 @@ func (a *app) createSettingsWin(place func(o *mygo.WindowOptions)) {
 	a.settingsWin.OnClose(func(e *mygo.CloseEvent) {
 		if !a.quitting { // 退出时放行，否则会取消整个退出
 			e.PreventDefault()
+			a.bark.resetForm()
 			a.settingsWin.Hide()
 		}
 	})
@@ -197,7 +201,7 @@ func (a *app) settingsView(c *ui.Context) {
 	retain := retentionLabel(int(a.setRetain))
 
 	pages := []setPage{
-		{label: "窗口与外观", icon: "settings-2", subs: []string{"通用", "伴随停靠", "右键菜单"}, sections: [][]setSection{
+		{label: "窗口与外观", icon: "settings-2", subs: []string{"通用", "伴随停靠", "融合", "右键菜单"}, sections: [][]setSection{
 			{
 				// 外观：主题（界面风格）· 颜色（现代主题下的配色）· 模式（跟随系统 / 浅色 / 深色）三个独立维度，各占一行
 				{title: tr("外观"), rows: []setRow{
@@ -288,7 +292,7 @@ func (a *app) settingsView(c *ui.Context) {
 					}},
 					{title: tr("面板置顶"), hint: tr("面板保持在其他窗口之上"), control: setToggle(!st.PanelNotOnTop, func(s *store.Settings, v bool) {
 						s.PanelNotOnTop = !v
-						if a.panel != nil {
+						if a.panel != nil && a.fuse == nil { // 融合时侧脊必须在最上层，退出融合后按这个设置恢复
 							a.panel.SetAlwaysOnTop(v)
 						}
 					})},
@@ -347,6 +351,17 @@ func (a *app) settingsView(c *ui.Context) {
 					}},
 				}},
 			},
+			{ // 融合布局轨道上的精确状态：把钩子接进 Claude Code / Codex 的配置（agent_hooks.go）
+				{title: tr("应用状态"), intro: tr("接入后，左栏显示运行中、等你确认和已完成。未接入的应用只显示 Dock 新提醒。"),
+					rows: a.agentHookRows(c, s)},
+				a.barkSection(c, k, s),
+				a.localOCRSection(c, k, s),
+				a.localOCRFiles(c, k, s),
+				{title: trAs("启动", "At launch"), rows: []setRow{
+					{title: tr("启动时恢复上次融合"), hint: tr("打开 Toskr 时自动恢复，没开着的应用会被打开"), icon: "rotate-ccw",
+						control: setToggle(st.FuseRestoreOnLaunch, func(s *store.Settings, v bool) { s.FuseRestoreOnLaunch = v })},
+				}},
+			},
 			{ // 低频定制，不占「通用」首屏；卡片右键菜单底部的「自定义此菜单…」直接跳到这里
 				{title: tr("卡片右键菜单"), rows: []setRow{
 					{title: tr("各区显隐与顺序"), hint: tr("「一级菜单」两区直接显示在右键菜单里，「整理」「转换与导出」各是一个二级菜单；各项只能在本区内开关和排序。剪贴卡的「移入笔记分组」显示在一级。合并、回复关联与删除始终显示。"),
@@ -365,6 +380,13 @@ func (a *app) settingsView(c *ui.Context) {
 						a.setJump = "划词捕获"
 					}
 				}},
+			}},
+			{title: tr("融合"), rows: []setRow{
+				{title: tr("进入 / 退出"), hint: tr("没开时打开默认组合或上次融合，都没有就打开选窗"), control: func() { a.hotkeyField(c, k, hotkeySlots[5]) }},
+				{title: tr("加入前台窗口"), hint: tr("把按键时所在应用的窗口摆进来"), control: func() { a.hotkeyField(c, k, hotkeySlots[6]) }},
+				{title: tr("移除当前窗口"), hint: tr("只在融合开着时生效，窗口放回原位"), control: func() { a.hotkeyField(c, k, hotkeySlots[7]) }},
+				{title: tr("下一个应用"), hint: tr("只在融合开着时生效；生效期间停靠的应用收不到这个组合键"), control: func() { a.hotkeyField(c, k, hotkeySlots[3]) }},
+				{title: tr("上一个应用"), hint: tr("按左栏上的顺序换，到头绕回去"), control: func() { a.hotkeyField(c, k, hotkeySlots[4]) }},
 			}},
 			{title: tr("面板内快捷键"), rows: []setRow{
 				{title: tr("面板内快捷键"), hint: trn("%d 项 · 面板里长按 ⌥ 也能速查", len(panelShortcuts)), control: func() {
@@ -939,7 +961,9 @@ func (a *app) setZoom(pct int) {
 	diag.Push("界面缩放: %d%%", pct)
 	if a.panel != nil && !a.edgeHidden {
 		st := a.store.Settings()
-		if a.panel.IsVisible() && (!st.FreeMove || a.docked) {
+		if a.fuse != nil { // 融合时面板宽度由融合框按新的缩放重算
+			a.fuseApplyPanel()
+		} else if a.panel.IsVisible() && (!st.FreeMove || a.docked) {
 			a.placePanel()
 		} else if !a.hbar() { // 自由移动 / 隐藏着：位置不动，只换宽；隐藏着的非自由面板唤出时会重摆
 			w, _ := panelSize(st)
@@ -1058,19 +1082,44 @@ func (a *app) confirmRemoveSecretKey(key store.SecretKey) {
 	}()
 }
 
-// pasteStepRow：图文 / 多图卡逐段粘贴时，段与段之间等多久。网页版对话框（ChatGPT、Claude 网页）上传图片较慢，
-// 间隔太短会把下一段粘进上一张图之前，调到「慢」或「很慢」即可。
-func (a *app) pasteStepRow(c *ui.Context, k tokens, st store.Settings) setRow {
-	return setRow{title: tr("多段粘贴间隔"), hint: tr("图文卡逐段粘贴；网页贴图慢就调大"),
-		tip: tr("文字与每张图分别粘贴，段与段之间等待这段时间让目标应用接收上一段。图片在目标里顺序错乱或缺图时，换成更慢的一档。"),
-		control: func() {
-			sel := max(0, slices.Index(store.PasteStepOptions, int(st.PasteStep()/time.Millisecond)))
-			labels := []string{tr("快 0.2 秒"), tr("标准 0.35 秒"), tr("慢 0.6 秒"), tr("很慢 1 秒")}
-			if segmented(c, k, &sel, labels...) {
-				ms := store.PasteStepOptions[sel]
-				a.patchSettings(func(x *store.Settings) { x.PasteStepMs = ms })
+// 默认间隔和按应用记忆的间隔共用档位。应用跟随全局时，修改默认值会即时生效。
+func (a *app) pasteStepRows(c *ui.Context, k tokens, s settingsTokens, st store.Settings) []setRow {
+	var rows []setRow
+	for _, app := range []struct{ bundle, name string }{
+		{"", "多段粘贴间隔"},
+		{macos.ClaudeDesktop, "Claude"},
+		{"com.openai.codex", "Codex"},
+		{"com.tencent.xinWeChat", "微信"},
+	} {
+		ms, fallback := st.PasteStepByApp[app.bundle], "跟随全局"
+		row := setRow{title: tr(app.name)}
+		if app.bundle == "" {
+			ms, fallback = st.PasteStepMs, "自动"
+			row.hint = tr("多图默认间隔 0.6 秒，手动选择后按所选间隔粘贴")
+			row.tip = tr("文字与每张图分别粘贴，段与段之间等待这段时间让目标应用接收上一段。图片在目标里顺序错乱或缺图时，换成更慢的一档。")
+		}
+		row.control = func() {
+			opts := []opt{{"0", fallback}}
+			for i, label := range []string{"快 0.2 秒", "标准 0.35 秒", "慢 0.6 秒", "很慢 1 秒"} {
+				opts = append(opts, opt{itoa(store.PasteStepOptions[i]), label})
 			}
-		}}
+			if !slices.Contains(store.PasteStepOptions, ms) {
+				ms = 0
+			}
+			ruleSelect(c, k, s, "paste-gap-"+app.bundle, opts, itoa(ms), false, func(v string) {
+				n, _ := strconv.Atoi(v)
+				a.patchSettings(func(x *store.Settings) {
+					if app.bundle == "" {
+						x.PasteStepMs = n
+					} else {
+						x.SetPasteStepFor(app.bundle, n)
+					}
+				})
+			})
+		}
+		rows = append(rows, row)
+	}
+	return rows
 }
 
 // mergeReleaseRow：迭代期才有的「并入正式版」（merge_release.go）。
@@ -1080,4 +1129,95 @@ func (a *app) mergeReleaseRow(c *ui.Context, s settingsTokens) setRow {
 			a.mergeToRelease()
 		}
 	}}
+}
+
+// agentHookStates：各工具的接入情况。读的是对方的配置文件（几十 KB），设置页每帧都画，缓存两秒。
+var agentStateCache struct {
+	at time.Time
+	v  map[string]int
+}
+
+func agentHookStates() map[string]int {
+	if agentStateCache.v == nil || time.Since(agentStateCache.at) > 2*time.Second {
+		v := map[string]int{}
+		for i := range agentKinds {
+			v[agentKinds[i].id] = agentKinds[i].state()
+		}
+		agentStateCache.v, agentStateCache.at = v, time.Now()
+	}
+	return agentStateCache.v
+}
+
+// agentShort：路径里的主目录缩成 ~。
+func agentShort(p string) string {
+	if home := agentHome(); home != "" && strings.HasPrefix(p, home) {
+		return "~" + p[len(home):]
+	}
+	return p
+}
+
+// agentHookRows：设置 › 窗口与外观 › 融合布局 的几行——每个工具一行，标题后是接入情况，右边一个按钮。
+func (a *app) agentHookRows(c *ui.Context, s settingsTokens) []setRow {
+	states := agentHookStates()
+	rows := make([]setRow, 0, len(agentKinds))
+	for i := range agentKinds {
+		k := &agentKinds[i]
+		st := states[k.id]
+		row := setRow{title: k.name, icon: "bot", tip: fmt.Sprintf(tr("改的是 %s；改之前留一份 .toskr-backup，只增删 Toskr 自己的那几组"), agentShort(k.file()))}
+		action := ""
+		switch st {
+		case agentAbsent:
+			row.badge, row.hint = tr("未安装"), fmt.Sprintf(tr("没找到 %s"), agentShort(k.probe()))
+		case agentOff:
+			row.badge, row.hint, action = tr("未接入"), tr("只记事件名和会话号，不记对话内容"), "接入"
+		case agentStale:
+			row.badge, row.hint, action = tr("需更新"), tr("接过的钩子和这一版不一样"), "更新"
+		case agentOn:
+			row.badge, row.hint, action = tr("已接入"), tr("只记事件名和会话号，不记对话内容"), "移除"
+			if k.note != "" {
+				row.hint = tr(k.note)
+			}
+		}
+		if k.id == "claude" && (st == agentOff || st == agentOn) {
+			row.hint = trAs("悬停查看任务和时长，面板收起时从本机会话匹配任务", "Hover for tasks and runtime. Uses local session records when the task panel is hidden.")
+		}
+		if k.id == "codex" && (st == agentOff || st == agentOn) {
+			row.hint = trAs("桌面版只读核对任务状态，钩子需在 /hooks 审核", "Checks desktop task status read-only. Review hooks in /hooks.")
+		}
+		if action != "" {
+			row.control = func() {
+				if button(c, s, action) {
+					a.agentHookToggle(k, action != "移除")
+				}
+			}
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// agentHookToggle：用户点了接入 / 更新 / 移除。
+func (a *app) agentHookToggle(k *agentKind, on bool) {
+	var err error
+	if on {
+		err = k.install()
+	} else {
+		err = k.remove()
+	}
+	agentStateCache.v = nil
+	switch {
+	case err != nil:
+		diag.Push("钩子: %s 的配置没能改：%v", k.name, err)
+		a.showHUD("warn", fmt.Sprintf(tr("没能改 %s 的配置"), k.name))
+	case on:
+		diag.Push("钩子: 已接入 %s（%d 个事件）", k.name, len(k.events))
+		if k.note != "" {
+			a.showHUD("info", fmt.Sprintf(tr("已接入 %s，还差一步"), k.name)+"："+tr(k.note))
+		} else {
+			a.showHUD("ok", fmt.Sprintf(tr("已接入 %s，新开的会话生效"), k.name))
+		}
+	default:
+		diag.Push("钩子: 已移除 %s 的钩子", k.name)
+		a.showHUD("ok", fmt.Sprintf(tr("已移除 %s 的钩子"), k.name))
+	}
 }

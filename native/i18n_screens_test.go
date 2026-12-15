@@ -257,7 +257,8 @@ func menuLabels(tt *ui.Tester) []string {
 func TestEnglishMenus(t *testing.T) {
 	check := enScreens(t)
 	installFakeReminders(t)
-	a, tt := testApp(t)
+	// 扫描会展开融合选窗菜单，使用固定窗口，避免把本机应用名当成未翻译的界面文案。
+	a, tt, _, _ := fuseTestApp(t)
 	now := time.Now()
 	on := true
 	a.patchSettings(func(x *store.Settings) {

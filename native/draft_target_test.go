@@ -30,3 +30,13 @@ func TestDraftTargetChangedBlocksSend(t *testing.T) {
 	a.confirmPending(true)
 	waitFor(t, func() bool { tt.Frame(); return len(sys.sent()) > 0 })
 }
+
+func TestDraftTargetSamePIDWindowChanged(t *testing.T) {
+	a, _, _, _ := fuseTestApp(t)
+	a.fuseEnterTarget()
+	a.freezeDraftTarget()
+	a.fuse.cur.ID++
+	if !a.draftTargetChanged() {
+		t.Fatal("预检后切到同一应用的另一扇融合窗口应停止投递")
+	}
+}

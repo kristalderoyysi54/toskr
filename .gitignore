@@ -36,6 +36,7 @@ tasks/
 # 设计探索稿（大文件，不入库）
 /toskr-*.png
 assets/icon-concepts/
+/designs/
 .gstack/
 
 # 会话走查截图与个人 QA 笔记（同上，不入库）

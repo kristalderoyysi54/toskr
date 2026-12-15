@@ -28,6 +28,8 @@ const (
 	OutResult    = "resultCaptured"
 	OutVerified  = "resultVerified"
 	OutRetryNote = "retry-prepared"
+
+	OutUnconfirmed = "sendUnconfirmed" // 只计尝试，不计成功或失败
 )
 
 type OutcomeEvent struct {
@@ -148,7 +150,7 @@ type OutcomeMetrics struct {
 }
 
 func isFinal(t string) bool {
-	return t == OutFirewall || t == OutSent || t == OutBlocked || t == OutFailed
+	return t == OutFirewall || t == OutSent || t == OutUnconfirmed || t == OutBlocked || t == OutFailed
 }
 
 func isTargetBlock(r string) bool {

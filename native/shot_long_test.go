@@ -111,6 +111,63 @@ func TestLongEditorWritesBackToPin(t *testing.T) {
 	}
 }
 
+func TestLongCaptureTransparency(t *testing.T) {
+	a, _ := testApp(t)
+	for _, dark := range []bool{false, true} {
+		lc := &longCapture{}
+		frame := ui.NewTester(func(c *ui.Context) { a.longFrameView(c, lc) }, 640, 400)
+		frame.SetDark(dark)
+		for _, stalled := range []bool{false, true} {
+			lc.stalled = stalled
+			frame.Frame()
+			if alpha := pxAt(frame, 640, 320, 200).A; alpha != 0 {
+				t.Errorf("深色=%v 接不上=%v 长截屏遮住了框内页面，alpha=%d", dark, stalled, alpha)
+			}
+			if pxAt(frame, 640, 3, 200).A == 0 {
+				t.Errorf("深色=%v 接不上=%v 长截屏边框不可见", dark, stalled)
+			}
+		}
+		preview := ui.NewTester(func(c *ui.Context) { a.longPreviewView(c, lc) }, 220, 400)
+		preview.SetDark(dark)
+		preview.Frame()
+		if alpha := pxAt(preview, 220, 110, 20).A; alpha != 0 {
+			t.Errorf("深色=%v 预览窗空余区域遮住了页面，alpha=%d", dark, alpha)
+		}
+	}
+}
+
+func TestLongCaptureActions(t *testing.T) {
+	a, _ := testApp(t)
+	defer setLanguage("zh", nil)
+	for _, lang := range []string{"zh", "en"} {
+		setLanguage(lang, nil)
+		for _, dark := range []bool{false, true} {
+			lc := &longCapture{pw: 2560, ph: 19000}
+			tt := ui.NewTester(func(c *ui.Context) { a.longPreviewView(c, lc) }, int(shot.LongPanelW), int(shot.LongPanelMinH))
+			tt.SetDark(dark)
+			tt.Frame()
+			done, ok := tt.Find(tr("完成"))
+			cancel, hasCancel := tt.Find(tr("取消"))
+			if !ok || !hasCancel || done.W <= cancel.W || done.H < 32 || cancel.H < 32 || done.X < cancel.X+cancel.W ||
+				done.Y+done.H > shot.LongPanelMinH || done.X+done.W > shot.LongPanelW {
+				t.Fatalf("短窗里完成按钮应更突出，两项均可点：完成=%+v 取消=%+v", done, cancel)
+			}
+			tt.Move(cancel.X+cancel.W/2, cancel.Y+cancel.H/2)
+			tt.Frame()
+			if !tt.HasText(tr("放弃长截屏")) || !tt.HasText("2560 × 19000") {
+				t.Fatalf("取消提示和尺寸应可见：%v", tt.Texts())
+			}
+			if r, _ := tt.Find(tr("取消")); r != cancel {
+				t.Fatalf("%s 悬停后取消按钮移动了：%+v → %+v", lang, cancel, r)
+			}
+			mustClick(t, tt, tr("取消"))
+			if !lc.done || shot.Stop(lc.stop.Load()) != shot.StopCancelled {
+				t.Fatal("点取消应放弃长截屏")
+			}
+		}
+	}
+}
+
 func TestLongPreviewPanel(t *testing.T) {
 	a, _ := testApp(t)
 	lc := &longCapture{}

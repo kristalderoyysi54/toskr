@@ -27,6 +27,67 @@ var hotkeySlots = []hotkeySlot{
 	{"panel", func(s store.Settings) string { return s.PanelHotkey }, func(s *store.Settings, v string) { s.PanelHotkey = v }, (*app).toggleFromShortcut, "开关面板"},
 	{"shot", func(s store.Settings) string { return s.ScreenshotKey }, func(s *store.Settings, v string) { s.ScreenshotKey = v }, (*app).screenshot, "截图"},
 	{"newnote", func(s store.Settings) string { return s.NewNoteKey }, func(s *store.Settings, v string) { s.NewNoteKey = v }, (*app).newNoteHotkey, "新建笔记"},
+	{"fusenext", func(s store.Settings) string { return fuseKeyOf(s, s.FuseNextKey, fuseNextDefault) }, func(s *store.Settings, v string) { s.FuseNextKey = &v }, (*app).fuseNextApp, "融合：下一个应用"},
+	{"fuseprev", func(s store.Settings) string { return fuseKeyOf(s, s.FusePrevKey, fusePrevDefault) }, func(s *store.Settings, v string) { s.FusePrevKey = &v }, (*app).fusePrevApp, "融合：上一个应用"},
+}
+
+// 这三个的动作会走到 fuseBindKeys（它读 hotkeySlots），写进上面的声明里是初始化环，所以在 init 里追加。
+func init() {
+	hotkeySlots = append(hotkeySlots,
+		hotkeySlot{"fusion", func(s store.Settings) string { return s.FuseToggleKey }, func(s *store.Settings, v string) { s.FuseToggleKey = v }, (*app).fuseToggleKey, "融合：进入 / 退出"},
+		hotkeySlot{"fusionadd", func(s store.Settings) string { return s.FuseAddKey }, func(s *store.Settings, v string) { s.FuseAddKey = v }, (*app).fuseAddFrontKey, "融合：加入前台窗口"},
+		hotkeySlot{"fusedetach", func(s store.Settings) string { return s.FuseDetachKey }, func(s *store.Settings, v string) { s.FuseDetachKey = v }, (*app).fuseDetachCur, "融合：移除当前窗口"},
+	)
+}
+
+// 融合布局里换应用的快捷键：默认 ⌃⌥] / ⌃⌥[。全局快捷键会先于前台应用拿到按键，所以只在融合开着时注册（fuseBindKeys），
+// 平时不占这两个组合。
+const (
+	fuseNextDefault = "Ctrl+Alt+]"
+	fusePrevDefault = "Ctrl+Alt+["
+)
+
+// fused：这个快捷键只在融合开着时生效（换应用、分离）。进入 / 退出和加入前台窗口（fusion…）平时也注册。
+func (s hotkeySlot) fused() bool { return strings.HasPrefix(s.id, "fuse") }
+
+// fuseKeyOf：融合里换应用的快捷键现在是什么——没设过（nil）用默认，默认和别的全局快捷键撞了就当没有；用户清掉的是空。
+func fuseKeyOf(st store.Settings, v *string, def string) string {
+	if v != nil {
+		return *v
+	}
+	if def == st.PanelHotkey || def == st.ScreenshotKey || def == st.NewNoteKey {
+		return ""
+	}
+	return def
+}
+
+// fuseBindKeys：进融合时注册换应用的快捷键，退出时注销。
+func (a *app) fuseBindKeys(on bool) {
+	if a.panel == nil {
+		return
+	}
+	st := a.store.Settings()
+	var failed []string
+	for _, s := range hotkeySlots {
+		acc := s.get(st)
+		if !s.fused() || acc == "" {
+			continue
+		}
+		if !on {
+			mygo.GlobalShortcut.Unregister(acc)
+			diag.Push("%s快捷键 %s 已注销", s.label, acc)
+			continue
+		}
+		if err := a.bindHotkey(s, acc); err != nil {
+			diag.Push("%s快捷键 %s 注册失败: %v", s.label, acc, err)
+			failed = append(failed, keyLabel(acc))
+		} else {
+			diag.Push("%s快捷键 %s 已注册", s.label, acc)
+		}
+	}
+	if len(failed) > 0 { // 只写日志的话，用户只会觉得「按了没反应」
+		a.showHUD("warn", fmt.Sprintf(tr("%s 没注册上，可能被别的应用占用"), strings.Join(failed, " ")))
+	}
 }
 
 // punctKeys：可做全局快捷键的符号键（mygo darwin 后端 keyCodes 认的 ANSI 键位）。
@@ -82,7 +143,7 @@ func (a *app) registerHotkeys() {
 	st := a.store.Settings()
 	for _, s := range hotkeySlots {
 		acc := s.get(st)
-		if acc == "" || (s.id == "shot" && st.ScreenshotOff) {
+		if acc == "" || s.fused() || (s.id == "shot" && st.ScreenshotOff) {
 			continue
 		}
 		if err := a.bindHotkey(s, acc); err != nil {
@@ -116,16 +177,20 @@ func (a *app) setHotkey(slot hotkeySlot, acc string) error {
 		}
 	}
 	if a.panel != nil { // 无 App 运行（视图测试）时只写设置
-		if old != "" {
+		live := !slot.fused() || a.fuse != nil // 融合里换应用的快捷键只在融合开着时注册
+		if old != "" && live {
 			mygo.GlobalShortcut.Unregister(old)
 		}
 		if acc != "" {
 			if err := a.bindHotkey(slot, acc); err != nil {
 				diag.Push("%s快捷键改绑 %s → %s 失败: %v", slot.label, old, acc, err)
-				if old != "" {
+				if old != "" && live {
 					_ = a.bindHotkey(slot, old)
 				}
 				return errors.New(tr("可能已被其他应用占用"))
+			}
+			if !live { // 只是试一下注册得上：融合没开着，不占这个组合键
+				mygo.GlobalShortcut.Unregister(acc)
 			}
 		}
 		diag.Push("%s快捷键改绑 %s → %s", slot.label, old, acc)

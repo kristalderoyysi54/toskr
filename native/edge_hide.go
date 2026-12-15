@@ -114,7 +114,7 @@ func (e edgeAnchor) pos(v int) (int, int) { // 主轴坐标 → 面板左上角
 
 // panelMovedByUser：OnMove 回调里调用。机器移动（吸平 / 滑动）不算；用户拖动清掉锚点并在停稳 400ms 后评估入坞。
 func (a *app) panelMovedByUser() {
-	if time.Now().Before(a.edgeMachineUntil) || a.edgeHidden {
+	if time.Now().Before(a.edgeMachineUntil) || a.edgeHidden || a.fuse != nil { // 融合时面板由融合框摆放，不是用户拖动
 		return
 	}
 	a.holdOpen, a.edgeArmed = false, true // 真实拖动解除快捷键保护（同 Tauri on_user_panel_move）
@@ -144,6 +144,16 @@ func (a *app) panelMovedByUser() {
 
 // blurHide：面板失焦的收起裁决（已入坞改为贴边滑出；钉住 / 失焦不收起 / 快捷键保持展开时不动）。
 func (a *app) blurHide() {
+	if a.fuse != nil { // 融合时面板不藏：点去别处就收回侧脊（等用户确认、菜单开着时不收）
+		if q := a.fuse.tools.checking; q != nil && q.awaitOtty {
+			a.pickOttyPane(q)
+			return
+		}
+		if !a.fuseHoldPanel() {
+			a.fuseSetOpen(false)
+		}
+		return
+	}
 	if a.dockPending { // 正在拖动 / 刚落定：拖动已清掉锚点，此刻收起会把拖向屏缘的面板整个藏掉——等入坞评估后再裁决
 		a.dragBlur = true
 		return
@@ -157,7 +167,7 @@ func (a *app) blurHide() {
 }
 
 func (a *app) evaluateDragDock() {
-	if a.panel == nil || !a.panel.IsVisible() || a.docked || a.edgeHidden || a.pinnedFree() {
+	if a.panel == nil || !a.panel.IsVisible() || a.docked || a.edgeHidden || a.pinnedFree() || a.fuse != nil {
 		return
 	}
 	b := a.panel.Bounds()
@@ -187,7 +197,7 @@ var noEdgeHide = os.Getenv("TOSKR_NO_EDGEHIDE") == "1"
 // edgeTickOnce：监督循环一拍（主线程）。
 func (a *app) edgeTickOnce() {
 	e := a.edge
-	if e == nil || a.panel == nil || !a.panel.IsVisible() || a.panelHiding || noEdgeHide {
+	if e == nil || a.panel == nil || !a.panel.IsVisible() || a.panelHiding || noEdgeHide || a.fuse != nil {
 		a.edgeAway = 0
 		return
 	}
@@ -219,7 +229,7 @@ func (a *app) edgeTickOnce() {
 		return
 	}
 	// 分组速览 / 剪贴速览开着：光标在面板外的弹框里（正在看内容、滚动），不滑走；速览收起后才重新开始计时（用户 2026-11-30）
-	if !a.edgeArmed || e.inside(cur.X, cur.Y) || a.menuOpen || a.gp.sec != "" || a.cp.id != "" { // 原生右键菜单是模态跟踪，期间主线程不跑这一拍
+	if !a.edgeArmed || e.inside(cur.X, cur.Y) || a.menuOpen || a.batch != nil || a.gp.sec != "" || a.cp.id != "" { // 原生右键菜单是模态跟踪，期间主线程不跑这一拍
 		a.edgeAway = 0
 		return
 	}
@@ -277,7 +287,7 @@ func (a *app) edgeHideNow(explicit bool) bool {
 	if a.edge == nil || a.docked || a.edgeHidden || !a.edgeArmed {
 		return false
 	}
-	if !explicit && a.pinned || a.pinnedFree() {
+	if !explicit && (a.pinned || a.batch != nil) || a.pinnedFree() {
 		return false
 	}
 	a.edgeSlideTo(true)
@@ -289,6 +299,9 @@ func (a *app) edgeHideNow(explicit bool) bool {
 
 // edgeOnShow：面板被重新唤出时——隐藏态直接回到展开位；按记住的位置摆放时若正好贴着屏缘就恢复锚点（用户拖过才算）。
 func (a *app) edgeOnShow() {
+	if a.fuse != nil { // 融合时不贴边
+		return
+	}
 	a.edgeArmed, a.edgeAway = !a.holdOpen, 0
 	if a.edgeHidden && a.edge != nil {
 		a.edgeAnimSeq++
@@ -332,6 +345,9 @@ func (a *app) startEdgeSupervisor() {
 				a.observeFront()
 				a.watchDetailAway()
 				a.edgeTickOnce()
+				a.fuseDragTick()
+				a.fuseTick()
+				a.refreshPasteFocus()
 			})
 		}
 	}()

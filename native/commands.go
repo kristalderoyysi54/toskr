@@ -157,9 +157,21 @@ func (a *app) sharedActions() []cmdItem {
 			}
 		}
 	}
-	if a.pinned {
+	if a.fuse != nil {
+		add("fusion", tr("退出融合"), "", func() { a.fuseExitByUser("命令") })
+		if a.target.PID != 0 && !a.fuseGiving {
+			add("fusion-add", tr("融合：加入当前应用的窗口"), "", a.fuseEnterTarget)
+		}
+		add("fusion-detach", tr("融合：移除当前窗口"), "", a.fuseDetachCur)
+		add("fusion-tint", tr("融合：重新取色"), "", a.fuseResample)
+	} else if a.target.PID != 0 && !a.fuseGiving {
+		add("fusion", tr("融合：摆进当前应用的窗口"), "", a.fuseEnterTarget)
+	}
+	switch {
+	case a.fuse != nil: // 融合时侧脊点去别处就收回，没有保持展开
+	case a.pinned:
 		add("pin", tr("取消保持面板展开"), "⌘P", func() { a.pinned = false })
-	} else {
+	default:
 		add("pin", tr("保持面板展开"), "⌘P", func() { a.pinned = true })
 	}
 	add("clear-done", tr("清理已完成"), "⇧⌘⌫", func() { a.clearAllDone(nil) })
@@ -200,7 +212,7 @@ func (a *app) settingsJumps() []cmdItem {
 		label string
 		subs  []string
 	}{
-		{"窗口与外观", []string{"通用", "伴随停靠", "右键菜单"}}, {"快捷键", nil}, {"捕获", captureSubs(st)}, {"粘贴与隐私", pasteSubs},
+		{"窗口与外观", []string{"通用", "伴随停靠", "融合", "右键菜单"}}, {"快捷键", nil}, {"捕获", captureSubs(st)}, {"粘贴与隐私", pasteSubs},
 		{"更多功能", featureSubs(st)}, {"数据与备份", nil}, {"权限", nil}, {"帮助与更新", []string{"使用概览", "关于", "诊断"}},
 	}
 	var out []cmdItem

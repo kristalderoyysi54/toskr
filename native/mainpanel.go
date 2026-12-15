@@ -28,7 +28,8 @@ func (a *app) mainHeader(c *ui.Context, k tokens) {
 	// 整个头部（含标题上方 14pt 留白与两侧空白）是拖动区，同 Tauri <header data-tauri-drag-region>；按钮照常点击。
 	// 之前只有「Toskr」文字可拖，用户从面板顶部空白处拖不动
 	ui.Row(c).Height(44).Padding(14, 16, 8, 16).Gap(8).AlignItems(ui.Start).DragWindow().Key("panel-header").Children(func() {
-		tipOf(c, text(c, "Toskr", 13, 18, 600, k.fg).LetterSpacing(-0.325).Grow(1).Margin(2, 0, 0, 0).Cursor(ui.CursorGrab), tr("拖动此处可移动面板（未吸附时）")).DragWindow()
+		title := tipOf(c, text(c, "Toskr", 13, 18, 600, k.fg).LetterSpacing(-0.325).Grow(1).Margin(2, 0, 0, 0).Cursor(ui.CursorGrab), tr("拖动此处可移动面板（未吸附时）")).DragWindow()
+		a.fusePanelHeading(title)
 		ui.Row(c).Gap(2).Children(func() {
 			a.updatePill(c, k)
 			if a.page != pageTasks && a.iconButton(c, k, "search", 22, 14, tr("搜索（⌘F）")) {
@@ -46,19 +47,25 @@ func (a *app) mainHeader(c *ui.Context, k tokens) {
 
 // iconButton 是 Tauri 的 IconButton：透明底、圆角 8、悬停浅底。
 func (a *app) iconButton(c *ui.Context, k tokens, icon string, box, size float32, tip string) bool {
+	return a.iconButtonElement(c, k, icon, box, size, tip).Clicked()
+}
+
+func (a *app) iconButtonElement(c *ui.Context, k tokens, icon string, box, size float32, tip string) ui.Element {
 	b := tipOf(c, ui.Box(c).Size(box, box).Radius(rr(8)).Center(), tip).Role(ui.RoleButton).Label(tip)
 	if col, ok := k.th.IconFace(b, k.muted, k.fg, false); ok {
 		b.Children(func() { licon(c, icon, size, col) })
-		return b.Clicked()
+		return b
 	}
 	bg := ui.Transparent
 	if b.Hovered() {
 		bg = k.track
 	}
 	fadeColor(b, "bg", bg, tweenControl) // IconButton：color / bg / transform 100ms，按下 scale 0.94
-	b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), 0.94)}, tweenControl)
+	if !reduceMotion(c) {
+		b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), 0.94)}, tweenControl)
+	}
 	b.Children(func() { licon(c, icon, size, k.muted) })
-	return b.Clicked()
+	return b
 }
 
 // toggleIconButton：带按下态的 IconButton（aria-pressed 时图标染主色）。
@@ -85,7 +92,7 @@ func (a *app) toggleIconButton(c *ui.Context, k tokens, icon, tip string, on boo
 func (a *app) targetBar(c *ui.Context, k tokens) {
 	ui.Column(c).Margin(0, 12).Padding(4).Children(func() {
 		ui.Row(c).Height(28).Gap(6).Grow(1).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Gap(6).Grow(1).AlignItems(ui.Center).Children(func() {
+			a.targetLens(c, k.track, k.muted, func() {
 				el, switching := a.targetSwitchElapsed(c) // 换目标时「灵动胶囊」动效（target_switch.go）
 				switch {
 				case switching:
@@ -103,26 +110,16 @@ func (a *app) targetBar(c *ui.Context, k tokens) {
 					text(c, a.target.Name, 11, 16, 600, k.fg).SingleLine()
 				}
 				text(c, "·", 10, 14, 400, k.muted)
-				dot, state := k.ok, tr("可发送")
-				if !targetAlive(a.target.PID, a.targetStarted) { // 同 Tauri TargetLensBar：进程已退出 / 重启 → 失效
-					dot, state = k.danger, tr("目标应用已失效")
-				}
-				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+				state, dot := a.pasteFocusLabel(k)
+				ui.Row(c).Gap(4).Shrink(0).AlignItems(ui.Center).Children(func() { // 窄面板先截应用名，状态保持一行
 					ui.Box(c).Size(6, 6).Radius(3).Background(dot)
-					text(c, state, 10, 14, 500, k.muted)
+					text(c, state, 10, 14, 500, k.muted).SingleLine()
 				})
 			})
-			ui.Row(c).Gap(2).Children(func() {
-				// 同 Tauri showRecoveryAction：目标未识别 / 已失效时刷新钮放在头部；正常时收在展开区方案行末
-				if (a.target.PID == 0 || !targetAlive(a.target.PID, a.targetStarted)) && a.iconButton(c, k, "refresh-cw", 20, 12, tr("重新识别发送目标")) {
-					a.refreshTarget()
-				}
-				if a.iconButton(c, k, "rotate-ccw-clock", 20, 12, tr("最近发送")) {
-					a.drawerOpen = !a.drawerOpen
-				}
-				a.lensChevron(c, k)
-			})
+			// 融合入口跟发送目标放一行。目标未识别 / 已失效时点左侧整段重新识别（targetLens）；正常时刷新钮在展开区方案行末。
+			ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() { a.fuseHeader(c, k) })
 		})
+		a.fuseEntryTip(c, k, a.hbar())
 		if a.lensOpen {
 			a.lensDetail(c, k)
 		}
@@ -438,11 +435,18 @@ func (a *app) notesList(c *ui.Context, k tokens) {
 					y += a.quickStripHeight() + 8
 				}
 				a.glideHov, a.glideNext = a.glideNext, rowGlideAt{} // 上一帧量到的悬停行，本帧画滑动浅底
+				foldPending, foldJump := a.foldOnly, a.foldJump     // 帧开始前就挂着的手风琴（本帧里点的要等下一帧量完上方再提交）
 				for _, g := range a.noteGroups {
 					if drawer && g.sec.ID == store.SectionInbox {
 						continue
 					}
 					y += a.sectionBlock(c, k, g, y) + 8
+				}
+				if foldPending != "" && a.foldOnly == foldPending { // 手风琴目标不在列表里（刚被筛掉）：照样提交
+					a.commitFoldOnly()
+				}
+				if foldJump {
+					a.foldJump = false
 				}
 			})
 		})
@@ -543,8 +547,8 @@ func (a *app) clipboardToFirstCard() {
 
 // emptySection：空分组——一行「此分组为空」（同 Tauri EmptyState inline）。拖入仍由分组块接收；
 // 「设为捕获目标」在分组右键菜单里（同 Tauri SectionGroup）。
-func (a *app) emptySection(c *ui.Context, k tokens, sec store.Section) {
-	ui.Column(c).Height(emptySecH).Center().Key("secempty-" + sec.ID).Transition(foldTransition).Children(func() {
+func (a *app) emptySection(c *ui.Context, k tokens, sec store.Section, fold ui.ElementTransition) {
+	ui.Column(c).Height(emptySecH).Center().Key("secempty-" + sec.ID).Transition(fold).Children(func() {
 		text(c, tr("此分组为空"), 11, 16, 400, k.muted)
 	})
 }
@@ -632,6 +636,57 @@ func (a *app) foldAllSections(fold bool) {
 	a.reload()
 }
 
+// openOnlySection：点开一个分组时其余分组一起折叠，同一时间只开一个（手风琴，用户 2026-12-12）。只用于点文件夹图标 / 组名；
+// 拖卡悬停、定位到卡、组内新笔记等程序展开只开目标组（用户选定）。
+// 分两帧做：这一帧只记下目标，下一帧构建时把它上方要收起的组改成瞬时退场并量出它们的内容高度（sectionBlock），
+// 构建到目标组时提交——折叠写回、滚动量减去这段高度，被点的组头留在原位不跳。
+func (a *app) openOnlySection(id string) {
+	a.foldOnly, a.foldShift = id, 0
+	if a.panel != nil {
+		a.panel.Invalidate()
+	}
+}
+
+// foldOnlyCut：手风琴待提交时，这个组是否在目标组上方、且要被收起（这一帧瞬时退场、计入滚动补偿）。
+func (a *app) foldOnlyCut(id string, collapsed bool) bool {
+	if a.foldOnly == "" || id == a.foldOnly || collapsed {
+		return false
+	}
+	for _, g := range a.noteGroups {
+		switch g.sec.ID {
+		case a.foldOnly:
+			return false
+		case id:
+			return true
+		}
+	}
+	return false
+}
+
+// commitFoldOnly：手风琴提交（下一帧前执行：折叠与滚动补偿同一帧生效）。收件箱在底部抽屉里时不算列表里的分组，不动它。
+func (a *app) commitFoldOnly() {
+	id, shift := a.foldOnly, a.foldShift
+	a.foldOnly, a.foldShift = "", 0
+	a.onMain(func() {
+		drawer := a.drawerMode()
+		listed := map[string]bool{}
+		for _, g := range a.noteGroups {
+			if !(drawer && g.sec.ID == store.SectionInbox) {
+				listed[g.sec.ID] = true
+			}
+		}
+		for _, s := range a.store.Sections() {
+			if fold := s.ID != id; (listed[s.ID] || s.ID == id) && s.Collapsed != fold {
+				s.Collapsed = fold
+				_ = a.store.UpdateSection(s)
+			}
+		}
+		a.noteScroll.Y = max(a.noteScroll.Y-shift, 0)
+		a.foldJump = true // 下一帧各组直接到新位置：上方的组瞬时收起，跟随平移会让被点的组从原位滑上来
+		a.reload()
+	})
+}
+
 // sectionBlock 构建一个分组块，top 为它在列表内容里的纵坐标，返回块高（与布局一致：区头 20 + 间距 6 + 卡片列 + 底 4）。
 func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) float32 {
 	collapsed := g.sec.Collapsed
@@ -656,6 +711,15 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 	if !collapsed {
 		body = bodyH()
 	}
+	// 手风琴待提交（openOnlySection）：目标组上方要收起的组，这一帧把退场改成瞬时、内容高度计入滚动补偿；构建到目标组时提交
+	foldTr, slideTr := foldTransition, foldSlide
+	cut := a.foldOnlyCut(g.sec.ID, collapsed)
+	switch {
+	case cut:
+		foldTr.Exit, slideTr.Exit = nil, nil // 不留退场副本：立即消失
+	case a.foldOnly == g.sec.ID:
+		a.commitFoldOnly()
+	}
 	// 刚折叠 / 展开：高度动画期间下面的内容还没走到按最终高度算出的位置，窗口化要放宽这一段，否则大分组展开时下方先空白一下
 	if was, ok := a.foldSeen[g.sec.ID]; ok && was != collapsed {
 		span := body
@@ -679,7 +743,7 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 	}
 	// 分组拖动排序（同 Tauri SectionGroup useSortable）：槽位不动、按它判断落点，内层平移让位
 	slot := ui.Column(c).Key("secslot-" + g.sec.ID)
-	if a.secSort.active == "" && !a.secJump { // 上面的分组增删行时整组跟着平移；分组拖动排序有自己的让位平移，那时不叠加
+	if a.secSort.active == "" && !a.secJump && !a.foldJump { // 上面的分组增删行时整组跟着平移；分组拖动排序有自己的让位平移，那时不叠加
 		slot.Transition(rowFollow)
 	} else {
 		slot.Transition(ui.ElementTransition{Colors: true})
@@ -690,6 +754,13 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 		col := ui.Column(c).Gap(6).Padding(0, 0, 4, 0).Radius(rr(8)).Key("sec-" + g.sec.ID)
 		sortShift(&a.secSort, col, a.secOrder, g.sec.ID, 8, a.secJump)
 		off := a.stickOffset(g.sec.ID, col.Bounds())
+		if cut { // 收起后少掉的高度：按上一帧量到的块高（区头 20 + 底 4 之外的部分）；还没量到时按估算
+			if h := col.Bounds().H; h > 0 {
+				a.foldShift += max(h-24, 0)
+			} else if body > 0 {
+				a.foldShift += body
+			}
+		}
 		col.Children(func() {
 			if a.secSort.active == g.sec.ID { // 落点：虚线框标出松手后分组落在哪（内容已淡化）
 				slotMark(c)
@@ -735,8 +806,12 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 				}
 				b.Children(func() { foldFolder(c, collapsed && a.gp.sec != g.sec.ID, over, 14, folderCol) }) // 速览开着：文件夹打开、不放大，同点击展开（用户 2026-11-19）；拖卡片悬停仍放大提示可放入
 				if b.Clicked() {
-					g.sec.Collapsed = !collapsed
-					_ = a.store.UpdateSection(g.sec)
+					if collapsed {
+						a.openOnlySection(g.sec.ID) // 点开一个，其余收起
+					} else {
+						g.sec.Collapsed = true
+						_ = a.store.UpdateSection(g.sec)
+					}
 				}
 				a.sectionHeadName(c, k, g.sec)
 				if g.sec.KeepAfterSend { // 文字小胶囊（原灰星与卡上「常用」的星撞了意思）
@@ -781,12 +856,12 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 				return
 			}
 			if len(g.open) == 0 && len(g.done) == 0 {
-				a.emptySection(c, k, g.sec)
+				a.emptySection(c, k, g.sec, foldTr)
 				return
 			}
 			// 吸顶时卡片滚到区头下沿即被裁掉（同 Tauri 卡片在吸顶栏下沿渐隐，不与标题叠印）：
 			// 外层裁切窗随区头下移，内层反向平移保持卡片原位
-			clip := ui.Box(c).Key("secclip-" + g.sec.ID).Transition(foldTransition) // 展开 / 折叠：裁切窗放开 / 收起高度，里面的框跟着滑（foldSlide）
+			clip := ui.Box(c).Key("secclip-" + g.sec.ID).Transition(foldTr) // 展开 / 折叠：裁切窗放开 / 收起高度，里面的框跟着滑（foldSlide）
 			if shift := off - 4; shift > 0 {
 				clip.Translate(0, shift).ClipY()
 			}
@@ -799,7 +874,7 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 				if tinted {
 					border = tint.Alpha(map[bool]float32{true: 0.42, false: 0.34}[k.dark])
 				}
-				body := ui.Column(c).Padding(secPad).Radius(rr(14)).Background(k.card).Border(1, border).Key("secbody-" + g.sec.ID).Transition(foldSlide)
+				body := ui.Column(c).Padding(secPad).Radius(rr(14)).Background(k.card).Border(1, border).Key("secbody-" + g.sec.ID).Transition(slideTr)
 				if g.sec.ID == store.SectionInbox {
 					elevated(body, k, true)
 				}
@@ -958,7 +1033,7 @@ func (a *app) noteCard(c *ui.Context, k tokens, n store.Note) {
 		box.Drag(noteDrag{id: n.ID})
 	}
 	if a.page == pageNotes && !dragging && a.titleEditID != n.ID && a.tagEditID != n.ID { // 停留 / 键盘选中弹侧边速览（同剪贴页，clip_peek.go）
-		a.clipPeekHover(c, box, n, hovered && a.gp.sec == "")
+		a.clipPeekHover(c, box, n, hovered && a.gp.sec == "", false)
 		a.clipPeekFocus(c, box, n, focused)
 	}
 	dropOver := false
@@ -1095,7 +1170,11 @@ func (a *app) rowToolbar(c *ui.Context, k tokens, n store.Note, bottom float32) 
 func (a *app) cardClick(id string, idx int, mods ui.Modifiers) {
 	a.anchorID = id
 	if a.chosen.Len() >= 2 && a.chosen.Has(id) {
-		a.multiStash, a.multiStashAt = slices.Collect(a.chosen.All()), time.Now()
+		a.multiStash = a.multiStash[:0]
+		for _, note := range a.chosenNotes() {
+			a.multiStash = append(a.multiStash, note.ID)
+		}
+		a.multiStashAt = time.Now()
 	}
 	switch {
 	case mods&ui.Cmd != 0:
@@ -1122,11 +1201,15 @@ func (a *app) cardDoubleClick(n store.Note, idx int, clip bool) {
 	stash := a.multiStash
 	a.multiStash = nil
 	if len(stash) >= 2 && time.Since(a.multiStashAt) < 600*time.Millisecond && slices.Contains(stash, n.ID) {
-		var group []store.Note
-		for _, x := range a.notes {
-			if slices.Contains(stash, x.ID) {
-				group = append(group, x)
+		// 第一击快照与批量发送用同一顺序。剪贴页按点选顺序，笔记页按列表顺序。
+		group := make([]store.Note, 0, len(stash))
+		for _, id := range stash {
+			i, ok := a.noteIdx[id]
+			if !ok || i >= len(a.notes) || a.notes[i].ID != id {
+				a.showHUD("warn", tr("预检期间卡片被改过，未发送，请重新发送"))
+				return
 			}
+			group = append(group, a.notes[i])
 		}
 		a.chosen.Clear()
 		a.sendFromList(group)
@@ -1183,6 +1266,29 @@ func (a *app) cardOverlays(c *ui.Context, k tokens, n store.Note, checked, compa
 
 const flashDur = 1800 * time.Millisecond
 
+// compactText：紧凑行的文字——标题（命名过的卡；没起标题的长文第一句当标题，只显示）与摊平成一行的正文。
+// 模糊的不给正文；图片是真实备注，否则「图片 ×N」（同 Tauri imageListLabel）；网页有标题时用网页标题。紧凑行与分组速览弹框的行共用。
+func compactText(n store.Note) (title, line string) {
+	line = strings.Join(strings.Fields(previewCap(n.Text)), " ")
+	title = strings.TrimSpace(n.Title)
+	if t, rest, ok := autoTitle(n); ok {
+		title, line = t, strings.Join(strings.Fields(rest), " ")
+	}
+	if n.Blur {
+		line = ""
+	}
+	switch {
+	case n.Kind == "image":
+		line = cardTitle(n)
+		if s := strings.TrimSpace(imageNoteText(n)); s != "" && !store.IsImagePlaceholder(s) {
+			line = s
+		}
+	case n.Kind == "link" && !n.Blur && n.LinkTitle != "":
+		line = n.LinkTitle
+	}
+	return title, line
+}
+
 // compactCard 是紧凑密度的单行卡（Tauri cardDensity=compact：40 高，左侧拖拽把手，单行省略，悬停操作钮垂直居中）。
 func (a *app) compactCard(c *ui.Context, k tokens, n store.Note, hovered, active bool) {
 	// 行首：平时是来源 / 类型小图标，悬停可拖时换成拖动把手（用户 2026-12-04 G3：一列把手连成竖纹比内容还显眼）。
@@ -1196,35 +1302,17 @@ func (a *app) compactCard(c *ui.Context, k tokens, n store.Note, hovered, active
 		a.listLeadAt(c, k, n, listIcon) // 来源图标与其他列表同尺寸（用户 2026-12-01 统一）
 	})
 	ui.Row(c).Grow(1).Basis(0).Padding(0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
-		line := strings.Join(strings.Fields(previewCap(n.Text)), " ")
-		title := strings.TrimSpace(n.Title)
-		if t, rest, ok := autoTitle(n); ok { // 没起标题的长文：第一句当标题（只显示）
-			title, line = t, strings.Join(strings.Fields(rest), " ")
-		}
+		title, line := compactText(n)
 		log := a.isLog(n)
-		if n.Blur {
-			line = ""
-		}
 		files := n.MediaFiles()
-		if n.Kind == "image" { // 同 Tauri imageListLabel：真实备注优先，否则「图片 ×N」
-			line = cardTitle(n)
-			if s := strings.TrimSpace(imageNoteText(n)); s != "" && !store.IsImagePlaceholder(s) {
-				line = s
-			}
-		}
 		if len(files) > 0 && !n.Blur { // 带图行：首图 24pt 缩略
 			if img := a.thumb(files[0]); img != nil {
 				iw, ih := ui.ImageSize(img)
 				ui.Image(c, img).Size(min(24*iw/max(ih, 1), 40), 24).Radius(4)
 			}
 		}
-		if n.Kind == "link" && !n.Blur {
-			if a.appIcon(n.BundleID) != nil { // 没有来源图标时站标已在行首
-				a.linkFavicon(c, n, 16)
-			}
-			if n.LinkTitle != "" {
-				line = n.LinkTitle
-			}
+		if n.Kind == "link" && !n.Blur && a.appIcon(n.BundleID) != nil { // 没有来源图标时站标已在行首
+			a.linkFavicon(c, n, 16)
 		}
 		r := a.store.Settings().ListScale()                // 列表字号：主文字放大（行高 40 放得下 16 号）
 		a.marqueeLine(c, n.ID, active, func() ui.Element { // 悬停行文字溢出时跑马灯（同 Tauri MarqueeLine）
@@ -1285,16 +1373,16 @@ func (a *app) cardActionsAt(c *ui.Context, k tokens, n store.Note, bottom float3
 	})
 }
 
-// noteActions：卡片 / 行的操作钮（同 Tauri 顺序：发送 · [恢复化名] · 预览 / 打开页面 · 编辑 · 模糊 · 删除），mk 决定按钮外观。
+// noteActions：卡片 / 行的操作钮（同 Tauri 顺序：发送 · 复制 · [恢复化名] · 预览 / 打开页面 · 编辑 · 模糊 · 删除），mk 决定按钮外观。
 func (a *app) noteActions(c *ui.Context, k tokens, n store.Note, mk func(key, icon, tip string, danger bool) ui.Element) {
 	{
 		link := noteLink(n)
 		alias := a.aliasCount(n) > 0
-		// 同 Tauri 顺序：发送 · [恢复化名] · 预览 / 打开页面 · 编辑 · 模糊 · 删除
+		// 同 Tauri 顺序：发送 · 复制 · [恢复化名] · 预览 / 打开页面 · 编辑 · 模糊 · 删除（复制同剪贴页工具条，用户 2026-12-12 加）
 		for _, act := range []struct{ icon, tip string }{
-			{"send", "发送到对话（双击卡片同效）"}, {"venetian-mask", "恢复化名"}, {"expand", "预览（Space）"}, {"pencil", "编辑"}, {"eye-off", "模糊内容"}, {"trash-2", "删除"},
+			{"send", "发送到对话（双击卡片同效）"}, {"copy", "复制原文（不脱敏）"}, {"venetian-mask", "恢复化名"}, {"expand", "预览（Space）"}, {"pencil", "编辑"}, {"eye-off", "模糊内容"}, {"trash-2", "删除"},
 		} {
-			if act.icon == "venetian-mask" && !alias {
+			if act.icon == "venetian-mask" && !alias || act.icon == "copy" && a.hbar() { // 横栏卡片窄（162）：再多一钮会溢出卡片，复制只放竖版列表
 				continue
 			}
 			if act.icon == "expand" && link != "" { // 同 Tauri openPreview：链接卡打开网页
@@ -1314,6 +1402,8 @@ func (a *app) noteActions(c *ui.Context, k tokens, n store.Note, mk func(key, ic
 				switch act.icon {
 				case "send": // 同 Tauri sendSelfOrChecked：在多选里就发整组
 					a.sendFromList(a.clipMoveTargets(n))
+				case "copy":
+					a.copyNote(n)
 				case "venetian-mask":
 					a.restoreCardAliases(n)
 				case "expand":
@@ -1789,8 +1879,12 @@ func (a *app) sectionHeadName(c *ui.Context, k tokens, s store.Section) {
 					return
 				}
 				for _, x := range a.store.Sections() {
-					if x.ID == id {
-						x.Collapsed = !x.Collapsed
+					switch {
+					case x.ID != id:
+					case x.Collapsed:
+						a.openOnlySection(id) // 点开一个，其余收起
+					default:
+						x.Collapsed = true
 						_ = a.store.UpdateSection(x)
 					}
 				}

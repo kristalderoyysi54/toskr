@@ -13,7 +13,9 @@ import (
 
 type deliveryBand struct {
 	ids             []string
-	phase           string // sending / sent / failed
+	progress        string
+	progressHUD     int
+	phase           string // sending / sent / unconfirmed / failed
 	pasted, entered bool
 	undoIDs         []string // 本次发送后被标记完成的卡（撤销即恢复）
 	gen             int
@@ -54,9 +56,9 @@ func (a *app) settleBand(failed, pasted, entered bool, undo []string) {
 	hold := bandHoldSent
 	if failed {
 		b.phase, hold = "failed", bandHoldFailed
-	}
-	if failed {
 		a.flyBack() // 还没落地的物件折返
+	} else if !pasted {
+		b.phase = "unconfirmed"
 	}
 	gen := b.gen
 	var collapse func()
@@ -112,9 +114,9 @@ func bandTone(c *ui.Context, phase string) ui.Color {
 	switch { // token-exception: 同 Tauri --info / --success / --warning（明暗两值）
 	case phase == "sent":
 		return oklch(0.696, 0.17, 162.48, 1)
-	case phase == "failed" && dark:
+	case (phase == "failed" || phase == "unconfirmed") && dark:
 		return oklch(0.828, 0.189, 84.429, 1)
-	case phase == "failed":
+	case phase == "failed" || phase == "unconfirmed":
 		return oklch(0.666, 0.179, 58.318, 1)
 	case dark:
 		return oklch(0.746, 0.16, 232.66, 1)
@@ -145,17 +147,19 @@ func (a *app) deliveryBandOverlay(c *ui.Context, k tokens, id string, compact bo
 	func() {
 		label := tr("发送中…")
 		switch {
+		case b.phase == "sending" && b.progress != "":
+			label = b.progress
 		case b.phase == "failed":
 			label = tr("发送未完成")
-		case b.phase == "sent":
-			label = "✓ " + map[bool]string{true: tr("已粘贴"), false: tr("粘贴未确认")}[b.pasted] + " · " +
+		case b.phase == "sent" || b.phase == "unconfirmed":
+			label = map[bool]string{true: "✓ " + tr("已粘贴"), false: tr("粘贴未确认")}[b.pasted] + " · " +
 				map[bool]string{true: tr("已按回车"), false: tr("未按回车")}[b.entered]
 		}
 		ui.Row(c).Absolute().Right(6).Bottom(4).Height(18).Padding(0, 6).Radius(9).Gap(6).AlignItems(ui.Center).Key("delivery-band-label").
 			Transition(ui.ElementTransition{Duration: 120 * time.Millisecond, Ease: easeStandard, Enter: &ui.Motion{}, Exit: &ui.Motion{}}).
 			Background(k.card.Alpha(0.88)).Children(func() {
 			text(c, label, 10, 14, 500, tone).SingleLine()
-			if b.phase != "sent" || len(b.undoIDs) == 0 {
+			if len(b.undoIDs) == 0 {
 				return
 			}
 			u := tipOf(c, ui.Row(c).Key("band-undo").Role(ui.RoleButton).Label(tr("撤销")), trn("把这 %d 张卡恢复为未完成", len(b.undoIDs)))

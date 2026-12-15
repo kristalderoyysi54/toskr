@@ -1,0 +1,305 @@
+package main
+
+import (
+	"math"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/toskr/native/internal/diag"
+	"github.com/toskr/native/internal/shot"
+)
+
+type fuseResize struct {
+	edge                             string
+	from                             mygo.Point
+	start, work, want                mygo.Rectangle
+	startLeft, startRatio, wantRatio float64
+	busy, up                         bool // 辅助功能调用未返回、鼠标已松开
+}
+
+func fuseOverSpine(p mygo.Point, pb mygo.Rectangle) bool {
+	return p.X >= pb.X+fuseHoverInset && p.X < pb.X+pb.Width && fuseSpineHover(p.Y-pb.Y, pb.Height)
+}
+
+// 左侧不盖住第一列图标，右侧只用槽位外的留白。四角止于第一排按钮上方。
+func (a *app) fuseResizeHandles(c *ui.Context, f *fusion) {
+	const corner = fusePad + 4
+	for _, edge := range []string{"w", "e", "n", "s", "nw", "ne", "sw", "se"} {
+		b := ui.Box(c).Absolute().Key("fusion-resize-" + edge).Cursor(handleCursor(shot.Handle(edge)))
+		switch edge {
+		case "n", "s":
+			// 上下边在侧栏处有完整的 7 点，舞台内侧 2 点仍由 fuseAround 穿透给应用。
+			b.Left(corner).Right(corner).Height(fusePad)
+		case "w":
+			b.Top(corner).Bottom(corner).Width(6)
+		case "e":
+			b.Top(corner).Bottom(corner).Width(fusePad)
+		default:
+			b.Size(corner, corner)
+		}
+		if strings.Contains(edge, "w") {
+			b.Left(0)
+		}
+		if strings.Contains(edge, "e") {
+			b.Right(0)
+		}
+		if strings.Contains(edge, "n") {
+			b.Top(0)
+		}
+		if strings.Contains(edge, "s") {
+			b.Bottom(0)
+		}
+		// 沿用原命中区，不扩大到侧脊。拖动越过另一条边时只强调起始边。
+		active := f.resize != nil && f.resize.edge == edge
+		color := ui.Transparent
+		if active || (f.resize == nil && b.Hovered() && !f.moving() && !f.shot) {
+			color = stok(c).primary.Alpha(0.42)
+			if active {
+				color = stok(c).primary.Alpha(.74)
+			}
+		}
+		fadeColor(b.Radius(3), "edge", color, tweenControl)
+		a.fuseResizeInput(b, f, edge)
+	}
+	a.fuseMoveHandles(c, f)
+	if f.split != nil && f.overview == nil {
+		a.fuseDividerView(c, f)
+	}
+	if f.resize != nil && f.resize.edge != fuseDivider && f.resize.edge != fusePan {
+		w, _ := c.Size()
+		// 用应用实际接受的外框尺寸，遇到终端字符对齐或最小宽度时也准确。
+		ui.Box(c).Absolute().Bottom(fusePad+14).Left((w-112)/2).Size(112, 26).Radius(13).Background(ui.RGBA(28, 29, 33, 220)).Center().PassThrough().Key("fusion-size").Children(func() {
+			text(c, itoa(f.frame.Width)+" × "+itoa(f.frame.Height), 12, 16, 600, ui.RGB(255, 255, 255)).FontFeatures("tnum")
+		})
+	}
+	if f.resize != nil && !f.resize.up && c.Shortcut(0, ui.KeyEscape) {
+		a.fuseResizeTo(fuseCursor(), true, true)
+	}
+}
+
+func (a *app) fuseResizeInput(b ui.Element, f *fusion, edge string) {
+	b.HandleInput(a.fuseResizeHandler(f, edge))
+}
+
+func (a *app) fuseResizeHandler(f *fusion, edge string) func(ui.InputEvent) bool {
+	handle := edge == fuseMoveHandle
+	if handle {
+		edge = fusePan
+	}
+	return func(ev ui.InputEvent) bool {
+		if a.fuse != f {
+			return false
+		}
+		switch ev.Kind {
+		case ui.InputPointerDown:
+			if ev.Button != 0 || f.resize != nil || f.cur.away || f.moving() || f.shot {
+				return false
+			}
+			if edge == fusePan && (a.fuseDropBusy() || f.railSort.active != "" || f.overview != nil && f.overview.zoom != nil) {
+				return false
+			}
+			if edge == fuseDivider && (f.split == nil || f.overview != nil || a.fuseDropBusy()) {
+				return false
+			}
+			p := fuseCursor()
+			f.resize = &fuseResize{edge: edge, from: p, start: f.frame, work: fuseWorkArea(p), want: f.frame}
+			if edge == fuseDivider {
+				f.resize.startLeft = f.split.frames[0].W
+				f.resize.startRatio, f.resize.wantRatio = f.split.ratio, f.split.ratio
+			}
+			f.mark.Store(nil)
+			f.hoverN, f.awayAt = 0, time.Time{}
+			a.fdrag = fuseDrag{}
+			if handle && ev.Clicks == 2 {
+				r := f.resize
+				r.edge, r.want, r.up = fuseZoom, f.zoomTarget(r.work), true
+				a.fuseResizeApply(f, r)
+			}
+			return true
+		case ui.InputPointerMove, ui.InputPointerUp:
+			if rs := f.resize; rs != nil && rs.edge == edge && !rs.up {
+				a.fuseResizeTo(fuseCursor(), ev.Kind == ui.InputPointerUp, ev.Canceled)
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// 位移始终相对按下时的屏幕坐标计算。拖到下限或屏幕边缘后，对边仍在原处。
+func (r *fuseResize) rect(p mygo.Point) mygo.Rectangle {
+	b, w := r.start, r.work
+	dx, dy := p.X-r.from.X, p.Y-r.from.Y
+	if r.edge == fusePan {
+		b.X, b.Y = b.X+dx, b.Y+dy
+		// 顶部不越过目标屏的菜单栏，左右可跨屏。
+		if dy != 0 {
+			b.Y = max(b.Y, fuseWorkArea(p).Y)
+		}
+		return b
+	}
+	if strings.Contains(r.edge, "w") {
+		dx = min(max(dx, min(0, w.X-b.X)), b.Width-fuseFloorW)
+		b.X, b.Width = b.X+dx, b.Width-dx
+	} else if strings.Contains(r.edge, "e") {
+		b.Width = max(fuseFloorW, min(b.Width+dx, max(b.Width, w.X+w.Width-b.X)))
+	}
+	if strings.Contains(r.edge, "n") {
+		dy = min(max(dy, min(0, w.Y-b.Y)), b.Height-fuseFloorH)
+		b.Y, b.Height = b.Y+dy, b.Height-dy
+	} else if strings.Contains(r.edge, "s") {
+		b.Height = max(fuseFloorH, min(b.Height+dy, max(b.Height, w.Y+w.Height-b.Y)))
+	}
+	return b
+}
+
+func (a *app) fuseResizeTo(p mygo.Point, up, cancel bool) {
+	f := a.fuse
+	r := f.resize
+	r.up = up || cancel
+	var changed bool
+	if r.edge == fuseDivider {
+		ratio := r.startRatio
+		if !cancel && p.X != r.from.X {
+			usable := f.stage.W - fuseSplitGap
+			ratio = max(0, min(1, (r.startLeft+float64(p.X-r.from.X))/usable))
+		}
+		changed, r.wantRatio = r.wantRatio != ratio, ratio
+	} else {
+		want := r.rect(p)
+		if cancel {
+			want = r.start
+		}
+		changed, r.want = r.want != want, want
+	}
+	if r.busy {
+		return
+	}
+	if changed || r.edge == fusePan && r.up && r.want != r.start {
+		a.fuseResizeApply(f, r)
+	} else if r.up {
+		a.fuseResizeEnd(f, r)
+	}
+}
+
+// 每次只发一次 AX 调整，期间的指针事件合并到最新位置，慢应用也不会积压拖动。
+func (a *app) fuseResizeApply(f *fusion, r *fuseResize) {
+	r.busy = true
+	want, s, ratio := r.want, f.cur, r.wantRatio
+	pair, from, final := f.split, f.stage, r.up
+	var layout *fuseSplit
+	if pair != nil {
+		snapshot := *pair
+		layout = &snapshot
+		if r.edge == fuseDivider {
+			layout.ratio = ratio
+		}
+	}
+	stage := fuseRectOf(fuseOnScreen(want, fuseStage(want.Width, want.Height)))
+	fuseAsync(func() {
+		if f.done.Load() || f.curID.Load() != s.ID {
+			return
+		}
+		got := stage
+		var err error
+		if r.edge == fusePan {
+			err = f.moveStage(s, layout, from, stage, final)
+		} else if pair != nil {
+			layout.frames, err = layout.layout(f, stage)
+		} else {
+			got, err = f.host.SetFrame(s.ID, stage)
+		}
+		// 终端按字符对齐，应用也可能限制最小尺寸。按实际尺寸反算左、上坐标，只纠正一次。
+		if r.edge != fusePan && pair == nil && err == nil && !f.done.Load() && f.curID.Load() == s.ID {
+			x, y := stage.X, stage.Y
+			if strings.Contains(r.edge, "w") {
+				x += stage.W - got.W
+			}
+			if strings.Contains(r.edge, "n") {
+				y += stage.H - got.H
+			}
+			if math.Abs(x-got.X) > 1 || math.Abs(y-got.Y) > 1 {
+				got.X, got.Y = x, y
+				got, err = f.host.SetFrame(s.ID, got)
+			}
+		}
+		a.onMain(func() {
+			if a.fuse != f || f.resize != r || f.cur != s {
+				return
+			}
+			r.busy = false
+			if f.split != pair {
+				a.fuseResizeEnd(f, r)
+				return
+			}
+			if err == nil {
+				if pair != nil {
+					pair.frames = layout.frames
+					if r.edge == fuseDivider {
+						pair.ratio = ratio
+						if ratio != r.startRatio {
+							pair.ratio = pair.frames[0].W / (stage.W - fuseSplitGap)
+						}
+						f.previewRegion()
+					}
+				}
+				fr := fuseHug(int(math.Round(got.X)), int(math.Round(got.Y)), int(math.Round(got.W)), int(math.Round(got.H)))
+				if fr != f.frame {
+					a.fuseMoveTo(fr)
+				}
+			} else {
+				diag.Push("融合: 窗口 %d 调整失败 %s: %v", s.ID, r.edge, err)
+				if r.edge == fusePan && final {
+					r.want = r.start
+				}
+			}
+			// 在上一次移动等待应用答复时松手，也要核对最后一次落点。
+			if r.want != want || r.wantRatio != ratio || r.edge == fusePan && r.up && !final {
+				a.fuseResizeApply(f, r)
+			} else if r.up {
+				a.fuseResizeEnd(f, r)
+			}
+		})
+	})
+}
+
+func (a *app) fuseResizeEnd(f *fusion, r *fuseResize) {
+	f.resize = nil
+	// 窗口可能按字符取整或拒绝调整，只在实际变更后更新还原位置。
+	if f.frame != r.start {
+		if r.edge == fuseZoom && r.want == r.work {
+			f.zoomed, f.unzoom = f.frame, r.start
+		} else {
+			f.zoomed, f.unzoom = mygo.Rectangle{}, mygo.Rectangle{}
+		}
+	}
+	a.fuseRepaint()
+	if f.split == nil {
+		f.see(f.stage)
+	}
+	f.askedAt, f.still, f.loose = fuseNow(), 0, true
+	f.waitLeave = !f.open && fuseOverSpine(fuseCursor(), a.fusePanelHit())
+	if f.strays {
+		a.fuseAlign()
+	}
+	if r.edge == fuseDivider || r.edge == fusePan || r.edge == fuseZoom {
+		a.fuseSnapshot()
+		switch {
+		case f.overview != nil: // 在总览空白处拖动：外框留着键盘给方向键和 Esc
+		case r.edge == fuseDivider || f.open:
+			f.yieldFrameKey()
+		default:
+			a.fuseYieldMoveKey(f)
+		}
+	}
+	if r.edge == fusePan {
+		if f.frame != r.start {
+			diag.Push("融合: 整体移动到 %d,%d", f.frame.X, f.frame.Y)
+		}
+	} else if f.frame != r.start {
+		diag.Push("融合: 外框缩放 %s %d×%d → %d×%d@%d,%d", r.edge, r.start.Width, r.start.Height, f.frame.Width, f.frame.Height, f.frame.X, f.frame.Y)
+	}
+}

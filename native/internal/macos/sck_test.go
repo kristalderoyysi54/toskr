@@ -99,20 +99,13 @@ func mainDisplayOff() string {
 	loadScreen()
 	var mainID func() uint32
 	var asleep func(id uint32) uint32
-	var session func() uintptr
 	purego.RegisterLibFunc(&mainID, cg, "CGMainDisplayID")
 	purego.RegisterLibFunc(&asleep, cg, "CGDisplayIsAsleep")
-	purego.RegisterLibFunc(&session, cg, "CGSessionCopyCurrentDictionary")
 	if asleep(mainID()) != 0 {
 		return "主屏已熄灭"
 	}
-	if d := session(); d != 0 {
-		defer CFRelease(d)
-		key := cfString("CGSSessionScreenIsLocked")
-		defer CFRelease(key)
-		if v := cfDictionaryGetValue(d, key); v != 0 && v == deref(cf, "kCFBooleanTrue") {
-			return "屏幕已锁定"
-		}
+	if ScreenLocked() {
+		return "屏幕已锁定"
 	}
 	return ""
 }

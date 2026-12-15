@@ -54,17 +54,72 @@ func (a *app) panelView(c *ui.Context) {
 			a.refreshPanelShadow()
 		}
 	}
-	a.panelKeys(c)
-	a.notePanelKeys(c)
+	if a.batch != nil && (len(a.pending) > 0 || len(a.enterAsk) > 0) {
+		a.batch.collapse = false // 发送确认条仍然需要展开状态。
+		a.fuseDismissBatch()
+	}
+	if a.fuse != nil && a.batch == nil {
+		a.fusePanelNumbers(c)
+	}
+	var dx float32
+	if f := a.fuse; f != nil {
+		dx = a.fusePanelGround(c, k)
+		if !f.open || f.slide.opacity > 0 {
+			a.fuseSpineView(c, k)
+		}
+		if !f.open && f.slide.content == 0 {
+			return
+		}
+	}
+	if f := a.fuse; f != nil && f.open {
+		f.editing = c.FocusTakesText() // 面板拿到键盘也可能只是点开浏览。
+		if len(a.pending) > 0 || len(a.enterAsk) > 0 {
+			if f.tools.sample != nil {
+				f.tools.stopSample()
+				a.fuseToolsRepaint()
+			}
+			f.tools.visible = false // 原面板的发送确认必须始终可见。
+		}
+	}
+	tools := a.fuse != nil && (a.fuse.tools.visible || !a.fuse.open && a.fuse.slide.leavingTools)
+	if !tools && a.batch == nil && (a.fuse == nil || a.fuse.open) {
+		a.panelKeys(c)
+		a.notePanelKeys(c)
+	}
 	a.gripFocus = "" // 按键已按上一帧的把手焦点处理完；本帧渲染出且聚焦的把手再写回（切页 / 搜索 / 滚出后不残留，否则空格被「拾起」吞掉）
 	shell := ui.Column(c).Fill()
-	p := a.panelPresence(c, shell)
-	// 底色是内容自绘的半透明膜（Tauri 同样画在 webview 里），随内容一起淡入淡出；系统材质本身不动
-	tint := float32(1)
-	if !k.th.Opaque() { // 内容底色浓度（Tauri panelOpacity，默认 0.62 = 方案自带浓度）；整窗不透明的主题不用
-		tint = float32(a.store.Settings().PanelAlpha() / 0.62)
+	if f := a.fuse; f != nil {
+		a.presenceArm = false
+		shell.Key("fuse-panel").Role(ui.RoleRegion).Label(trAs("Toskr 面板", "Toskr panel"))
+		if f.panelFocus { // 主题自定义布局或窗口选择器没有通用标题时，焦点落在具名区域。
+			defer func() {
+				if f.panelFocus {
+					shell.Focus(ui.FocusOptions{PreventScroll: true})
+					f.panelFocus = false
+				}
+			}()
+		}
+		if f.slide.active {
+			shell.Translate(dx, 0).Opacity(f.slide.content).Disabled(!f.open).DimDisabled(false).AccessHidden(!f.open)
+		}
+	} else {
+		p := a.panelPresence(c, shell)
+		// 底色是内容自绘的半透明膜（Tauri 同样画在 webview 里），随内容一起淡入淡出；系统材质本身不动
+		tint := float32(1)
+		if !k.th.Opaque() { // 内容底色浓度（Tauri panelOpacity，默认 0.62 = 方案自带浓度）；整窗不透明的主题不用
+			tint = float32(a.store.Settings().PanelAlpha() / 0.62)
+		}
+		c.Root().Background(k.window.Alpha(min(p, 1) * tint)) // Alpha 是相乘
 	}
-	c.Root().Background(k.window.Alpha(min(p, 1) * tint)) // Alpha 是相乘
+	if a.batch != nil {
+		shell.Children(func() { a.fusePickerView(c, k) })
+		return
+	}
+	a.fuseDropHint(c, k)
+	if tools {
+		shell.Children(func() { a.fuseToolsView(c, k) })
+		return
+	}
 	if a.hbar() {
 		a.barView(c, k, shell)
 		if a.menuOpen {
@@ -493,7 +548,9 @@ func (a *app) panelMenu(c *ui.Context, k tokens) {
 			sep()
 		}
 		label(tr("面板"))
-		item("pin", tr("保持面板展开"), a.pinned, false, "", func() { a.pinned = !a.pinned; closeMenu() })
+		if a.fuse == nil { // 融合时侧脊点去别处就收回，没有保持展开
+			item("pin", tr("保持面板展开"), a.pinned, false, "", func() { a.pinned = !a.pinned; closeMenu() })
+		}
 		item("move", tr("位置与停靠"), false, false, ">", func() { a.placementOpen = true })
 	})
 	if c.Shortcut(0, ui.KeyEscape) {
@@ -567,6 +624,9 @@ func (a *app) panelKeys(c *ui.Context) {
 			a.clearMsgChosen()
 		default:
 			if !a.edgeHideNow(true) { // 已入坞：Esc 沿屏缘滑出并把焦点还给目标（同 Tauri）
+				if a.fuse != nil {
+					a.fuse.slide.keyboard = true
+				}
 				a.hidePanel()
 			}
 		}
@@ -584,7 +644,7 @@ func (a *app) panelKeys(c *ui.Context) {
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyBackspace) && (a.page == pageTasks || (a.page == pageNotes && a.noteSub == 0)) {
 		a.clearAllDone(c)
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyP) {
+	if c.Shortcut(ui.Cmd, ui.KeyP) && a.fuse == nil {
 		a.pinned = !a.pinned
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyComma) {

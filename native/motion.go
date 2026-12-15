@@ -19,6 +19,7 @@ var (
 	easeMOut     = ui.CubicBezier(0, 0, 0.58, 1)      // motion "easeOut" = CSS ease-out（捕获闪烁）
 	easeCSS      = ui.CubicBezier(0.25, 0.1, 0.25, 1) // CSS ease（tw-animate-css 默认、dnd-kit）
 	easeExpand   = ui.CubicBezier(0.32, 0.72, 0, 1)   // 界面连续性规范：展开 / 收起的快起慢收
+	easeZoom     = ui.CubicBezier(0.2, 0, 0, 1)       // 融合窗口总览缩放：起步柔、后段长滑行，不像 easeExpand 一出手就冲
 
 	springSnappy  = ui.Animation{Spring: ui.SpringOptions{Stiffness: 480, Damping: 40}}             // 面板显隐、换页、详情正文
 	springControl = ui.Animation{Spring: ui.SpringOptions{Stiffness: 600, Damping: 42, Mass: 0.65}} // 页签胶囊、分段滑块、下划线

@@ -368,20 +368,24 @@ func TestPropPreflightStaleSourceNotSent(t *testing.T) {
 // copySys：userCopied 时，粘贴后到还原前用户又复制了一次（剪贴板变更计数比最后一次自写多 1）。
 type copySys struct {
 	stepSys
-	userCopied bool
+	userCopied          bool
+	copiedDuringRestore bool
 }
 
 // Sleep：还原前那 1.5s 真等一小会儿，保持正式版的先后（先收尾出「已发送」，再还原）；其余间隔照旧不等。
 func (c *copySys) Sleep(d time.Duration) {
 	if d >= time.Second {
 		time.Sleep(20 * time.Millisecond)
+		c.mu.Lock()
+		c.copiedDuringRestore = true
+		c.mu.Unlock()
 	}
 }
 
 func (c *copySys) ChangeCount() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.userCopied {
+	if c.userCopied && c.copiedDuringRestore {
 		return len(c.writes) + 1
 	}
 	return len(c.writes)

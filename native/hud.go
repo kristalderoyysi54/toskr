@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/diag"
+	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -99,6 +100,93 @@ func (a *app) showHUDUndo(kind, text string, undo func()) {
 	a.hudUndo = undo
 }
 
+func hudOverlapsPanel(b, panel mygo.Rectangle) bool {
+	return image.Rect(b.X, b.Y, b.X+b.Width, b.Y+b.Height).
+		Overlaps(image.Rect(panel.X, panel.Y, panel.X+panel.Width, panel.Y+panel.Height))
+}
+
+// 操作行在弹出后才加上，按最高的气泡留位置，避免右侧按钮落进「完整」的悬停区。
+func hudBounds(work, panel mygo.Rectangle) (mygo.Rectangle, bool) {
+	const gap = 8
+	b := mygo.Rectangle{X: work.X + work.Width - hudW - gap, Y: work.Y + gap, Width: hudW, Height: hudH}
+	tall := b
+	tall.Height += 28
+	if hudOverlapsPanel(tall, panel) {
+		if panel.X-gap-hudW < work.X {
+			return b, true // 窄屏上展开的面板可能占满整屏，气泡留在屏内、排到面板上方。
+		}
+		b.X = panel.X - gap - hudW
+	}
+	return b, false
+}
+
+func (a *app) hudPanel() mygo.Rectangle {
+	f := a.fuse
+	if f == nil || f.shot {
+		return mygo.Rectangle{}
+	}
+	if a.panel != nil && a.panel.IsVisible() {
+		return a.panel.Bounds() // 展开动画一开始，原生窗口就已占到最终宽度。
+	}
+	// 直接拖应用标题栏时，侧栏暂时藏起，按同一扇窗口的最新位置跟随。
+	if f.park == fuseParkAdrift && f.seen.W > 0 && f.cur != nil && f.seenID == f.cur.ID && !f.cur.away {
+		r := f.seen
+		return fusePanelRect(fuseHug(int(r.X), int(r.Y), int(r.W), int(r.H)), fuseSpineW, false)
+	}
+	return mygo.Rectangle{}
+}
+
+const hudTipY = 24 // 气泡上留白 8 点，尖角对齐第一行中心
+
+func (a *app) hudLayout(panel mygo.Rectangle) (bounds mygo.Rectangle, side, above bool) {
+	if panel.Width > 0 {
+		// 「完整」下方文字占 13 点，间距 2 点。短窗隐藏文字，图标在按钮正中。
+		cell, z := float32(fuseSpineCellH(panel.Height)), a.store.Settings().Zoom()
+		if cell/z >= 36 {
+			cell -= 15 * z
+		}
+		logo := mygo.Point{X: panel.X + panel.Width - fuseSpineW/2, Y: panel.Y + fuseSpinePad + int(cell/2+0.5)}
+		work := fuseWorkArea(logo)
+		b := mygo.Rectangle{X: panel.X - hudW, Y: max(work.Y, logo.Y-hudTipY), Width: hudW, Height: hudH + 28}
+		if fuseInside(b, work) && logo.X < work.X+work.Width && logo.Y >= work.Y {
+			b.Height = hudH
+			return b, true, false
+		}
+	}
+	b, above := hudBounds(fuseWorkArea(fuseCursor()), panel)
+	return b, false, above
+}
+
+func (a *app) placeHUD(panel mygo.Rectangle, height int) {
+	b, side, above := a.hudLayout(panel)
+	a.hudDock, a.hudSide = panel, side
+	b.Height = height
+	a.hud.SetBounds(b)
+	if above {
+		macos.SetWindowLevel(a.hud.NativeHandle(), 4) // 浮动面板为 3
+	} else {
+		a.hud.SetAlwaysOnTop(true)
+	}
+	a.hud.Invalidate()
+}
+
+// 移动和缩放时与右栏同一拍更新，沿用当前通知的操作行高度、计时和动画。
+func (a *app) followHUD() {
+	if a.hud == nil || !a.hud.IsVisible() {
+		return
+	}
+	panel := a.hudPanel()
+	if panel == a.hudDock {
+		return
+	}
+	// 指针正在操作通知时，侧栏收起不应把按钮从指针下移走。
+	if a.hudHover && panel.Width == fuseSpineW && a.hudDock.Width > panel.Width &&
+		panel.X+panel.Width == a.hudDock.X+a.hudDock.Width && panel.Y == a.hudDock.Y {
+		return
+	}
+	a.placeHUD(panel, a.hud.Bounds().Height)
+}
+
 func (a *app) showHUDForce(kind, text string) {
 	// 连发：上一条仍在场时作「被顶替」的残影下沉淡出；窗口原本收着时 logo 一并重新入场
 	onScreen := a.hud != nil && a.hud.IsVisible() && !a.hudLeaving
@@ -117,16 +205,14 @@ func (a *app) showHUDForce(kind, text string) {
 	a.hudSrc, a.hudTag, a.hudFile = "", "", nil
 	a.hudResend, a.hudResendTo = nil, ""
 	a.hudReplace, a.hudReplaceTo = nil, ""
+	a.hudAct, a.hudActLabel, a.hudActIcon = nil, "", ""
 	a.hudGen++
 	gen := a.hudGen
 	if a.hud == nil {
 		return // 无窗口（视图测试）
 	}
-	d := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
-	a.hud.SetSize(hudW, hudH) // 到期气泡会再加高一行（showDueHUD）
-	a.hud.SetPosition(d.WorkArea.X+d.WorkArea.Width-hudW-8, d.WorkArea.Y+8)
+	a.placeHUD(a.hudPanel(), hudH)
 	a.hud.SetIgnoreMouseEvents(true)
-	a.hud.Invalidate()
 	a.hud.ShowInactive()
 	hold := a.store.Settings().HUDDuration() // 提示显示时长（Tauri hudDurationMs，默认 3 秒）
 	if kind == "warn" {
@@ -141,7 +227,7 @@ func (a *app) showHUDForce(kind, text string) {
 
 // hudActionable：说话气泡形态（可撤销 / 到期 / 可定位到卡，同 Tauri hudActionable 看 targetId）。
 func (a *app) hudActionable() bool {
-	return a.hudUndo != nil || len(a.hudDue) > 0 || a.hudTarget != "" || (a.upd.pendingOpen || a.upd.newsPending) && a.hudKind == "info"
+	return a.hudUndo != nil || a.hudAct != nil || len(a.hudDue) > 0 || a.hudTarget != "" || (a.upd.pendingOpen || a.upd.newsPending) && a.hudKind == "info"
 }
 
 func (a *app) hudStreakOf(kind string) int {
@@ -158,11 +244,13 @@ func (a *app) watchHUDHover(gen int, deadline time.Time, sticky bool) {
 	for range t.C {
 		p := mygo.Screen.CursorScreenPoint()
 		done := false
-		a.hud.Update(func() {
+		// Update 异步投递，下一拍前必须等主线程核对通知代次和落位，并写回 done。
+		mygo.RunOnMain(func() {
 			if a.hudGen != gen {
 				done = true
 				return
 			}
+			a.followHUD() // 补上侧栏隐藏、恢复、退出融合等没有移动事件的情况。
 			b := a.hud.Bounds()
 			in := p.X >= b.X && p.X < b.X+b.Width && p.Y >= b.Y && p.Y < b.Y+a.hudBubbleH() // 气泡区（不含下方 logo）
 			if in != a.hudHover {
@@ -170,7 +258,7 @@ func (a *app) watchHUDHover(gen int, deadline time.Time, sticky bool) {
 				a.hud.SetIgnoreMouseEvents(!in)
 				a.hud.Invalidate()
 			}
-			if in && !sticky {
+			if (in || a.band != nil && a.band.phase == "sending" && a.band.progressHUD == gen) && !sticky {
 				deadline = time.Now().Add(1200 * time.Millisecond)
 			} else if time.Now().After(deadline) {
 				a.dismissHUD()
@@ -214,6 +302,7 @@ type hudBubble struct {
 	file       []fileSuggestion // 捕获气泡：可直接归到的分组
 	resend     string           // 「添加到卡片」气泡：可改发到的目标应用名
 	replace    string           // 捕获气泡：几乎相同的旧卡预览（可用新内容替换它）
+	act        string           // 通用操作钮的文字（hud_action.go）
 }
 
 // captureTag：捕获气泡预览前的类型小标——纯文本不标，其余同卡片通栏（图文 ×N / 图片 / 链接 / 语言名）。
@@ -257,15 +346,22 @@ func (a *app) hudView(c *ui.Context) {
 	registerFonts()
 	c.Root().Background(ui.Transparent)
 	reduce := reduceMotion(c)
-	cur := hudBubble{kind: a.hudKind, text: a.hudText, actionable: a.hudActionable(), undo: a.hudUndo != nil, due: a.hudDue, file: a.hudFile, count: a.hudStreakOf(a.hudKind), src: a.hudSrc, tag: a.hudTag, resend: a.hudResendTo, replace: a.hudReplaceTo}
+	cur := hudBubble{kind: a.hudKind, text: a.hudText, actionable: a.hudActionable(), undo: a.hudUndo != nil, due: a.hudDue, file: a.hudFile, count: a.hudStreakOf(a.hudKind), src: a.hudSrc, tag: a.hudTag, resend: a.hudResendTo, replace: a.hudReplaceTo, act: a.hudActLabel}
 	// 进场：opacity 0 → 1、y 10 → 0、scale 0.982 → 1（160ms ease-standard）；离场叠乘 opacity → 0、scale → 0.96
-	e := easeStandard(a.hudProgress(c, &a.hudAt, 160*time.Millisecond))
+	duration := 160 * time.Millisecond
+	if a.hudSide && !reduce {
+		duration = 210 * time.Millisecond
+	}
+	e := easeStandard(a.hudProgress(c, &a.hudAt, duration))
 	op, dy, sc := e, 10*(1-e), 0.982+0.018*e
 	lop := easeStandard(a.hudProgress(c, &a.hudLogoAt, 160*time.Millisecond)) // logo 独立进场：opacity + y 4 → 0
 	ldy := 4 * (1 - lop)
 	if a.hudLeaving {
 		l := easeStandard(a.hudProgress(c, &a.hudLeaveAt, 120*time.Millisecond))
 		op, sc, lop = op*(1-l), sc*(1-0.04*l), lop*(1-l)
+	}
+	if a.hudSide {
+		dy, sc = 0, 0.18+0.82*op
 	}
 	var ghost *hudBubble
 	var gy, gs, gop, gt float32
@@ -287,9 +383,16 @@ func (a *app) hudView(c *ui.Context) {
 				ui.Column(c).Absolute().Top(0).Left(0).Right(0).PassThrough().Opacity(gop).Translate(0, gy).Scale(gs, gs).
 					Children(func() { a.hudBubbleView(c, *ghost, gt*1140) })
 			}
-			ui.Column(c).FillWidth().Opacity(op).Translate(0, dy).Scale(sc, sc).Children(func() { a.hudBubbleView(c, cur, -1) })
+			bubble := ui.Column(c).FillWidth().Opacity(op)
+			if a.hudSide {
+				// 以右侧尖角为原点，气泡从图标向左展开，再原路收回。
+				bubble.TransformOrigin(1+10.0/(hudW-24), 0).Scale(sc, sc).Translate(0, (hudTipY-8)*(1-sc))
+			} else {
+				bubble.Translate(0, dy).Scale(sc, sc)
+			}
+			bubble.Children(func() { a.hudBubbleView(c, cur, -1) })
 		})
-		if !cur.actionable {
+		if !cur.actionable || a.hudSide {
 			return
 		}
 		hudLogoOnce.Do(loadHUDLogo)
@@ -323,6 +426,13 @@ func (a *app) hudBubbleView(c *ui.Context, b hudBubble, ghostMs float32) {
 	if ghost {
 		paper = mixColor(paper, ghostPaper, easeStandard(min(ghostMs/160, 1)))
 		tailOp = 1 - easeMInOut(min(ghostMs/80, 1))
+	}
+	if a.hudSide && !ghost && a.hudDock.Width == fuseSpineW {
+		// 最后画，盖住气泡边线。完整面板展开时右栏图标不可见，不画尖角。
+		defer func() {
+			ui.Icon(c, hudSideTail).Absolute().Right(-11).Top(7).Size(16, 18).TextColor(ink.Alpha(.2)).IgnoreInput(true)
+			ui.Icon(c, hudSideTail).Absolute().Right(-10).Top(8).Size(16, 16).TextColor(paper).IgnoreInput(true)
+		}()
 	}
 	ic := hudIcons[b.kind]
 	if ic.icon == "" {
@@ -440,7 +550,13 @@ func (a *app) hudBubbleView(c *ui.Context, b hudBubble, ghostMs float32) {
 		if b.replace != "" {
 			a.hudReplaceAction(c, ink, b.replace, ghost)
 		}
+		if b.act != "" {
+			a.hudActAction(c, ink, b.act, ghost)
+		}
 	})
+	if a.hudSide {
+		return
+	}
 	// 尾巴：22×13 固定几何，从气泡右下弯向 logo
 	ui.Row(c).FillWidth().Height(12).Margin(-1, 0, 0, 0).Justify(ui.End).Padding(0, 14, 0, 0).Opacity(tailOp).Children(func() {
 		ui.Box(c).Size(22, 13).Children(func() {
@@ -462,6 +578,7 @@ func hudEdge(e ui.Element, dark bool) ui.Element {
 	return e.Shadow(0, 0, 0, 1, line).InsetShadow(0, 0, 0, 1, rim)
 }
 
+var hudSideTail = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M0 0H4C7 5 10 6 15 7.3Q16.5 8 15 8.7C10 10 7 11 4 16H0Z"/></svg>`))
 var hudTail = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 13"><path fill="currentColor" d="M2 0 H20 C19.6 3.8 20.2 7.6 21.6 10.8 Q22.4 12.6 20.6 12.3 C13.8 11.2 6 7.4 2 0 Z"/></svg>`))
 
 func (a *app) createHUD() {
@@ -486,7 +603,7 @@ func vibrancyFor(glassSetting string) mygo.Vibrancy {
 
 // hudBubbleH：气泡区高度（光标在其中时关闭鼠标穿透）；到期气泡多一行操作钮。
 func (a *app) hudBubbleH() int {
-	if len(a.hudDue) > 0 || len(a.hudFile) > 0 || a.hudResendTo != "" || a.hudReplaceTo != "" {
+	if len(a.hudDue) > 0 || len(a.hudFile) > 0 || a.hudResendTo != "" || a.hudReplaceTo != "" || a.hudActLabel != "" {
 		return 88
 	}
 	return 60
