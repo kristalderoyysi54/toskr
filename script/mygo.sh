@@ -4,4 +4,11 @@
 # 用法：cd native && ../script/mygo.sh build …
 set -euo pipefail
 SHIM="$(cd "$(dirname "$0")/codesign-shim" && pwd)"
+# mygo 打包时会经 GitHub API 列历史版本（做增量包）。不登录时按出口 IP 每小时 60 次、与同一出口的其他人共用，
+# 用完就 403；带上 gh 的登录令牌改走账号额度（mygo 只把它发给 api.github.com）。
+if [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
+  if token=$(gh auth token 2>/dev/null) && [ -n "$token" ]; then
+    export GH_TOKEN="$token"
+  fi
+fi
 PATH="$SHIM:$PATH" exec go tool mygo "$@"

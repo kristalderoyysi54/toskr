@@ -1,7 +1,7 @@
 #!/bin/bash
 # 发版核对：本地打包产物（native/build-release）与 GitHub Release 逐项比对。
 #   草稿：附件清单（含更新清单列出的增量包）、每个附件的 sha256（GitHub 给的 digest，不下载大文件）、Release 指向的提交、更新清单引用的文件都在附件里
-#   已发布：再不登录、走公开地址——latest 指向本版；latest.json 与两份原生更新清单（latest 与本版两个地址）逐字节一致；
+#   已发布：再不登录、走公开地址——latest 指向本版（匿名 API 按出口 IP 限 60 次 / 小时，被限流时改用 gh 登录查）；latest.json 与两份原生更新清单（latest 与本版两个地址）逐字节一致；
 #           清单里的下载地址、两个 DMG 都能取到
 #
 # 用法: ./script/verify-release.sh 1.0.6      不一致退出 1；只是提醒（如 Release 多出本地没有的附件）打印 ⚠、退出 0
@@ -15,7 +15,7 @@ REPO=$(python3 -I -c 'import json;print(json.load(open("native/mygo.json"))["upd
 RELEASES=$(gh api "repos/$REPO/releases?per_page=30" --jq "[.[] | select(.tag_name == \"v$VERSION\")]")   # 草稿只在登录后的列表里看得到
 
 python3 -I - "$VERSION" "$OUT" "$REPO" "$RELEASES" <<'PY'
-import hashlib, json, os, sys, urllib.request
+import hashlib, json, os, subprocess, sys, urllib.request
 version, out, repo, releases = sys.argv[1], sys.argv[2], sys.argv[3], json.loads(sys.argv[4])
 tag, errs, warns = f"v{version}", [], []
 pub = f"https://github.com/{repo}/releases"
@@ -96,6 +96,10 @@ def fetch(url, first_byte=False):
 if not rel["draft"]:
     st, body = fetch(f"https://api.github.com/repos/{repo}/releases/latest")
     latest = json.loads(body).get("tag_name") if st == 200 else f"读取失败 {st}"
+    if st in (403, 429):  # 匿名接口被限流：改用登录身份查同一个接口
+        r = subprocess.run(["gh", "api", f"repos/{repo}/releases/latest", "--jq", ".tag_name"], capture_output=True, text=True)
+        latest = r.stdout.strip() if r.returncode == 0 else f"读取失败 {st}，gh 也失败：{r.stderr.strip()[:80]}"
+        print(f"→ 匿名 API 返回 {st}（按出口 IP 限流），latest 改用 gh 登录查询")
     if latest != tag:
         errs.append(f"latest 指向 {latest}，不是 {tag}（发布时漏了 --latest？）")
     for n in ("latest.json", "update-darwin-arm64.json", "update-darwin-amd64.json"):
