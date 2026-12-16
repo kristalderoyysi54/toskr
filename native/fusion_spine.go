@@ -5,8 +5,38 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
+
+var (
+	// fuseSpineNum：侧脊（面板）窗口在窗口服务器里的编号，没有窗口时为 0。测试换掉它。
+	fuseSpineNum = func(a *app) uint32 {
+		if a.panel == nil {
+			return 0
+		}
+		return macos.WindowNumber(a.panel.NativeHandle())
+	}
+	// fuseSpineLevel：侧脊置顶（low=false），或退回普通层、紧贴在外框上面（low=true）。测试换掉它。
+	fuseSpineLevel = func(a *app, f *fusion, low bool) {
+		if a.panel == nil {
+			return
+		}
+		a.panel.SetAlwaysOnTop(!low)
+		if low && f.frameID != 0 {
+			macos.OrderWindow(a.panel.NativeHandle(), true, f.frameID)
+		}
+	}
+)
+
+// fuseSpineZ：侧脊跟着外框排前后（用户 2026-12-16：前台是别的软件时，侧脊盖到了它的窗口上面）。外框高一层时侧脊照旧置顶；
+// 别的窗口压到外框边上、外框退回普通层时，侧脊也退回普通层、紧贴在外框上面：被那扇窗口盖住的部分看不见，没盖着的地方照旧能点
+// （发送目标仍是前台那个应用，见 hidesSpine）。展开成面板时置顶。外框每次换层 / 重排、侧脊展开收回时调。
+func (a *app) fuseSpineZ() {
+	if f := a.fuse; f != nil {
+		fuseSpineLevel(a, f, !f.open && f.z == fuseZAbove)
+	}
+}
 
 // 侧脊窗口只有 46 点宽。悬停和键盘时机仍交给按钮，提示文字由旁边的融合外框绘制。
 type fuseSpineTip struct {

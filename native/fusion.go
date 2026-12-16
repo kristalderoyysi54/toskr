@@ -887,6 +887,7 @@ func (a *app) fuseOrderFrame(stack []macos.StackWin, di int) {
 	}
 	bottom := di              // 底板垫在哪个窗口下面：当前窗口，并排时是几扇里最靠下的那扇
 	fi, mi, low := -1, -1, -1 // 外框、底板、当前窗口之上最靠下的那个压边窗口，在 stack 里的位置
+	spine := fuseSpineNum(a)  // 侧脊退回普通层时也压在外框边上：不算，否则外框再也回不到高一层（fuseSpineZ）
 	for i, w := range stack {
 		switch {
 		case w.ID == f.frameID && f.frameID != 0:
@@ -895,7 +896,7 @@ func (a *app) fuseOrderFrame(stack []macos.StackWin, di int) {
 			bottom = max(bottom, i)
 		case w.ID == f.matID && f.matID != 0:
 			mi = i
-		case i < di && w.Layer == 0 && !f.has(w.ID) && edge(w.Frame):
+		case i < di && w.Layer == 0 && !f.has(w.ID) && w.ID != spine && edge(w.Frame):
 			low = i
 		}
 	}
@@ -907,6 +908,7 @@ func (a *app) fuseOrderFrame(stack []macos.StackWin, di int) {
 	if want != f.z || !ok {
 		fuseSetZ(f, want)
 		f.z = want
+		a.fuseSpineZ()
 	}
 	// 置前请求尚未生效时，新窗口可能仍在底板下面。此时跟着它重排会把底板带到保留窗前面。
 	waiting := f.split != nil && f.want != nil && bottom == di
@@ -1399,6 +1401,7 @@ func (a *app) fuseSetOpen(open bool) {
 		a.menuOpen, a.quickOpen, a.secMenuOpen = false, false, ""
 	}
 	a.fuseSlidePanel()
+	a.fuseSpineZ() // 展开成面板时置顶，收回时跟着外框
 	if !open {
 		a.fuseYieldKey()
 		if f.hidesSpine() && a.panel != nil { // 让开期间被快捷键叫出来过：收回时接着藏
