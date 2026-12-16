@@ -374,6 +374,9 @@ func (a *app) menuEntry(c *ui.Context, m *ui.Menu, id string, n store.Note, mult
 		if m.Item(tr("预览")).Chosen() {
 			a.openDetail(n)
 		}
+		if a.fuse != nil && m.Item(tr("在独立窗口打开")).Chosen() { // 融合开着时「预览」停进融合；这里照旧开浮在上面的独立窗口
+			openDetailSoloFn(a, n)
+		}
 	case "send":
 		label := tr("发送到对话")
 		if isClip {

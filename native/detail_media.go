@@ -72,7 +72,7 @@ func (a *app) sendDetailImage(n store.Note, file string) {
 		return
 	}
 	a.send([]store.Note{{ID: n.ID, Section: n.Section, SourceApp: n.SourceApp, BundleID: n.BundleID, Kind: "image", ImageFile: file}})
-	if !a.detail.pinned {
+	if !a.detail.pinned && !a.detailDocked() {
 		a.closeDetailWin()
 	}
 }

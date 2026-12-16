@@ -58,7 +58,7 @@ func (a *app) rememberDetailSize(win *mygo.Window) {
 // enterGalleryFrame：图文卡点开图——详情窗放大到这张图的看图尺寸（居中在窗口所在屏），记下原位置以便返回。
 func (a *app) enterGalleryFrame(n store.Note) {
 	win := a.detailWin
-	if win == nil || a.detail.imgSized || a.detail.galleryBack != nil {
+	if win == nil || a.detail.imgSized || a.detail.galleryBack != nil || a.detailDocked() { // 停在融合里的大小由并排定
 		return
 	}
 	b := win.Bounds()

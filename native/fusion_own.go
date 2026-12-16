@@ -1,0 +1,300 @@
+package main
+
+import (
+	"math"
+	"slices"
+	"sync"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/toskr/native/internal/diag"
+	"github.com/toskr/native/internal/macos"
+	"github.com/toskr/native/internal/store"
+)
+
+// 融合里的 Toskr 自己的窗口（用户 2026-12-16：融合不排除 Toskr 自己的窗口，笔记详情页停进融合当一扇）。
+//
+// 别的应用的窗口靠辅助功能挪；对自己的进程发辅助功能请求要等主线程答复，界面线程上调会卡住。
+// 所以融合的宿主外面包一层 fuseOwnHost：自己的窗口改位置、置前直接调窗口（mygo 的窗口方法在别的线程调会转到主线程等结果），
+// 其余照旧。只问窗口服务器的（窗口列表、位置、归属、在不在屏上）自己的窗口也一样能答，不用分。
+//
+// 停进来的详情窗：普通层级、只在当前桌面、没有红绿灯（左上角是拖去暂存的把手）。不记进恢复清单和组合（Bundle 为空），
+// 不参与 ⌘0–9 的发送对象、新窗口提示、区域工具和取色；退出融合时关掉（内容已存）。
+
+// fuseOwnWin：停进融合的自己的窗口。
+type fuseOwnWin interface {
+	Bounds() mygo.Rectangle
+	SetBounds(mygo.Rectangle)
+	Raise()                   // 摆到最前，不取键盘（重新摆并排时每扇都要置前，不能把用户正在打字的应用的键盘抢过来）
+	Focus()                   // 摆到最前并取键盘：用户切到它、刚打开它
+	Close()                   // 关掉（内容随关窗保存）
+	Undock(at mygo.Rectangle) // 回成独立窗口：置顶、所有桌面可见、露出窗口按钮，摆到 at
+}
+
+// fuseOwn：停在融合里的笔记窗。
+type fuseOwn struct {
+	pane *detailPane
+	win  fuseOwnWin
+}
+
+// fuseOwnMinW：详情窗的最小宽（建窗时的 MinWidth）。比这窄时操作坞放不下，摆的时候当它是应用的最小宽度
+const fuseOwnMinW = 380
+
+type fuseOwnHost struct {
+	fuseHost
+	mu   sync.Mutex
+	wins map[uint32]fuseOwnWin
+}
+
+// fuseWithOwn：给宿主包上自己窗口的那层（已经包过的原样返回）。
+func fuseWithOwn(h fuseHost) *fuseOwnHost {
+	if o, ok := h.(*fuseOwnHost); ok {
+		return o
+	}
+	return &fuseOwnHost{fuseHost: h, wins: map[uint32]fuseOwnWin{}}
+}
+
+func (h *fuseOwnHost) own(id uint32) (fuseOwnWin, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	w, ok := h.wins[id]
+	return w, ok
+}
+
+func (h *fuseOwnHost) add(id uint32, w fuseOwnWin) {
+	h.mu.Lock()
+	h.wins[id] = w
+	h.mu.Unlock()
+}
+
+func (h *fuseOwnHost) Frame(id uint32) (macos.Rect, error) {
+	if w, ok := h.own(id); ok {
+		return fuseRectOf(w.Bounds()), nil
+	}
+	return h.fuseHost.Frame(id)
+}
+
+func (h *fuseOwnHost) SetFrame(id uint32, r macos.Rect) (macos.Rect, error) {
+	if w, ok := h.own(id); ok {
+		x, y := int(math.Round(r.X)), int(math.Round(r.Y))
+		w.SetBounds(mygo.Rectangle{X: x, Y: y, Width: max(int(math.Round(r.X+r.W))-x, fuseOwnMinW), Height: int(math.Round(r.Y+r.H)) - y})
+		return fuseRectOf(w.Bounds()), nil
+	}
+	return h.fuseHost.SetFrame(id, r)
+}
+
+func (h *fuseOwnHost) Move(id uint32, x, y float64) {
+	if w, ok := h.own(id); ok {
+		b := w.Bounds()
+		b.X, b.Y = int(math.Round(x)), int(math.Round(y))
+		w.SetBounds(b)
+		return
+	}
+	h.fuseHost.Move(id, x, y)
+}
+
+func (h *fuseOwnHost) Raise(id uint32) error {
+	if w, ok := h.own(id); ok {
+		w.Raise()
+		return nil
+	}
+	return h.fuseHost.Raise(id)
+}
+
+func (h *fuseOwnHost) ExitFullScreen(id uint32) (bool, error) {
+	if _, ok := h.own(id); ok {
+		return false, nil
+	}
+	return h.fuseHost.ExitFullScreen(id)
+}
+
+func (h *fuseOwnHost) Absence(id uint32) macos.Absence {
+	if _, ok := h.own(id); ok {
+		return macos.UnknownAbsence
+	}
+	return h.fuseHost.Absence(id)
+}
+
+func (h *fuseOwnHost) Tint(id uint32, fr macos.Rect) (fuseTints, bool) {
+	if _, ok := h.own(id); ok {
+		return fuseTints{}, false // 自己的窗口不取色：外框按 Toskr 的浅 / 深色
+	}
+	return h.fuseHost.Tint(id, fr)
+}
+
+func (h *fuseOwnHost) Forget(id uint32) {
+	h.mu.Lock()
+	delete(h.wins, id)
+	h.mu.Unlock()
+	h.fuseHost.Forget(id)
+}
+
+// fuseDetailWin：详情窗当融合里的一扇。
+type fuseDetailWin struct {
+	a   *app
+	win *mygo.Window
+}
+
+func (w fuseDetailWin) Bounds() mygo.Rectangle     { return w.win.Bounds() }
+func (w fuseDetailWin) SetBounds(r mygo.Rectangle) { w.win.SetBounds(r) }
+func (w fuseDetailWin) Raise()                     { w.win.ShowInactive() }
+func (w fuseDetailWin) Focus() {
+	w.win.Show()
+	w.win.Focus()
+}
+func (w fuseDetailWin) Close() { w.a.onMain(w.win.Close) }
+
+// dock：停进融合时的样子——普通层级（在外框下面，和别的应用的窗口一样从舞台的洞里露出来）、只在当前桌面、
+// 不要窗口按钮（缩小 / 全屏会让它离开舞台；关掉用 ⌘W）。
+func (w fuseDetailWin) dock() {
+	w.win.SetAlwaysOnTop(false)
+	w.win.SetVisibleOnAllWorkspaces(false)
+	macos.SetWindowButtonsHidden(w.win.NativeHandle(), true)
+}
+
+func (w fuseDetailWin) Undock(at mygo.Rectangle) {
+	w.a.onMain(func() {
+		w.win.SetAlwaysOnTop(true)
+		w.win.SetVisibleOnAllWorkspaces(true)
+		macos.SetWindowButtonsHidden(w.win.NativeHandle(), theme().SquareWindows())
+		w.win.SetBounds(at)
+		w.win.Show()
+		w.win.Focus()
+		w.win.Invalidate()
+	})
+}
+
+// fuseOwnSlot：停着详情窗 p 的那扇（没停着为 nil）。
+func (a *app) fuseOwnSlot(p *detailPane) *fuseSlot {
+	if f := a.fuse; f != nil && p != nil {
+		for _, s := range f.slots {
+			if s.own != nil && s.own.pane == p {
+				return s
+			}
+		}
+	}
+	return nil
+}
+
+// fuseOwnReady：现在能不能停一扇笔记进来（融合正在摆、在拖、放满了时不行，调用方照常开独立窗口）。
+func (a *app) fuseOwnReady() bool {
+	f := a.fuse
+	return f != nil && f.cur != nil && !f.cur.away && len(f.slots) < fuseMaxSlots && !f.placing && !f.aligning &&
+		f.resize == nil && !f.moving() && !f.shot && !a.fuseDropBusy() && f.split.count() < fuseSplitMax+1
+}
+
+// fuseOwnPlan：笔记 s 停进来后的并排——和当前窗口并排；已有并排、舞台放得下就加在当前窗口右边、各扇等分，
+// 放不下替换最早加入、又不是正在用的那扇（替下的照旧留在融合里，左栏点它回来，和替换应用的窗口一样）。
+func (f *fusion) ownPlan(s *fuseSlot) (np *fuseSplit, gone *fuseSlot) {
+	switch p := f.split; {
+	case p == nil:
+		return fuseSplitOf(f.cur, s), nil
+	case len(p.slots) < fuseSplitMax && fuseSplitFits(f.stage.W, len(p.slots)+1):
+		at := len(p.slots)
+		if i := p.index(f.cur); i >= 0 {
+			at = i + 1
+		}
+		return p.with(s, at), nil
+	default:
+		gone = p.oldestBut(f.cur)
+		return p.replaced(gone, s), gone
+	}
+}
+
+// ownColumn：np 里 s 那一栏在屏上的位置。
+func (f *fusion) ownColumn(np *fuseSplit, s *fuseSlot) mygo.Rectangle {
+	stage := ui.Rect{X: float32(f.stage.X), Y: float32(f.stage.Y), W: float32(f.stage.W), H: float32(f.stage.H)}
+	cols := fuseSplitPlan(stage, np.shares)
+	i := np.index(s)
+	if i < 0 || i >= len(cols) {
+		return mygo.Rectangle{X: int(f.stage.X), Y: int(f.stage.Y), Width: int(f.stage.W), Height: int(f.stage.H)}
+	}
+	c := cols[i]
+	return mygo.Rectangle{X: int(math.Round(float64(c.X))), Y: int(math.Round(float64(c.Y))), Width: max(int(math.Round(float64(c.W))), fuseOwnMinW), Height: int(math.Round(float64(c.H)))}
+}
+
+// fuseOwnTarget：笔记停进融合时开在哪一栏。false = 现在停不进去。
+func (a *app) fuseOwnTarget() (mygo.Rectangle, bool) {
+	if !a.fuseOwnReady() {
+		return mygo.Rectangle{}, false
+	}
+	s := &fuseSlot{}
+	np, _ := a.fuse.ownPlan(s)
+	return a.fuse.ownColumn(np, s), true
+}
+
+// fuseDockOwn：把自己的窗口 w（窗口号 id，详情窗 pane）停进融合（ownPlan）。返回 false = 这时停不进去；
+// 摆的结果由 then 告知（摆不成时这一扇已经撤掉，窗口交还调用方）。
+func (a *app) fuseDockOwn(w fuseOwnWin, id uint32, title string, pane *detailPane, then func(ok bool)) bool {
+	f := a.fuse
+	if !a.fuseOwnReady() || id == 0 || f.has(id) || a.fuseOwnSlot(pane) != nil {
+		return false
+	}
+	host, ok := f.host.(*fuseOwnHost)
+	if !ok {
+		return false
+	}
+	host.add(id, w)
+	s := &fuseSlot{fuseDock: fuseDock{ID: id, PID: int32(a.sys.SelfPID()), App: "Toskr", Title: title, Origin: fuseRectOf(w.Bounds())}, own: &fuseOwn{pane, w}}
+	np, gone := f.ownPlan(s)
+	w.SetBounds(f.ownColumn(np, s)) // 先摆到它那一栏：别的几扇等应用答复的期间它不在别处闪一下
+	f.slots = slices.Insert(f.slots, slices.Index(f.slots, f.cur)+1, s)
+	f.fuseGroupSlots()
+	f.askedAt = fuseNow()
+	diag.Push("融合: 停进笔记窗 %d（%d 扇并排%s）", id, len(np.slots), map[bool]string{true: "，替换最早那扇", false: ""}[gone != nil])
+	a.fusePlaceSplit(f, np, s, func(ok bool) {
+		if !ok {
+			a.fuseDetach(s, "笔记没停进融合", false)
+		} else {
+			a.fuseSnapshot()
+		}
+		if then != nil {
+			then(ok)
+		}
+	})
+	return true
+}
+
+// dockDetail：刚建好的详情窗停进融合；停不进去就照常当独立窗口。
+func (a *app) dockDetail(p *detailPane, win *mygo.Window, n store.Note) {
+	w := fuseDetailWin{a, win}
+	ww, hh, x, y := a.detailFrame()
+	solo := mygo.Rectangle{X: x, Y: y, Width: ww, Height: hh}
+	w.dock()
+	win.ShowInactive() // 先出现才有窗口号
+	title := n.Title
+	if title == "" {
+		title = preview(n.Text, 24)
+	}
+	if !a.fuseDockOwn(w, macos.WindowNumber(win.NativeHandle()), title, p, func(ok bool) {
+		if ok {
+			w.Focus()
+		} else {
+			w.Undock(solo)
+		}
+	}) {
+		w.Undock(solo)
+	}
+}
+
+// fuseOwnDocks：恢复清单 / 退出时放回原位的窗口——自己的窗口不算（没有要还的「原位」，退出时关掉）。
+func fuseOwnDocks(slots []*fuseSlot) (docks []fuseDock, own []*fuseOwn) {
+	for _, s := range slots {
+		if s.own != nil {
+			own = append(own, s.own)
+			continue
+		}
+		docks = append(docks, s.fuseDock)
+	}
+	return docks, own
+}
+
+// fuseOwnLeave：笔记那扇离开融合（fuseDetach 的收尾）。back = 用户分离：回成独立窗口，摆回停进来之前的地方；
+// 否则是窗口自己关了，只把它从宿主上摘掉。不进恢复清单、不进欠还清单、不记进组合。
+func (a *app) fuseOwnLeave(f *fusion, s *fuseSlot, back bool) {
+	f.host.Forget(s.ID)
+	if back {
+		o := s.Origin
+		s.own.win.Undock(mygo.Rectangle{X: int(o.X), Y: int(o.Y), Width: int(o.W), Height: int(o.H)})
+	}
+}

@@ -31,8 +31,9 @@ type fuseRegionPick struct {
 
 var fuseSnapAreas = macos.FusionSnapAreas
 
+// canMark：现在能不能在当前窗口上标区域。当前是 Toskr 自己的笔记窗时不能：规则按应用记，笔记不是被盯着的应用。
 func (f *fusion) canMark() bool {
-	return f.cur != nil && !f.cur.away && !f.parked && !f.shot && !f.moving() && f.want == nil &&
+	return f.cur != nil && f.cur.own == nil && !f.cur.away && !f.parked && !f.shot && !f.moving() && f.want == nil &&
 		f.overview == nil && !f.cover && f.resize == nil && f.railDrag == nil && f.markFrame().Width > 0
 }
 

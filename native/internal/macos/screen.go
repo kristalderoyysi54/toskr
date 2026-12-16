@@ -425,3 +425,19 @@ func ScreenLocked() bool {
 	defer CFRelease(key)
 	return cfDictionaryGetValue(d, key) == kCFBooleanTrue
 }
+
+// SetWindowButtonsHidden 藏起 / 露出窗口左上角的三个系统按钮（关闭、缩小、缩放）。详情窗停进融合时藏起，回成独立窗口时露出。主线程调用。
+func SetWindowButtonsHidden(nsWindow uintptr, hidden bool) {
+	if nsWindow == 0 {
+		return
+	}
+	load()
+	withPool(func() {
+		w := objc.ID(nsWindow)
+		for i := 0; i < 3; i++ {
+			if b := objc.Send[objc.ID](w, sel("standardWindowButton:"), i); b != 0 {
+				b.Send(sel("setHidden:"), hidden)
+			}
+		}
+	})
+}

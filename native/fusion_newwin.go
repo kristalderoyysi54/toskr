@@ -39,7 +39,7 @@ func (a *app) fuseNewWinTick(f *fusion, stack []macos.StackWin) {
 		}
 		member := false
 		for _, s := range f.slots {
-			member = member || s.PID == w.PID
+			member = member || (s.own == nil && s.PID == w.PID) // 自己的笔记窗不算：Toskr 别的窗口出现不是「这个应用开了新窗口」
 		}
 		if quiet || !member || w.Layer != 0 || w.Frame.W < 320 || w.Frame.H < 200 || f.has(w.ID) {
 			continue

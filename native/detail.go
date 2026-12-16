@@ -172,7 +172,7 @@ func (a *app) pickPane(id string) (p *detailPane, same bool) {
 		}
 	}
 	for _, x := range a.panes {
-		if !x.st.pinned {
+		if !x.st.pinned && a.fuseOwnSlot(x) == nil { // 停在融合里的那扇不换内容：换内容要重建窗口，融合里记的窗口号就失效了
 			return x, false
 		}
 	}
@@ -194,12 +194,22 @@ func (a *app) detailFrame() (w, h, x, y int) {
 	return w, h, wa.X + (wa.Width-w)/2, wa.Y + (wa.Height-h)/2
 }
 
-func (a *app) openDetail(n store.Note) {
+// openDetail：打开笔记详情。融合开着时停进融合当一扇（用户 2026-12-16），停不进去（融合正忙、放满了）照常开独立窗口。
+func (a *app) openDetail(n store.Note) { a.openDetailIn(n, a.fuse != nil) }
+
+// openDetailSolo：在独立窗口打开（右键菜单「在独立窗口打开」，融合开着时也不停进去）。
+func (a *app) openDetailSolo(n store.Note) { a.openDetailIn(n, false) }
+
+func (a *app) openDetailIn(n store.Note, dock bool) {
 	diag.Push("详情: 打开 %s 屏幕=%v", n.ID, a.detailWorkArea())
 	a.detailAway = false
 	p, same := a.pickPane(n.ID)
 	a.usePane(p)
 	a.keyPane = p // 打开 / 复用的窗随即取焦
+	if s := a.fuseOwnSlot(p); same && s != nil {
+		a.fuseSwitch(s) // 已经停在融合里：换到它
+		return
+	}
 	if same && a.detailWin != nil {
 		a.cancelShrink(a.detailWin) // 正在缩回这一条：停下、原样留着
 		a.armDetailChrome(p, a.detailWin)
@@ -215,6 +225,10 @@ func (a *app) openDetail(n store.Note) {
 	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, enter: true, editSel: [2]int{-1, -1}, title: n.Title}
 	a.detail.text = n.Text
 	w, h, x, y := a.detailFrame()
+	var col mygo.Rectangle
+	if dock {
+		col, dock = a.fuseOwnTarget()
+	}
 	if n.Kind == "image" { // 同 Tauri 图片预览窗：按图片原始尺寸开窗（不放大，最大到工作区 90%），不沿用文字详情窗的尺寸
 		a.detailImageAt(n, 0)
 		a.detail.imgSized = true
@@ -230,7 +244,10 @@ func (a *app) openDetail(n store.Note) {
 	}
 	// 标题栏由主题自绘（关闭 / 缩放 / 收起框）时不要系统红绿灯
 	opts.HideWindowButtons = theme().SquareWindows()
-	if len(a.panes) > 1 { // 并存的新窗错开 28pt，不整块压住已固定的窗
+	if dock { // 停进融合：直接开在它在舞台上的那一栏，普通层级
+		opts.AlwaysOnTop = false
+		opts.X, opts.Y, opts.Width, opts.Height = col.X, col.Y, col.Width, col.Height
+	} else if len(a.panes) > 1 { // 并存的新窗错开 28pt，不整块压住已固定的窗
 		for _, x := range a.panes {
 			if x != p && x.win != nil {
 				wx, wy := x.win.Position()
@@ -242,7 +259,9 @@ func (a *app) openDetail(n store.Note) {
 	if opts.HideWindowButtons { // 直角窗，标题栏与三个框由主题自绘
 		macos.MakeSquare(win.NativeHandle())
 	}
-	win.SetVisibleOnAllWorkspaces(true) // 同 Tauri visible_on_all_workspaces：全屏 Space 上也能看
+	if !dock {
+		win.SetVisibleOnAllWorkspaces(true) // 同 Tauri visible_on_all_workspaces：全屏 Space 上也能看
+	}
 	a.detailWin = win
 	win.OnFocus(func() { // 双击剪贴卡追加等外部操作落到最近获得焦点的窗；回到详情窗 = 恢复「添加到卡片」
 		a.usePane(p)
@@ -258,12 +277,17 @@ func (a *app) openDetail(n store.Note) {
 		if p.win != win && a.detailWin != win {
 			return // 已被换成新窗（Destroy 旧窗）
 		}
-		if a.shrinkDetail(p, win) { // 先缩回卡片，缩完自己再关一次（detail_grow.go）
+		docked := a.fuseOwnSlot(p)
+		if docked == nil && a.shrinkDetail(p, win) { // 先缩回卡片，缩完自己再关一次（detail_grow.go）。停在融合里的直接关，其余几扇等分补上
 			e.PreventDefault()
 			return
 		}
 		a.usePane(p)
-		a.rememberDetailSize(win) // 记住用户拖过的尺寸，下次打开沿用（同 Tauri TEXT_PREVIEW_SIZED）
+		if docked != nil {
+			a.fuseDetach(docked, "笔记窗已关闭", false)
+		} else {
+			a.rememberDetailSize(win) // 记住用户拖过的尺寸，下次打开沿用（同 Tauri TEXT_PREVIEW_SIZED）
+		}
 		a.saveDetail()
 		a.discardBlankDraft()
 		a.detailWin, a.detail.id = nil, ""
@@ -283,6 +307,10 @@ func (a *app) openDetail(n store.Note) {
 		}
 	})
 	a.armDetailChrome(p, win)
+	if dock {
+		a.dockDetail(p, win, n)
+		return
+	}
 	from, grow := a.detailGrowFrom(n.ID)
 	if grow {
 		a.detail.enterDelay = detailGrowSpan / 2 // 正文等窗口长开过半再淡入，不在半路的小窗里重排给人看
@@ -583,7 +611,7 @@ func (a *app) detailKeys(c *ui.Context, n store.Note) {
 	}
 	if a.detail.gallery && !a.detail.altEdit && c.Shortcut(0, ui.KeySpace) { // 看图层：空格同 Esc 回到正文（同 Tauri 预览窗空格关）
 		a.exitGallery()
-	} else if reading && !a.detail.pick && c.Shortcut(0, ui.KeySpace) { // 同 Tauri Quick Look 习惯：查看态空格关窗
+	} else if reading && !a.detail.pick && !a.detailDocked() && c.Shortcut(0, ui.KeySpace) { // 同 Tauri Quick Look 习惯：查看态空格关窗（停在融合里的不关）
 		a.closeDetailWin()
 	}
 	if (n.Kind == "image" || a.detail.gallery) && !a.detail.imgNote && !a.detail.altEdit {
@@ -661,6 +689,7 @@ func (a *app) detailKeys(c *ui.Context, n store.Note) {
 			a.detail.pickAnchor, a.detail.pickEnd = -1, -1
 		case a.detail.pick:
 			a.detail.pick = false
+		case a.detailDocked(): // 停在融合里的是并排的一扇，不随 Esc 关掉（关它用 ⌘W）
 		default:
 			a.closeDetailWin()
 		}
@@ -1836,7 +1865,7 @@ func (a *app) sendDetail(n store.Note) {
 		n.Text = a.detail.text
 	}
 	a.send([]store.Note{n})
-	if !a.detail.pinned { // 未固定的窗发送后关闭（同 Tauri：📌 固定才保持打开；片段发送同样）
+	if !a.detail.pinned && !a.detailDocked() { // 未固定的窗发送后关闭（同 Tauri：📌 固定才保持打开；片段发送同样；停在融合里的不关）
 		a.closeDetailWin()
 	}
 }
@@ -1852,10 +1881,13 @@ func (a *app) sendDetailFragment(n store.Note, frag string) {
 		return
 	}
 	a.send([]store.Note{{ID: n.ID, Section: n.Section, SourceApp: n.SourceApp, BundleID: n.BundleID, Text: frag}})
-	if !a.detail.pinned {
+	if !a.detail.pinned && !a.detailDocked() {
 		a.closeDetailWin()
 	}
 }
+
+// detailDocked：当前这扇详情窗停在融合里（并排的一扇：Esc、空格、发送后都不自动关，不改窗口尺寸）。
+func (a *app) detailDocked() bool { return a.fuseOwnSlot(a.curPane) != nil }
 
 // closeDetailWin 关当前详情窗（OnClose 里保存、回收空白新笔记）；放到帧外执行。
 func (a *app) closeDetailWin() {

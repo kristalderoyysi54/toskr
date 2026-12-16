@@ -166,6 +166,7 @@ type fuseCand struct {
 // 颜色按窗口记着：切换时直接用，不为切换另取图（每取一次图，系统的读屏标记要亮十几秒）。
 type fuseSlot struct {
 	fuseDock
+	own         *fuseOwn              // Toskr 自己的笔记详情窗（不是别的应用的窗口，fusion_own.go）
 	pausedRules map[string]fusePaused // 仅记本次主动暂停的规则及其最后可见范围
 
 	group     string        // 用户为这个窗口指定的分类，空则自动识别
@@ -328,7 +329,7 @@ func (f *fusion) sync() {
 		if s.Bundle == fuseAlma {
 			alma = s.PID
 		}
-		if !slices.Contains(pids, s.PID) {
+		if s.own == nil && !slices.Contains(pids, s.PID) { // 自己的窗口不进 ⌘0–9 的应用清单
 			pids = append(pids, s.PID)
 		}
 	}
@@ -601,7 +602,7 @@ func (a *app) fuseBegin(h fuseHost, s *fuseSlot, where mygo.Point, resume *fuseR
 	if !ok {
 		return
 	}
-	f := &fusion{host: h, frame: fr, slots: []*fuseSlot{s}, cur: s, stage: fuseRectOf(stage), loose: true, askedAt: fuseNow(),
+	f := &fusion{host: fuseWithOwn(h), frame: fr, slots: []*fuseSlot{s}, cur: s, stage: fuseRectOf(stage), loose: true, askedAt: fuseNow(),
 		tintWait: fuseSettleTicks, sysDark: fuseSysDark()}
 	f.see(placed)
 	if a.panel != nil {
@@ -777,6 +778,9 @@ func (a *app) fuseSwitch(s *fuseSlot) {
 		}
 		if err := h.Raise(id); err != nil {
 			a.onMain(func() { diag.Push("融合: 窗口没能置前: %v", err) })
+		}
+		if s.own != nil { // 用户切到笔记：键盘也给它（别的应用置前时应用自己会拿键盘）
+			s.own.win.Focus()
 		}
 	})
 }
@@ -1944,6 +1948,10 @@ func (a *app) fuseDetach(s *fuseSlot, why string, back bool) {
 	} else if why == "用户分离" || why == "撤销拖入" {
 		a.fuseSaveSet(fuseSet{})
 	}
+	if s.own != nil {
+		a.fuseOwnLeave(f, s, back)
+		return
+	}
 	if back {
 		a.fuseGiveBackAsync(f.host, []fuseDock{s.fuseDock})
 		return
@@ -1970,15 +1978,15 @@ func (a *app) fuseExit(why string) {
 	if f == nil {
 		return
 	}
-	docks := make([]fuseDock, len(f.slots))
-	for i, s := range f.slots {
-		docks[i] = s.fuseDock
-	}
+	docks, own := fuseOwnDocks(f.slots)
 	a.fuseByeArm(f)
 	f.slots, f.photo = nil, nil
 	a.fuseClose(f)
 	diag.Push("融合: 退出（%s）", why)
 	a.fuseGiveBackAsync(f.host, docks)
+	for _, o := range own { // 停在融合里的笔记窗随融合关掉（内容随关窗保存）
+		o.win.Close()
+	}
 }
 
 // fuseClose：关掉外框和底板，面板恢复原样。窗口放不放回由调用方管。
@@ -2017,9 +2025,7 @@ func (a *app) fuseClose(f *fusion) {
 func (a *app) fuseSaveRestore(extra ...fuseDock) error {
 	var docks []fuseDock
 	if f := a.fuse; f != nil {
-		for _, s := range f.slots {
-			docks = append(docks, s.fuseDock)
-		}
+		docks, _ = fuseOwnDocks(f.slots)
 	}
 	docks = append(append(docks, a.fuseOwed...), extra...)
 	return saveFuseRestore(fuseRestorePath(), docks)

@@ -208,16 +208,29 @@ func (a *app) fuseCurrentSet() (fuseSet, bool) {
 			set.Active++
 		}
 	}
-	if p := f.split; p != nil && len(pos) == len(p.slots) {
-		sp := fuseSavedSplit{Shares: slices.Clone(p.shares)}
-		for _, s := range p.slots {
-			sp.Panes = append(sp.Panes, pos[s])
+	// 并排里停着笔记窗（不记进组合）时只记应用的那几扇，比例按它们之间的比例；剩不到两扇就不记并排
+	var sp fuseSavedSplit
+	if p := f.split; p != nil {
+		total := 0.0
+		for i, s := range p.slots {
+			if x, ok := pos[s]; ok {
+				sp.Panes, sp.Shares = append(sp.Panes, x), append(sp.Shares, p.shares[i])
+				total += p.shares[i]
+			}
+		}
+		for i := range sp.Shares {
+			sp.Shares[i] /= total
 		}
 		for _, s := range p.joined {
 			if x, ok := pos[s]; ok {
 				sp.Joined = append(sp.Joined, x)
 			}
 		}
+		if f.cur.own != nil && len(sp.Panes) > 0 { // 当前是笔记窗：下次打开时当前窗口是并排里的一扇应用
+			set.Active = sp.Panes[0]
+		}
+	}
+	if len(sp.Panes) >= 2 {
 		set.Split = sp
 	} else if f.retrySplit && a.lastSet != nil && slices.Equal(set.Members, a.lastSet.Members) {
 		set.Split = a.lastSet.Split

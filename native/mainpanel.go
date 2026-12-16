@@ -1830,7 +1830,9 @@ func (a *app) newNoteIn(sec store.Section) {
 
 var openDetailFn func(*app, store.Note) // 测试替换（真窗口需要运行中的应用）；在 init 里赋值，避免与 runAI → startAIReview 形成初始化环
 
-func init() { openDetailFn = (*app).openDetail }
+var openDetailSoloFn func(*app, store.Note) // 同上：右键「在独立窗口打开」
+
+func init() { openDetailFn, openDetailSoloFn = (*app).openDetail, (*app).openDetailSolo }
 
 // sectionHeadName：分组头组名（同 Tauri SectionGroup h3）——单击 220ms 后折叠 / 展开（与双击区分），双击就地改名；
 // 改名框 ↵ 提交、Esc 放弃、失焦提交。

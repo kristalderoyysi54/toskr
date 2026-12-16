@@ -94,6 +94,21 @@ func (p *fuseSplit) oldest() *fuseSlot {
 	return p.slots[0]
 }
 
+// oldestBut：最早加入、又不是 x 的那扇（替换时不换掉正在用的窗口）。
+func (p *fuseSplit) oldestBut(x *fuseSlot) *fuseSlot {
+	for _, s := range p.joined {
+		if s != x && p.has(s) {
+			return s
+		}
+	}
+	for _, s := range p.slots {
+		if s != x {
+			return s
+		}
+	}
+	return p.slots[0]
+}
+
 // clone：布局副本（后台摆放只改副本，不碰界面线程上的这份）。拖动状态不带。
 func (p *fuseSplit) clone() *fuseSplit {
 	return &fuseSplit{slots: slices.Clone(p.slots), frames: slices.Clone(p.frames), shares: slices.Clone(p.shares), joined: slices.Clone(p.joined)}
