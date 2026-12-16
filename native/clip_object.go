@@ -371,6 +371,9 @@ func (a *app) objectActs(c *ui.Context, k tokens, n store.Note, show bool, right
 		if icon("copy", tr("复制原文（不脱敏）"), false).Clicked() {
 			a.clipDo(n, "copy")
 		}
+		if a.fuse != nil && icon("blend", tr("在融合里打开"), false).Transition(fusePopTr(c)).Clicked() { // 融合开着才有（同笔记页预览那一格）
+			a.clipDo(n, "blend")
+		}
 		ui.Box(c).Shrink(0).Key("oa-inbox-wrap").Children(func() { // 包一层：长按提示（小三角、按住填满）画在钮的位置上
 			a.clipInboxButtonOn(icon("inbox", tr("收下（长按选择分类）"), false), n, c)
 		})

@@ -318,6 +318,14 @@ func (a *app) dockDetail(p *detailPane, win *mygo.Window, n store.Note) {
 	}
 }
 
+// openInFusion：面板卡片上的「在融合里打开」——收起侧脊展开的面板，笔记停进舞台（停不进照旧开成独立窗口）。
+func (a *app) openInFusion(n store.Note) {
+	if f := a.fuse; f != nil && f.open {
+		a.fuseSetOpen(false)
+	}
+	a.openDetailIn(n, true)
+}
+
 // fuseOwnDocks：恢复清单 / 退出时放回原位的窗口——自己的窗口不算（没有要还的「原位」，退出时关掉）。
 func fuseOwnDocks(slots []*fuseSlot) (docks []fuseDock, own []*fuseOwn) {
 	for _, s := range slots {

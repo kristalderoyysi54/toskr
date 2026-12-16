@@ -496,15 +496,22 @@ func (a *app) clipActions(c *ui.Context, k tokens, n store.Note, isLink bool, to
 		// 同 Tauri 顺序与提示：发送 · 置顶 · 复制 · 移入笔记 · [恢复化名] · 预览 · 编辑 · 模糊 · 删除
 		for _, act := range []struct{ icon, tip string }{
 			{"send", "发送 / 添加（双击卡片同效）"}, {"pin", "置顶（固定不清理）"}, {"copy", "复制原文（不脱敏）"}, {"inbox", "收下（长按选择分类）"},
-			{"venetian-mask", "恢复化名"}, {open, openTip}, {"pencil", "编辑"}, {"eye-off", "模糊内容"}, {"trash-2", "删除"},
+			{"venetian-mask", "恢复化名"}, {"blend", "在融合里打开（Space）"}, {open, openTip}, {"pencil", "编辑"}, {"eye-off", "模糊内容"}, {"trash-2", "删除"},
 		} {
 			if act.icon == "venetian-mask" && !alias {
 				continue
 			}
+			// 融合开着：预览那一格换成「在融合里打开」（同笔记页）；链接的「打开页面」留着，另加一格
+			if act.icon == "blend" && a.fuse == nil || act.icon == "expand" && a.fuse != nil {
+				continue
+			}
+			if act.icon == "blend" && isLink {
+				act.tip = "在融合里打开"
+			}
 			if act.icon == "pin" && n.Kept {
 				act.tip = "取消置顶"
 			}
-			if len(grid) > 0 && grid[0] && !slices.Contains([]string{"send", "copy", open, "trash-2"}, act.icon) {
+			if len(grid) > 0 && grid[0] && !slices.Contains([]string{"send", "copy", open, "trash-2"}, act.icon) && (act.icon != "blend" || isLink) {
 				continue // 图片网格瓷砖只留 4 个（同 Tauri NoteCard grid：发送 / 复制 / 预览 / 删除）
 			}
 			if act.icon == "pencil" && n.Kind == "image" { // 同 Tauri：图片卡是文字备注
@@ -553,6 +560,8 @@ func (a *app) clipDo(n store.Note, icon string) {
 		a.showHUD("ok", tr("已复制"))
 	case "inbox":
 		a.moveClipsTo(a.clipMoveTargets(n), store.SectionInbox)
+	case "blend":
+		a.onMain(func() { a.openInFusion(n) })
 	case "expand":
 		a.openDetail(n)
 	case "external-link":

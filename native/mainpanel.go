@@ -1380,10 +1380,17 @@ func (a *app) noteActions(c *ui.Context, k tokens, n store.Note, mk func(key, ic
 		alias := a.aliasCount(n) > 0
 		// 同 Tauri 顺序：发送 · 复制 · [恢复化名] · 预览 / 打开页面 · 编辑 · 模糊 · 删除（复制同剪贴页工具条，用户 2026-12-12 加）
 		for _, act := range []struct{ icon, tip string }{
-			{"send", "发送到对话（双击卡片同效）"}, {"copy", "复制原文（不脱敏）"}, {"venetian-mask", "恢复化名"}, {"expand", "预览（Space）"}, {"pencil", "编辑"}, {"eye-off", "模糊内容"}, {"trash-2", "删除"},
+			{"send", "发送到对话（双击卡片同效）"}, {"copy", "复制原文（不脱敏）"}, {"venetian-mask", "恢复化名"}, {"blend", "在融合里打开（Space）"}, {"expand", "预览（Space）"}, {"pencil", "编辑"}, {"eye-off", "模糊内容"}, {"trash-2", "删除"},
 		} {
 			if act.icon == "venetian-mask" && !alias || act.icon == "copy" && a.hbar() { // 横栏卡片窄（162）：再多一钮会溢出卡片，复制只放竖版列表
 				continue
+			}
+			// 融合开着：预览那一格换成「在融合里打开」（预览本来也停进融合，换个图标说清楚）；链接卡的「打开页面」留着，另加一格
+			if act.icon == "blend" && (a.fuse == nil || link != "" && a.hbar()) || act.icon == "expand" && a.fuse != nil && link == "" {
+				continue
+			}
+			if act.icon == "blend" && link != "" {
+				act.tip = "在融合里打开"
 			}
 			if act.icon == "expand" && link != "" { // 同 Tauri openPreview：链接卡打开网页
 				act.icon, act.tip = "external-link", "打开页面（Space）"
@@ -1406,6 +1413,8 @@ func (a *app) noteActions(c *ui.Context, k tokens, n store.Note, mk func(key, ic
 					a.copyNote(n)
 				case "venetian-mask":
 					a.restoreCardAliases(n)
+				case "blend":
+					a.onMain(func() { a.openInFusion(n) })
 				case "expand":
 					a.openDetail(n)
 				case "external-link":
