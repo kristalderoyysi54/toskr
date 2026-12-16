@@ -183,6 +183,8 @@ type fuseSlot struct {
 	absence   macos.Absence // 已核实的离开原因，与临时的跟随锁分开
 	away      bool          // 全屏或暂时不在当前桌面，不跟随其他窗口移动
 	returning bool          // 回来后停稳再恢复原舞台
+	late      bool          // 融合开着时才加进来的（fuseJoin）：不在台前调度当前组时左栏图标旁主动提示一次怎么编进来
+	groupHint time.Time     // 那次提示开始的时刻（零 = 还没提示过；fusion_view.go）
 
 	claudeTasks, claudeMisses int // 后台命令数、连续未读到状态的次数
 	claudeDetails             []macos.ClaudeTask
@@ -661,6 +663,7 @@ func (a *app) fuseJoin(s *fuseSlot, resume *fuseRejoin) {
 		f.missing = slices.Delete(f.missing, i, i+1)
 	}
 	f.slots = slices.Insert(f.slots, at, s)
+	s.late = true
 	f.fuseGroupSlots()
 	f.askedAt = fuseNow()
 	// 整体位置以现在的融合为准（用户 2026-12-15）：自己处理标题栏拖动的应用（Codex 等）松手后会把窗口挪回松手的地方，

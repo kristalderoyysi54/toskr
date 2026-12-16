@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/diag"
@@ -378,6 +379,9 @@ func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, s *fuseSlot
 		desc += "  ·  " + tr("未接入状态，右键接入")
 	}
 	cell := ui.Box(c).Size(fuseRailCell, fuseRailCell).Radius(rr(9)).Center().Key("fuse-slot-" + strconv.FormatUint(uint64(s.ID), 10)).Role(ui.RoleButton).Label(tip).Description(desc)
+	if ungrouped && s.late && a.fuseGroupHintOn(f, s) && !cell.Hovered() {
+		fuseGroupHintView(c, cell)
+	}
 	// 提示放在轨道右侧，避免挡住分类标题和上一格图标。
 	// 任何应用都查：有两个以上窗口才出预览，否则照旧出文字提示。有后台任务时那张任务卡优先。
 	if s.claudeTasks == 0 && cell.Hovered() && !cell.Pressed() && a.fuseCanPreview(f) {
@@ -537,4 +541,53 @@ func (a *app) fuseSpineView(c *ui.Context, k tokens) {
 		col.Background(tint)
 	}
 	col.Children(func() { a.fuseSpineItems(c, groundAt) })
+}
+
+// fuseGroupHintFor：新加进来、不在台前调度当前组的窗口，左栏图标旁的提示停这么久（悬停时让给文字提示）。
+const fuseGroupHintFor = 6 * time.Second
+
+// fuseGroupHintOn：这扇的「不在当前组 · 右键编进来」提示此刻该不该露出（用户 2026-12-16：新加进来、要编进组的，
+// 左栏图标上只有 14pt 的角标，看不出该右键）。每扇第一次不在当前组时出一次，停 fuseGroupHintFor；拖动、排序时不出。
+func (a *app) fuseGroupHintOn(f *fusion, s *fuseSlot) bool {
+	if f.railSort.active != "" || f.railDrag != nil || f.overview != nil || f.shot {
+		return false
+	}
+	now := fuseNow()
+	if s.groupHint.IsZero() {
+		s.groupHint = now
+		diag.Push("融合: 窗口 %d 加进来后不在台前调度当前组，左栏提示右键编进来", s.ID)
+		if a.panel != nil { // 到点收起要重画一次（外框不是每拍都重画）
+			time.AfterFunc(fuseGroupHintFor+50*time.Millisecond, func() {
+				mygo.RunOnMain(func() {
+					if a.fuse == f {
+						a.fuseRepaint()
+					}
+				})
+			})
+		}
+	}
+	return now.Sub(s.groupHint) < fuseGroupHintFor
+}
+
+// fuseGroupHintView：贴在左栏图标右边的提示气泡（同左栏文字提示的样子），前面一枚主色角标对上图标右下角那枚。
+func fuseGroupHintView(c *ui.Context, cell ui.Element) {
+	k := tok(c)
+	ink := ui.RGB(255, 255, 255)
+	if k.dark {
+		ink = ui.RGB(22, 23, 25)
+	}
+	accent := stok(c).primary
+	ui.Overlay(c, func() {
+		b := ui.Box(c).AttachTo(cell, ui.AnchorEnd, ui.AnchorStart).MarginStart(10).PassThrough().Role(ui.RoleTooltip).
+			Key("group-hint").Transition(fuseFadeTr(c, ui.Motion{Opacity: 0, X: -6}))
+		b.Padding(5, 9).Radius(rr(6)).Background(k.fg.Alpha(.95)).Border(1, ink.Alpha(.14)) // 细边：深色时浅底气泡压在浅色窗口上也分得清
+		b.Children(func() {
+			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(16, 16).Radius(rr(5)).Center().Background(accent).Children(func() {
+					licon(c, "layers", 11, fuseInkOn(accent).fg)
+				})
+				text(c, trAs("不在当前组 · 右键编进来", "Not in this set · Right-click to add"), 12, 16, 500, ink).SingleLine()
+			})
+		})
+	})
 }
