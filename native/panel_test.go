@@ -46,6 +46,11 @@ func testApp(t *testing.T, texts ...string) (*app, *ui.Tester) {
 	ocrLinesFn = func(string, int, int) ([]macos.OCRLine, error) { return nil, nil }
 	ocrAsync = func(f func()) { f() }
 	t.Cleanup(func() { ocrLinesFn, ocrAsync = oldOCR, oldOCRAsync })
+	// 弹确认框的后台步骤（pfGo：收件箱「全部删除」、剪贴保留、合并发布等）同理：确认后经 onMain 调 reload，
+	// 无头时就在那条 goroutine 里写 noteIdx（TestInboxBulkActions 偶发 concurrent map read and map write）
+	oldGo := pfGo
+	pfGo = func(f func()) { f() }
+	t.Cleanup(func() { pfGo = oldGo })
 	st, err := openTestStore(t, t.TempDir(), bytes.Repeat([]byte{1}, 32))
 	if err != nil {
 		t.Fatal(err)
