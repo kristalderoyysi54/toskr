@@ -28,11 +28,10 @@ func (a *app) fuseSidebarPan(b ui.Element, f *fusion) {
 // 最大化使用双击处所在屏幕的可用区域，保留菜单栏和程序坞。
 // 基本铺满（fuseFills）也算已最大化：应用按字符格取整后外框会略小于可用区域。
 func (f *fusion) zoomTarget(work mygo.Rectangle) mygo.Rectangle {
-	full := fuseFills(f.frame, work)
-	if (f.frame == f.zoomed || full) && f.unzoom.Width > 0 {
-		return f.unzoom
+	if back, ok := f.restoreRect(work); ok {
+		return back
 	}
-	if full { // 从上次融合直接恢复到了最大化尺寸
+	if fuseFills(f.frame, work) { // 从上次融合直接恢复到了最大化尺寸，又没记着还原位置
 		if normal, ok := fuseFrameRect(work); ok {
 			return normal
 		}

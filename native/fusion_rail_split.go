@@ -184,7 +184,7 @@ func (a *app) fuseRailRelease(c *ui.Context, f *fusion, s *fuseSlot, pt ui.Point
 	case s.away && s.absence == macos.StageShelf: // 不在当前组：替用户把缩略图拖上台编进来，再拖一次就能并排
 		return func() {
 			diag.Push("融合: 窗口 %d 在台前调度左侧，先编进当前组", s.ID)
-			a.fuseStageGroup(f, "拖去并排", []*fuseSlot{s}, func(ok []uint32) {
+			a.fuseStageGroup(f, "拖去并排", []*fuseSlot{s}, func(ok []uint32, _ bool) {
 				if len(ok) == 1 {
 					a.showHUD("ok", trAs("已编进当前组，再拖一次即可并排", "Grouped. Drag again to split"))
 				}

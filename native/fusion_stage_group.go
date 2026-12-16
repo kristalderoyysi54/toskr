@@ -30,6 +30,8 @@ const (
 	fuseGroupSettle = 900 * time.Millisecond // 松手后等台前调度把窗口放上台
 	fuseGroupIdle   = 3 * time.Second        // 最多等用户停手这么久
 	fuseGroupLook   = 30                     // 当前窗口还没上台、或还没看到不在组里的成员时，最多再看这么多拍（约 3 秒）
+	fuseGroupSteady = 8                      // 不在当前组的名单连着这么多拍（约 0.8 秒）不变才动手
+	fuseGroupPasses = 2                      // 进入后最多替用户编几轮
 )
 
 // ungrouped：s 收在台前调度左侧、和当前窗口不在同一组。整个融合都在左侧时分不出来，不算。
@@ -58,20 +60,21 @@ func (a *app) fuseGroupTick(f *fusion) {
 		return
 	}
 	if f.split != nil || f.overview != nil || a.fdrag.id != 0 || fuseMouseDown() {
-		f.groupWait = fuseGroupWait // 用户在操作：等操作完，这段不算进下面的等待
+		f.groupWait, f.groupSteady = fuseGroupWait, 0 // 用户在操作：等操作完，这段不算进下面的等待
 		return
 	}
 	// 当前窗口刚换过、台前调度还没把它放上台：这时分不出谁不在当前组。
 	// 原来这一拍就把机会用掉了：从总览点一个收在左侧的窗口进入时一次也没编（12-15 日志）。
 	// 先于 moving() 看：当前窗口收在左侧时外框也算在挪（adrift），放在后面就永远等不完
 	if f.cur.away || f.want != nil {
+		f.groupSteady = 0
 		if f.fuseGroupLooked() {
 			diag.Push("融合: 当前窗口 %d 一直不在台上，这次进入不自动编组", f.cur.ID)
 		}
 		return
 	}
 	if f.moving() {
-		f.groupWait = fuseGroupWait
+		f.groupWait, f.groupSteady = fuseGroupWait, 0
 		return
 	}
 	list := f.fuseUngrouped()
@@ -81,13 +84,45 @@ func (a *app) fuseGroupTick(f *fusion) {
 		}
 		return
 	}
+	// 换组时台前调度把旧的那几个一个个收到左侧，名单还在变：等它连着约 0.8 秒不变再动手。
+	// 原来看到就拖，Antigravity 晚 25ms 才收进左侧，就漏了它（12-16 日志）
+	ids := make([]uint32, len(list))
+	for i, s := range list {
+		ids[i] = s.ID
+	}
+	if !slices.Equal(ids, f.groupSeen) {
+		f.groupSeen, f.groupSteady = ids, 0
+	}
+	if f.groupSteady++; f.groupSteady < fuseGroupSteady {
+		return
+	}
 	f.groupDone = true
+	if off := f.fuseOffStrip(); len(off) > 0 {
+		diag.Push("融合: 成员 %v 不在台前调度左侧条上（条上放不下的组不显示），先编看得到的，编完再看一轮", off)
+	}
 	switch {
 	case a.store.Settings().FuseStageGroupOff:
 		diag.Push("融合: 进入后 %d 个成员不在台前调度当前组，自动编组已关", len(list))
 	default:
-		a.fuseStageGroup(f, "进入融合", list, nil)
+		// 左侧条放得下的组有限，挤出去的成员不在屏上、拖不到（12-16 日志：sand 被挤出，编完 4 个后它才回到条上）。
+		// 这一轮顺利编完就再看一轮，把空出位置后回到条上的也编进来
+		a.fuseStageGroup(f, "进入融合", list, func(ok []uint32, clean bool) {
+			if f.groupPass++; clean && len(ok) > 0 && f.groupPass < fuseGroupPasses && a.fuse == f {
+				f.groupDone, f.groupWait, f.groupSeen, f.groupSteady = false, fuseGroupWait, nil, 0
+			}
+		})
 	}
+}
+
+// fuseOffStrip：台前调度开着时既不在当前组、也不在左侧条上的成员（其他桌面、隐藏、全屏之外的「不在屏上」）。只用于诊断。
+func (f *fusion) fuseOffStrip() []uint32 {
+	var out []uint32
+	for _, s := range f.slots {
+		if s != f.cur && s.away && s.absence != macos.StageShelf && s.absence != macos.FullScreen {
+			out = append(out, s.ID)
+		}
+	}
+	return out
 }
 
 // fuseGroupLooked：再看一拍；看够了就不再看（这次进入不编组），返回 true。
@@ -199,9 +234,9 @@ func (a *app) fuseGroupCard(c *ui.Context, k tokens, st fuseGroupStep, accent, b
 	})
 }
 
-// fuseStageGroup：把 list 里收在左侧的成员一个个拖到舞台中央。在后台拖，完了回到界面线程调 done（编进来的窗口号）。
+// fuseStageGroup：把 list 里收在左侧的成员一个个拖到舞台中央。在后台拖，完了回到界面线程调 done（编进来的窗口号；clean：没有中途停下）。
 // 台前调度没收下一个、或把当前组整个换走了就停：别接着动用户的鼠标。
-func (a *app) fuseStageGroup(f *fusion, why string, list []*fuseSlot, done func(ok []uint32)) {
+func (a *app) fuseStageGroup(f *fusion, why string, list []*fuseSlot, done func(ok []uint32, clean bool)) {
 	if fuseGrouping.Load() || len(list) == 0 {
 		return
 	}
@@ -275,7 +310,7 @@ func (a *app) fuseStageGroup(f *fusion, why string, list []*fuseSlot, done func(
 				a.showHUD("ok", trn("已把 %d 个窗口编进当前组", len(ok)))
 			}
 			if done != nil {
-				done(ok)
+				done(ok, !swapped && !busy && !covered && !failed)
 			}
 		})
 	})

@@ -124,18 +124,21 @@ type fusion struct {
 	// 并排换了宽度后停稳了几拍：到 fuseSettleTicks（应用按新宽度排好版）再取（tintDue）
 	tintSettle int
 
-	open      bool      // 侧脊已展开成面板
-	menuAt    time.Time // 融合 ▾ 菜单打开 / 送达选择的时刻：菜单开着和关掉后片刻不收回侧脊（fuseMenuHeld）
-	groupWait int       // 进入后数到 fuseGroupWait 再看台前调度编组（fuseGroupTick）
-	groupDone bool      // 这个融合已经看过要不要编组
-	stageMgr  bool      // 见过台前调度左侧的缩略图：台前调度开着
-	nudged    int       // 外框窗口连着几拍不在 f.frame（被系统挪了，fuseFrameNudge）
-	armed     bool      // 展开后光标进过面板：之后移开才收回（快捷键唤出时光标可能不在面板上）
-	hoverN    int       // 光标连续几拍停在侧脊上
-	waitLeave bool      // 收回、投递或缩放松手时光标还在入口上，等离开再允许展开
-	awayAt    time.Time // 光标离开展开面板的时刻
-	editing   bool      // 当前面板有文字输入焦点
-	priorPick []string  // 展开前已有的勾选，不当作本次正在多选
+	open        bool      // 侧脊已展开成面板
+	menuAt      time.Time // 融合 ▾ 菜单打开 / 送达选择的时刻：菜单开着和关掉后片刻不收回侧脊（fuseMenuHeld）
+	groupWait   int       // 进入后数到 fuseGroupWait 再看台前调度编组（fuseGroupTick）
+	groupDone   bool      // 这个融合已经看过要不要编组
+	groupSeen   []uint32  // 上一拍不在当前组的成员；连着 fuseGroupSteady 拍不变才动手（groupSteady）
+	groupSteady int
+	groupPass   int       // 进入后已经替用户编了几轮（fuseGroupPasses）
+	stageMgr    bool      // 见过台前调度左侧的缩略图：台前调度开着
+	nudged      int       // 外框窗口连着几拍不在 f.frame（被系统挪了，fuseFrameNudge）
+	armed       bool      // 展开后光标进过面板：之后移开才收回（快捷键唤出时光标可能不在面板上）
+	hoverN      int       // 光标连续几拍停在侧脊上
+	waitLeave   bool      // 收回、投递或缩放松手时光标还在入口上，等离开再允许展开
+	awayAt      time.Time // 光标离开展开面板的时刻
+	editing     bool      // 当前面板有文字输入焦点
+	priorPick   []string  // 展开前已有的勾选，不当作本次正在多选
 
 	prev      mygo.Rectangle // 进融合前面板的位置
 	prevShown bool           // 进融合前面板是否显示着
@@ -594,14 +597,15 @@ func (a *app) fusePlace(h fuseHost, s *fuseSlot, stage macos.Rect) (placed macos
 // fuseBegin：开融合——第一个窗口摆上舞台，开外框和底板，面板收成侧脊。
 func (a *app) fuseBegin(h fuseHost, s *fuseSlot, where mygo.Point, resume *fuseRejoin) {
 	fr, ok := fuseFrameRect(fuseWorkArea(where))
+	var unzoom mygo.Rectangle // 上次组合记的还原位置，只跟着它的外框一起用
 	if p := a.batch; p != nil && p.restore != nil && p.applying {
 		saved := p.restore.Frame
 		if saved.Width >= fuseFloorW && saved.Height >= fuseFloorH && slices.ContainsFunc(fuseDisplays(), func(d mygo.Rectangle) bool { return fuseInside(saved, d) }) {
-			fr, ok = saved, true
+			fr, ok, unzoom = saved, true, fuseSavedUnzoom(saved, p.restore.Unzoom)
 		}
 	}
 	if resume != nil && slices.ContainsFunc(fuseDisplays(), func(d mygo.Rectangle) bool { return fuseInside(resume.frame, d) }) {
-		fr, ok = resume.frame, true
+		fr, ok, unzoom = resume.frame, true, mygo.Rectangle{}
 	}
 	if !ok {
 		a.fuseRefuse(tr("这块屏幕放不下融合"), "屏幕可用区域太小")
@@ -615,6 +619,9 @@ func (a *app) fuseBegin(h fuseHost, s *fuseSlot, where mygo.Point, resume *fuseR
 	}
 	f := &fusion{host: fuseWithOwn(h, int32(a.sys.SelfPID())), frame: fr, slots: []*fuseSlot{s}, cur: s, stage: fuseRectOf(stage), loose: true, askedAt: fuseNow(),
 		tintWait: fuseSettleTicks, sysDark: fuseSysDark()}
+	if unzoom.Width > 0 {
+		f.zoomed, f.unzoom = fr, unzoom
+	}
 	f.see(placed)
 	if a.panel != nil {
 		f.panelKey = func() bool { return a.panel != nil && a.panel.IsFocused() }

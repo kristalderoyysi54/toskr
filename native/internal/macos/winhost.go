@@ -92,7 +92,10 @@ func stageRects(arr uintptr) []Rect {
 const (
 	axErrCannotComplete = -25204 // kAXErrorCannotComplete：应用没在时限内答复
 	axMessagingTimeout  = 0.3    // 每个窗口元素的答复时限（秒）；系统默认 6 秒，卡住的应用会把调用方拖住
-	winMinW, winMinH    = 120, 80
+	// 改位置大小的答复时限（秒）：Chromium 系应用（Alma、Claude、Chrome…）按新尺寸排好版才答复，实测 0.4–0.65 秒，
+	// 按 0.3 秒算会把改成了的窗口当成没响应（实机 2026-12-16：笔记停进融合摆并排失败、弹回独立窗口，Alma 随后才缩到半宽）
+	axWriteTimeout   = 1.5
+	winMinW, winMinH = 120, 80
 )
 
 var (
@@ -515,20 +518,26 @@ func SetWindowFrame(id uint32, r Rect) (Rect, error) {
 	}
 	defer CFRelease(size)
 	defer CFRelease(pos)
+	if !axWriteFrame(el, size, pos) {
+		return Rect{}, ErrWindowBusy
+	}
+	return elementFrame(el, id)
+}
+
+// axWriteFrame：先设大小、再设位置、最后再设一次大小（窗口还在原来那块屏上时，放不下的大小会被应用拒绝，移过去之后才收）。
+// 写入按 axWriteTimeout 等答复，一步没答复就停、返回 false：卡住的应用最多拖住调用方一个时限。之后的读回恢复按 axMessagingTimeout。
+func axWriteFrame(el, size, pos uintptr) bool {
 	aSize, aPos := cfString("AXSize"), cfString("AXPosition")
 	defer CFRelease(aSize)
 	defer CFRelease(aPos)
-	// 先设大小、再设位置、最后再设一次大小：窗口还在原来那块屏上时，放不下的大小会被应用拒绝，移过去之后才收
-	for _, code := range [3]int32{
-		axSetAttr(el, aSize, size),
-		axSetAttr(el, aPos, pos),
-		axSetAttr(el, aSize, size),
-	} {
-		if code == axErrCannotComplete {
-			return Rect{}, ErrWindowBusy
+	axUIElementSetMessagingTimeout(el, axWriteTimeout)
+	defer axUIElementSetMessagingTimeout(el, axMessagingTimeout)
+	for _, step := range [3][2]uintptr{{aSize, size}, {aPos, pos}, {aSize, size}} {
+		if axSetAttr(el, step[0], step[1]) == axErrCannotComplete {
+			return false
 		}
 	}
-	return elementFrame(el, id)
+	return true
 }
 
 // ExitWindowFullScreen 仅响应融合里的主动点选。只对指定窗口设值，不向前台应用发送切换全屏的按键。

@@ -75,6 +75,7 @@ type fuseSet struct {
 	Frame   mygo.Rectangle
 	Split   fuseSavedSplit `json:",omitzero"`
 	Section string         `json:",omitempty"` // 绑定的笔记分组（fusion_bind.go）
+	Unzoom  mygo.Rectangle `json:",omitzero"`  // 外框最大化着时还原回去的位置和大小（restoreRect），下次打开融合照样还原得回去
 }
 
 func fuseSetPath() string { return filepath.Join(filepath.Dir(fuseRestorePath()), "fusion-last.json") }
@@ -134,7 +135,7 @@ func (a *app) fuseOpenSet() *fuseSet {
 }
 
 func (a *app) fuseSaveSet(set fuseSet) {
-	if old := a.lastSet; old != nil && old.Active == set.Active && old.Frame == set.Frame && old.Split.equal(set.Split) && old.Section == set.Section && slices.Equal(old.Members, set.Members) {
+	if old := a.lastSet; old != nil && old.Active == set.Active && old.Frame == set.Frame && old.Unzoom == set.Unzoom && old.Split.equal(set.Split) && old.Section == set.Section && slices.Equal(old.Members, set.Members) {
 		return
 	}
 	err := fuseWriteSet(fuseSetPath(), set)
@@ -180,6 +181,9 @@ func (a *app) fuseCurrentSet() (fuseSet, bool) {
 		return fuseSet{}, false
 	}
 	set := fuseSet{Frame: f.frame, Section: f.bind, Members: make([]fuseMember, 0, len(f.slots)+len(f.missing))}
+	if f.unzoom.Width > 0 { // 每拍都会存一次：没记着还原位置时不问屏幕
+		set.Unzoom, _ = f.restoreRect(f.frameWork())
+	}
 	pos := map[*fuseSlot]int{} // 并排各扇在 Members 里的下标
 	for _, s := range f.slots {
 		if s.Bundle == "" {

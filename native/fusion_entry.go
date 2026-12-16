@@ -102,6 +102,18 @@ func (a *app) fuseOptionsMenu(m *ui.Menu) {
 		if zoom.Chosen() {
 			fuseAsync(func() { a.onMain(func() { a.fuseZoomFrame("融合菜单") }) })
 		}
+		m.Submenu(trAs("铺到屏幕", "Tile on Screen"), func(m *ui.Menu) {
+			work := f.frameWork()
+			for tile, label := range [...]string{trAs("左半边", "Left Half"), trAs("右半边", "Right Half"), trAs("居中", "Center")} {
+				it := m.Item(label).Checked(fuseTiled(f.frame, fuseTileRect(work, tile)))
+				if tile == fuseTileCenter {
+					it.Subtitle(trAs("屏幕的 80%", "80% of the screen"))
+				}
+				if it.Chosen() {
+					fuseAsync(func() { a.onMain(func() { a.fuseTileFrame(tile) }) })
+				}
+			}
+		})
 		if m.Item(tr("移除当前窗口")).Chosen() {
 			fuseAsync(func() { a.onMain(a.fuseDetachCur) })
 		}

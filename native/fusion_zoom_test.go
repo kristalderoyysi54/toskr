@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 // 快捷键 / 菜单：按外框所在屏幕最大化，再按还原到原来的位置和大小；窗口跟着退进舞台。
@@ -147,5 +148,165 @@ func TestFuseZoomRestoresAfterDragToTop(t *testing.T) {
 	a.fuseZoomKey()
 	if f.frame != start || h.wins[7].win.Frame != f.stage {
 		t.Fatal("未还原到拖之前", f.frame, start)
+	}
+}
+
+// 双击留白 / 外框边时手抖 2 点：第一下不挪外框、不请应用改位置（不占着 f.resize 等它答复），第二下照常最大化。
+// 应用答复慢时（异步调用排着队没跑）原来第一下就会挪外框、占住 f.resize，第二下按下落空。
+func TestFuseZoomJitterDoubleClick(t *testing.T) {
+	for _, where := range []string{"左栏留白", "上边"} {
+		t.Run(where, func(t *testing.T) {
+			a, _ := splitTestApp(t)
+			f := a.fuse
+			start := f.frame
+			x, y := float32(22), float32(start.Height/2)
+			if where == "上边" {
+				x, y = float32(start.Width/2), 3
+			}
+			cur := mygo.Point{X: start.X + int(x), Y: start.Y + int(y)}
+			fuseCursor = func() mygo.Point { return cur }
+			var queued []func()
+			fuseAsync = func(fn func()) { queued = append(queued, fn) } // 应用迟迟不答复
+			tt := ui.NewTester(a.fuseFrameView, start.Width, start.Height)
+			settled(tt, false)
+			tt.Press(x, y)
+			cur.X, cur.Y = cur.X+2, cur.Y+1
+			tt.Move(x+2, y+1)
+			tt.Release(x+2, y+1)
+			if f.resize != nil || f.frame != start || len(queued) != 0 {
+				t.Fatalf("手抖不应算拖：resize=%v frame=%+v 排队 %d", f.resize != nil, f.frame, len(queued))
+			}
+			cur.X, cur.Y = cur.X-2, cur.Y-1
+			tt.ClickAt(x, y)
+			for len(queued) > 0 {
+				fn := queued[0]
+				queued = queued[1:]
+				fn()
+			}
+			if f.frame != fuseTestWork || f.resize != nil {
+				t.Fatalf("第二下应最大化 %+v", f.frame)
+			}
+		})
+	}
+}
+
+// 最大化着退出融合，下次从上次融合打开：外框照样铺满，双击 / 快捷键还原到最大化之前的位置，不是默认居中的大小。
+// 没最大化时不记；记的还原位置对不上现在的屏幕（换了显示器）就不用，按默认外框还原。
+func TestFuseZoomRestoreSurvivesExit(t *testing.T) {
+	a, tt, _, _ := fuseTestApp(t)
+	a.fuseEnterTarget()
+	f := a.fuse
+	fuseTicks(a, fuseSettleTicks)
+	start := mygo.Rectangle{X: 60, Y: 70, Width: 1100, Height: 640}
+	a.fuseMoveTo(start)
+	a.fuseZoomKey()
+	if f.frame != fuseTestWork {
+		t.Fatalf("未最大化 %+v", f.frame)
+	}
+	reopen := func() *fusion {
+		t.Helper()
+		a.fuseExit("测试")
+		a.lastSet = nil
+		tt.Frame()
+		mustClick(t, tt, "融合")
+		if a.fuse == nil {
+			t.Fatal("没从上次融合打开")
+		}
+		return a.fuse
+	}
+	f = reopen()
+	if f.frame != fuseTestWork || f.zoomTarget(fuseTestWork) != start {
+		t.Fatalf("重新打开后外框 %+v，还原目标 %+v，应为 %+v", f.frame, f.zoomTarget(fuseTestWork), start)
+	}
+	a.fuseZoomKey()
+	if f.frame != start {
+		t.Fatalf("没还原到最大化之前 %+v", f.frame)
+	}
+	if set, _ := a.fuseCurrentSet(); set.Unzoom != (mygo.Rectangle{}) {
+		t.Fatal("没最大化时不该记还原位置", set.Unzoom)
+	}
+	// 记的还原位置不在现在的屏幕里：不用它，还原按默认外框
+	a.fuseExit("测试")
+	a.fuseSaveSet(fuseSet{Members: a.lastSet.Members, Frame: fuseTestWork, Unzoom: mygo.Rectangle{X: 4000, Y: 70, Width: 1100, Height: 640}})
+	a.lastSet = nil
+	tt.Frame()
+	mustClick(t, tt, "融合")
+	normal, _ := fuseFrameRect(fuseTestWork)
+	if f = a.fuse; f == nil || f.frame != fuseTestWork || f.zoomTarget(fuseTestWork) != normal {
+		t.Fatalf("对不上屏幕的还原位置不该用：还原目标 %+v", f.zoomTarget(fuseTestWork))
+	}
+}
+
+// 融合选项菜单 › 铺到屏幕：左半边、右半边、居中（80%）。铺过之后最大化再还原回到铺的那块（铺到屏幕会清掉之前最大化记的还原位置）。
+// 铺右半边时应用不肯变窄：按右缘对齐，外框不伸出屏幕。按着鼠标时不动。
+func TestFuseTileMenu(t *testing.T) {
+	a, tt, h, _ := fuseTestApp(t)
+	fuseAddWin(a, h, 8, 43, "Ghostty", fuseWinB)
+	a.fuseEnterTarget()
+	f := a.fuse
+	choose := func(tile string) {
+		t.Helper()
+		items := slices.Clone(fuseOpenMenu)
+		if f.zoomTarget(fuseTestWork) != fuseTestWork {
+			items[slices.Index(items, "最大化")] = "还原"
+		}
+		a.fuseSetOpen(true)
+		openFuseEntry(t, tt, items...)
+		if err := tt.ChooseMenuItem("铺到屏幕", tile); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left := mygo.Rectangle{X: 0, Y: 25, Width: 756, Height: 920}
+	center := mygo.Rectangle{X: 151, Y: 117, Width: 1209, Height: 736}
+	if fuseTileRect(fuseTestWork, fuseTileLeft) != left || fuseTileRect(fuseTestWork, fuseTileCenter) != center ||
+		fuseTileRect(fuseTestWork, fuseTileRight) != (mygo.Rectangle{X: 756, Y: 25, Width: 756, Height: 920}) {
+		t.Fatal("铺到屏幕的三块算错了")
+	}
+	a.fuseZoomKey() // 先最大化：铺到屏幕后还原不再回到最大化之前
+	choose("左半边")
+	if f.frame != left || h.wins[f.cur.ID].win.Frame != f.stage || !fuseTiled(f.frame, left) {
+		t.Fatalf("未铺到左半边 %+v", f.frame)
+	}
+	a.fuseZoomKey()
+	a.fuseZoomKey()
+	if f.frame != left {
+		t.Fatalf("最大化再还原应回到左半边 %+v", f.frame)
+	}
+	choose("居中")
+	if f.frame != center {
+		t.Fatalf("未居中 %+v", f.frame)
+	}
+	h.wins[f.cur.ID].minW = 700 // 右半边的舞台只有 652 宽
+	choose("右半边")
+	if right := f.frame.X + f.frame.Width; right != fuseTestWork.X+fuseTestWork.Width || f.frame.Width != 700+fuseRailW+fuseGap+fuseSpineW+fusePad {
+		t.Fatalf("应用不肯变窄时应按右缘对齐：外框 %+v", f.frame)
+	}
+	h.wins[f.cur.ID].minW = 0
+	was := f.frame
+	fuseMouseDown = func() bool { return true }
+	a.fuseTileFrame(fuseTileLeft)
+	fuseMouseDown = func() bool { return false }
+	if f.frame != was || f.resize != nil {
+		t.Fatal("按着鼠标时不该铺", f.frame)
+	}
+}
+
+// 并排时系统挪动的那扇会被放回原位，外框跟不过去；铺到屏幕照样能把外框铺到左半边，各扇按原比例摆进新舞台。
+func TestFuseTileSplit(t *testing.T) {
+	a, h := splitTestApp(t)
+	f := a.fuse
+	a.fuseStartSplit(f, f.slots[0], f.slots[1])
+	fuseTicks(a, 8)
+	if f.split == nil {
+		t.Fatal("应已并排")
+	}
+	a.fuseTileFrame(fuseTileLeft)
+	if f.frame != fuseTileRect(fuseTestWork, fuseTileLeft) || f.split == nil {
+		t.Fatalf("并排时未铺到左半边 %+v", f.frame)
+	}
+	for _, s := range f.split.slots {
+		if r := h.wins[s.ID].win.Frame; r.X < f.stage.X-1 || r.X+r.W > f.stage.X+f.stage.W+1 || r.Y < f.stage.Y-1 || r.Y+r.H > f.stage.Y+f.stage.H+1 {
+			t.Fatalf("窗口 %d 没摆进新舞台：%+v 舞台 %+v", s.ID, r, f.stage)
+		}
 	}
 }

@@ -406,7 +406,7 @@ func TestFuseStageGroupEntry(t *testing.T) {
 		t.Fatal("进入后先等台前调度收完窗口")
 	}
 	a.hudText = ""
-	fuseTicks(a, 4)
+	fuseTicks(a, 4+fuseGroupSteady) // 名单连着约 0.8 秒不变才动手
 	want := []mygo.Point{{X: int(thumb.X + thumb.W/2), Y: int(thumb.Y + thumb.H*0.3)}, {X: int(stage.X + stage.W/2), Y: int(stage.Y + stage.H/2)}}
 	if !slices.Equal(drags, want) {
 		t.Fatalf("应从缩略图上部拖到舞台中央（避开左下角那排应用图标）：%v，想要 %v", drags, want)
@@ -482,8 +482,8 @@ func TestFuseStageGroupWaitsForCur(t *testing.T) {
 	}
 	thumb := macos.Rect{X: float64(f.frame.X) - 50, Y: float64(f.frame.Y) + 100, W: 40, H: 60} // 外框左边，不和台上的 7 重叠
 	h.wins[8].shelf = &thumb
-	fuseTicks(a, 6)
-	if want := fuseGroupGrab(thumb); len(from) != 1 || from[0] != want || !f.groupDone {
+	fuseTicks(a, 6+fuseGroupSteady)
+	if want := fuseGroupGrab(thumb); len(from) != 1 || from[0] != want || f.groupPass != 1 {
 		t.Fatalf("新的当前窗口上台后应把 8 编进来：拖了 %v", from)
 	}
 }
@@ -639,7 +639,7 @@ func TestFuseStageGroupPile(t *testing.T) {
 		t.Fatalf("按在了不是缩略图按下点的地方 %v", p)
 	}
 	var got []uint32
-	a.fuseStageGroup(f, "测试", f.fuseUngrouped(), func(ok []uint32) { got = ok })
+	a.fuseStageGroup(f, "测试", f.fuseUngrouped(), func(ok []uint32, _ bool) { got = ok })
 	if !slices.Equal(order, []uint32{8, 7}) || len(got) != 2 || f.cur.ID != 9 {
 		t.Fatalf("应先拖前面的 8 再拖 7：拖了 %v 编进 %v 当前 %d", order, got, f.cur.ID)
 	}
@@ -658,8 +658,87 @@ func TestFuseStageGroupSwapped(t *testing.T) {
 	}
 	got := []uint32{0}
 	a.hudText = ""
-	a.fuseStageGroup(f, "测试", f.fuseUngrouped(), func(ok []uint32) { got = ok })
+	a.fuseStageGroup(f, "测试", f.fuseUngrouped(), func(ok []uint32, _ bool) { got = ok })
 	if n != 1 || len(got) != 0 || !strings.Contains(a.hudText, "换走了当前组") || f.want != f.cur || f.cur.ID != 8 {
 		t.Fatalf("应停下、不算编进、换回当前窗口：拖 %d 次 编进 %v 气泡 %q want=%v", n, got, a.hudText, f.want)
+	}
+}
+
+// 进入融合默认是上次的窗口，用户在总览里改选了另一个：台前调度把新的放上台后，过一会儿才把原来那个收到左侧。
+// 名单连着约 0.8 秒不变再动手，晚收进去的那个也一起编（12-16 日志：Antigravity 晚 25ms 收进左侧，被漏掉）。
+func TestFuseStageGroupLateShelf(t *testing.T) {
+	a, h, _ := fuseStageTwo(t)
+	fuseAddWin(a, h, 9, 44, "Codex", fuseWinB)
+	a.fuseEnterTarget()
+	fuseTicks(a, 10)
+	f := a.fuse
+	fx, fy := float64(f.frame.X), float64(f.frame.Y)
+	thumbs := map[uint32]*macos.Rect{
+		7: {X: fx - 150, Y: fy + 100, W: 112, H: 132},
+		8: {X: fx - 150, Y: fy + 300, W: 112, H: 132},
+	}
+	h.wins[7].shelf = thumbs[7]
+	var got []uint32
+	fuseDragPointer = func(p, _, _ mygo.Point) {
+		for id, r := range thumbs {
+			if p == fuseGroupGrab(*r) && h.wins[id].shelf != nil {
+				got = append(got, id)
+				h.wins[id].shelf = nil
+			}
+		}
+	}
+	fuseStageGroupOn = true
+	fuseTicks(a, fuseGroupWait+3)
+	if len(got) != 0 {
+		t.Fatalf("名单刚出现时先别动手：拖了 %v", got)
+	}
+	h.wins[8].shelf = thumbs[8] // 原来那个这时才收进左侧
+	fuseTicks(a, fuseGroupSteady+4)
+	slices.Sort(got)
+	if !slices.Equal(got, []uint32{7, 8}) || f.cur.ID != 9 {
+		t.Fatalf("晚收进左侧的也要一起编：拖了 %v 当前 %d", got, f.cur.ID)
+	}
+}
+
+// 台前调度左侧条放得下的组有限：挤出去的成员不在屏上，第一轮编不到。第一轮编完、条上空出位置，它回到条上，
+// 再看一轮把它也编进来；最多两轮（12-16 日志：sand 被挤出，编完 4 个后它才回到条上，被漏掉）。
+func TestFuseStageGroupOffStrip(t *testing.T) {
+	a, h, _ := fuseStageTwo(t)
+	fuseAddWin(a, h, 9, 44, "Codex", fuseWinB)
+	a.fuseEnterTarget()
+	fuseTicks(a, 10)
+	f := a.fuse
+	fx, fy := float64(f.frame.X), float64(f.frame.Y)
+	thumbs := map[uint32]*macos.Rect{
+		7: {X: fx - 150, Y: fy + 100, W: 112, H: 132},
+		8: {X: fx - 150, Y: fy + 300, W: 112, H: 132},
+	}
+	h.wins[7].shelf = thumbs[7]
+	h.wins[8].hidden = true // 挤出了左侧条：不在屏上
+	var got []uint32
+	fuseDragPointer = func(p, _, _ mygo.Point) {
+		for id, r := range thumbs {
+			if p == fuseGroupGrab(*r) && h.wins[id].shelf != nil {
+				got = append(got, id)
+				h.wins[id].shelf = nil
+				if id == 7 { // 条上空出位置，8 回到条上
+					h.wins[8].hidden, h.wins[8].shelf = false, thumbs[8]
+				}
+			}
+		}
+	}
+	fuseStageGroupOn = true
+	fuseTicks(a, fuseGroupWait+fuseGroupSteady+4)
+	if !slices.Equal(got, []uint32{7}) {
+		t.Fatalf("第一轮只编得到条上的 7：拖了 %v", got)
+	}
+	fuseTicks(a, fuseGroupSteady+6)
+	if !slices.Equal(got, []uint32{7, 8}) || f.groupPass != 2 || !f.groupDone {
+		t.Fatalf("第二轮应把回到条上的 8 编进来：拖了 %v 轮数 %d", got, f.groupPass)
+	}
+	h.wins[9].shelf = &macos.Rect{X: fx - 150, Y: fy + 500, W: 112, H: 132} // 之后再有变化也不再自动拖
+	fuseTicks(a, fuseGroupWait+fuseGroupLook+fuseGroupSteady)
+	if len(got) != 2 {
+		t.Fatalf("最多两轮：拖了 %v", got)
 	}
 }

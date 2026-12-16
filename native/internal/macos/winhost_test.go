@@ -88,3 +88,41 @@ func TestWindowFrameRoundTripLive(t *testing.T) {
 		t.Skip("列出的窗口都没有答复")
 	}
 }
+
+// 改位置大小按 axWriteTimeout 等答复（Chromium 系应用排好版才答复，0.3 秒会把改成了的窗口当成没响应），
+// 写完 / 没答复都恢复读的时限；一步没答复就停，卡住的应用只拖住一个时限。
+func TestAxWriteFrameTimeouts(t *testing.T) {
+	loadWinhost()
+	oldSet, oldTimeout := axSetAttr, axUIElementSetMessagingTimeout
+	t.Cleanup(func() { axSetAttr, axUIElementSetMessagingTimeout = oldSet, oldTimeout })
+	var timeout float32
+	axUIElementSetMessagingTimeout = func(_ uintptr, s float32) int32 { timeout = s; return 0 }
+	for _, tc := range []struct {
+		name   string
+		busyAt int // 第几步没答复（0 = 都答复）
+		ok     bool
+		steps  int
+	}{
+		{"都答复", 0, true, 3},
+		{"改大小没答复", 1, false, 1},
+		{"改位置没答复", 2, false, 2},
+	} {
+		steps := 0
+		axSetAttr = func(uintptr, uintptr, uintptr) int32 {
+			steps++
+			if timeout != axWriteTimeout {
+				t.Fatalf("%s：第 %d 步写入的时限是 %v 秒，应为 %v", tc.name, steps, timeout, axWriteTimeout)
+			}
+			if steps == tc.busyAt {
+				return axErrCannotComplete
+			}
+			return 0
+		}
+		if ok := axWriteFrame(1, 2, 3); ok != tc.ok || steps != tc.steps {
+			t.Fatalf("%s：ok=%v 写了 %d 步，应为 ok=%v %d 步", tc.name, ok, steps, tc.ok, tc.steps)
+		}
+		if timeout != axMessagingTimeout {
+			t.Fatalf("%s：写完时限没恢复成 %v 秒，是 %v", tc.name, axMessagingTimeout, timeout)
+		}
+	}
+}

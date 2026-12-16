@@ -20,7 +20,13 @@ type fuseResize struct {
 	startLeft, startRatio, wantRatio float64 // 拖分隔线：左边那扇起始宽度、起始与想要的比例（占可用宽度）
 	div                              int     // 拖的是第几条分隔线（第 div 扇与第 div+1 扇之间）
 	busy, up                         bool    // 辅助功能调用未返回、鼠标已松开
+	moved                            bool    // 已拖出 fuseSlop 点：之后小幅移动照常跟手
+	pinRight                         bool    // 铺右半边：应用不肯变窄 / 按字符格取整时按右缘对齐（同拖左边）
 }
+
+// fuseSlop：拖外框边角、留白时离按下处不超过这么多点不算拖（分隔线双击等分用的也是 3 点）。
+// 双击时手抖 1～2 点若当成拖动，第一下就会请应用改位置、等它答复期间占着 f.resize，第二下按下落空，双击最大化没反应。
+const fuseSlop = 3
 
 func fuseOverSpine(p mygo.Point, pb mygo.Rectangle) bool {
 	return p.X >= pb.X+fuseHoverInset && p.X < pb.X+pb.Width && fuseSpineHover(p.Y-pb.Y, pb.Height)
@@ -195,6 +201,11 @@ func (a *app) fuseResizeTo(p mygo.Point, up, cancel bool) {
 		changed, r.wantRatio = r.wantRatio != ratio, ratio
 	} else {
 		want := r.rect(p)
+		if !r.moved && max(p.X-r.from.X, r.from.X-p.X) <= fuseSlop && max(p.Y-r.from.Y, r.from.Y-p.Y) <= fuseSlop {
+			want = r.start // 还没拖出去：当作没动
+		} else {
+			r.moved = true
+		}
 		if cancel {
 			want = r.start
 		}
@@ -240,7 +251,7 @@ func (a *app) fuseResizeApply(f *fusion, r *fuseResize) {
 		// 终端按字符对齐，应用也可能限制最小尺寸。按实际尺寸反算左、上坐标，只纠正一次。
 		if r.edge != fusePan && pair == nil && err == nil && !f.done.Load() && f.curID.Load() == s.ID {
 			x, y := stage.X, stage.Y
-			if strings.Contains(r.edge, "w") {
+			if strings.Contains(r.edge, "w") || r.pinRight {
 				x += stage.W - got.W
 			}
 			if strings.Contains(r.edge, "n") {
