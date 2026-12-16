@@ -178,18 +178,20 @@ func (w fuseDetailWin) Shown() bool {
 func (w fuseDetailWin) Hide() { w.win.Hide() }
 
 // Dock：停进融合时的样子——普通层级（在外框下面，和别的应用的窗口一样从舞台的洞里露出来）、只在当前桌面、
-// 不要窗口按钮（缩小 / 全屏会让它离开舞台；关掉用 ⌘W 或左上角的 ✕）。pane.docked 一直留到回成独立窗口：
+// 不要窗口按钮（缩小 / 全屏会让它离开舞台；关掉用 ⌘W 或左上角的 ✕）、拖不动。pane.docked 一直留到回成独立窗口：
 // 融合先关掉时窗口的关闭回调仍要知道它是停着的（不缩回卡片、不把舞台那一栏的大小记成详情窗尺寸）。
 func (w fuseDetailWin) Dock() {
 	w.pane.docked = true
 	w.win.SetAlwaysOnTop(false)
 	w.win.SetVisibleOnAllWorkspaces(false)
 	macos.SetWindowButtonsHidden(w.win.NativeHandle(), true)
+	w.win.SetMovable(false) // 只用左上角把手拖（窗口不动、舞台上走替身）：系统标题栏那条拖不动它，不会把真窗口拖出外框
 }
 
 func (w fuseDetailWin) Undock(at mygo.Rectangle) {
 	w.pane.docked = false
 	w.a.onMain(func() {
+		w.win.SetMovable(true)
 		w.win.SetAlwaysOnTop(true)
 		w.win.SetVisibleOnAllWorkspaces(true)
 		macos.SetWindowButtonsHidden(w.win.NativeHandle(), theme().SquareWindows())

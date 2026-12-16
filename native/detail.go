@@ -418,6 +418,7 @@ func (a *app) detailView(c *ui.Context) {
 	a.detailKeys(c, n)
 	if (n.Kind == "image" && a.detail.virt == nil) || a.detail.gallery {
 		a.detailImageView(c, k, s, n)
+		a.detailDockGrip(c, k, true)
 		return
 	}
 	if d := a.detail; d.tagsOpen && len(n.Tags) == 0 && !d.tagOn {
@@ -480,10 +481,15 @@ func (a *app) detailView(c *ui.Context) {
 				Key("detail-key-mark").Transition(ui.ElementTransition{Duration: 160 * time.Millisecond, Ease: easeStandard, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
 		}
 		a.detailSelectionBar(c, k, n)
-		if s := a.fuseOwnSlot(a.curPane); s != nil && a.fuse != nil && slices.Contains(a.fuse.slots, s) {
-			a.detailGrip(c, k, a.curPane) // 停在融合里：左上角把手（系统按钮已藏起）。最后画，压在唤出的标题栏上面
-		}
+		a.detailDockGrip(c, k, false) // 最后画，压在唤出的标题栏上面
 	})
+}
+
+// detailDockGrip：停在融合里（不是暂存着）时画左上角的把手和 ✕（系统按钮已藏起）。closeAlways：✕ 常显（看图窗的标题栏常显）。
+func (a *app) detailDockGrip(c *ui.Context, k tokens, closeAlways bool) {
+	if s := a.fuseOwnSlot(a.curPane); s != nil && a.fuse != nil && slices.Contains(a.fuse.slots, s) {
+		a.detailGrip(c, k, a.curPane, closeAlways)
+	}
 }
 
 const (
@@ -776,6 +782,9 @@ func (a *app) detailHeader(c *ui.Context, k tokens, n store.Note) {
 		side += 22 + 4
 	}
 	side = max(side, 52) // 左格同时是系统红绿灯的占位
+	if a.detailDocked() {
+		side = max(side, 66) // 停在融合里：左格给左上角把手 + ✕ + 收纳让位（那一排到 76）
+	}
 	title := strings.TrimSpace(n.Title)
 	if a.detail.edit {
 		title = "" // 编辑态标题在正文上方的输入框里改，标题栏不再放一份旧的
@@ -2036,7 +2045,9 @@ func (a *app) detailImageView(c *ui.Context, k tokens, s settingsTokens, n store
 	ui.Column(c).Fill().Children(func() {
 		// 系统按钮不随内容缩放：绿钮右缘在 72pt，中心高 20pt。留 12pt 间距，标题和返回钮共用起点。
 		left, shift := float32(70), float32(0)
-		if !k.th.SquareWindows() {
+		if a.detailDocked() { // 停在融合里没有系统按钮：给左上角把手那一排（随内容缩放，到 76）让位
+			left = 84
+		} else if !k.th.SquareWindows() {
 			left, shift = 84/c.Zoom(), 20/c.Zoom()-19
 		}
 		ui.Row(c).Height(38).Padding(8+shift, 12, 8-shift, left).Gap(6).AlignItems(ui.Center).DragWindow().Children(func() {

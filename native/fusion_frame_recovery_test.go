@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/egoist/mygo/ui"
 	"math"
 	"slices"
 	"testing"
@@ -164,5 +165,20 @@ func TestFuseFrameNudgedSolo(t *testing.T) {
 	}
 	if h.wins[900].win.Frame.X != float64(before.X+16) {
 		t.Fatal("不应把外框往回推")
+	}
+}
+
+// 用户 2026-12-16：拖笔记去暂存时舞台里剩下那扇的替身铺满舞台，截图按宽铺满被放大一倍。改为按高度对齐、不放大，
+// 多出来的右边补色；变窄时照旧从左上角裁。
+func TestFuseShotRects(t *testing.T) {
+	half := ui.Rect{X: 44, Y: 7, W: 698, H: 952}
+	full := ui.Rect{X: 44, Y: 7, W: 1402, H: 952}
+	img, pad := fuseShotRects(1396, 1904, full) // 半宽那扇的 @2x 截图铺到整个舞台
+	if img.W != 698 || img.H != 952 || img.X != 44 || pad.X != 44+698-1 || pad.W != 1402-698+1 {
+		t.Fatalf("变宽不应放大：图 %v 补色 %v", img, pad)
+	}
+	img, pad = fuseShotRects(2804, 1904, half) // 整宽的截图放进半宽：从左上角裁，不补色
+	if img.W != 1402 || img.H != 952 || pad.W != 0 {
+		t.Fatalf("变窄应裁右边：图 %v 补色 %v", img, pad)
 	}
 }

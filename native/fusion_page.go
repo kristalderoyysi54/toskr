@@ -70,7 +70,9 @@ func (f *fusion) railItems() []fuseRailItem {
 	for _, s := range f.slots {
 		p := f.pageOf(s)
 		if p == nil {
-			out = append(out, fuseRailItem{slots: []*fuseSlot{s}, at: s})
+			if s.own == nil { // 笔记单独一扇不占左栏：Toskr 自己的内容列在右侧侧脊（用户 2026-12-16）
+				out = append(out, fuseRailItem{slots: []*fuseSlot{s}, at: s})
+			}
 			continue
 		}
 		if seen[p] {
@@ -83,7 +85,9 @@ func (f *fusion) railItems() []fuseRailItem {
 				members = append(members, x)
 			}
 		}
-		out = append(out, fuseRailItem{slots: members, page: p, at: s})
+		if slices.ContainsFunc(members, func(x *fuseSlot) bool { return x.own == nil }) { // 只有笔记的一页也只在侧脊
+			out = append(out, fuseRailItem{slots: members, page: p, at: s})
+		}
 	}
 	return out
 }

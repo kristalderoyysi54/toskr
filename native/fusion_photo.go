@@ -226,15 +226,51 @@ func (a *app) fusePhotoView(c *ui.Context, k tokens, f *fusion) {
 							p.Fill(r, bg, 10)
 							return
 						}
-						// 宽窗变成半宽：保持比例铺满，从左上角裁（标题栏留在顶上），同总览并排的放大
-						bw, bh := pic.bmp.Size()
-						sc := max(r.W/float32(bw), r.H/float32(bh))
-						p.Image(pic.bmp, ui.Rect{X: r.X, Y: r.Y, W: float32(bw) * sc, H: float32(bh) * sc}, ui.Contain)
+						fusePaintShot(p, pic.bmp, r, fuseShotFill(pic.slot, k))
 					})
 				})
 			})
 		}
 	})
+}
+
+// fusePaintShot：一扇窗口的截图画进 r——按高度对齐、从左上角起（标题栏留在顶上）。r 比截图窄（宽窗变成半宽）裁掉右边；
+// r 比截图宽（并排里的一扇离开、其余铺满）不放大，右边多出来的用 fill（这扇右缘的颜色）补上：
+// 按宽铺满会把内容放大一倍（用户 2026-12-16：拖笔记去暂存时舞台里剩下那扇的内容被放大）。真窗口随后按新宽度重排。
+func fusePaintShot(p *ui.Painter, bmp *ui.Bitmap, r ui.Rect, fill ui.Color) {
+	bw, bh := bmp.Size()
+	img, pad := fuseShotRects(bw, bh, r)
+	if pad.W > 0 {
+		p.Fill(pad, fill, 0)
+	}
+	if img.W > 0 {
+		p.Image(bmp, img, ui.Contain)
+	}
+}
+
+// fuseShotRects：bw×bh 的截图画进 r 时图占的地方和右边要补色的地方（不用补时 pad 宽为 0）。补色和图重叠 1 点，接缝不露底。
+func fuseShotRects(bw, bh int, r ui.Rect) (img, pad ui.Rect) {
+	if bw <= 0 || bh <= 0 {
+		return
+	}
+	w := float32(bw) * r.H / float32(bh)
+	img = ui.Rect{X: r.X, Y: r.Y, W: w, H: r.H}
+	if w < r.W {
+		pad = ui.Rect{X: r.X + w - 1, Y: r.Y, W: r.W - w + 1, H: r.H}
+	}
+	return
+}
+
+// fuseShotFill：截图右边补色——这扇窗口右缘中段的颜色（没取到色时按 Toskr 的浅 / 深底）。
+func fuseShotFill(s *fuseSlot, k tokens) ui.Color {
+	stops := fuseSlotTints(s, k).stops(fuseEdgeRight)
+	c := stops[0].c
+	for _, st := range stops {
+		if st.at <= .5 {
+			c = st.c
+		}
+	}
+	return c
 }
 
 // fusePhotoTr：换窗口的图从透明渐显（盖住旧窗口），并排的图直接接着落点块出现；撤时都淡出。

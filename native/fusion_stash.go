@@ -162,10 +162,17 @@ func (a *app) fuseOwnGone(s *fuseSlot) {
 	a.fuseDetach(s, "笔记窗已关闭", false)
 }
 
-// fuseStashTabs：侧脊上暂存的几格（在常驻按钮下面，y 是从哪儿开始，返回画完之后的 y）。拖着把手时多一格虚线落点。
+// fuseStashTabs：侧脊上的笔记格（在常驻按钮下面，y 是从哪儿开始，返回画完之后的 y）。Toskr 自己的内容都列在这里、不占左栏
+// （用户 2026-12-16）：先是停在融合里的（在舞台上的标成主色），再是暂存着的（淡一些）。拖着把手时多一格虚线落点。
 func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32) ui.Color) int {
 	f := a.fuse
-	if len(f.stash) == 0 && f.grip == nil {
+	var docked []*fuseSlot
+	for _, s := range f.slots {
+		if s.own != nil {
+			docked = append(docked, s)
+		}
+	}
+	if len(docked)+len(f.stash) == 0 && f.grip == nil {
 		return y
 	}
 	z := c.Zoom()
@@ -179,28 +186,50 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 	if f.grip != nil {
 		room-- // 给落点留一格
 	}
-	tabs := f.stash[max(0, len(f.stash)-max(room, 0)):] // 放不下时留最近的
+	room = max(room, 0)
+	docked = docked[:min(len(docked), room)] // 放不下时停着的优先，剩下的位置给最近暂存的
+	tabs := slices.Concat(docked, f.stash[max(0, len(f.stash)-(room-len(docked))):])
 	for _, s := range tabs {
 		top, ch := float32(y)/z, float32(tabH-4)/z
 		ground := groundAt(top + ch/2)
 		ink := fuseInkOn(ground)
-		tip := s.Title + trAs(" · 点按放回舞台", " · Click to put back")
+		held := slices.Contains(f.stash, s)
+		on := !held && (s == f.cur || f.split.has(s))
+		fg, bg := ink.fg.Alpha(.8), ui.Transparent
+		tip := s.Title + trAs(" · 点按切换过去", " · Click to switch")
+		switch {
+		case held:
+			fg, tip = ink.fg.Alpha(.55), s.Title+trAs(" · 暂存着，点按放回舞台", " · Held, click to put back")
+		case on: // 在舞台上：同侧脊「当前窗口」格的成对前景 / 底色
+			if fuseLuma(ground) < .18 {
+				fg, bg = ui.RGB(148, 201, 255), ui.RGB(25, 55, 92)
+			} else {
+				fg, bg = ui.RGB(20, 87, 202), ui.RGB(224, 237, 255)
+			}
+			tip = s.Title + trAs(" · 在舞台上", " · On stage")
+		}
 		b := ui.Column(c).Absolute().Top(top).Left(3).Size(w-6, ch).Center().Gap(2).Radius(rr(8)).Key("stash-" + itoa(int(s.ID))).
-			Transition(fusePopTr(c)).Role(ui.RoleButton).Label(tip).Focusable()
+			Transition(fuseMoveTr(c)).Role(ui.RoleButton).Label(tip).Focusable()
 		tipOf(c, b, tip)
 		hot := b.Hovered()
-		bg := ui.Transparent
 		if hot {
-			bg = ink.track
+			if on {
+				bg = fuseMixColor(bg, fg, .10)
+			} else {
+				bg = ink.track
+			}
 		}
 		fadeColor(b, "bg", bg, tweenControl)
+		fg = b.AnimateColor("fg", fg, tweenControl)
 		if !reduceMotion(c) {
 			b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), .93)}, tweenControl)
 		}
 		closed := false
 		b.Children(func() {
-			licon(c, "file-text", 14, ink.fg.Alpha(.8))
-			text(c, s.Title, 9, 12, 500, ink.fg.Alpha(.8)).MaxWidth(w - 10).SingleLine()
+			ui.Column(c).Center().Gap(2).Key("face").Transition(fusePopTr(c)).Children(func() {
+				licon(c, "file-text", 14, fg)
+				text(c, s.Title, 9, 12, 500, fg).MaxWidth(w - 10).SingleLine()
+			})
 			if hot {
 				x := ui.Box(c).Absolute().Top(-3).Right(-3).Size(14, 14).Radius(7).Background(ground).Border(1, ink.sel).Center().
 					Key("x").Transition(fusePopTr(c)).Role(ui.RoleButton).Label(trAs("关闭这条笔记", "Close this note"))
@@ -214,8 +243,13 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 			a.onMain(win.Close)
 		case b.Clicked():
 			a.onMain(func() {
-				if a.fuse == f {
+				switch {
+				case a.fuse != f:
+				case slices.Contains(f.stash, s):
 					a.fuseUnstash(s)
+				case slices.Contains(f.slots, s):
+					a.fuseSwitch(s)
+					s.own.win.Focus()
 				}
 			})
 		}
@@ -250,7 +284,7 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 
 // detailGrip：停在融合里的详情窗左上角——⠿ 把手（按住拖：换位置 / 拖到右侧暂存）和 ✕（关掉这一扇）。
 // 系统按钮已经藏起，这里占它们的位置；常驻，不跟标题栏一起收起（拖它是这扇窗格的主要操作）。
-func (a *app) detailGrip(c *ui.Context, k tokens, p *detailPane) {
+func (a *app) detailGrip(c *ui.Context, k tokens, p *detailPane, closeAlways bool) {
 	ui.Row(c).Absolute().Top(9).Left(10).Height(22).Gap(2).AlignItems(ui.Center).Key("detail-grip-row").Children(func() {
 		g := tipOf(c, ui.Box(c).Size(18, 22).Center().Radius(6).Key("detail-grip").Role(ui.RoleButton).
 			Label(tr("拖动换位置，拖到右侧侧脊暂存")).Cursor(ui.CursorGrab), tr("拖动换位置，拖到右侧侧脊暂存"))
@@ -265,9 +299,21 @@ func (a *app) detailGrip(c *ui.Context, k tokens, p *detailPane) {
 			a.onMain(func() { a.fuseGripStart(p) })
 		}
 		p.st.gripDown = down
-		if a.detailChromeVisible() {
+		if closeAlways || a.detailChromeVisible() {
 			if ghostIconButton(c, k, "detail-docked-close", "x", tr("关闭（⌘W）"), 22, 13, false, true).Transition(fusePopTr(c)).Clicked() {
 				a.closeDetailWin()
+			}
+			// 收纳到右侧：同拖到侧脊暂存（融合里只剩这一扇时不能暂存，不显示）
+			if f := a.fuse; f != nil && len(f.slots) > 1 {
+				if ghostIconButton(c, k, "detail-docked-stash", "arrow-right-to-line", tr("收纳到右侧"), 22, 13, false, true).Transition(fusePopTr(c)).Clicked() {
+					a.onMain(func() {
+						if f := a.fuse; f != nil && f.grip == nil && !f.placing && f.resize == nil && !f.shot && len(f.slots) > 1 {
+							if s := a.fuseOwnSlot(p); s != nil && slices.Contains(f.slots, s) {
+								a.fuseStash(s)
+							}
+						}
+					})
+				}
 			}
 		}
 	})

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/toskr/native/internal/store"
 	"image"
 	"image/color"
 	"image/draw"
@@ -281,7 +282,7 @@ func TestFuseOwnStash(t *testing.T) {
 	tourShot(t, spineT, "fuse-stash-spine")
 
 	// 点那一格：放回舞台并排
-	if err := spineT.Click("周会纪要 · 点按放回舞台"); err != nil {
+	if err := spineT.Click("周会纪要 · 暂存着，点按放回舞台"); err != nil {
 		t.Fatal(err, spineT.Texts())
 	}
 	spineT.Frame()
@@ -370,5 +371,158 @@ func TestFuseOwnDockFreshWindow(t *testing.T) {
 	fuseTicks(a, fuseSettleTicks)
 	if a.fuseOwnSlot(p) != s || f.split.index(s) < 0 || s.away || w.undock != nil {
 		t.Fatalf("窗口服务器登记好之后应照常停着：并排=%v 不在=%v 撤回=%v", f.split, s.away, w.undock)
+	}
+}
+
+// 用户 2026-12-16：Toskr 自己的内容都列在右侧侧脊、不占左栏（含笔记的并排页照旧在左栏叠放）；停着的笔记左上角多一个
+// 「收纳到右侧」，一点就暂存。看图的详情窗（图片卡）也有把手、✕ 和收纳。
+func TestFuseOwnSpineList(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t, "周会纪要：下周一前交方案，评审放到周三")
+	a.fuseEnterTarget()
+	fuseAddWin(a, h, 8, 43, "Claude", fuseWinB)
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseSettleTicks)
+	f := a.fuse
+	n := a.store.Notes()[0]
+	p := &detailPane{st: &detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, text: n.Text}}
+	a.panes = []*detailPane{p}
+	w := ownTestWin(a, h, 60)
+	if !a.fuseDockOwn(w, 60, "周会纪要", p, ownTestOrigin, nil) {
+		t.Fatal("应停得进去")
+	}
+	fuseTicks(a, fuseSettleTicks)
+	note := a.fuseOwnSlot(p)
+	if items := f.railItems(); !slices.ContainsFunc(items, func(it fuseRailItem) bool { return it.page != nil && slices.Contains(it.slots, note) }) {
+		t.Fatal("含笔记的并排照旧在左栏占一格（叠放）")
+	}
+	spineT := ui.NewTester(a.panelView, fuseSpineW, f.frame.Height)
+	spineT.Advance(time.Second)
+	spineT.Frame()
+	if _, ok := spineT.Find("周会纪要 · 在舞台上"); !ok {
+		t.Fatal("侧脊应列出停着的笔记，在舞台上的标出来", spineT.Texts())
+	}
+	tourShot(t, spineT, "fuse-own-spine-docked")
+
+	a.fuseEndSplit() // 并排散了：笔记单独一扇
+	fuseTicks(a, fuseSettleTicks)
+	a.fuseSwitch(f.slots[0])
+	fuseTicks(a, fuseSettleTicks)
+	if slices.ContainsFunc(f.railItems(), func(it fuseRailItem) bool { return slices.Contains(it.slots, note) }) {
+		t.Fatal("单独一扇的笔记不该在左栏")
+	}
+	spineT.Advance(time.Second)
+	spineT.Frame()
+	focused := w.focused
+	if err := spineT.Click("周会纪要 · 点按切换过去"); err != nil {
+		t.Fatal(err, spineT.Texts())
+	}
+	spineT.Frame()
+	fuseTicks(a, fuseSettleTicks)
+	if f.cur != note || w.focused == focused {
+		t.Fatal("点侧脊上的笔记应切过去并取键盘", f.cur, w.focused)
+	}
+
+	// 收纳到右侧
+	dt := ui.NewTester(a.paneView(p), 560, 540)
+	dt.Move(280, 12)
+	dt.Advance(time.Second)
+	dt.Frame()
+	if err := dt.Click("收纳到右侧"); err != nil {
+		t.Fatal(err, dt.Texts())
+	}
+	dt.Frame()
+	fuseTicks(a, fuseSettleTicks)
+	if !slices.Equal(f.stash, []*fuseSlot{note}) || slices.Contains(f.slots, note) || w.hidden != 1 {
+		t.Fatal("点收纳应暂存到右侧", f.stash, w.hidden)
+	}
+}
+
+// 看图的详情窗停在融合里：左上角有把手、✕ 和收纳；按标题行拖不动窗口（只用把手拖，窗口不动、舞台上走替身）。
+func TestFuseOwnImageGrip(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t)
+	a.fuseEnterTarget()
+	fuseAddWin(a, h, 8, 43, "Claude", fuseWinB)
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseSettleTicks)
+	file, _ := a.store.SaveImage(whitePNG(t, 400, 300))
+	n, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Kind: "image", Text: "图片 400×300", ImageFile: file, ImageW: 400, ImageH: 300})
+	p := &detailPane{st: &detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}}
+	a.panes = []*detailPane{p}
+	a.usePane(p)
+	a.detailImageAt(n, 0)
+	w := ownTestWin(a, h, 60)
+	if !a.fuseDockOwn(w, 60, "图片", p, ownTestOrigin, nil) {
+		t.Fatal("应停得进去")
+	}
+	fuseTicks(a, fuseSettleTicks)
+	dt := ui.NewTester(a.paneView(p), 560, 540)
+	dt.Frame()
+	for _, label := range []string{"拖动换位置，拖到右侧侧脊暂存", "关闭（⌘W）", "收纳到右侧"} {
+		if _, ok := dt.Find(label); !ok {
+			t.Fatal("看图窗停在融合里应有", label, dt.Texts())
+		}
+	}
+	tourShot(t, dt, "fuse-own-image-grip")
+	clear := func(label string) {
+		t.Helper()
+		g, _ := dt.Find("收纳到右侧")
+		r, ok := dt.Find(label)
+		if !ok || g.X+g.W > r.X {
+			t.Fatalf("%s 不该被左上角那一排压住：收纳 %v 标题 %v", label, g, r)
+		}
+	}
+	clear("图片")
+	a.patchSettings(func(s *store.Settings) { s.UIZoom = 125 }) // 内容放大：系统按钮位置不变，把手那一排跟着放大
+	dt.Advance(time.Second)
+	dt.Frame()
+	clear("图片")
+	tourShot(t, dt, "fuse-own-image-grip-zoom")
+}
+
+// 只有笔记的一页（两条笔记并排）不占左栏；收起后点侧脊上其中一条按原比例恢复整页。
+func TestFuseOwnNotesPage(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t)
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseSettleTicks)
+	f := a.fuse
+	app := f.cur
+	dock := func(id uint32, title string) (*detailPane, *fakeOwnWin) {
+		p := &detailPane{st: &detailState{pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}}
+		a.panes = append(a.panes, p)
+		w := ownTestWin(a, h, id)
+		if !a.fuseDockOwn(w, id, title, p, ownTestOrigin, nil) {
+			t.Fatal("应停得进去", title)
+		}
+		fuseTicks(a, fuseSettleTicks)
+		return p, w
+	}
+	p1, _ := dock(60, "周会纪要")
+	a.fuseEndSplit()
+	fuseTicks(a, fuseSettleTicks)
+	a.fuseSwitch(a.fuseOwnSlot(p1))
+	fuseTicks(a, fuseSettleTicks)
+	p2, _ := dock(61, "评审清单")
+	n1, n2 := a.fuseOwnSlot(p1), a.fuseOwnSlot(p2)
+	if f.split == nil || !f.split.has(n1) || !f.split.has(n2) {
+		t.Fatal("两条笔记应并排", f.split)
+	}
+	if items := f.railItems(); len(items) != 1 || items[0].at != app {
+		t.Fatal("只有笔记的一页不该在左栏", items)
+	}
+	a.fuseSwitch(app) // 切去应用窗口：这一页收起
+	fuseTicks(a, fuseSettleTicks)
+	if f.split != nil || f.parkedOf(n1) == nil {
+		t.Fatal("切走应收成一页", f.split)
+	}
+	spineT := ui.NewTester(a.panelView, fuseSpineW, f.frame.Height)
+	spineT.Advance(time.Second)
+	spineT.Frame()
+	if err := spineT.Click("评审清单 · 点按切换过去"); err != nil {
+		t.Fatal(err, spineT.Texts())
+	}
+	spineT.Frame()
+	fuseTicks(a, fuseSettleTicks)
+	if f.split == nil || !f.split.has(n1) || !f.split.has(n2) || f.cur != n2 {
+		t.Fatal("点侧脊上的笔记应恢复整页、它在前", f.split, f.cur)
 	}
 }

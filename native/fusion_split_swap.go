@@ -275,7 +275,7 @@ func (a *app) fuseSplitStandIn(c *ui.Context, k tokens, f *fusion) bool {
 		pic := p.shots[slot]
 		card := ui.Box(c).Absolute().Left(col.X).Top(col.Y).Size(col.W, col.H).IgnoreInput(true).AccessHidden(true).
 			Key("standin-" + itoa(int(slot.ID))).Transition(fuseSlideMotion(c))
-		bg := ui.RGB(k.card.R, k.card.G, k.card.B)
+		bg, fill := ui.RGB(k.card.R, k.card.G, k.card.B), fuseShotFill(slot, k)
 		icon := a.appIcon(slot.Bundle)
 		card.Draw(func(pt *ui.Painter, r ui.Rect) { // 同截图过渡的画法（fusePhotoView）：松手时接得上
 			pt.Clip(r, 10, func() {
@@ -283,9 +283,7 @@ func (a *app) fuseSplitStandIn(c *ui.Context, k tokens, f *fusion) bool {
 					pt.Fill(r, bg, 10)
 					return
 				}
-				bw, bh := pic.Size()
-				sc := max(r.W/float32(bw), r.H/float32(bh))
-				pt.Image(pic, ui.Rect{X: r.X, Y: r.Y, W: float32(bw) * sc, H: float32(bh) * sc}, ui.Contain)
+				fusePaintShot(pt, pic, r, fill)
 			})
 		})
 		if pic == nil && icon != nil {
