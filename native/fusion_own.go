@@ -171,7 +171,9 @@ func (w fuseDetailWin) Focus() {
 }
 func (w fuseDetailWin) Close() { w.a.onMain(w.win.Close) }
 func (w fuseDetailWin) Shown() bool {
-	return w.win.IsVisible() && macos.WindowOnActiveSpace(w.win.NativeHandle())
+	on := false // 摆并排的后台也会问：AppKit 的查询转到主线程（RunOnMain 在主线程上直接跑，别处转过去等结果）
+	mygo.RunOnMain(func() { on = w.win.IsVisible() && macos.WindowOnActiveSpace(w.win.NativeHandle()) })
+	return on
 }
 func (w fuseDetailWin) Hide() { w.win.Hide() }
 

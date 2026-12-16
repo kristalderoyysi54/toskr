@@ -135,3 +135,34 @@ func TestFuseFrameNudged(t *testing.T) {
 		t.Fatal("不应把外框往回推")
 	}
 }
+
+// 只有一扇（没并排）时外框被系统挪了：当前窗口平移到新舞台。应用晚一两拍才挪到也不算「应用自己挪的」——
+// 外框不淡出、不按窗口旧位置合拢回去（那样系统会再推，来回抢）。
+func TestFuseFrameNudgedSolo(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t)
+	a.fuseEnterTarget()
+	f := a.fuse
+	fuseTicks(a, fuseSettleTicks)
+	f.frameID = 900
+	h.add(macos.Win{ID: 900, PID: int32(a.sys.SelfPID()), Frame: fuseRectOf(f.frame)})
+	fuseTicks(a, fuseSettleTicks)
+	before, stage, w := f.frame, f.stage, h.wins[7]
+	if w.win.Frame != stage {
+		t.Fatalf("当前窗口应在舞台上：%v %v", w.win.Frame, stage)
+	}
+	h.wins[900].win.Frame.X += 16
+	fuseTicks(a, 2)
+	if f.frame.X != before.X+16 || f.stage.X != stage.X+16 {
+		t.Fatalf("外框被挪了应跟过去：%v → %v", before, f.frame)
+	}
+	w.win.Frame = stage // 应用还没照办：窗口仍在旧舞台
+	fuseTicks(a, 2)
+	w.win.Frame = f.stage // 晚两拍才挪到
+	fuseTicks(a, fuseSettleTicks)
+	if f.adrift || f.frame.X != before.X+16 || f.stage.X != stage.X+16 || w.win.Frame != f.stage {
+		t.Fatalf("窗口晚到不应让外框淡出或合拢回去：淡出=%v 外框 %v 舞台 %v 窗口 %v", f.adrift, f.frame, f.stage, w.win.Frame)
+	}
+	if h.wins[900].win.Frame.X != float64(before.X+16) {
+		t.Fatal("不应把外框往回推")
+	}
+}

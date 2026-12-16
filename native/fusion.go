@@ -1473,20 +1473,20 @@ func (a *app) fuseRecoverFrame(stack []macos.StackWin, at map[uint32]int) {
 // 舞台、侧脊、停靠窗口还按原来的位置摆：舞台左边露出一条缝（洞里透出桌面），侧脊右边多出一截外框。
 // 连着两拍都这样就整体跟过去（外框、侧脊、底板，当前窗口 / 并排的几扇平移到新舞台，同拖外框走 moveStage），
 // 不往回挪：挪回去系统还会再推，来回抢。当前窗口收在台前调度左侧时只挪外框，窗口回到台上时按新舞台归位。
-// 大小变了的不算（那是自己在改外框大小的途中）；外框在动、在摆、按着鼠标时不判断。
-func (a *app) fuseFrameNudge(f *fusion, stack []macos.StackWin, at map[uint32]int) {
+// 大小变了的不算（那是自己在改外框大小的途中）；外框在动、在摆、按着鼠标时不判断。true = 跟过去了。
+func (a *app) fuseFrameNudge(f *fusion, stack []macos.StackWin, at map[uint32]int) bool {
 	i, on := at[f.frameID]
 	if f.frameID == 0 || !on || f.moving() || f.placing || f.aligning || fuseMouseDown() {
 		f.nudged = 0
-		return
+		return false
 	}
 	r := stack[i].Frame
 	if math.Abs(r.W-float64(f.frame.Width)) > 1 || math.Abs(r.H-float64(f.frame.Height)) > 1 || fuseNear(r, fuseRectOf(f.frame)) {
 		f.nudged = 0
-		return
+		return false
 	}
 	if f.nudged++; f.nudged < 2 {
-		return
+		return false
 	}
 	f.nudged = 0
 	to := mygo.Rectangle{X: int(math.Round(r.X)), Y: int(math.Round(r.Y)), Width: f.frame.Width, Height: f.frame.Height}
@@ -1498,10 +1498,12 @@ func (a *app) fuseFrameNudge(f *fusion, stack []macos.StackWin, at map[uint32]in
 	}
 	a.fuseMoveTo(to)
 	if cur.away {
-		return
+		return true
 	}
 	stage := f.stage
 	f.placing = true
+	// 是我们请它挪的：它挪到新舞台不算「应用自己挪的」，外框不淡出
+	f.askedAt = fuseNow()
 	fuseAsync(func() { // 要等应用答复：不占界面线程
 		err := f.moveStage(cur, pair, from, stage, true)
 		a.onMain(func() {
@@ -1512,11 +1514,17 @@ func (a *app) fuseFrameNudge(f *fusion, stack []macos.StackWin, at map[uint32]in
 			if err != nil {
 				diag.Push("融合: 外框被挪后窗口没跟到新舞台: %v", err)
 				f.strays = true
+				if f.split == nil {
+					cur.returning = true // 停稳后按「回到原舞台」再请它一次
+				} else {
+					a.fusePlaceSplit(f, f.split.clone(), f.cur, nil) // 按原比例在新舞台重摆
+				}
 			} else if pair != nil && f.split != nil && slices.Equal(f.split.slots, pair.slots) {
 				f.split.frames = pair.frames
 			}
 		})
 	})
+	return true
 }
 
 // fuseTick：监督循环一拍（界面线程，约 0.1 秒）。只问窗口服务器与光标位置，不走辅助功能——应用卡住时不会拖住界面。
@@ -1614,7 +1622,9 @@ func (a *app) fuseTick() {
 		return
 	}
 	f.frameLost = 0
-	a.fuseFrameNudge(f, stack, at)
+	if a.fuseFrameNudge(f, stack, at) {
+		return // 这一拍读到的窗口位置是挪之前的：下一拍再看
+	}
 	// 外框出现后的第 2 拍才淡进来（fuseFrameView 按 f.age 画）。2026-12-12 实测：不这样做时 38 次进入里 6 次外框整个是空的，
 	// 之后没有东西变就一直空着；第 2、6 拍各补画一次同样的内容，52 次里仍 4 次；改成淡入后 60 次里 0 次。
 	// 原因是推断，没有追到底：窗口刚显示时画的头两帧没到屏上，而渲染只提交变了的地方——淡入的每一帧整个外框都在变
