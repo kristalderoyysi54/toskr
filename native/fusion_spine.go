@@ -286,7 +286,7 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 		name := a.sectionName(folder)
 		button("folder", name, trAs("打开笔记文件夹 · ", "Open folder · ")+name, 0, func() { a.fuseOpenFolder(folder) })
 	}
-	y = a.fuseStashTabs(c, y, height, groundAt)
+	y = a.fuseStashTabs(c, y, height, groundAt, &hover)
 	if f.bye != nil {
 		return // 退出后淡出期间只画样子（fusion_bye.go）
 	}

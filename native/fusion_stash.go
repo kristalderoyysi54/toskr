@@ -242,7 +242,7 @@ func (a *app) fuseTogglePin(id string) {
 // （用户 2026-12-16）：钉住的在最上面（左上角小图钉，窗口没开着时淡一些，点它在融合里打开）；再是停在融合里的（在舞台上的
 // 再点一次收回侧脊；
 // 标成主色）、暂存着的（淡一些）。右键钉住 / 取消钉住。拖着把手时多一格虚线落点。
-func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32) ui.Color) int {
+func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32) ui.Color, hover *fuseSpineTip) int {
 	f := a.fuse
 	pinned, docked, held := a.fuseSpineTabs(f)
 	if len(pinned)+len(docked)+len(held) == 0 && f.grip == nil {
@@ -295,7 +295,14 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 		}
 		b := ui.Column(c).Absolute().Top(top).Left(3).Size(w-6, ch).Center().Gap(2).Radius(rr(8)).Key(key).
 			Transition(fuseMoveTr(c)).Role(ui.RoleButton).Label(tip).Focusable()
-		tipOf(c, b, tip)
+		if !f.open && !f.hidesSpine() && !f.shot && !f.slide.active {
+			// 侧脊只有 46 点宽：提示同上面各格，交给外框画在侧脊左边（fusion_view.go）
+			tipY := float32(y) + float32(tabH-4)/2
+			ui.TooltipBase(c, b, func(t ui.Element) {
+				t.AccessHidden(true)
+				*hover = fuseSpineTip{tip, tipY}
+			})
+		}
 		hot := b.Hovered()
 		if hot {
 			if on {

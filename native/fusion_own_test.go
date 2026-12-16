@@ -402,6 +402,22 @@ func TestFuseOwnSpineList(t *testing.T) {
 		t.Fatal("侧脊应列出停着的笔记，在舞台上的标出来", spineT.Texts())
 	}
 	tourShot(t, spineT, "fuse-own-spine-docked")
+	// 悬停：提示交给外框画在侧脊左边，不在 46 点宽的侧脊里挤成竖条、盖住上一格
+	const onStage = "周会纪要 · 在舞台上，点按收回侧脊"
+	r, _ := spineT.Find(onStage)
+	spineT.Move(r.X+r.W/2, r.Y+r.H/2)
+	spineT.Advance(2 * time.Second)
+	spineT.Frame()
+	if tip := f.spineTip; tip.label != onStage || tip.y < r.Y || tip.y > r.Y+r.H {
+		t.Fatal("侧脊笔记格的提示应交给外框画", tip, r)
+	}
+	frameT := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
+	frameT.Advance(time.Second)
+	frameT.Frame()
+	tourShot(t, frameT, "fuse-own-spine-tip")
+	spineT.Move(-20, -20)
+	spineT.Advance(time.Second)
+	spineT.Frame()
 
 	a.fuseEndSplit() // 并排散了：笔记单独一扇
 	fuseTicks(a, fuseSettleTicks)
