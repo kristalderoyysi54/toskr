@@ -289,3 +289,83 @@ func TestFuseFlyNoShot(t *testing.T) {
 		f.fly = nil
 	}
 }
+
+// 侧脊上笔记格右键「移出融合，变回独立窗口」（用户 2026-12-16 选 1：外框铺满屏时拖不出外框）：在舞台上的走用户分离、能撤销；
+// 暂存着的直接回到停进来之前的位置、露出来。融合里只剩它时不出这一项。
+func TestFuseSpinePopOut(t *testing.T) {
+	a, w, p, note := flyTestApp(t)
+	f := a.fuse
+	spineT := ui.NewTester(a.panelView, fuseSpineW, f.frame.Height)
+	spineT.Frame()
+	if err := spineT.RightClick("周会纪要 · 在舞台上，点按收回侧脊"); err != nil {
+		t.Fatal(err)
+	}
+	if err := spineT.ChooseMenuItem("移出融合，变回独立窗口"); err != nil {
+		t.Fatal(err)
+	}
+	spineT.Frame()
+	fuseTicks(a, fuseSettleTicks)
+	if slices.Contains(f.slots, note) || w.undock == nil || *w.undock != (mygo.Rectangle{X: 300, Y: 200, Width: 560, Height: 600}) {
+		t.Fatal("在舞台上的：离开融合、回到停进来之前的位置", f.slots, w.undock)
+	}
+	if !strings.HasPrefix(a.hudText, "已从融合移除") || a.hudUndo == nil {
+		t.Fatal("应能撤销", a.hudText)
+	}
+
+	// 暂存着的
+	a.hudUndo()
+	fuseTicks(a, fuseSettleTicks)
+	back := a.fuseOwnSlot(p)
+	if back == nil || !slices.Contains(f.slots, back) {
+		t.Fatal("撤销应停回来")
+	}
+	a.fuseStash(back)
+	w.undock = nil
+	spineT.Frame()
+	if err := spineT.RightClick("周会纪要 · 暂存着，点按放回舞台"); err != nil {
+		t.Fatal(err)
+	}
+	if err := spineT.ChooseMenuItem("移出融合，变回独立窗口"); err != nil {
+		t.Fatal(err)
+	}
+	spineT.Frame()
+	if slices.Contains(f.stash, back) || a.fuseOwnSlot(p) != nil || w.undock == nil || a.hudText != "已移出融合：周会纪要" {
+		t.Fatal("暂存着的：离开暂存、回成独立窗口", f.stash, w.undock, a.hudText)
+	}
+}
+
+// 拖着笔记出了外框：落点轮廓在松手会落的地方（同 fuseOwnPopOut 的落点），回到外框里就撤。
+func TestFusePopGuide(t *testing.T) {
+	a, w, p, note := flyTestApp(t)
+	f := a.fuse
+	fr := f.split.frames[f.split.index(note)]
+	down, at := true, mygo.Point{X: int(fr.X) + 40, Y: int(fr.Y) + 12}
+	fuseMouseDown = func() bool { return down }
+	fuseCursor = func() mygo.Point { return at }
+	a.fuseGripStart(p)
+	at = mygo.Point{X: f.frame.X - 120, Y: f.frame.Y + 300}
+	a.fuseTick()
+	pop := f.split.pop
+	if pop.Width != 560 || pop.Height != 600 {
+		t.Fatal("出了外框应算出落点（大小同停进来之前）", pop)
+	}
+	at = mygo.Point{X: int(fr.X) + 60, Y: int(fr.Y) + 40}
+	a.fuseTick()
+	if f.split.pop != (mygo.Rectangle{}) {
+		t.Fatal("回到外框里落点应撤掉")
+	}
+	at = mygo.Point{X: f.frame.X - 120, Y: f.frame.Y + 300}
+	a.fuseTick()
+	pop = f.split.pop
+	down = false
+	a.fuseTick()
+	if w.undock == nil || *w.undock != pop {
+		t.Fatal("松手落在轮廓画的地方", w.undock, pop)
+	}
+	gt := ui.NewTester(func(c *ui.Context) { fusePopView(c, note) }, 420, 450)
+	gt.Frame()
+	if _, ok := gt.Find("松开在这里打开"); !ok {
+		t.Fatal("轮廓里应说松开在这里打开", gt.Texts())
+	}
+	tourShot(t, gt, "fuse-pop-guide")
+}

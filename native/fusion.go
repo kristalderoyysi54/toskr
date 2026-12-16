@@ -903,8 +903,8 @@ func (a *app) fuseOrderFrame(stack []macos.StackWin, di int) {
 		}
 	}
 	want, ok := fuseZLift, true // ok：外框现在的前后与要的相符（外框不在屏上时没得比）
-	// 拖着并排里的一扇（或单独一扇笔记的把手）时外框总在高一层：替身和铺底要盖住真窗口（fuseSplitStandIn）
-	if low >= 0 && (f.split == nil || !f.split.live) && f.lift == nil {
+	// 拖着并排里的一扇（或单独一扇笔记的把手）、笔记正从侧脊飞回舞台时外框总在高一层：替身和铺底要盖住真窗口（fuseSplitStandIn、fuseFlyView）
+	if low >= 0 && (f.split == nil || !f.split.live) && f.lift == nil && (f.fly == nil || !f.fly.in) {
 		want, ok = fuseZAbove, fi < 0 || (fi > low && fi < di)
 	}
 	if want != f.z || !ok {

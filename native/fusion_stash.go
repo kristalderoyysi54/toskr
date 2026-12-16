@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/diag"
@@ -133,14 +134,77 @@ func (a *app) fuseGripOver() {
 // fuseOwnPopOut：笔记的把手拖出外框松手（用户 2026-12-16）——离开融合、回成独立窗口，摆在松手的地方（大小同停进来之前），
 // 夹在光标所在屏的可用区域里。走用户分离（fuseDetachByUser）：气泡里能撤销，撤销 = 重新停进来。
 func (a *app) fuseOwnPopOut(s *fuseSlot, grab ui.Point) {
-	pt := fuseCursor()
-	o, work := s.Origin, fuseWorkArea(pt)
+	r := fusePopRect(s.Origin, grab, fuseCursor())
+	s.Origin = macos.Rect{X: float64(r.X), Y: float64(r.Y), W: float64(r.Width), H: float64(r.Height)}
+	diag.Push("融合: 笔记窗 %d 的把手拖出外框松手，回成独立窗口（%d,%d）", s.ID, r.X, r.Y)
+	a.fuseDetachByUser(s)
+}
+
+// fusePopRect：笔记拖出外框在 pt 松手时独立窗口落在哪——大小同停进来之前（o），按住的点仍在光标下（横向最多到一半、
+// 纵向最多 40pt：替身缩小过，按住的点换算回原大小会偏），夹在光标所在屏的可用区域里。
+func fusePopRect(o macos.Rect, grab ui.Point, pt mygo.Point) mygo.Rectangle {
+	work := fuseWorkArea(pt)
 	gx, gy := min(float64(grab.X), o.W/2), min(float64(grab.Y), 40)
 	x := max(min(float64(pt.X)-gx, float64(work.X+work.Width)-o.W), float64(work.X))
 	y := max(min(float64(pt.Y)-gy, float64(work.Y+work.Height)-o.H), float64(work.Y))
-	s.Origin = macos.Rect{X: x, Y: y, W: o.W, H: o.H}
-	diag.Push("融合: 笔记窗 %d 的把手拖出外框松手，回成独立窗口（%.0f,%.0f）", s.ID, x, y)
-	a.fuseDetachByUser(s)
+	return mygo.Rectangle{X: int(x), Y: int(y), Width: int(o.W), Height: int(o.H)}
+}
+
+// fusePopGuide：拖着笔记出了外框时，在松手会落的地方画虚线轮廓（用户 2026-12-16 选 2）：外框画不到外框外，
+// 替身一出外框就被裁掉，只剩描边和气泡，看不出窗口会落在哪。轮廓跟着光标走，回到外框里就撤。
+func (a *app) fusePopGuide(p *fuseSplit, out bool, pt mygo.Point) {
+	f := a.fuse
+	s := p.dragged
+	if !out || s == nil || s.own == nil || len(f.slots) < 2 {
+		p.pop = mygo.Rectangle{}
+		p.guide.close()
+		return
+	}
+	p.pop = fusePopRect(s.Origin, p.grab, pt)
+	if a.panel != nil {
+		p.guide.show("Toskr Fusion Pop", p.pop, func(c *ui.Context) { fusePopView(c, s) })
+	}
+}
+
+// fusePopView：落点轮廓——淡主色底、虚线主色边，正中一张小卡：笔记标题 +「松开在这里打开」。
+func fusePopView(c *ui.Context, s *fuseSlot) {
+	registerFonts()
+	k := tok(c)
+	c.Root().Background(ui.Transparent)
+	accent := stok(c).primary
+	ground := fuseMixColor(k.window, accent, .1)
+	ground.A = 120
+	ui.Box(c).Fill().Radius(rr(12)).Background(ground).Center().Draw(func(p *ui.Painter, r ui.Rect) {
+		p.StrokeDashed(r, accent.Alpha(.85), rr(12), 1.5)
+	}).Children(func() {
+		w, _ := c.Size()
+		ui.Column(c).MaxWidth(max(120, w-48)).Padding(10, 16).Radius(rr(10)).Background(k.window.Alpha(.94)).Gap(3).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				licon(c, "file-text", 14, accent)
+				text(c, s.Title, 13, 18, 500, k.fg).SingleLine()
+			})
+			text(c, trAs("松开在这里打开", "Release to open here"), 11, 15, 400, k.muted).SingleLine()
+		})
+	})
+}
+
+// fuseOwnPopMenu：侧脊上笔记格右键「移出融合，变回独立窗口」（用户 2026-12-16 选 1）——外框铺满整屏时拖不出外框，这是出口。
+// 在舞台上的走用户分离（摆回停进来之前的位置，气泡里能撤销）；暂存着的直接摆回那里、露出来。
+func (a *app) fuseOwnPopMenu(s *fuseSlot) {
+	f := a.fuse
+	switch {
+	case f == nil || s.own == nil:
+	case slices.Contains(f.stash, s):
+		f.stash = slices.DeleteFunc(f.stash, func(x *fuseSlot) bool { return x == s })
+		o := s.Origin
+		s.own.win.Undock(mygo.Rectangle{X: int(o.X), Y: int(o.Y), Width: int(o.W), Height: int(o.H)})
+		diag.Push("融合: 暂存的笔记窗 %d 右键移出融合，回成独立窗口", s.ID)
+		a.showHUD("ok", fmt.Sprintf(trAs("已移出融合：%s", "Moved out of fusion: %s"), s.Title))
+		a.fuseRepaint()
+	case slices.Contains(f.slots, s) && len(f.slots) > 1:
+		diag.Push("融合: 笔记窗 %d 右键移出融合，回成独立窗口", s.ID)
+		a.fuseDetachByUser(s)
+	}
 }
 
 // fuseStash：把笔记那扇收回侧脊（窗口藏起，侧脊上多一格）。要飞的话先在后台取这一栏的图（自己的窗口不要录屏授权），
@@ -471,6 +535,11 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 					a.onMain(func() { a.fuseTogglePin(id) })
 				}
 				if s != nil {
+					if slices.Contains(f.stash, s) || slices.Contains(f.slots, s) && len(f.slots) > 1 {
+						if m.Item(trAs("移出融合，变回独立窗口", "Move out as a window")).Chosen() {
+							a.onMain(func() { a.fuseOwnPopMenu(s) })
+						}
+					}
 					m.Separator()
 					if m.Item(trAs("关闭这条笔记", "Close this note")).Chosen() {
 						win := s.own.win

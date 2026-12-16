@@ -97,7 +97,7 @@ func (a *app) fuseFlyView(c *ui.Context, k tokens, f *fusion) {
 	w := h * fl.stage.W / max(fl.stage.H, 1)
 	tab := ui.Rect{X: float32(fuseSpineSlot(f.frame.Width, f.frame.Height).X) - w*.45, Y: ty - h/2, W: w, H: h}
 	var r ui.Rect
-	alpha := float32(1)
+	alpha, pa, plate := float32(1), float32(1), fl.in // plate（不透明度 pa）：放回时先在它那一栏铺一层底色，盖住正在让位的窗口和先到的真窗口，小图到位后一起淡掉（用户 2026-12-16 选 3）
 	if fl.in || fl.back {
 		e := 1 - (1-t)*(1-t)*(1-t) // 减速落下
 		start := tab
@@ -116,7 +116,7 @@ func (a *app) fuseFlyView(c *ui.Context, k tokens, f *fusion) {
 				f.fly = nil
 				return
 			}
-			alpha = 1 - d
+			alpha, pa = 1-d, 1-d
 		}
 	} else {
 		if t >= 1 {
@@ -128,6 +128,10 @@ func (a *app) fuseFlyView(c *ui.Context, k tokens, f *fusion) {
 	}
 	radius := max(6, rr(12)*r.H/max(fl.stage.H, 1))
 	bg, fill, bmp := ui.RGB(k.card.R, k.card.G, k.card.B), fuseShotFill(fl.slot, k), fl.bmp
+	if plate {
+		ui.Box(c).Absolute().Left(fl.stage.X).Top(fl.stage.Y).Size(fl.stage.W, fl.stage.H).Radius(fuseHoleRadius).
+			Background(fill).Opacity(pa).IgnoreInput(true).AccessHidden(true).Key("fuse-fly-plate")
+	}
 	card := ui.Box(c).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(radius).Opacity(alpha).
 		Shadow(0, 14, 32, -10, k.floatShadowB).IgnoreInput(true).AccessHidden(true).Key("fuse-fly")
 	card.Draw(func(p *ui.Painter, rc ui.Rect) {

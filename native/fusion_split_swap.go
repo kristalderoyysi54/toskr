@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/diag"
@@ -79,6 +80,7 @@ func (a *app) fuseSplitDragTrack(p *fuseSplit, i int) {
 		a.fuseRepaint()
 	}
 	a.fuseSplitOut(p, out)
+	a.fusePopGuide(p, out, pt)
 }
 
 // fuseSplitShots：拖动开始时在后台取各扇的图，拖动中做替身、松手换位时用它们滑过去（每次拖动只取一次，不定时取）。
@@ -123,6 +125,8 @@ func (a *app) fuseSplitDragReset(p *fuseSplit) {
 	p.dragged, p.live, p.to, p.shots = nil, false, 0, nil
 	p.sway, p.swayAt, p.float, p.stood, p.stashT = 0, time.Time{}, ui.Rect{}, false, 0
 	a.fuseSplitOut(p, false)
+	p.pop = mygo.Rectangle{}
+	p.guide.close()
 }
 
 // fuseSplitSwap：拖着的那扇对着别的位置松手——换过去，其余让开。截图从松手处（拖着的那扇）和原位（其余各扇）滑到新位置，
