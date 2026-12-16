@@ -118,8 +118,9 @@ func (a *app) detailNote() (store.Note, bool) {
 // a.detail 只是指向当前窗那份的指针：渲染 / 获得焦点时换指针，不拷贝——输入框记住的绑定地址（&a.detail.text 等）
 // 因此恒落在各自窗的状态上，帧外的打字 / 输入法回调不会写进别的窗。
 type detailPane struct {
-	st  *detailState
-	win *mygo.Window
+	st     *detailState
+	win    *mygo.Window
+	docked bool // 窗口是停进融合的样子（fuseDetailWin.Dock 设、Undock 清；融合关掉后关窗回调仍按它判断）
 }
 
 // usePane：把 p 换成当前详情窗。
@@ -279,15 +280,15 @@ func (a *app) openDetailIn(n store.Note, dock bool) {
 		if p.win != win && a.detailWin != win {
 			return // 已被换成新窗（Destroy 旧窗）
 		}
-		docked := a.fuseOwnSlot(p)
-		if docked == nil && a.shrinkDetail(p, win) { // 先缩回卡片，缩完自己再关一次（detail_grow.go）。停在融合里的直接关，其余几扇等分补上
+		if !p.docked && a.shrinkDetail(p, win) { // 先缩回卡片，缩完自己再关一次（detail_grow.go）。停在融合里的直接关，其余几扇等分补上
 			e.PreventDefault()
 			return
 		}
 		a.usePane(p)
-		if docked != nil {
-			a.fuseOwnGone(docked)
-		} else {
+		if s := a.fuseOwnSlot(p); s != nil {
+			a.fuseOwnGone(s)
+		}
+		if !p.docked { // 停着的窗口是舞台上一栏的大小，不是用户定的详情窗尺寸
 			a.rememberDetailSize(win) // 记住用户拖过的尺寸，下次打开沿用（同 Tauri TEXT_PREVIEW_SIZED）
 		}
 		a.saveDetail()

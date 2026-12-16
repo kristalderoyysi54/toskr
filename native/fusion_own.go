@@ -29,6 +29,7 @@ type fuseOwnWin interface {
 	Focus()                   // 摆到最前并取键盘：用户切到它、刚打开它
 	Close()                   // 关掉（内容随关窗保存）
 	Hide()                    // 藏起（暂存）
+	Dock()                    // 停进融合的样子：普通层级、只在当前桌面、藏起窗口按钮
 	Undock(at mygo.Rectangle) // 回成独立窗口：置顶、所有桌面可见、露出窗口按钮，摆到 at
 }
 
@@ -132,8 +133,9 @@ func (h *fuseOwnHost) Forget(id uint32) {
 
 // fuseDetailWin：详情窗当融合里的一扇。
 type fuseDetailWin struct {
-	a   *app
-	win *mygo.Window
+	a    *app
+	win  *mygo.Window
+	pane *detailPane
 }
 
 func (w fuseDetailWin) Bounds() mygo.Rectangle     { return w.win.Bounds() }
@@ -146,15 +148,18 @@ func (w fuseDetailWin) Focus() {
 func (w fuseDetailWin) Close() { w.a.onMain(w.win.Close) }
 func (w fuseDetailWin) Hide()  { w.win.Hide() }
 
-// dock：停进融合时的样子——普通层级（在外框下面，和别的应用的窗口一样从舞台的洞里露出来）、只在当前桌面、
-// 不要窗口按钮（缩小 / 全屏会让它离开舞台；关掉用 ⌘W）。
-func (w fuseDetailWin) dock() {
+// Dock：停进融合时的样子——普通层级（在外框下面，和别的应用的窗口一样从舞台的洞里露出来）、只在当前桌面、
+// 不要窗口按钮（缩小 / 全屏会让它离开舞台；关掉用 ⌘W 或左上角的 ✕）。pane.docked 一直留到回成独立窗口：
+// 融合先关掉时窗口的关闭回调仍要知道它是停着的（不缩回卡片、不把舞台那一栏的大小记成详情窗尺寸）。
+func (w fuseDetailWin) Dock() {
+	w.pane.docked = true
 	w.win.SetAlwaysOnTop(false)
 	w.win.SetVisibleOnAllWorkspaces(false)
 	macos.SetWindowButtonsHidden(w.win.NativeHandle(), true)
 }
 
 func (w fuseDetailWin) Undock(at mygo.Rectangle) {
+	w.pane.docked = false
 	w.a.onMain(func() {
 		w.win.SetAlwaysOnTop(true)
 		w.win.SetVisibleOnAllWorkspaces(true)
@@ -225,9 +230,10 @@ func (a *app) fuseOwnTarget() (mygo.Rectangle, bool) {
 	return a.fuse.ownColumn(np, s), true
 }
 
-// fuseDockOwn：把自己的窗口 w（窗口号 id，详情窗 pane）停进融合（ownPlan）。返回 false = 这时停不进去；
+// fuseDockOwn：把自己的窗口 w（窗口号 id，详情窗 pane）停进融合（ownPlan）。origin：用户分离时它回到哪
+// （没停进来之前独立窗口该在的地方，不是舞台上那一栏）。返回 false = 这时停不进去；
 // 摆的结果由 then 告知（摆不成时这一扇已经撤掉，窗口交还调用方）。
-func (a *app) fuseDockOwn(w fuseOwnWin, id uint32, title string, pane *detailPane, then func(ok bool)) bool {
+func (a *app) fuseDockOwn(w fuseOwnWin, id uint32, title string, pane *detailPane, origin macos.Rect, then func(ok bool)) bool {
 	f := a.fuse
 	if !a.fuseOwnReady() || id == 0 || f.has(id) || a.fuseOwnSlot(pane) != nil {
 		return false
@@ -237,7 +243,8 @@ func (a *app) fuseDockOwn(w fuseOwnWin, id uint32, title string, pane *detailPan
 		return false
 	}
 	host.add(id, w)
-	s := &fuseSlot{fuseDock: fuseDock{ID: id, PID: int32(a.sys.SelfPID()), App: "Toskr", Title: title, Origin: fuseRectOf(w.Bounds())}, own: &fuseOwn{pane, w}}
+	w.Dock()
+	s := &fuseSlot{fuseDock: fuseDock{ID: id, PID: int32(a.sys.SelfPID()), App: "Toskr", Title: title, Origin: origin}, own: &fuseOwn{pane, w}}
 	np, gone := f.ownPlan(s)
 	w.SetBounds(f.ownColumn(np, s)) // 先摆到它那一栏再露出来：别的几扇等应用答复的期间它不在别处闪一下
 	w.Raise()                       // 暂存着（藏起）的要先露出来，摆并排时才看得到它在哪
@@ -260,16 +267,16 @@ func (a *app) fuseDockOwn(w fuseOwnWin, id uint32, title string, pane *detailPan
 
 // dockDetail：刚建好的详情窗停进融合；停不进去就照常当独立窗口。
 func (a *app) dockDetail(p *detailPane, win *mygo.Window, n store.Note) {
-	w := fuseDetailWin{a, win}
+	w := fuseDetailWin{a, win, p}
 	ww, hh, x, y := a.detailFrame()
 	solo := mygo.Rectangle{X: x, Y: y, Width: ww, Height: hh}
-	w.dock()
+	w.Dock()
 	win.ShowInactive() // 先出现才有窗口号
 	title := n.Title
 	if title == "" {
 		title = preview(n.Text, 24)
 	}
-	if !a.fuseDockOwn(w, macos.WindowNumber(win.NativeHandle()), title, p, func(ok bool) {
+	if !a.fuseDockOwn(w, macos.WindowNumber(win.NativeHandle()), title, p, fuseRectOf(solo), func(ok bool) {
 		if ok {
 			w.Focus()
 		} else {

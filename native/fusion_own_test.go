@@ -19,7 +19,7 @@ type fakeOwnWin struct {
 	h                       *fakeFuseHost
 	id                      uint32
 	raised, focused, closed int
-	hidden                  int
+	hidden, docked          int
 	undock                  *mygo.Rectangle
 }
 
@@ -41,12 +41,18 @@ func (w *fakeOwnWin) Raise() { w.raised++; w.front() }
 func (w *fakeOwnWin) Focus() { w.focused++; w.front() }
 func (w *fakeOwnWin) Close() { w.closed++ }
 func (w *fakeOwnWin) Hide()  { w.hidden++; w.h.wins[w.id].hidden = true }
+func (w *fakeOwnWin) Dock()  { w.docked++ }
 func (w *fakeOwnWin) Undock(at mygo.Rectangle) {
 	w.undock = &at
 }
 
+// ownTestOrigin：笔记窗没停进来之前独立窗口该在的地方（真窗口是直接开在舞台那一栏上的，见 ownTestWin）
+var ownTestOrigin = macos.Rect{X: 300, Y: 200, W: 560, H: 600}
+
+// ownTestWin：一扇开在舞台中间的笔记窗（同真的：融合开着时详情窗直接开在它要去的那一栏）。
 func ownTestWin(a *app, h *fakeFuseHost, id uint32) *fakeOwnWin {
-	h.add(macos.Win{ID: id, PID: int32(a.sys.SelfPID()), App: "Toskr", Title: "笔记", Frame: macos.Rect{X: 300, Y: 200, W: 560, H: 600}})
+	st := a.fuse.stage
+	h.add(macos.Win{ID: id, PID: int32(a.sys.SelfPID()), App: "Toskr", Title: "笔记", Frame: macos.Rect{X: st.X + st.W/2, Y: st.Y, W: st.W / 2, H: st.H}})
 	return &fakeOwnWin{h: h, id: id}
 }
 
@@ -62,7 +68,7 @@ func TestFuseOwnDock(t *testing.T) {
 	w1 := ownTestWin(a, h, 60)
 	p1 := &detailPane{st: &detailState{}}
 	done := 0
-	if !a.fuseDockOwn(w1, 60, "第一条笔记", p1, func(ok bool) {
+	if !a.fuseDockOwn(w1, 60, "第一条笔记", p1, ownTestOrigin, func(ok bool) {
 		if ok {
 			done++
 		}
@@ -103,7 +109,7 @@ func TestFuseOwnDock(t *testing.T) {
 	// 再开一条：加在当前窗口（第一条笔记）右边，三扇等分
 	w2 := ownTestWin(a, h, 61)
 	p2 := &detailPane{st: &detailState{}}
-	if !a.fuseDockOwn(w2, 61, "第二条笔记", p2, nil) {
+	if !a.fuseDockOwn(w2, 61, "第二条笔记", p2, ownTestOrigin, nil) {
 		t.Fatal("第二条应停得进去")
 	}
 	fuseTicks(a, fuseSettleTicks)
@@ -111,7 +117,7 @@ func TestFuseOwnDock(t *testing.T) {
 	if p = f.split; p == nil || !slices.Equal(p.slots, []*fuseSlot{cur, note, note2}) || math.Abs(p.shares[2]-1.0/3) > .01 {
 		t.Fatal("第二条应加在右边、三扇等分", p)
 	}
-	if a.fuseDockOwn(w2, 61, "第二条笔记", p2, nil) {
+	if a.fuseDockOwn(w2, 61, "第二条笔记", p2, ownTestOrigin, nil) {
 		t.Fatal("已经停着的不该再停一次")
 	}
 
@@ -125,8 +131,8 @@ func TestFuseOwnDock(t *testing.T) {
 		t.Fatal("窗口自己关了：不该再去还原或关它")
 	}
 
-	// 用户把第二条分出去：回成独立窗口、摆回停进来之前的地方，不走辅助功能、不进欠还清单
-	h.calls = nil
+	// 用户把第二条分出去：回成独立窗口、摆回停进来之前的地方（不是舞台上那一栏），不走辅助功能、不进欠还清单
+	a.panes = []*detailPane{p2}
 	a.fuseDetachByUser(note2)
 	fuseTicks(a, 3)
 	if w2.undock == nil || *w2.undock != (mygo.Rectangle{X: 300, Y: 200, Width: 560, Height: 600}) || len(a.fuseOwed) != 0 {
@@ -135,10 +141,27 @@ func TestFuseOwnDock(t *testing.T) {
 	if f.split != nil {
 		t.Fatal("只剩一扇时并排应结束", f.split)
 	}
+	if docks := loadFuseRestore(fuseRestorePath()); slices.ContainsFunc(docks, func(d fuseDock) bool { return d.ID == 61 }) {
+		t.Fatal("分离的笔记不该进恢复清单", docks)
+	}
+	// 撤销：重新停进来（不走辅助功能、不进恢复清单）
+	if a.hudUndo == nil {
+		t.Fatal("分离笔记应能撤销")
+	}
+	a.hudUndo()
+	fuseTicks(a, fuseSettleTicks)
+	if back := a.fuseOwnSlot(p2); back == nil || !f.split.has(back) || back.Origin != ownTestOrigin {
+		t.Fatal("撤销应把笔记重新停进并排、原处不变", f.split)
+	}
+	if docks := loadFuseRestore(fuseRestorePath()); slices.ContainsFunc(docks, func(d fuseDock) bool { return d.ID == 61 }) {
+		t.Fatal("撤销后笔记仍不该进恢复清单", docks)
+	}
+	a.fuseDetach(a.fuseOwnSlot(p2), "笔记窗已关闭", false)
+	a.panes = nil
 
 	// 退出融合：停着的笔记窗随融合关掉
 	w3 := ownTestWin(a, h, 62)
-	if !a.fuseDockOwn(w3, 62, "第三条笔记", &detailPane{st: &detailState{}}, nil) {
+	if !a.fuseDockOwn(w3, 62, "第三条笔记", &detailPane{st: &detailState{}}, ownTestOrigin, nil) {
 		t.Fatal("第三条应停得进去")
 	}
 	fuseTicks(a, fuseSettleTicks)
@@ -155,7 +178,7 @@ func TestFuseOwnDockBusy(t *testing.T) {
 	if _, ok := a.fuseOwnTarget(); ok {
 		t.Fatal("正在摆并排时不该给出停靠的位置")
 	}
-	if a.fuseDockOwn(ownTestWin(a, h, 60), 60, "笔记", &detailPane{st: &detailState{}}, nil) {
+	if a.fuseDockOwn(ownTestWin(a, h, 60), 60, "笔记", &detailPane{st: &detailState{}}, ownTestOrigin, nil) {
 		t.Fatal("正在摆并排时不该停进去")
 	}
 }
@@ -183,7 +206,7 @@ func TestFuseOwnStash(t *testing.T) {
 
 	w1 := ownTestWin(a, h, 60)
 	p1 := &detailPane{st: &detailState{}}
-	if !a.fuseDockOwn(w1, 60, "周会纪要", p1, nil) {
+	if !a.fuseDockOwn(w1, 60, "周会纪要", p1, ownTestOrigin, nil) {
 		t.Fatal("应停得进去")
 	}
 	fuseTicks(a, fuseSettleTicks)
@@ -278,7 +301,7 @@ func TestFuseOwnGripView(t *testing.T) {
 	p := &detailPane{st: &detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, text: n.Text}}
 	a.panes = []*detailPane{p}
 	w := ownTestWin(a, h, 60)
-	if !a.fuseDockOwn(w, 60, "周会纪要", p, nil) {
+	if !a.fuseDockOwn(w, 60, "周会纪要", p, ownTestOrigin, nil) {
 		t.Fatal("应停得进去")
 	}
 	fuseTicks(a, fuseSettleTicks)
@@ -298,7 +321,9 @@ func TestFuseOwnGripView(t *testing.T) {
 	oDown, oCur := fuseMouseDown, fuseCursor
 	t.Cleanup(func() { fuseMouseDown, fuseCursor = oDown, oCur })
 	fuseMouseDown = func() bool { return true }
-	fuseCursor = func() mygo.Point { return mygo.Point{X: int(f.split.frames[1].X) + 19, Y: int(f.split.frames[1].Y) + 20} }
+	fuseCursor = func() mygo.Point {
+		return mygo.Point{X: int(f.split.frames[1].X) + 19, Y: int(f.split.frames[1].Y) + 20}
+	}
 	r, _ := dt.Find("拖动换位置，拖到右侧侧脊暂存")
 	dt.Press(r.X+r.W/2, r.Y+r.H/2)
 	dt.Frame()

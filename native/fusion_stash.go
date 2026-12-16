@@ -124,8 +124,8 @@ func (a *app) fuseUnstash(s *fuseSlot) {
 		return
 	}
 	f.stash = slices.Delete(f.stash, i, i+1)
-	w, origin := s.own.win, s.Origin
-	if !a.fuseDockOwn(w, s.ID, s.Title, s.own.pane, func(ok bool) {
+	w := s.own.win
+	if !a.fuseDockOwn(w, s.ID, s.Title, s.own.pane, s.Origin, func(ok bool) {
 		if ok {
 			w.Focus()
 		} else if a.fuse == f { // 没摆成：回到暂存
@@ -137,9 +137,6 @@ func (a *app) fuseUnstash(s *fuseSlot) {
 		f.stash = slices.Insert(f.stash, i, s)
 		a.showHUD("info", tr("融合正在调整，稍后再放回来"))
 		return
-	}
-	if back := a.fuseOwnSlot(s.own.pane); back != nil {
-		back.Origin = origin // 分离时回到最初停进来之前的地方，不是暂存前那一栏
 	}
 	diag.Push("融合: 暂存的笔记窗 %d 放回舞台", s.ID)
 	a.fuseRepaint()

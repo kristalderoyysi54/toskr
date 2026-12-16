@@ -41,6 +41,21 @@ func (a *app) fuseDetachByUser(s *fuseSlot) {
 		return
 	}
 	a.fuseSnapshot()
+	if s.own != nil { // 笔记窗：回成独立窗口；撤销 = 重新停进来（不走恢复组合、不对自己的进程发辅助功能请求）
+		a.fuseDetach(s, "用户分离", true)
+		when, o := fuseNow(), s.own
+		a.showHUDUndo("info", fmt.Sprintf(tr("已从融合移除 %s"), s.Title), func() {
+			if a.fuseUndoStale(when) || a.fuse != f || !slices.Contains(a.panes, o.pane) { // 窗口已经关了
+				return
+			}
+			a.fuseDockOwn(o.win, s.ID, s.Title, o.pane, s.Origin, func(ok bool) {
+				if ok {
+					o.win.Focus()
+				}
+			})
+		})
+		return
+	}
 	set, owed := a.fuseSetCopy(), len(a.fuseOwed) // 分掉最后一个时保存的那份会被清掉：先留一份
 	a.fuseDetach(s, "用户分离", true)
 	if a.fuseStuck(owed) {
