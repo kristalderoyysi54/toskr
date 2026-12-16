@@ -58,6 +58,9 @@ type fusion struct {
 	tow       fuseTowState  // 当前窗口被按着鼠标拖着走（大小没变）：外框、底板、侧脊跟着平移，不淡出（fuseTowStep）
 	resize    *fuseResize   // 外框主动缩放，直到最后一次窗口调整返回
 	dividerAt int           // 按下的是第几条并排分隔线（fuseDividerInput 记下，开始拖分隔线时用）
+	grip      *fuseSlot     // 正按着笔记窗左上角的把手拖（fusion_stash.go）
+	stashHot  bool          // 拖着把手、光标在右侧侧脊上：松手就暂存
+	stash     []*fuseSlot   // 暂存的笔记窗：从舞台拿下来、窗口藏着，右侧侧脊上一格一条，点它放回舞台
 	aligning  bool          // 其余窗口正在跟随舞台
 	matLag    bool          // 合拢时底板先留在原处盖着其余窗口，等它们挪到新舞台再过去
 	strays    bool          // 其余窗口还没摆到现在的舞台上（舞台挪过、改过大小）
@@ -1655,7 +1658,10 @@ func (a *app) fuseTick() {
 	picked := top == f.cur && f.pickID.Load() == f.cur.ID
 	first := f.seenID != f.cur.ID // 刚换的当前窗口：第一眼不算它动了
 	stable := !first && fuseNear(r, f.seen)
-	if f.split != nil {
+	if f.grip != nil { // 按着笔记窗的把手：窗口不动，按光标走替身、看落点（fusion_stash.go）
+		a.fuseGripTick()
+		stable = false
+	} else if f.split != nil {
 		stable = a.fuseSplitTick(stack, at)
 	} else {
 		prev := f.seen
@@ -2007,6 +2013,10 @@ func (a *app) fuseClose(f *fusion) {
 		macos.SetNumberKeys(nil, nil)
 	}
 	f.done.Store(true)
+	for _, s := range f.stash { // 暂存的笔记窗随融合关掉（内容随关窗保存）
+		s.own.win.Close()
+	}
+	f.stash = nil
 	f.closeOverview()
 	if f.mat != nil {
 		f.mat.Close()

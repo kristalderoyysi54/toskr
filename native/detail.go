@@ -102,6 +102,8 @@ type detailState struct {
 	tagsOpen           bool                 // 标签行展开中：标题栏只有一行，标签行默认收起，由「#N」钮开关（主题自绘标题栏时常驻，不看它）
 	readH              float32              // 阅读态正文上一帧的高度：能力卡据此判断「正文 + 卡」一屏放不放得下（detail_caps.go）
 	tagsH              float32              // 标签行上一帧的高度：标签多了会折行，正文 / 查找栏 / 大纲按多出的高度下移（detailTagsExtra）
+
+	gripDown bool // 停在融合里时左上角的把手上一帧是否按着（按下的那一帧开始拖，fusion_stash.go）
 }
 
 // detailNote：当前详情窗显示的内容；只读合并预览取 virt，其余按 id 从库里取。
@@ -207,7 +209,7 @@ func (a *app) openDetailIn(n store.Note, dock bool) {
 	a.usePane(p)
 	a.keyPane = p // 打开 / 复用的窗随即取焦
 	if s := a.fuseOwnSlot(p); same && s != nil {
-		a.fuseSwitch(s) // 已经停在融合里：换到它
+		a.fuseShowOwn(s) // 已经停在融合里：换到它；暂存着的放回舞台
 		return
 	}
 	if same && a.detailWin != nil {
@@ -284,7 +286,7 @@ func (a *app) openDetailIn(n store.Note, dock bool) {
 		}
 		a.usePane(p)
 		if docked != nil {
-			a.fuseDetach(docked, "笔记窗已关闭", false)
+			a.fuseOwnGone(docked)
 		} else {
 			a.rememberDetailSize(win) // 记住用户拖过的尺寸，下次打开沿用（同 Tauri TEXT_PREVIEW_SIZED）
 		}
@@ -477,6 +479,9 @@ func (a *app) detailView(c *ui.Context) {
 				Key("detail-key-mark").Transition(ui.ElementTransition{Duration: 160 * time.Millisecond, Ease: easeStandard, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
 		}
 		a.detailSelectionBar(c, k, n)
+		if s := a.fuseOwnSlot(a.curPane); s != nil && a.fuse != nil && slices.Contains(a.fuse.slots, s) {
+			a.detailGrip(c, k, a.curPane) // 停在融合里：左上角把手（系统按钮已藏起）。最后画，压在唤出的标题栏上面
+		}
 	})
 }
 

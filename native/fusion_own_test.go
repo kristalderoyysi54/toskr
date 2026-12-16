@@ -1,11 +1,16 @@
 package main
 
 import (
+	"image"
+	"image/color"
+	"image/draw"
 	"math"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 	"github.com/toskr/native/internal/macos"
 )
 
@@ -14,6 +19,7 @@ type fakeOwnWin struct {
 	h                       *fakeFuseHost
 	id                      uint32
 	raised, focused, closed int
+	hidden                  int
 	undock                  *mygo.Rectangle
 }
 
@@ -27,12 +33,14 @@ func (w *fakeOwnWin) SetBounds(r mygo.Rectangle) {
 }
 
 func (w *fakeOwnWin) front() {
+	w.h.wins[w.id].hidden = false
 	w.h.order = append([]uint32{w.id}, slices.DeleteFunc(w.h.order, func(v uint32) bool { return v == w.id })...)
 }
 
 func (w *fakeOwnWin) Raise() { w.raised++; w.front() }
 func (w *fakeOwnWin) Focus() { w.focused++; w.front() }
 func (w *fakeOwnWin) Close() { w.closed++ }
+func (w *fakeOwnWin) Hide()  { w.hidden++; w.h.wins[w.id].hidden = true }
 func (w *fakeOwnWin) Undock(at mygo.Rectangle) {
 	w.undock = &at
 }
@@ -149,5 +157,158 @@ func TestFuseOwnDockBusy(t *testing.T) {
 	}
 	if a.fuseDockOwn(ownTestWin(a, h, 60), 60, "笔记", &detailPane{st: &detailState{}}, nil) {
 		t.Fatal("正在摆并排时不该停进去")
+	}
+}
+
+// 笔记窗左上角的把手：按住拖到右侧侧脊上，替身缩成小块、侧脊出现「松开」落点；松手暂存——窗口藏起、其余铺满、
+// 侧脊多一格；点那一格放回舞台并排。拖着时在原位松手什么都不变。
+func TestFuseOwnStash(t *testing.T) {
+	a, h := splitTestApp(t)
+	f := a.fuse
+	cur := f.cur
+	oLive, oCan, oGrab, oDown, oCur := fusePhotoLive, fuseCanCapture, fusePhotoGrab, fuseMouseDown, fuseCursor
+	t.Cleanup(func() {
+		fusePhotoLive, fuseCanCapture, fusePhotoGrab, fuseMouseDown, fuseCursor = oLive, oCan, oGrab, oDown, oCur
+	})
+	fusePhotoLive = func(*fusion) bool { return true }
+	fuseCanCapture = func() bool { return true }
+	fusePhotoGrab = func(_ uint32, _ int32, w, h float64) *image.NRGBA {
+		img := image.NewNRGBA(image.Rect(0, 0, int(w), int(h)))
+		draw.Draw(img, img.Rect, image.NewUniform(color.NRGBA{R: 90, G: 120, B: 200, A: 255}), image.Point{}, draw.Src)
+		return img
+	}
+	down, pt := false, mygo.Point{}
+	fuseMouseDown = func() bool { return down }
+	fuseCursor = func() mygo.Point { return pt }
+
+	w1 := ownTestWin(a, h, 60)
+	p1 := &detailPane{st: &detailState{}}
+	if !a.fuseDockOwn(w1, 60, "周会纪要", p1, nil) {
+		t.Fatal("应停得进去")
+	}
+	fuseTicks(a, fuseSettleTicks)
+	note := a.fuseOwnSlot(p1)
+	p := f.split
+	fr := p.frames[1]
+	grip := mygo.Point{X: int(fr.X) + 20, Y: int(fr.Y) + 20}
+
+	// 原位按下又松开：什么都不变
+	down, pt = true, grip
+	a.fuseGripStart(p1)
+	if f.grip != note || !p.live || p.dragged != note {
+		t.Fatal("按下把手应开始拖这一扇", f.grip, p.live)
+	}
+	down = false
+	fuseTicks(a, 1)
+	if f.grip != nil || p.live || !slices.Equal(f.split.slots, []*fuseSlot{cur, note}) || h.wins[60].win.Frame != fr {
+		t.Fatal("原位松手不该改并排", f.split)
+	}
+	fuseTicks(a, 8)
+
+	// 拖到侧脊上
+	tt := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
+	spineT := ui.NewTester(a.panelView, fuseSpineW, f.frame.Height)
+	settled(tt, false)
+	p = f.split
+	down, pt = true, grip
+	a.fuseGripStart(p1)
+	spine := fusePanelRect(f.frame, fuseSpineW, false)
+	for _, x := range []int{grip.X + 200, spine.X - 80, spine.X + spine.Width/2} {
+		pt = mygo.Point{X: x, Y: spine.Y + spine.Height - 120}
+		fuseTicks(a, 1)
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	for range 30 {
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
+	spineT.Advance(time.Second)
+	spineT.Frame()
+	if !f.stashHot || !tt.HasText("松开暂存到右侧") || !spineT.HasText("松开") {
+		t.Fatal("光标到了侧脊上应提示松开暂存", f.stashHot, tt.Texts(), spineT.Texts())
+	}
+	if p.stashT < .9 || p.float.W > float32(fr.W)*fuseStashScale+4 {
+		t.Fatal("替身应缩成一小块", p.stashT, p.float)
+	}
+	tourShot(t, tt, "fuse-stash-drag")
+	tourShot(t, spineT, "fuse-stash-drop-spine")
+
+	// 松手：暂存
+	down = false
+	fuseTicks(a, 1)
+	fuseTicks(a, fuseSettleTicks)
+	if slices.Contains(f.slots, note) || !slices.Equal(f.stash, []*fuseSlot{note}) || w1.hidden != 1 || f.split != nil || f.cur != cur {
+		t.Fatal("松手应暂存：窗口藏起、并排结束、留下的成为当前窗口", f.stash, w1.hidden, f.split)
+	}
+	if a.fuseOwnSlot(p1) != note {
+		t.Fatal("暂存着的笔记仍认得出（再打开同一条时放回舞台）")
+	}
+	spineT.Advance(time.Second)
+	spineT.Frame()
+	if !spineT.HasText("周会纪要") {
+		t.Fatal("侧脊上应多一格暂存的笔记", spineT.Texts())
+	}
+	tourShot(t, spineT, "fuse-stash-spine")
+
+	// 点那一格：放回舞台并排
+	if err := spineT.Click("周会纪要 · 点按放回舞台"); err != nil {
+		t.Fatal(err, spineT.Texts())
+	}
+	spineT.Frame()
+	fuseTicks(a, fuseSettleTicks)
+	back := a.fuseOwnSlot(p1)
+	if len(f.stash) != 0 || back == nil || !f.split.has(back) || w1.focused == 0 || h.wins[60].hidden {
+		t.Fatal("点暂存格应放回舞台并排、取键盘", f.stash, f.split, w1.focused)
+	}
+	if back.Origin != note.Origin {
+		t.Fatal("放回后分离时仍回到最初的地方", back.Origin, note.Origin)
+	}
+}
+
+// 停在融合里的详情窗：左上角 ⠿ 把手常驻（系统按钮藏起，标题栏唤出时旁边出 ✕）；按下把手就开始拖这一扇。
+func TestFuseOwnGripView(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t, "周会纪要：下周一前交方案，评审放到周三")
+	a.fuseEnterTarget()
+	fuseAddWin(a, h, 8, 43, "Claude", fuseWinB)
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseSettleTicks)
+	f := a.fuse
+	n := a.store.Notes()[0]
+	p := &detailPane{st: &detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, text: n.Text}}
+	a.panes = []*detailPane{p}
+	w := ownTestWin(a, h, 60)
+	if !a.fuseDockOwn(w, 60, "周会纪要", p, nil) {
+		t.Fatal("应停得进去")
+	}
+	fuseTicks(a, fuseSettleTicks)
+	dt := ui.NewTester(a.paneView(p), 560, 540)
+	dt.Frame()
+	if _, ok := dt.Find("拖动换位置，拖到右侧侧脊暂存"); !ok {
+		t.Fatal("停在融合里的详情窗左上角应有把手", dt.Texts())
+	}
+	tourShot(t, dt, "fuse-own-grip")
+	dt.Move(280, 12) // 唤出标题栏：把手旁出 ✕
+	dt.Advance(time.Second)
+	dt.Frame()
+	if _, ok := dt.Find("关闭（⌘W）"); !ok {
+		t.Fatal("标题栏唤出时把手旁应有关闭钮")
+	}
+	tourShot(t, dt, "fuse-own-grip-chrome")
+	oDown, oCur := fuseMouseDown, fuseCursor
+	t.Cleanup(func() { fuseMouseDown, fuseCursor = oDown, oCur })
+	fuseMouseDown = func() bool { return true }
+	fuseCursor = func() mygo.Point { return mygo.Point{X: int(f.split.frames[1].X) + 19, Y: int(f.split.frames[1].Y) + 20} }
+	r, _ := dt.Find("拖动换位置，拖到右侧侧脊暂存")
+	dt.Press(r.X+r.W/2, r.Y+r.H/2)
+	dt.Frame()
+	if f.grip == nil || f.grip.own == nil || f.grip.own.pane != p || !f.split.live {
+		t.Fatal("按下把手应开始拖这一扇", f.grip)
+	}
+	// 独立窗口（没停在融合里）没有把手
+	a.fuseDetach(a.fuseOwnSlot(p), "测试", false)
+	dt.Frame()
+	if _, ok := dt.Find("拖动换位置，拖到右侧侧脊暂存"); ok {
+		t.Fatal("没停在融合里时不该有把手")
 	}
 }

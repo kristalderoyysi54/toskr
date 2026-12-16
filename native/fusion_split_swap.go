@@ -82,7 +82,7 @@ func (a *app) fuseSplitDragReset(p *fuseSplit) {
 		a.fuseRepaint()
 	}
 	p.dragged, p.live, p.to, p.shots = nil, false, 0, nil
-	p.sway, p.swayAt, p.float, p.stood = 0, time.Time{}, ui.Rect{}, false
+	p.sway, p.swayAt, p.float, p.stood, p.stashT = 0, time.Time{}, ui.Rect{}, false, 0
 	a.fuseSplitOut(p, false)
 }
 
@@ -160,6 +160,16 @@ func (a *app) fuseSplitSwapView(c *ui.Context, k tokens, f *fusion) {
 	}
 	var targets []fuseSplitTarget
 	switch {
+	case f.stashHot && n == 2:
+		targets = []fuseSplitTarget{{slot: p.slots[1-i], left: stage.X, width: stage.W, side: trAs("松开暂存到右侧", "Release to hold on the right"), lead: true}}
+	case f.stashHot:
+		rest := p.without(s)
+		targets = fuseSplitPlanTargets(stage, rest, nil, func(j int, _ *fuseSlot) string {
+			if j == 0 {
+				return trAs("松开暂存到右侧", "Release to hold on the right")
+			}
+			return itoa(j+1) + " / " + itoa(len(rest.slots))
+		})
 	case p.out && n == 2:
 		targets = []fuseSplitTarget{{slot: p.slots[1-i], left: stage.X, width: stage.W, side: trAs("松开结束并排", "Release to end split"), lead: true}}
 	case p.out:
@@ -210,6 +220,9 @@ func (a *app) fuseSplitSwapView(c *ui.Context, k tokens, f *fusion) {
 // fuseStandInScale：拖着那扇的替身缩到这么大，露出下面让位的各扇（同总览拖卡片的 fuseDragFollowScale，窗口大，缩得少些）
 const fuseStandInScale = .86
 
+// fuseStashScale：拖着笔记的把手到了右侧侧脊（暂存）时替身缩到这么大
+const fuseStashScale = .28
+
 // fuseSplitStandIn：拖着并排里的一扇时，舞台上铺底盖住真窗口，画各扇的截图替身（用户 2026-12-16，参照 Dia 的分屏）：
 //   - 拖着那扇的替身缩到 fuseStandInScale，按住的那一点跟着光标，按横向速度左右摆，停下弹簧回正
 //   - 其余各扇按换位后的位置滑过去让位，拖着那扇要落的位置留一个主色虚线框；出了外框时其余各扇铺满、替身变淡
@@ -229,6 +242,10 @@ func (a *app) fuseSplitStandIn(c *ui.Context, k tokens, f *fusion) bool {
 	stage := ui.Rect{X: float32(hole.X), Y: float32(hole.Y), W: float32(hole.Width), H: float32(hole.Height)}
 	plan, label := p.moved(i, p.to), ""
 	switch n := len(p.slots); {
+	case f.stashHot && n == 2: // 拖着笔记的把手到了右侧侧脊：其余铺满，替身缩成一小块往侧脊去（fusion_stash.go）
+		plan, label = &fuseSplit{slots: []*fuseSlot{p.slots[1-i]}, shares: []float64{1}}, trAs("松开暂存到右侧", "Release to hold on the right")
+	case f.stashHot:
+		plan, label = p.without(s), trAs("松开暂存到右侧", "Release to hold on the right")
 	case p.out && n == 2:
 		plan, label = &fuseSplit{slots: []*fuseSlot{p.slots[1-i]}, shares: []float64{1}}, trAs("松开结束并排", "Release to end split")
 	case p.out:
@@ -279,11 +296,26 @@ func (a *app) fuseSplitStandIn(c *ui.Context, k tokens, f *fusion) bool {
 	pt := fuseCursor()
 	x, y := float32(pt.X-f.frame.X), float32(pt.Y-f.frame.Y)
 	fr := p.frames[i]
-	sc := float32(fuseStandInScale)
+	now := c.Now()
+	// 到了侧脊上（暂存）：替身缩成一小块、略淡，离开侧脊再弹回来。按帧趋近，不跳
+	want := float32(0)
+	if f.stashHot {
+		want = 1
+	}
+	if !p.swayAt.IsZero() {
+		if dt := float32(now.Sub(p.swayAt).Seconds()); dt > 0 {
+			p.stashT += (want - p.stashT) * float32(1-math.Exp(-float64(dt)*16))
+		}
+	}
+	sc := float32(fuseStandInScale) - (fuseStandInScale-fuseStashScale)*p.stashT
 	w, h := float32(fr.W)*sc, float32(fr.H)*sc
 	r := ui.Rect{X: x - p.grab.X*sc, Y: y - p.grab.Y*sc, W: w, H: h}
+	if p.stashT > 0 { // 侧脊是另一个窗口、盖在外框上面：小块贴在侧脊左缘外侧，不钻到它下面看不见
+		edge, floor := float32(fuseSpineSlot(f.frame.Width, f.frame.Height).X)-8-w, float32(f.frame.Height)-8-h
+		r.X += (min(r.X, edge) - r.X) * p.stashT
+		r.Y += (min(r.Y, floor) - r.Y) * p.stashT
+	}
 	p.float = r
-	now := c.Now()
 	if !p.swayAt.IsZero() {
 		if dt := float32(now.Sub(p.swayAt).Seconds()); dt > 0 {
 			// 往右拖下沿落在后面：顺时针摆，越快摆得越大（最多 6°）；按住不动时朝 0 回正
@@ -298,6 +330,8 @@ func (a *app) fuseSplitStandIn(c *ui.Context, k tokens, f *fusion) bool {
 	lift.Transition(ui.ElementTransition{Duration: 180 * time.Millisecond, Shadows: true, Enter: &ui.Motion{Scale: 1 / sc, Opacity: .92}})
 	if p.out {
 		lift.Opacity(.6)
+	} else if p.stashT > .01 {
+		lift.Opacity(1 - .2*p.stashT)
 	}
 	lift.Children(func() { ui.Image(c, bmp).Fill().Fit(ui.Contain) })
 	// 说明胶囊：舞台底部居中，内容换了交叉淡化

@@ -28,6 +28,7 @@ type fuseOwnWin interface {
 	Raise()                   // 摆到最前，不取键盘（重新摆并排时每扇都要置前，不能把用户正在打字的应用的键盘抢过来）
 	Focus()                   // 摆到最前并取键盘：用户切到它、刚打开它
 	Close()                   // 关掉（内容随关窗保存）
+	Hide()                    // 藏起（暂存）
 	Undock(at mygo.Rectangle) // 回成独立窗口：置顶、所有桌面可见、露出窗口按钮，摆到 at
 }
 
@@ -143,6 +144,7 @@ func (w fuseDetailWin) Focus() {
 	w.win.Focus()
 }
 func (w fuseDetailWin) Close() { w.a.onMain(w.win.Close) }
+func (w fuseDetailWin) Hide()  { w.win.Hide() }
 
 // dock：停进融合时的样子——普通层级（在外框下面，和别的应用的窗口一样从舞台的洞里露出来）、只在当前桌面、
 // 不要窗口按钮（缩小 / 全屏会让它离开舞台；关掉用 ⌘W）。
@@ -164,10 +166,10 @@ func (w fuseDetailWin) Undock(at mygo.Rectangle) {
 	})
 }
 
-// fuseOwnSlot：停着详情窗 p 的那扇（没停着为 nil）。
+// fuseOwnSlot：停着 / 暂存着详情窗 p 的那扇（都不是为 nil）。
 func (a *app) fuseOwnSlot(p *detailPane) *fuseSlot {
 	if f := a.fuse; f != nil && p != nil {
-		for _, s := range f.slots {
+		for _, s := range slices.Concat(f.slots, f.stash) {
 			if s.own != nil && s.own.pane == p {
 				return s
 			}
@@ -237,7 +239,8 @@ func (a *app) fuseDockOwn(w fuseOwnWin, id uint32, title string, pane *detailPan
 	host.add(id, w)
 	s := &fuseSlot{fuseDock: fuseDock{ID: id, PID: int32(a.sys.SelfPID()), App: "Toskr", Title: title, Origin: fuseRectOf(w.Bounds())}, own: &fuseOwn{pane, w}}
 	np, gone := f.ownPlan(s)
-	w.SetBounds(f.ownColumn(np, s)) // 先摆到它那一栏：别的几扇等应用答复的期间它不在别处闪一下
+	w.SetBounds(f.ownColumn(np, s)) // 先摆到它那一栏再露出来：别的几扇等应用答复的期间它不在别处闪一下
+	w.Raise()                       // 暂存着（藏起）的要先露出来，摆并排时才看得到它在哪
 	f.slots = slices.Insert(f.slots, slices.Index(f.slots, f.cur)+1, s)
 	f.fuseGroupSlots()
 	f.askedAt = fuseNow()

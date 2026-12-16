@@ -39,6 +39,7 @@ type fuseSplit struct {
 	swayAt  time.Time
 	float   ui.Rect // 上一帧替身画在外框视图里的位置（松手从这里过渡到摆好的位置）
 	stood   bool    // 这次拖动画过替身（松手时按替身的位置过渡，不露出被拖偏的真窗口）
+	stashT  float32 // 替身缩向侧脊的进度（0 = 正常大小，1 = 暂存的小块），按帧趋近（fusion_stash.go）
 }
 
 // fuseSplitOf：按 slots 从左到右等分，加入先后同左右顺序。
