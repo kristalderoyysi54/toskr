@@ -101,14 +101,11 @@ func (platinumTheme) DetailHeader(a *app, c *ui.Context, k tokens, n store.Note)
 		text(c, title, 12, 14, 700, ptBlack).SingleLine().Padding(0, 3).Shrink(1).MaxWidth(320)
 		ptStripes(c)
 		a.detailSourceAndSave(c, k, n)
-		pinTip := tr("固定窗口：发送后保持打开，新开的卡另开一扇窗")
-		if a.detail.pinned {
-			pinTip = tr("取消固定（发送后恢复自动关窗）")
-		}
+		pinned, pinTip, togglePin := a.detailPin(n.ID, true)
 		pin := tipOf(c, ui.Box(c).Size(20, 18).Background(ptG300).Border(1, ptG800).Center(), pinTip).Role(ui.RoleButton).Label(pinTip)
 		col := ptBlack
 		switch {
-		case a.detail.pinned || pin.Pressed():
+		case pinned || pin.Pressed():
 			pin.Background(ptG700).Border(1, ptBlack).InsetShadow(1, 1, 0, 0, ptMuted).InsetShadow(-1, -1, 0, 0, ptG600)
 			col = ptWhite
 		case pin.Hovered():
@@ -118,7 +115,7 @@ func (platinumTheme) DetailHeader(a *app, c *ui.Context, k tokens, n store.Note)
 		}
 		pin.Children(func() { licon(c, "pin", 12, col) })
 		if pin.Clicked() {
-			a.detail.pinned = !a.detail.pinned
+			togglePin()
 		}
 		win := a.detailWin
 		if ptWidgetTip(c, "zoom", tr("最大化 / 还原")) && win != nil { // 缩放框：最大化 ⇄ 还原

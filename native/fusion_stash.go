@@ -238,10 +238,31 @@ func (a *app) fuseTogglePin(id string) {
 	a.fuseRepaint()
 }
 
+// detailPin：详情窗标题栏图钉的状态、提示和点按（full：提示带「新开的卡另开一扇窗」）。停在融合里时就是侧脊的「钉在侧脊」
+// （用户 2026-12-16：两处的钉住要一致）；独立窗口时照旧是「固定窗口」（发送后保持打开）。停着的笔记发送后本来就不关窗。
+func (a *app) detailPin(id string, full bool) (on bool, tip string, toggle func()) {
+	if a.detailDocked() {
+		on = slices.Contains(a.store.Settings().FusePinnedNotes, id)
+		tip = trAs("钉在侧脊（关掉窗口也常驻）", "Pin to sidebar (stays after closing)")
+		if on {
+			tip = trAs("取消钉在侧脊", "Unpin from sidebar")
+		}
+		return on, tip, func() { a.fuseTogglePin(id) }
+	}
+	on = a.detail.pinned
+	tip = tr("固定窗口：发送后保持打开")
+	if full {
+		tip = tr("固定窗口：发送后保持打开，新开的卡另开一扇窗")
+	}
+	if on {
+		tip = tr("取消固定（发送后恢复自动关窗）")
+	}
+	return on, tip, func() { a.detail.pinned = !a.detail.pinned } // 同 Tauri：固定只表示发送后不关窗、新卡另开一扇窗，不置顶
+}
+
 // fuseStashTabs：侧脊上的笔记格（在常驻按钮下面，y 是从哪儿开始，返回画完之后的 y）。Toskr 自己的内容都列在这里、不占左栏
 // （用户 2026-12-16）：钉住的在最上面（左上角小图钉，窗口没开着时淡一些，点它在融合里打开）；再是停在融合里的（在舞台上的
-// 再点一次收回侧脊；
-// 标成主色）、暂存着的（淡一些）。右键钉住 / 取消钉住。拖着把手时多一格虚线落点。
+// 标成主色，再点一次收回侧脊）、暂存着的（淡一些）。右键钉住 / 取消钉住。拖着把手时多一格虚线落点。
 func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32) ui.Color, hover *fuseSpineTip) int {
 	f := a.fuse
 	pinned, docked, held := a.fuseSpineTabs(f)

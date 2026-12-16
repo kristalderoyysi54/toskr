@@ -703,3 +703,46 @@ func TestFuseSpinePinPrunesGone(t *testing.T) {
 		t.Fatal("删掉的笔记不该占名额", got)
 	}
 }
+
+// 详情窗标题栏的图钉：停在融合里时就是侧脊的「钉在侧脊」（用户 2026-12-16：两处的钉住要一致），回成独立窗口照旧是「固定窗口」。
+func TestFuseDetailPin(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t, "周会纪要：下周一前交方案，评审放到周三")
+	a.fuseEnterTarget()
+	fuseAddWin(a, h, 8, 43, "Claude", fuseWinB)
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseSettleTicks)
+	n := a.store.Notes()[0]
+	p := &detailPane{st: &detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, text: n.Text}}
+	a.panes = []*detailPane{p}
+	w := ownTestWin(a, h, 60)
+	if !a.fuseDockOwn(w, 60, "周会纪要", p, ownTestOrigin, nil) {
+		t.Fatal("应停得进去")
+	}
+	fuseTicks(a, fuseSettleTicks)
+	dt := ui.NewTester(a.paneView(p), 560, 540)
+	frame := func() {
+		dt.Advance(time.Second)
+		dt.Frame()
+	}
+	frame()
+	if err := dt.Click("钉在侧脊（关掉窗口也常驻）"); err != nil {
+		t.Fatal(err, dt.Texts())
+	}
+	frame()
+	if !slices.Equal(a.store.Settings().FusePinnedNotes, []string{n.ID}) || a.detail.pinned {
+		t.Fatal("停着时点图钉应钉在侧脊，不动「固定窗口」", a.store.Settings().FusePinnedNotes, a.detail.pinned)
+	}
+	if _, ok := dt.Find("取消钉在侧脊"); !ok {
+		t.Fatal("钉住后图钉应是实心、提示取消", dt.Texts())
+	}
+	tourShot(t, dt, "fuse-own-detail-pin")
+	a.fuseDetachByUser(a.fuseOwnSlot(p)) // 回成独立窗口
+	frame()
+	if err := dt.Click("固定窗口：发送后保持打开，新开的卡另开一扇窗"); err != nil {
+		t.Fatal(err, dt.Texts())
+	}
+	frame()
+	if !a.detail.pinned || !slices.Equal(a.store.Settings().FusePinnedNotes, []string{n.ID}) {
+		t.Fatal("独立窗口的图钉照旧是固定窗口", a.detail.pinned, a.store.Settings().FusePinnedNotes)
+	}
+}

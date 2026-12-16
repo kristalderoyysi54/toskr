@@ -179,7 +179,7 @@ func (a *app) fanoutPicker(c *ui.Context, k tokens, n store.Note) {
 				n.Text = a.detail.text
 			}
 			a.startFanout([]store.Note{n}, picked)
-			if !a.detail.pinned {
+			if !a.detail.pinned && !a.detailDocked() { // 停在融合里的不关（同发送）
 				a.closeDetailWin()
 			}
 		}

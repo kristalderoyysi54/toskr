@@ -835,27 +835,24 @@ func (a *app) detailHeader(c *ui.Context, k tokens, n store.Note) {
 			a.detailSaveToNotes(c, k, n)
 			a.detailRuleChip(c, k, n, rules)
 			a.detailTagChip(c, k, n)
-			pinTip := tr("固定窗口：发送后保持打开，新开的卡另开一扇窗")
-			if a.detail.pinned {
-				pinTip = tr("取消固定（发送后恢复自动关窗）")
-			}
+			pinned, pinTip, togglePin := a.detailPin(n.ID, true)
 			pin := tipOf(c, ui.Box(c).Size(22, 22).Radius(rr(8)).Center().Shrink(0), pinTip).Role(ui.RoleButton).Label(pinTip)
 			col := k.muted
-			if a.detail.pinned {
+			if pinned {
 				pin.Background(k.track)
 				col = k.fg
 			} else if pin.Hovered() {
 				pin.Background(k.track)
 			}
 			pin.Children(func() {
-				if a.detail.pinned {
+				if pinned {
 					liconFilled(c, "pin", 14, col)
 				} else {
 					licon(c, "pin", 14, col)
 				}
 			})
 			if pin.Clicked() {
-				a.detail.pinned = !a.detail.pinned // 同 Tauri：固定只表示发送后不关窗、新卡另开一扇窗，不置顶
+				togglePin()
 			}
 		})
 	})
@@ -2069,16 +2066,13 @@ func (a *app) detailImageView(c *ui.Context, k tokens, s settingsTokens, n store
 			if a.detail.imgNote { // 同 Tauri：编辑备注时收起标题栏按钮
 				return
 			}
-			pinTip := tr("固定窗口：发送后保持打开")
-			if a.detail.pinned {
-				pinTip = tr("取消固定（发送后恢复自动关窗）")
-			}
+			pinned, pinTip, togglePin := a.detailPin(n.ID, false)
 			pin := ghostIconButton(c, k, "img-pin", "pin", pinTip, 22, 14, false, true)
-			if a.detail.pinned {
+			if pinned {
 				pin.Background(k.track)
 			}
 			if pin.Clicked() {
-				a.detail.pinned = !a.detail.pinned
+				togglePin()
 			}
 			// 图片打码并进编辑图片（用户 2026-12-01）：编辑窗里有马赛克工具与「识别敏感文字并打码」
 			if !ro && ghostIconButton(c, k, "img-annotate", "pen-line", tr("编辑图片：标注、裁剪、打码，完成后替换卡片里的原图（可撤销）"), 22, 14, false, true).Clicked() {
