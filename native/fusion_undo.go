@@ -48,11 +48,15 @@ func (a *app) fuseDetachByUser(s *fuseSlot) {
 			if a.fuseUndoStale(when) || a.fuse != f || !slices.Contains(a.panes, o.pane) { // 窗口已经关了
 				return
 			}
-			a.fuseDockOwn(o.win, s.ID, s.Title, o.pane, s.Origin, func(ok bool) {
+			if !a.fuseDockOwn(o.win, s.ID, s.Title, o.pane, s.Origin, func(ok bool, why string) {
 				if ok {
 					o.win.Focus()
+				} else {
+					a.fuseOwnMiss(why, ownMissFloat())
 				}
-			})
+			}) {
+				a.fuseOwnMiss(a.fuseOwnBlock(), ownMissFloat())
+			}
 		})
 		return
 	}

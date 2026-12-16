@@ -9,7 +9,6 @@ func init() {
 		"在独立窗口打开": "Open in Separate Window",
 		// 笔记窗的把手与暂存（fusion_stash.go）
 		"暂存最多 5 条，已关掉最早的一条": "Up to 5 notes can be held. Closed the oldest one",
-		"融合正在调整，稍后再放回来":     "Fusion is rearranging. Try again in a moment",
 		"拖动换位置，拖到右侧侧脊暂存":    "Drag to move. Drop on the right sidebar to hold",
 		"在融合里打开（Space）":     "Open in Fusion (Space)",
 		"在融合里打开":            "Open in Fusion",

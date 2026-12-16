@@ -1486,8 +1486,9 @@ func fuseShelfOn(stack []macos.StackWin, work mygo.Rectangle) bool {
 // fuseShelfLearn：外框被系统往右推开、这块屏上有台前调度左侧条——记下推到离工作区左缘多远，下次进融合直接摆在条外。
 func (a *app) fuseShelfLearn(stack []macos.StackWin, from, to mygo.Rectangle) {
 	work := fuseWorkArea(mygo.Point{X: to.X + to.Width/2, Y: to.Y + to.Height/2})
-	inset := to.X - work.X
-	if to.X <= from.X || inset <= 0 || inset > work.Width/4 || !fuseShelfOn(stack, work) || inset == a.store.Settings().FuseShelfInset {
+	inset, known := to.X-work.X, a.store.Settings().FuseShelfInset
+	// 已经让到记下的位置还被推：不是左侧条的缘故（或条变宽了），不再往大里记——否则每次进融合都更窄
+	if to.X <= from.X || inset <= 0 || inset > work.Width/4 || !fuseShelfOn(stack, work) || inset == known || known > 0 && from.X >= work.X+known {
 		return
 	}
 	diag.Push("融合: 记下台前调度左侧条外的起点：离工作区左缘 %d", inset)

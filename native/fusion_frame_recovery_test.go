@@ -213,6 +213,15 @@ func TestFuseShelfInset(t *testing.T) {
 	if h.wins[7].win.Frame != f.stage {
 		t.Fatal("窗口应摆在让开之后的舞台上", h.wins[7].win.Frame, f.stage)
 	}
+	// 已经让到记下的位置还被推：不往大里记（否则每次进融合都更窄）
+	f.frameID = 900
+	h.wins[900].win.Frame = fuseRectOf(f.frame)
+	fuseTicks(a, fuseSettleTicks)
+	h.wins[900].win.Frame.X += 10
+	fuseTicks(a, 2)
+	if got := a.store.Settings().FuseShelfInset; got != want {
+		t.Fatalf("从记下的位置再被推不该改记的值：%d → %d", want, got)
+	}
 	a.fuseExit("测试")
 	fuseTicks(a, fuseSettleTicks)
 	h.wins[30].shelf = nil // 左侧条没了（台前调度关了 / 这块屏上没有收着的）

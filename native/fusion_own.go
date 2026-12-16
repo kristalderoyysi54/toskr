@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"sync"
@@ -215,11 +216,39 @@ func (a *app) fuseOwnSlot(p *detailPane) *fuseSlot {
 }
 
 // fuseOwnReady：现在能不能停一扇笔记进来（融合正在摆、在拖、放满了时不行，调用方照常开独立窗口）。
-func (a *app) fuseOwnReady() bool {
-	f := a.fuse
-	return f != nil && f.cur != nil && !f.cur.away && len(f.slots) < fuseMaxSlots && !f.placing && !f.aligning &&
-		f.resize == nil && !f.moving() && !f.shot && !a.fuseDropBusy() && f.split.count() < fuseSplitMax+1
+func (a *app) fuseOwnReady() bool { return a.fuseOwnBlock() == "" }
+
+// fuseOwnBlock：笔记现在停不进融合的原因（给用户看），"" = 停得进。
+func (a *app) fuseOwnBlock() string {
+	switch f := a.fuse; {
+	case f == nil:
+		return trAs("融合没开着", "Fusion is off")
+	case f.cur == nil || f.cur.away:
+		return trAs("当前窗口不在本桌面", "Current window is on another desktop")
+	case len(f.slots) >= fuseMaxSlots:
+		return trAs("融合里窗口已满", "Fusion is full")
+	case f.placing || f.aligning || f.resize != nil || f.moving() || f.shot || a.fuseDropBusy():
+		return trAs("融合正在调整窗口", "Fusion is busy")
+	case f.split.count() >= fuseSplitMax+1:
+		return fmt.Sprintf(trAs("舞台最多并排 %d 扇", "At most %d windows side by side"), fuseSplitMax)
+	}
+	return ""
 }
+
+// fuseOwnMiss：笔记没停进融合时说为什么、结果如何（用户 2026-12-16：原来一律提示「请选择当前桌面上的窗口」，
+// 看不出笔记去了哪）。why 为空时说不出具体原因。
+func (a *app) fuseOwnMiss(why, result string) {
+	if why == "" {
+		why = trAs("窗口暂时无法并排", "Could not arrange windows")
+	}
+	diag.Push("融合: 笔记没停进来（%s）", why)
+	a.showHUD("info", why+result)
+}
+
+// 笔记没停进融合之后它在哪（接在原因后面）
+func ownMissSolo() string  { return trAs("，已单独打开", ", opened on its own") }
+func ownMissHeld() string  { return trAs("，留在暂存", ", kept on hold") }
+func ownMissFloat() string { return trAs("，留在独立窗口", ", left on its own") }
 
 // fuseOwnPlan：笔记 s 停进来后的并排——和当前窗口并排；已有并排、舞台放得下就加在当前窗口右边、各扇等分，
 // 放不下替换最早加入、又不是正在用的那扇（替下的照旧留在融合里，左栏点它回来，和替换应用的窗口一样）。
@@ -264,7 +293,7 @@ func (a *app) fuseOwnTarget() (mygo.Rectangle, bool) {
 // fuseDockOwn：把自己的窗口 w（窗口号 id，详情窗 pane）停进融合（ownPlan）。origin：用户分离时它回到哪
 // （没停进来之前独立窗口该在的地方，不是舞台上那一栏）。返回 false = 这时停不进去；
 // 摆的结果由 then 告知（摆不成时这一扇已经撤掉，窗口交还调用方）。
-func (a *app) fuseDockOwn(w fuseOwnWin, id uint32, title string, pane *detailPane, origin macos.Rect, then func(ok bool)) bool {
+func (a *app) fuseDockOwn(w fuseOwnWin, id uint32, title string, pane *detailPane, origin macos.Rect, then func(ok bool, why string)) bool {
 	f := a.fuse
 	if !a.fuseOwnReady() || id == 0 || f.has(id) || a.fuseOwnSlot(pane) != nil {
 		return false
@@ -283,14 +312,14 @@ func (a *app) fuseDockOwn(w fuseOwnWin, id uint32, title string, pane *detailPan
 	f.fuseGroupSlots()
 	f.askedAt = fuseNow()
 	diag.Push("融合: 停进笔记窗 %d（%d 扇并排%s）", id, len(np.slots), map[bool]string{true: "，替换最早那扇", false: ""}[gone != nil])
-	a.fusePlaceSplit(f, np, s, func(ok bool) {
+	a.fusePlaceSplitAs(f, np, s, true, func(ok bool, why string) {
 		if !ok {
 			a.fuseDetach(s, "笔记没停进融合", false)
 		} else {
 			a.fuseSnapshot()
 		}
 		if then != nil {
-			then(ok)
+			then(ok, why)
 		}
 	})
 	return true
@@ -307,14 +336,16 @@ func (a *app) dockDetail(p *detailPane, win *mygo.Window, n store.Note) {
 	if title == "" {
 		title = preview(n.Text, 24)
 	}
-	if !a.fuseDockOwn(w, macos.WindowNumber(win.NativeHandle()), title, p, fuseRectOf(solo), func(ok bool) {
+	if !a.fuseDockOwn(w, macos.WindowNumber(win.NativeHandle()), title, p, fuseRectOf(solo), func(ok bool, why string) {
 		if ok {
 			w.Focus()
 		} else {
 			w.Undock(solo)
+			a.fuseOwnMiss(why, ownMissSolo())
 		}
 	}) {
 		w.Undock(solo)
+		a.fuseOwnMiss(a.fuseOwnBlock(), ownMissSolo())
 	}
 }
 

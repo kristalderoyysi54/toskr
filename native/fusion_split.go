@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"time"
@@ -330,18 +331,41 @@ func fuseSplitIDs(p *fuseSplit) []uint32 {
 // 否则改大小、置前放到后台：每次要等应用答复（最多 0.3 秒），几扇窗加起来可能好几秒，界面线程上等会卡住总览（用户 2026-12-15）。
 // 摆的期间 f.placing 挡住定时检查和新的并排；摆好回到界面线程，融合没变才采用，再调 then。
 func (a *app) fusePlaceSplit(f *fusion, p *fuseSplit, active *fuseSlot, then func(ok bool)) {
-	fail := func() {
+	var t func(bool, string)
+	if then != nil {
+		t = func(ok bool, _ string) { then(ok) }
+	}
+	a.fusePlaceSplitAs(f, p, active, false, t)
+}
+
+// fusePlaceSplitAs：同 fusePlaceSplit，摆不成时 then 另带给用户看的原因（"" = 说不出具体的）。quiet：不弹提示，由调用方
+// 按自己的结果说（笔记停不进融合时说「…，笔记已单独打开」，用户 2026-12-16：原来一律是「请选择当前桌面上的窗口」）。
+func (a *app) fusePlaceSplitAs(f *fusion, p *fuseSplit, active *fuseSlot, quiet bool, then func(ok bool, why string)) {
+	fail := func(why string) {
 		if then != nil {
-			then(false)
+			then(false, why)
 		}
 	}
+	say := func(kind, text string) {
+		if !quiet {
+			a.showHUD(kind, text)
+		}
+	}
+	busy := trAs("融合正在调整窗口", "Fusion is busy")
 	n := len(p.slots)
 	dup := false
 	for i, s := range p.slots {
 		dup = dup || slices.Index(p.slots, s) != i
 	}
-	if a.fuse != f || f.resize != nil || f.moving() || f.shot || a.fuseDropBusy() || n < 2 || n > fuseSplitMax || dup || !p.has(active) {
-		fail()
+	switch {
+	case a.fuse != f || n < 2 || dup || !p.has(active):
+		fail("")
+		return
+	case f.resize != nil || f.moving() || f.shot || a.fuseDropBusy():
+		fail(busy)
+		return
+	case n > fuseSplitMax:
+		fail(fmt.Sprintf(trAs("舞台最多并排 %d 扇", "At most %d windows side by side"), fuseSplitMax))
 		return
 	}
 	if len(p.shares) != n {
@@ -355,15 +379,22 @@ func (a *app) fusePlaceSplit(f *fusion, p *fuseSplit, active *fuseSlot, then fun
 			pid, owned := f.host.Owner(s.ID)
 			diag.Push("融合: 并排摆不成，窗口 %d 位置=%v 在融合=%v 不在=%v 归属=%v/%d 在屏=%v 全屏=%v", s.ID, ok, slices.Contains(f.slots, s),
 				s.away, owned, pid, f.host.OnScreen(s.ID), ok && fuseFullDisplay(frame))
-			a.showHUD("warn", trAs("请选择当前桌面上的窗口", "Choose windows on this desktop"))
-			fail()
+			say("warn", trAs("请选择当前桌面上的窗口", "Choose windows on this desktop"))
+			switch {
+			case s.own != nil:
+				fail(trAs("笔记窗口还没准备好", "The note window isn't ready"))
+			case ok && fuseFullDisplay(frame):
+				fail(s.App + trAs(" 在全屏", " is full screen"))
+			default:
+				fail(s.App + trAs(" 不在本桌面", " is on another desktop"))
+			}
 			return
 		}
 		p.frames[i] = frame
 	}
 	if f.aligning || f.placing {
-		a.showHUD("info", trAs("正在调整窗口，请稍后重试", "Adjusting windows. Try again shortly."))
-		fail()
+		say("info", trAs("正在调整窗口，请稍后重试", "Adjusting windows. Try again shortly."))
+		fail(busy)
 		return
 	}
 	f.pickID.Store(0)
@@ -405,16 +436,20 @@ func (a *app) fusePlaceSplit(f *fusion, p *fuseSplit, active *fuseSlot, then fun
 		}
 		return frames, err
 	}
+	why := ""
 	commit := func(frames []macos.Rect, err error) bool {
 		if err != nil {
 			diag.Push("融合: 并排失败 %v: %v", fuseSplitIDs(p), err)
 			switch {
 			case err == errSplitSize && n == 2:
-				a.showHUD("warn", trAs("两个窗口放不下，请拉宽融合外框", "Widen the frame to fit both windows"))
+				say("warn", trAs("两个窗口放不下，请拉宽融合外框", "Widen the frame to fit both windows"))
 			case err == errSplitSize:
-				a.showHUD("warn", trAs(itoa(n)+" 扇窗口放不下，请拉宽融合外框", "Widen the frame to fit "+itoa(n)+" windows"))
+				say("warn", trAs(itoa(n)+" 扇窗口放不下，请拉宽融合外框", "Widen the frame to fit "+itoa(n)+" windows"))
 			default:
-				a.showHUD("warn", trAs("窗口暂时无法并排", "Could not arrange these windows"))
+				say("warn", trAs("窗口暂时无法并排", "Could not arrange these windows"))
+			}
+			if err == errSplitSize {
+				why = fmt.Sprintf(trAs("舞台放不下 %d 扇", "The stage can't fit %d windows"), n)
 			}
 			return false
 		}
@@ -448,6 +483,13 @@ func (a *app) fusePlaceSplit(f *fusion, p *fuseSplit, active *fuseSlot, then fun
 		commit(place())
 		return
 	}
+	done := func(ok bool) {
+		if ok {
+			then(true, "")
+		} else {
+			fail(why)
+		}
+	}
 	f.placing = true
 	start := fuseNow()
 	fuseAsync(func() {
@@ -455,7 +497,7 @@ func (a *app) fusePlaceSplit(f *fusion, p *fuseSplit, active *fuseSlot, then fun
 		a.onMain(func() {
 			f.placing = false
 			if a.fuse != f || f.done.Load() {
-				then(false)
+				fail(trAs("融合已经关了", "Fusion has closed"))
 				return
 			}
 			diag.Push("融合: 并排摆放 %v 用时 %dms", fuseSplitIDs(p), fuseNow().Sub(start).Milliseconds())
@@ -468,10 +510,10 @@ func (a *app) fusePlaceSplit(f *fusion, p *fuseSplit, active *fuseSlot, then fun
 				}
 				f.strays = true
 				a.fuseRepaint()
-				then(false)
+				fail(trAs("融合刚有变化", "Fusion just changed"))
 				return
 			}
-			then(commit(frames, err))
+			done(commit(frames, err))
 		})
 	})
 }

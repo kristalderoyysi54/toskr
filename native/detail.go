@@ -230,7 +230,9 @@ func (a *app) openDetailIn(n store.Note, dock bool) {
 	w, h, x, y := a.detailFrame()
 	var col mygo.Rectangle
 	if dock {
-		col, dock = a.fuseOwnTarget()
+		if col, dock = a.fuseOwnTarget(); !dock {
+			a.fuseOwnMiss(a.fuseOwnBlock(), ownMissSolo())
+		}
 	}
 	if n.Kind == "image" { // 同 Tauri 图片预览窗：按图片原始尺寸开窗（不放大，最大到工作区 90%），不沿用文字详情窗的尺寸
 		a.detailImageAt(n, 0)

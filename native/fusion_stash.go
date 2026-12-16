@@ -128,17 +128,18 @@ func (a *app) fuseUnstash(s *fuseSlot) {
 	}
 	f.stash = slices.Delete(f.stash, i, i+1)
 	w := s.own.win
-	if !a.fuseDockOwn(w, s.ID, s.Title, s.own.pane, s.Origin, func(ok bool) {
+	if !a.fuseDockOwn(w, s.ID, s.Title, s.own.pane, s.Origin, func(ok bool, why string) {
 		if ok {
 			w.Focus()
 		} else if a.fuse == f { // 没摆成：回到暂存
 			f.stash = slices.Insert(f.stash, min(i, len(f.stash)), s)
 			w.Hide()
 			a.fuseRepaint()
+			a.fuseOwnMiss(why, ownMissHeld())
 		}
 	}) {
 		f.stash = slices.Insert(f.stash, i, s)
-		a.showHUD("info", tr("融合正在调整，稍后再放回来"))
+		a.fuseOwnMiss(a.fuseOwnBlock(), ownMissHeld())
 		return
 	}
 	diag.Push("融合: 暂存的笔记窗 %d 放回舞台", s.ID)
@@ -219,19 +220,21 @@ func (a *app) fuseSpineTabs(f *fusion) (pinned, docked, held []fuseSpineTab) {
 }
 
 // fuseTogglePin：右键侧脊上的笔记格「钉在侧脊 / 取消钉住」。
+// 笔记已删掉（剪贴按保留天数清理也算）的钉住顺手拿掉，不占名额。
 func (a *app) fuseTogglePin(id string) {
-	pins := a.store.Settings().FusePinnedNotes
-	if !slices.Contains(pins, id) && len(pins) >= fuseSpineTabMax {
+	live := slices.DeleteFunc(slices.Clone(a.store.Settings().FusePinnedNotes), func(x string) bool {
+		_, ok := a.store.Note(x)
+		return !ok
+	})
+	if i := slices.Index(live, id); i >= 0 {
+		live = slices.Delete(live, i, i+1)
+	} else if len(live) >= fuseSpineTabMax {
 		a.showHUD("info", fmt.Sprintf(trAs("最多钉住 %d 条笔记", "Up to %d pinned notes"), fuseSpineTabMax))
 		return
+	} else {
+		live = append(live, id)
 	}
-	a.patchSettings(func(s *store.Settings) {
-		if i := slices.Index(s.FusePinnedNotes, id); i >= 0 {
-			s.FusePinnedNotes = slices.Delete(slices.Clone(s.FusePinnedNotes), i, i+1)
-		} else {
-			s.FusePinnedNotes = append(slices.Clone(s.FusePinnedNotes), id)
-		}
-	})
+	a.patchSettings(func(s *store.Settings) { s.FusePinnedNotes = live })
 	a.fuseRepaint()
 }
 

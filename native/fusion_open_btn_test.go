@@ -56,4 +56,8 @@ func TestOpenInFusionButton(t *testing.T) {
 	if _, ok := tt.Find("预览（Space）"); ok {
 		t.Fatal("融合开着时预览那一格换成「在融合里打开」，不重复")
 	}
+	a.fuseSetOpen(false) // openInFusion 先收起面板再停进去：收起不能让融合变成「正在调整」
+	if why := a.fuseOwnBlock(); why != "" {
+		t.Fatal("收起面板后应停得进去：", why)
+	}
 }

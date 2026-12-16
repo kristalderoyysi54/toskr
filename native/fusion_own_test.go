@@ -75,7 +75,7 @@ func TestFuseOwnDock(t *testing.T) {
 	w1 := ownTestWin(a, h, 60)
 	p1 := &detailPane{st: &detailState{}}
 	done := 0
-	if !a.fuseDockOwn(w1, 60, "第一条笔记", p1, ownTestOrigin, func(ok bool) {
+	if !a.fuseDockOwn(w1, 60, "第一条笔记", p1, ownTestOrigin, func(ok bool, _ string) {
 		if ok {
 			done++
 		}
@@ -355,7 +355,7 @@ func TestFuseOwnDockFreshWindow(t *testing.T) {
 	w.lag = true
 	p := &detailPane{st: &detailState{}}
 	got := -1
-	if !a.fuseDockOwn(w, 60, "刚打开的笔记", p, ownTestOrigin, func(ok bool) {
+	if !a.fuseDockOwn(w, 60, "刚打开的笔记", p, ownTestOrigin, func(ok bool, _ string) {
 		got = 0
 		if ok {
 			got = 1
@@ -564,7 +564,8 @@ func TestFuseSpinePin(t *testing.T) {
 	tourShot(t, spineT, "fuse-spine-pinned")
 
 	closedTip := preview(n.Text, 24) + " · 已钉住，点按在融合里打开" // 窗口没开着：标题同打开时（标题或正文开头）
-	a.fuseOwnGone(a.fuseOwnSlot(p)) // 关掉笔记窗：钉住的那格留着
+	// 关掉笔记窗：钉住的那格留着
+	a.fuseOwnGone(a.fuseOwnSlot(p))
 	fuseTicks(a, fuseSettleTicks)
 	frame()
 	if _, ok := spineT.Find(closedTip); !ok {
@@ -590,5 +591,76 @@ func TestFuseSpinePin(t *testing.T) {
 	frame()
 	if len(a.store.Settings().FusePinnedNotes) != 0 || spineT.HasText(preview(n.Text, 24)) {
 		t.Fatal("取消钉住后侧脊上不再有它", a.store.Settings().FusePinnedNotes, spineT.Texts())
+	}
+}
+
+// 用户 2026-12-16 选项 2：笔记停不进融合时说清原因和笔记去了哪，不再一律「请选择当前桌面上的窗口」。
+func TestFuseOwnMissReason(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t)
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseSettleTicks)
+	f := a.fuse
+	app := f.cur.App
+
+	f.shot = true // 融合正忙
+	if got := a.fuseOwnBlock(); got != "融合正在调整窗口" {
+		t.Fatalf("忙时的原因：%q", got)
+	}
+	a.fuseOwnMiss(a.fuseOwnBlock(), ownMissSolo())
+	if a.hudText != "融合正在调整窗口，已单独打开" {
+		t.Fatalf("气泡：%q", a.hudText)
+	}
+	f.shot = false
+
+	// 当前窗口其实已去了别的桌面（这一拍还没发现）：摆并排时才知道，原因指名是哪个应用
+	h.wins[7].otherSpace = true
+	a.hudText = ""
+	p := &detailPane{st: &detailState{}}
+	why := "-"
+	if !a.fuseDockOwn(ownTestWin(a, h, 60), 60, "笔记", p, ownTestOrigin, func(ok bool, w string) {
+		if !ok {
+			why = w
+		}
+	}) {
+		t.Fatal("这时还看不出停不进去")
+	}
+	if why != app+" 不在本桌面" {
+		t.Fatalf("原因应指名应用：%q", why)
+	}
+	if a.hudText != "" {
+		t.Fatalf("摆并排不该自己弹「请选择当前桌面上的窗口」，由调用方说：%q", a.hudText)
+	}
+	if a.fuseOwnSlot(p) != nil {
+		t.Fatal("没停成应撤掉这一扇")
+	}
+
+	// 放回暂存时融合正忙：留在暂存，气泡说原因
+	h.wins[7].otherSpace = false
+	fuseTicks(a, fuseSettleTicks)
+	p2 := &detailPane{st: &detailState{}}
+	if !a.fuseDockOwn(ownTestWin(a, h, 61), 61, "笔记二", p2, ownTestOrigin, nil) {
+		t.Fatal("应停得进去")
+	}
+	fuseTicks(a, fuseSettleTicks)
+	s := a.fuseOwnSlot(p2)
+	a.fuseStash(s)
+	f.shot = true
+	a.fuseUnstash(s)
+	f.shot = false
+	if !slices.Equal(f.stash, []*fuseSlot{s}) || a.hudText != "融合正在调整窗口，留在暂存" {
+		t.Fatalf("忙时放不回：应留在暂存并说明，暂存 %v 气泡 %q", f.stash, a.hudText)
+	}
+}
+
+// 钉住的笔记删掉了（剪贴按保留天数清理）：不占钉住的名额，下次钉别的时顺手拿掉。
+func TestFuseSpinePinPrunesGone(t *testing.T) {
+	a, _, _, _ := fuseTestApp(t, "活着的一条")
+	a.fuseEnterTarget()
+	live := a.store.Notes()[0].ID
+	dead := []string{"gone-1", "gone-2", "gone-3", "gone-4", "gone-5", "gone-6"}
+	a.patchSettings(func(s *store.Settings) { s.FusePinnedNotes = dead })
+	a.fuseTogglePin(live)
+	if got := a.store.Settings().FusePinnedNotes; !slices.Equal(got, []string{live}) {
+		t.Fatal("删掉的笔记不该占名额", got)
 	}
 }
