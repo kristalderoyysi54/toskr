@@ -240,6 +240,7 @@ func (a *app) fuseTogglePin(id string) {
 
 // fuseStashTabs：侧脊上的笔记格（在常驻按钮下面，y 是从哪儿开始，返回画完之后的 y）。Toskr 自己的内容都列在这里、不占左栏
 // （用户 2026-12-16）：钉住的在最上面（左上角小图钉，窗口没开着时淡一些，点它在融合里打开）；再是停在融合里的（在舞台上的
+// 再点一次收回侧脊；
 // 标成主色）、暂存着的（淡一些）。右键钉住 / 取消钉住。拖着把手时多一格虚线落点。
 func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32) ui.Color) int {
 	f := a.fuse
@@ -284,6 +285,9 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 				fg, bg = ui.RGB(20, 87, 202), ui.RGB(224, 237, 255)
 			}
 			tip = t.title + trAs(" · 在舞台上", " · On stage")
+			if len(f.slots) > 1 { // 再点一次收回侧脊（用户 2026-12-16）；融合里只剩它时收不了
+				tip = t.title + trAs(" · 在舞台上，点按收回侧脊", " · On stage, click to hold")
+			}
 		}
 		key := "pin-" + t.id
 		if !t.pinned {
@@ -355,6 +359,12 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 					}
 				case slices.Contains(f.stash, s):
 					a.fuseUnstash(s)
+				case (s == f.cur || f.split.has(s)) && len(f.slots) > 1: // 在舞台上：再点一次收回侧脊（同「收纳到右侧」）
+					if f.grip != nil || f.placing || f.resize != nil || f.shot {
+						a.showHUD("info", trAs("融合正在调整窗口，稍后再收", "Fusion is busy, try again shortly"))
+					} else {
+						a.fuseStash(s)
+					}
 				case slices.Contains(f.slots, s):
 					a.fuseSwitch(s)
 					s.own.win.Focus()

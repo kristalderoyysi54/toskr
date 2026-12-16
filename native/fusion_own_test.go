@@ -398,7 +398,7 @@ func TestFuseOwnSpineList(t *testing.T) {
 	spineT := ui.NewTester(a.panelView, fuseSpineW, f.frame.Height)
 	spineT.Advance(time.Second)
 	spineT.Frame()
-	if _, ok := spineT.Find("周会纪要 · 在舞台上"); !ok {
+	if _, ok := spineT.Find("周会纪要 · 在舞台上，点按收回侧脊"); !ok {
 		t.Fatal("侧脊应列出停着的笔记，在舞台上的标出来", spineT.Texts())
 	}
 	tourShot(t, spineT, "fuse-own-spine-docked")
@@ -421,8 +421,31 @@ func TestFuseOwnSpineList(t *testing.T) {
 	if f.cur != note || w.focused == focused {
 		t.Fatal("点侧脊上的笔记应切过去并取键盘", f.cur, w.focused)
 	}
+	// 在舞台上的再点一次：收回侧脊；再点放回舞台
+	spineT.Advance(time.Second)
+	spineT.Frame()
+	if err := spineT.Click("周会纪要 · 在舞台上，点按收回侧脊"); err != nil {
+		t.Fatal(err, spineT.Texts())
+	}
+	spineT.Frame()
+	fuseTicks(a, fuseSettleTicks)
+	if !slices.Equal(f.stash, []*fuseSlot{note}) || slices.Contains(f.slots, note) {
+		t.Fatal("在舞台上的再点一次应收回侧脊", f.stash)
+	}
+	spineT.Advance(time.Second)
+	spineT.Frame()
+	if err := spineT.Click("周会纪要 · 暂存着，点按放回舞台"); err != nil {
+		t.Fatal(err, spineT.Texts())
+	}
+	spineT.Frame()
+	fuseTicks(a, fuseSettleTicks)
+	note = a.fuseOwnSlot(p)
+	if len(f.stash) != 0 || note == nil || !slices.Contains(f.slots, note) {
+		t.Fatal("再点应放回舞台", f.stash)
+	}
 
 	// 收纳到右侧
+	hidden := w.hidden
 	dt := ui.NewTester(a.paneView(p), 560, 540)
 	dt.Move(280, 12)
 	dt.Advance(time.Second)
@@ -432,7 +455,7 @@ func TestFuseOwnSpineList(t *testing.T) {
 	}
 	dt.Frame()
 	fuseTicks(a, fuseSettleTicks)
-	if !slices.Equal(f.stash, []*fuseSlot{note}) || slices.Contains(f.slots, note) || w.hidden != 1 {
+	if !slices.Equal(f.stash, []*fuseSlot{note}) || slices.Contains(f.slots, note) || w.hidden != hidden+1 {
 		t.Fatal("点收纳应暂存到右侧", f.stash, w.hidden)
 	}
 }
@@ -550,7 +573,7 @@ func TestFuseSpinePin(t *testing.T) {
 		spineT.Frame()
 	}
 	frame()
-	if err := spineT.RightClick("周会纪要 · 在舞台上"); err != nil {
+	if err := spineT.RightClick("周会纪要 · 在舞台上，点按收回侧脊"); err != nil {
 		t.Fatal(err, spineT.Texts())
 	}
 	if err := spineT.ChooseMenuItem("钉在侧脊"); err != nil {
