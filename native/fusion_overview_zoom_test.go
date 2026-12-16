@@ -215,7 +215,7 @@ func TestFuseOverviewRailPickSplit(t *testing.T) {
 		a.fuseToggleOverview(f)
 		settled(tt, true)
 		origin := f.overview.enter.from
-		if err := tt.Click("Claude · 空闲"); err != nil {
+		if err := tt.Click("并排 · Cursor、Claude"); err != nil { // 并排在左栏上是一格叠放图标（fusion_page.go）
 			t.Fatal(err)
 		}
 		tt.Frame()

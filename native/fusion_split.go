@@ -37,9 +37,10 @@ type fuseSplit struct {
 	sway    float32                  // 替身此刻的摆角（度，顺时针为正），按横向速度算、弹簧回正
 	swayX   float32                  // 上一帧光标的横坐标与时刻，算速度用
 	swayAt  time.Time
-	float   ui.Rect // 上一帧替身画在外框视图里的位置（松手从这里过渡到摆好的位置）
-	stood   bool    // 这次拖动画过替身（松手时按替身的位置过渡，不露出被拖偏的真窗口）
-	stashT  float32 // 替身缩向侧脊的进度（0 = 正常大小，1 = 暂存的小块），按帧趋近（fusion_stash.go）
+	float   ui.Rect   // 上一帧替身画在外框视图里的位置（松手从这里过渡到摆好的位置）
+	stood   bool      // 这次拖动画过替身（松手时按替身的位置过渡，不露出被拖偏的真窗口）
+	stashT  float32   // 替身缩向侧脊的进度（0 = 正常大小，1 = 暂存的小块），按帧趋近（fusion_stash.go）
+	last    *fuseSlot // 收成一页时在用的那扇（恢复这一页时它在前，fusion_page.go）
 }
 
 // fuseSplitOf：按 slots 从左到右等分，加入先后同左右顺序。
@@ -416,6 +417,10 @@ func (a *app) fusePlaceSplit(f *fusion, p *fuseSplit, active *fuseSlot, then fun
 		}
 		p.frames = frames
 		f.split = p
+		if previous != nil && !slices.ContainsFunc(previous.slots, p.has) { // 换成了另一页：原来的收起来（fusion_page.go）
+			f.shelvePage(previous, cur)
+		}
+		f.prunePages()
 		if previous != nil {
 			// 旧窗先退到底板后，再由 fuseSplitTick 铺满，不提前拆掉旧组合。
 			f.strays = true

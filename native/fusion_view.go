@@ -351,6 +351,9 @@ func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, s *fuseSlot
 	ink := fuseInkOn(ground)
 	cur, tip, st := s == f.cur, s.App, f.stateOf(s)
 	multi := f.multiWindow(s)
+	if s.own != nil { // 停进来的笔记窗：按笔记标题认（fusion_own.go）
+		tip, multi = s.Title+trAs(" · 笔记", " · Note"), false
+	}
 	if multi {
 		tip += " · " + clipRunes(s.Title, 28) // 同一个应用的两个窗口：带上标题才分得清
 	}
@@ -411,15 +414,7 @@ func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, s *fuseSlot
 	fadeColor(cell, "bg", bg, tweenControl)
 	cell.Children(func() {
 		a.fuseStateMark(c, st, ground, ink)
-		if img := a.appIcon(s.Bundle); img != nil {
-			ui.Image(c, img).Size(22, 22)
-		} else {
-			first := "·"
-			if r := []rune(s.App); len(r) > 0 {
-				first = string(r[0])
-			}
-			text(c, first, 13, 16, 600, ink.muted)
-		}
+		a.fuseRailFace(c, s, 22, ink)
 		if away != "" {
 			icon := "layers"
 			if s.absence == macos.FullScreen {

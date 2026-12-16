@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -31,7 +32,7 @@ func (a *app) fuseMemberNumber(pid int32, idx int, repeat bool) bool {
 		if a.fuseOverviewBlocked(f) {
 			return false
 		}
-	} else if f.shot || f.moving() || f.park&fuseParkSpace != 0 || idx < 0 || idx >= len(f.slots) {
+	} else if f.shot || f.moving() || f.park&fuseParkSpace != 0 || idx < 0 || idx >= len(f.railItems()) {
 		return false
 	}
 	if !f.numberTarget(pid, f.host.Stack()) {
@@ -77,8 +78,27 @@ func (f *fusion) numberHints(active bool) {
 	}
 }
 
+// fuseNumber：⌘N 按左栏第 N 格（一页并排算一格，fusion_page.go）：收起的页恢复整页，当前并排那格在几扇之间轮换。
 func (a *app) fuseNumber(idx int) {
-	a.fuseChooseSlot(idx, true)
+	f := a.fuse
+	if f == nil {
+		return
+	}
+	items := f.railItems()
+	if idx < 0 || idx >= len(items) {
+		return
+	}
+	it := items[idx]
+	next := it.lead(f.cur)
+	if p := it.page; p != nil && p == f.split && p.has(f.cur) { // 当前并排那一格：再按一次换到右边那扇（到头回到最左），原来 ⌘1 / ⌘2 分别切左右扇
+		for k := 1; k < len(p.slots); k++ {
+			if s := p.slots[(p.index(f.cur)+k)%len(p.slots)]; !s.away && slices.Contains(f.slots, s) {
+				next = s
+				break
+			}
+		}
+	}
+	a.fuseChooseSlot(slices.Index(f.slots, next), true)
 }
 
 func (a *app) fuseChooseSlot(idx int, keyboard bool) {

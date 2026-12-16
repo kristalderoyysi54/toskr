@@ -103,11 +103,17 @@ func TestFuseRailRemoveSplit(t *testing.T) {
 	fuseTicks(a, 6)
 	tt := ui.NewTester(a.fuseFrameView, 900, 560)
 	settled(tt, false)
-	dragRailTo(t, tt, "Cursor · 空闲", 22, 600)
-	tt.Release(22, 600)
+	// 并排在左栏上是一格叠放图标（fusion_page.go）：从它的右键菜单逐扇移除
+	if err := tt.RightClick("并排 · Cursor、Claude"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	if err := tt.ChooseMenuItem("移除 Cursor"); err != nil {
+		t.Fatal(err, tt.Menu())
+	}
 	tt.Frame()
+	fuseTicks(a, 6)
 	if f.split != nil || f.cur.ID != 8 || h.wins[7].win.Frame != fuseTestOrigin || h.wins[8].win.Frame != f.stage {
-		t.Fatal("拖出并排中的当前窗口后，另一窗应铺满")
+		t.Fatal("移除并排中的当前窗口后，另一窗应铺满", f.split, f.cur.ID, h.wins[7].win.Frame, h.wins[8].win.Frame, f.stage)
 	}
 }
 

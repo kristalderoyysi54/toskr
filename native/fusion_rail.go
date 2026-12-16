@@ -2,7 +2,6 @@ package main
 
 import (
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -85,9 +84,11 @@ func fuseRailIconMotion(c *ui.Context, slot, cell ui.Element, pressed, dragging,
 
 // 轨道按窗口号区分图标。同一应用的多个窗口彼此独立，栏内排序，舞台并排，框外分离。
 func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt func(float32) ui.Color) (pick, detach *fuseSlot, drop func()) {
-	ids := make([]string, len(f.slots))
-	for i, s := range f.slots {
-		ids[i] = strconv.FormatUint(uint64(s.ID), 10)
+	// 一页并排的几扇合成一格（fusion_page.go）：排序、分类、编号、选中都按格
+	items := f.railItems()
+	ids := make([]string, len(items))
+	for i, it := range items {
+		ids[i] = it.key()
 	}
 	st := &f.railSort
 	sc := ui.Scroll(c).Grow(1).Basis(0).Width(fuseRailW).Scrollbars(false).TrackScroll(&f.railScroll)
@@ -102,12 +103,26 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 			if i < 0 || j < 0 { // 拖动期间有窗口关掉
 				return
 			}
-			s := f.slots[i]
-			if toGroup := f.slots[j].fuseGroup(); s.fuseGroup() != toGroup {
-				s.group = toGroup
+			it, target := items[i], items[j]
+			if toGroup := target.at.fuseGroup(); it.page == nil && it.at.fuseGroup() != toGroup {
+				it.at.group = toGroup
 			}
-			f.slots = slices.Insert(slices.Delete(f.slots, i, i+1), j, s)
-			ids = slices.Insert(slices.Delete(ids, i, i+1), j, from)
+			// 整格挪：先拿掉这一格的窗口，再插到目标那一格前面（往下挪时插到它最后一扇后面）
+			rest := slices.DeleteFunc(slices.Clone(f.slots), func(x *fuseSlot) bool { return slices.Contains(it.slots, x) })
+			at := slices.Index(rest, target.at)
+			if j > i {
+				for _, x := range target.slots {
+					at = max(at, slices.Index(rest, x)+1)
+				}
+			}
+			moved := slices.DeleteFunc(slices.Clone(f.slots), func(x *fuseSlot) bool { return !slices.Contains(it.slots, x) })
+			f.slots = slices.Insert(rest, max(at, 0), moved...)
+			items = f.railItems()
+			for k, x := range items {
+				if k < len(ids) {
+					ids[k] = x.key()
+				}
+			}
 		})
 		if st.active != "" {
 			if x, _, over := c.Root().PointerPosition(); !over || x >= fuseRailW {
@@ -120,8 +135,8 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 		const header = 16 // 首组也在滚动区内留足标题与圆角的空间
 		var offset [fuseMaxSlots + 1]float32
 		var heads [fuseMaxSlots]bool
-		for i, s := range f.slots {
-			heads[i] = i == 0 || s.fuseGroup() != f.slots[i-1].fuseGroup()
+		for i, it := range items {
+			heads[i] = i == 0 || it.at.fuseGroup() != items[i-1].at.fuseGroup()
 			if heads[i] {
 				offset[i] += header
 			}
@@ -130,7 +145,7 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 		at := func(i int) ui.Color {
 			return groundAt(top + offset[i] + fuseRailCell/2 - f.railScroll.Y)
 		}
-		if idx := slices.Index(f.slots, f.cur); idx >= 0 && st.active == "" {
+		if idx := slices.IndexFunc(items, func(it fuseRailItem) bool { return slices.Contains(it.slots, f.cur) }); idx >= 0 && st.active == "" {
 			fuseRailSelection(list, offset[idx], fuseInkOn(at(idx)).sel, f.railKey, jump, reduceMotion(c))
 		}
 		f.railKey = false
@@ -138,10 +153,11 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 		px, py, over := list.PointerPosition()
 		var regroup bool
 		list.Children(func() {
-			for i, s := range f.slots {
+			for i, it := range items {
+				s := it.at
 				if heads[i] {
 					end := i + 1
-					for end < len(f.slots) && !heads[end] {
+					for end < len(items) && !heads[end] {
 						end++
 					}
 					y := offset[i] - header
@@ -175,7 +191,7 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 					pad = header
 				}
 				slot := ui.Box(c).Size(fuseRailCell, fuseRailCell+pad).Padding(pad, 0, 0, 0).Key("rail-" + id).Transition(fuseRailTr(c, shift))
-				if f.railReveal && s == f.cur && st.active == "" {
+				if f.railReveal && slices.Contains(it.slots, f.cur) && st.active == "" {
 					slot.ScrollIntoView()
 					f.railReveal = false
 				}
@@ -194,6 +210,34 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 					}
 					*last = y
 					inner.Children(func() {
+						if it.page != nil { // 一页并排：叠放图标，点它恢复整页；不能拖（拖动排序、拖到舞台都按单个窗口）
+							cell := a.fuseRailPage(c, at(i), f, it, i)
+							fuseRailIconMotion(c, slot, cell, cell.Pressed() && !slices.Contains(it.slots, f.cur), false, false, px-fuseRailW/2, py-offset[i]-fuseRailCell/2)
+							pg := it.page
+							cell.ContextMenu(func(m *ui.Menu) {
+								if m.Item(trAs("拆开并排", "Unsplit")).Chosen() {
+									drop = func() {
+										if a.fuse == f {
+											a.fuseUnpage(pg)
+										}
+									}
+								}
+								m.Separator()
+								for _, x := range it.slots { // 单个窗口那格右键的「移除」，这里逐扇给
+									name := x.App
+									if x.own != nil {
+										name = x.Title
+									}
+									if m.Item(trAs("移除 ", "Remove ") + name).Chosen() {
+										detach = x
+									}
+								}
+							})
+							if cell.Clicked() {
+								pick = it.lead(f.cur)
+							}
+							return
+						}
 						cell := a.fuseRailApp(c, at(i), f, s, i)
 						cell.Drag(s)
 						if p, ok := cell.DragMissed(); ok {
@@ -245,11 +289,11 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 				})
 			}
 			if len(f.slots) < fuseMaxSlots {
-				a.fuseRailAdd(c, fuseInkOn(at(len(f.slots))))
+				a.fuseRailAdd(c, fuseInkOn(at(len(items))))
 			}
 		})
 		// 只使用列表末项以下的空白，滚动区仍负责长列表。
-		end := offset[len(f.slots)]
+		end := offset[len(items)]
 		if len(f.slots) < fuseMaxSlots {
 			end += fuseRailCell
 		} else {

@@ -61,7 +61,7 @@ func TestFuseDividerDrag(t *testing.T) {
 	if f.resize != nil || f.split.ratio() != want || f.cur != l || f.frame != b {
 		t.Fatal("松手后保留实际比例与活动侧", f.split)
 	}
-	a.fuseNumber(1)
+	a.fuseNumber(0) // 并排在左栏上是一格：再按它的编号换到另一扇
 	fuseTicks(a, 6)
 	fr := b
 	fr.Width -= 210

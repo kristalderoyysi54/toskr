@@ -61,6 +61,7 @@ type fusion struct {
 	grip      *fuseSlot     // 正按着笔记窗左上角的把手拖（fusion_stash.go）
 	stashHot  bool          // 拖着把手、光标在右侧侧脊上：松手就暂存
 	stash     []*fuseSlot   // 暂存的笔记窗：从舞台拿下来、窗口藏着，右侧侧脊上一格一条，点它放回舞台
+	pages     []*fuseSplit  // 收起的并排（切到并排外的窗口时收成一页，左栏上一格叠放图标，fusion_page.go）
 	aligning  bool          // 其余窗口正在跟随舞台
 	matLag    bool          // 合拢时底板先留在原处盖着其余窗口，等它们挪到新舞台再过去
 	strays    bool          // 其余窗口还没摆到现在的舞台上（舞台挪过、改过大小）
@@ -695,8 +696,10 @@ func (a *app) fuseSetCur(s *fuseSlot, why string) {
 	}
 	f.closePreview()
 	if f.split != nil && !f.split.has(s) {
-		// 切到并排外的成员后，原来的几扇交给 fuseAlign 异步铺满，按键回调不等应用答复。
-		f.split = nil
+		// 切到并排外的成员后，原来的几扇收成一页（左栏一格，点它恢复），交给 fuseAlign 异步铺满，按键回调不等应用答复。
+		p := f.split
+		f.split = nil // 先清掉：收页时会去掉已在当前并排里的窗口
+		f.shelvePage(p, f.cur)
 		f.previewRegion()
 	}
 	if f.cur == s {
@@ -724,6 +727,10 @@ func (a *app) fuseSetCur(s *fuseSlot, why string) {
 func (a *app) fuseSwitch(s *fuseSlot) {
 	f := a.fuse
 	if f == nil || !slices.Contains(f.slots, s) || (f.split != nil && f.resize != nil) {
+		return
+	}
+	if pg := f.parkedOf(s); pg != nil { // 收起的一页里的窗口：恢复整页（fusion_page.go）
+		a.fuseOpenPage(pg, s, false)
 		return
 	}
 	paired := f.split.has(s) && !s.away
@@ -1639,7 +1646,11 @@ func (a *app) fuseTick() {
 		a.fuseRepaint()
 	}
 	if f.want == nil && top != f.cur { // 用 ⌘Tab、点 Dock 换到了另一个停靠的应用：认它
-		a.fuseSetCur(top, "到了最上面")
+		if pg := f.parkedOf(top); pg != nil { // 它在收起的一页里：恢复整页（fusion_page.go）
+			a.fuseOpenPage(pg, top, true)
+		} else {
+			a.fuseSetCur(top, "到了最上面")
+		}
 	}
 	di, on := at[f.cur.ID]
 	if !on || f.cur.away {
@@ -1918,6 +1929,7 @@ func (a *app) fuseDetach(s *fuseSlot, why string, back bool) {
 		a.fuseSplitLose(s, "离开融合")
 	}
 	f.tools.removeWindow(s)
+	f.prunePages()
 	if f.want == s {
 		f.want = nil
 	}
