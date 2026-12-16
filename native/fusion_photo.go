@@ -3,7 +3,6 @@ package main
 import (
 	"image"
 	"image/draw"
-	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -23,6 +22,7 @@ type fusePhoto struct {
 	split   *fuseSplit // 并排开场：这次并排摆好（或没摆成）后撤
 	stage   ui.Rect    // 并排开场时洞在外框视图里的位置（摆好后按窗口的屏幕位置换算回来）
 	placed  bool       // 并排两扇已摆好：图挪到位后撤
+	solid   bool       // 接着拖动替身出现（替身已铺好实色底）：底不再渐显，免得两层底交替时透出下面的窗口
 	shown   time.Time  // 第一帧画出的时刻、placed 后第一次画的时刻（按视图的时钟）
 	ready   time.Time
 }
@@ -108,16 +108,16 @@ func (a *app) fusePhotoSwitch(f *fusion, s *fuseSlot, h fuseHost, stage macos.Re
 	return true
 }
 
-// fusePhotoSplit：拖左栏图标开始并排、松手后的过渡（界面线程）。用拖动时已取的两张图，没有图的一侧只铺底色。
-// hint 是松手前两块落点在外框视图里的位置（图从那里挪到并排的位置）。
-func (a *app) fusePhotoSplit(f *fusion, p *fuseSplit, hint [2]ui.Rect, cards map[*fuseSlot]fuseOverviewCard) *fusePhoto {
+// fusePhotoSplit：拖左栏图标开始并排、松手后的过渡（界面线程）。用拖动时已取的图，没有图的那扇只铺底色。
+// hint 是松手前各扇落点在外框视图里的位置（与 p.slots 同序，图从那里挪到并排的位置）。
+func (a *app) fusePhotoSplit(f *fusion, p *fuseSplit, hint []ui.Rect, cards map[*fuseSlot]fuseOverviewCard) *fusePhoto {
 	if !fusePhotoLive(f) || reduceMotionPref {
 		return nil
 	}
 	hole := fuseStage(f.frame.Width, f.frame.Height)
 	stage := ui.Rect{X: float32(hole.X), Y: float32(hole.Y), W: float32(hole.Width), H: float32(hole.Height)}
 	ph := &fusePhoto{split: p, stage: stage}
-	to := fuseSplitPlan(stage, p.ratio)
+	to := fuseSplitPlan(stage, p.shares)
 	for i, s := range p.slots {
 		pic := fusePhotoPic{slot: s, from: hint[i], to: to[i]}
 		if card, ok := cards[s]; ok && card.thumb != nil {
@@ -128,14 +128,20 @@ func (a *app) fusePhotoSplit(f *fusion, p *fuseSplit, hint [2]ui.Rect, cards map
 	return ph
 }
 
-// fuseSplitPlan：按 layout 的算法算两扇窗要去的位置（还没问应用；摆好后按实际接受的位置再挪一点）。
-func fuseSplitPlan(stage ui.Rect, ratio float64) [2]ui.Rect {
-	usable := float64(stage.W) - fuseSplitGap
-	minWidth := min(120, usable/2)
-	left := float32(math.Round(max(minWidth, min(usable-minWidth, usable*ratio))))
-	l := ui.Rect{X: stage.X, Y: stage.Y, W: left, H: stage.H}
-	r := ui.Rect{X: stage.X + left + fuseSplitGap, Y: stage.Y, W: stage.W - left - fuseSplitGap, H: stage.H}
-	return [2]ui.Rect{l, r}
+// fuseSplitPlan：按 layout 的算法算各扇要去的位置（还没问应用；摆好后按实际接受的位置再挪一点）。
+func fuseSplitPlan(stage ui.Rect, shares []float64) []ui.Rect {
+	widths := fuseSplitWidths(float64(stage.W), shares)
+	out := make([]ui.Rect, len(shares))
+	x, end := stage.X, stage.X+stage.W
+	for i := range out {
+		w := float32(widths[i])
+		if i == len(out)-1 {
+			w = end - x
+		}
+		out[i] = ui.Rect{X: x, Y: stage.Y, W: max(w, 1), H: stage.H}
+		x += w + fuseSplitGap
+	}
+	return out
 }
 
 // fusePhotoPlaced：并排摆好了（ok=false 是没摆成）。摆成就按实际位置再挪一点、过一会儿撤；没摆成马上撤。
@@ -186,8 +192,12 @@ func (a *app) fusePhotoView(c *ui.Context, k tokens, f *fusion) {
 		hole := fuseStage(int(w), int(h))
 		stage := ui.Rect{X: float32(hole.X), Y: float32(hole.Y), W: float32(hole.Width), H: float32(hole.Height)}
 		if ph.split != nil { // 两张图挪动时露出来的地方不能看到原来的窗口：铺一层实色
+			tr := fuseOpacityTr(c)
+			if ph.solid {
+				tr.Enter = nil
+			}
 			ui.Box(c).Absolute().Left(stage.X).Top(stage.Y).Size(stage.W, stage.H).Radius(fuseHoleRadius).
-				Background(ui.RGB(k.window.R, k.window.G, k.window.B)).Key("photo-plate").Transition(fuseOpacityTr(c))
+				Background(ui.RGB(k.window.R, k.window.G, k.window.B)).Key("photo-plate").Transition(tr)
 		}
 		first := ph.shown.IsZero()
 		if first {
@@ -239,13 +249,13 @@ func fusePhotoTr(c *ui.Context, fadeIn bool) ui.ElementTransition {
 	return t
 }
 
-// fuseSplitHintBoxes：拖动时两块落点框在外框视图里的位置（同 fuseSplitDragHint：按比例分开，四周内缩）。
-func fuseSplitHintBoxes(stage ui.Rect, ratio float64) [2]ui.Rect {
-	mid := max(fuseRailHintMin, min(stage.W*float32(ratio), stage.W-fuseRailHintMin))
-	return [2]ui.Rect{
-		{X: stage.X + 5, Y: stage.Y + 7, W: mid - 10, H: stage.H - 14},
-		{X: stage.X + mid + 5, Y: stage.Y + 7, W: stage.W - mid - 10, H: stage.H - 14},
+// fuseSplitHintBoxes：拖动时各块落点框在外框视图里的位置（同 fuseSplitDragHint：按并排的位置分开，四周内缩）。
+func fuseSplitHintBoxes(stage ui.Rect, shares []float64) []ui.Rect {
+	cols := fuseSplitPlan(stage, shares)
+	for i, r := range cols {
+		cols[i] = ui.Rect{X: r.X + 5, Y: r.Y + 7, W: max(r.W-10, 1), H: r.H - 14}
 	}
+	return cols
 }
 
 // fusePremul：把未预乘的图就地换成预乘，算法与 ui.NewBitmap 换算 NRGBA 时用的 draw.Draw 逐像素相同。img 之后不能再用。

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"image"
 	"image/color"
 	"image/draw"
@@ -148,7 +149,7 @@ func TestFuseOverviewExpandSplit(t *testing.T) {
 	}
 	fuseTicks(a, 2)
 	tt.Advance(fuseOverviewSettle + 40*time.Millisecond)
-	if f.overview != nil || f.split == nil || before != f.split.frames || f.cur != f.slots[1] || f.cover {
+	if f.overview != nil || f.split == nil || !slices.Equal(before, f.split.frames) || f.cur != f.slots[1] || f.cover {
 		t.Fatal("并排内换焦点不应改变布局")
 	}
 }
@@ -205,7 +206,7 @@ func TestFuseOverviewRailPick(t *testing.T) {
 func TestFuseOverviewRailPickSplit(t *testing.T) {
 	a, _ := splitTestApp(t)
 	f := a.fuse
-	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{f.slots[0], f.slots[1]}, ratio: .62}, f.slots[1], nil)
+	a.fusePlaceSplit(f, fuseSplitAt(f.slots[0], f.slots[1], .62, false), f.slots[1], nil)
 	fuseTicks(a, 5)
 	pair := *f.split
 	tt := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
@@ -225,7 +226,7 @@ func TestFuseOverviewRailPickSplit(t *testing.T) {
 			fuseTicks(a, 2)
 			tt.Advance(fuseZoomDone)
 		}
-		if f.overview != nil || f.split == nil || *f.split != pair || f.cur != pair.slots[1] {
+		if f.overview != nil || f.split == nil || !fuseSameSplit(*f.split, pair) || f.cur != pair.slots[1] {
 			t.Fatal("并排布局或当前窗口改变", reduced)
 		}
 	}

@@ -166,7 +166,7 @@ func TestFuseSplitCardsGrabInRelease(t *testing.T) {
 		return image.NewNRGBA(image.Rect(0, 0, 4, 4)), ""
 	}
 	d := &fuseRailDrag{source: f.slots[1]}
-	a.fuseSplitCards(f, d, &fuseSplit{slots: [2]*fuseSlot{f.slots[0], f.slots[1]}, ratio: .5})
+	a.fuseSplitCards(f, d, fuseSplitAt(f.slots[0], f.slots[1], .5, false))
 	if shots != 2 {
 		t.Fatal("应按总览的取图方式取两张", shots)
 	}

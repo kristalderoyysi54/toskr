@@ -20,28 +20,50 @@ type fuseRailDrag struct {
 	remove          fuseDropGuide
 	cards           map[*fuseSlot]fuseOverviewCard
 	shown           string // 上一帧的落点提示，变了记一行诊断（实机看提示有没有算出来）
-	right           int8   // 落点在哪侧：0 还没定，1 左，2 右。越过中线 fuseSideBand 才换，指针停在中线附近不来回翻
+	at              int    // 落点在第几扇：0 还没定，k 是第 k-1 扇。越过两扇的分界 fuseSideBand 才换，指针停在分界附近不来回翻
 	// 总览里拖卡片：拿起时卡片预览框、指针在框里的位置；上一帧跟手的缩略图、留下那扇在提示里的缩略图（松手从这两处放大）
 	from, float, peer ui.Rect
 	grab              ui.Point
 }
 
-// fuseSideBand：换边要越过中线这么多，免得在中线附近一帧左一帧右（实机日志 52ms 里左右各一次）
+// fuseSideBand：换位要越过两扇的分界这么多，免得在分界附近一帧左一帧右（实机日志 52ms 里左右各一次）
 const fuseSideBand = 24
 
-func (d *fuseRailDrag) side(x, mid float32) bool {
-	switch {
-	case d.right == 0:
-		d.right = 1
-		if x >= mid {
-			d.right = 2
+// fuseColumnAt：x 落在第几列。edges 是相邻两列的分界（从左到右），prev 是上次的列（-1 = 还没定）：
+// 越过分界 fuseSideBand 才换列。
+func fuseColumnAt(prev int, x float64, edges []float64) int {
+	j := 0
+	for _, e := range edges {
+		if x >= e {
+			j++
 		}
-	case d.right == 1 && x >= mid+fuseSideBand:
-		d.right = 2
-	case d.right == 2 && x < mid-fuseSideBand:
-		d.right = 1
 	}
-	return d.right == 2
+	if prev < 0 || prev > len(edges) {
+		return j
+	}
+	for j > prev && x < edges[j-1]+fuseSideBand {
+		j--
+	}
+	for j < prev && x >= edges[j]-fuseSideBand {
+		j++
+	}
+	return j
+}
+
+// fuseColumnEdges：各列之间缝的中点。
+func fuseColumnEdges(cols []ui.Rect) []float64 {
+	var edges []float64
+	for i := 1; i < len(cols); i++ {
+		edges = append(edges, float64(cols[i-1].X+cols[i-1].W+cols[i].X)/2)
+	}
+	return edges
+}
+
+// column：指针对着第几列（cols 是落点各列），记下来供下一帧做迟滞。
+func (d *fuseRailDrag) column(x float32, cols []ui.Rect) int {
+	j := fuseColumnAt(d.at-1, float64(x), fuseColumnEdges(cols))
+	d.at = j + 1
+	return j
 }
 
 // fuseClampStage：总览里拖卡片时，指针在外框里、舞台外（侧脊、上下留白）按最近的一侧算，提示不因经过边缘一闪而没；
@@ -83,40 +105,36 @@ func (d *fuseRailDrag) valid(a *app, f *fusion) bool {
 	return !d.source.away && !f.cur.away && slices.Contains(f.slots, d.source)
 }
 
-// 首次由鼠标选边。之后固定替换较早加入的一侧，留下的窗口不挪边。
-// 拖的是并排里的一扇：指针在哪侧它就去哪侧，另一扇换到对侧，各自宽度不变（用户 2026-12-15）。
+// placement：松手后的并排（nil = 这里松手不并排）。
+//   - 拖的是并排里的一扇：指针对着哪列它就换到哪，其余按原顺序让开，各自宽度不变（用户 2026-12-15）
+//   - 还没并排：当前窗口和它各占一半，指针在哪侧它就去哪侧
+//   - 已经并排：还能放下一扇（不到 fuseSplitMax、每扇不窄于 fuseSplitPaneMin）就按指针插进去、各扇等分；
+//     放不下就替换最早加入的那扇，宽度不变
 func (d *fuseRailDrag) placement(a *app, f *fusion, stage ui.Rect, pt ui.Point) *fuseSplit {
 	if stage.W < 2*fuseRailHintMin || !stage.Contains(pt.X, pt.Y) || !d.valid(a, f) {
 		return nil
 	}
-	right := d.side(pt.X, stage.X+stage.W/2)
-	if other := f.split.other(d.source); other != nil {
-		old := f.split
-		p := &fuseSplit{slots: [2]*fuseSlot{d.source, other}, ratio: old.ratio, oldestRight: old.oldestRight}
-		if right {
-			p.slots = [2]*fuseSlot{other, d.source}
+	old := f.split
+	if i := old.index(d.source); i >= 0 {
+		if stage.W < float32(len(old.slots))*fuseRailHintMin {
+			return nil
 		}
-		if p.slots != old.slots {
-			p.ratio, p.oldestRight = 1-old.ratio, !old.oldestRight
-		}
-		return p
+		return old.moved(i, d.column(pt.X, fuseSplitPlan(stage, old.shares)))
 	}
 	if d.source == f.cur {
 		return nil
 	}
-	keep, ratio := f.cur, .5
-	if old := d.pair; old != nil {
-		right, ratio = old.oldestRight, old.ratio
-		keep = old.slots[1]
-		if right {
-			keep = old.slots[0]
+	if old == nil {
+		p := fuseSplitOf(f.cur, d.source)
+		if d.column(pt.X, fuseSplitPlan(stage, p.shares)) == 0 {
+			p.slots = []*fuseSlot{d.source, f.cur}
 		}
+		return p
 	}
-	p := &fuseSplit{slots: [2]*fuseSlot{d.source, keep}, ratio: ratio, oldestRight: !right}
-	if right {
-		p.slots[0], p.slots[1] = keep, d.source
+	if n := len(old.slots) + 1; fuseSplitFits(float64(stage.W), n) {
+		return old.with(d.source, d.column(pt.X, fuseSplitPlan(stage, fuseEqualShares(n))))
 	}
-	return p
+	return old.replaced(old.oldest(), d.source)
 }
 
 func (a *app) fuseRailStage(c *ui.Context, f *fusion) ui.Rect {
@@ -186,9 +204,9 @@ func (a *app) fuseSplitRelease(c *ui.Context, f *fusion, d *fuseRailDrag, pt ui.
 	p := d.placement(a, f, stage, at)
 	if p == nil {
 		// 总览里把并排的一扇拖出外框松手：结束并排，留下的那扇从提示里的位置放大铺满舞台
-		if partner := f.split.other(d.source); previews != nil && partner != nil && fuseDragOutside(c, pt) && d.valid(a, f) {
+		if partner := f.split.partner(d.source); previews != nil && f.split.has(d.source) && fuseDragOutside(c, pt) && d.valid(a, f) {
 			var zoom *fuseOverviewZoom
-			if !v.reduced && d.peer.W > 0 {
+			if !v.reduced && d.peer.W > 0 && partner != nil {
 				zoom = &fuseOverviewZoom{slot: partner, from: d.peer, gridFrom: v.grid}
 			}
 			return func() {
@@ -204,13 +222,13 @@ func (a *app) fuseSplitRelease(c *ui.Context, f *fusion, d *fuseRailDrag, pt ui.
 		}
 		return nil
 	}
-	if f.split != nil && p.slots == f.split.slots {
-		return nil // 拖回原来那侧：不动
+	if f.split != nil && slices.Equal(p.slots, f.split.slots) {
+		return nil // 拖回原来的位置：不动
 	}
 	var zoom *fuseOverviewZoom
 	if previews != nil && !v.reduced {
 		// 在本帧读取两张预览的位置，落位后再按窗口实际接受的尺寸绘制。
-		zoom = &fuseOverviewZoom{slot: d.source, peer: p.other(d.source), gridFrom: v.grid}
+		zoom = &fuseOverviewZoom{slot: d.source, peer: p.partner(d.source), gridFrom: v.grid}
 		for _, item := range previews {
 			switch item.slot {
 			case zoom.slot:
@@ -236,7 +254,7 @@ func (a *app) fuseSplitRelease(c *ui.Context, f *fusion, d *fuseRailDrag, pt ui.
 		}
 		var photo *fusePhoto
 		if previews == nil { // 左栏拖进来：松手后接着拿落点块里的图过渡到并排位置（fusion_photo.go）
-			if photo = a.fusePhotoSplit(f, p, fuseSplitHintBoxes(stage, p.ratio), d.cards); photo != nil {
+			if photo = a.fusePhotoSplit(f, p, fuseSplitHintBoxes(stage, p.shares), d.cards); photo != nil {
 				f.photo = photo
 				a.fuseRepaint()
 			}
@@ -313,43 +331,57 @@ func (a *app) fuseSplitDragHint(c *ui.Context, k tokens, f *fusion, d *fuseRailD
 		at = fuseClampStage(c, stage, pt)
 	}
 	var targets []fuseSplitTarget
-	if partner := f.split.other(d.source); card && partner != nil && fuseDragOutside(c, pt) && d.valid(a, f) {
-		// 并排的一扇拖出外框：留下的那扇铺满舞台，松手就结束并排
-		d.note("结束并排：在外框外", pt, stage)
-		targets = []fuseSplitTarget{{slot: partner, left: stage.X, width: stage.W, side: trAs("松开结束并排", "Release to end split"), lead: true}}
-	} else if p := d.placement(a, f, stage, at); p != nil {
-		if p.slots[0] == d.source {
-			d.note("左侧", pt, stage)
+	if old := f.split; card && old.has(d.source) && fuseDragOutside(c, pt) && d.valid(a, f) {
+		// 并排的一扇拖出外框：两扇时留下的那扇铺满舞台、松手结束并排；三扇以上时其余各扇等分，松手把它移出并排
+		d.note("移出并排：在外框外", pt, stage)
+		if partner := old.partner(d.source); partner != nil {
+			targets = []fuseSplitTarget{{slot: partner, left: stage.X, width: stage.W, side: trAs("松开结束并排", "Release to end split"), lead: true}}
 		} else {
-			d.note("右侧", pt, stage)
+			rest := old.without(d.source)
+			targets = fuseSplitPlanTargets(stage, rest, nil, func(i int, _ *fuseSlot) string {
+				if i == 0 {
+					return trAs("松开移出并排", "Release to remove")
+				}
+				return itoa(i+1) + " / " + itoa(len(rest.slots))
+			})
 		}
+	} else if p := d.placement(a, f, stage, at); p != nil {
+		i := p.index(d.source)
+		d.note(itoa(i+1)+"/"+itoa(len(p.slots)), pt, stage)
 		if !card {
 			cards = a.fuseSplitCards(f, d, p)
 		}
-		// 两块的分界按这次并排的比例，侧栏可能遮住右窗，每侧至少留出一行提示
-		mid := max(fuseRailHintMin, min(stage.W*float32(p.ratio), stage.W-fuseRailHintMin))
-		for i, s := range p.slots {
-			t := fuseSplitTarget{slot: s, left: stage.X, width: mid, side: trAs("左侧", "Left")}
-			if i == 1 {
-				t.left, t.width, t.side = stage.X+mid, stage.W-mid, trAs("右侧", "Right")
-			}
-			if s == d.source {
-				t.lead = true
-				switch {
-				case f.split != nil && p.slots == f.split.slots && i == 0:
-					t.side = trAs("松开放回左侧", "Release to keep left")
-				case f.split != nil && p.slots == f.split.slots:
-					t.side = trAs("松开放回右侧", "Release to keep right")
-				case d.pair != nil && f.split.other(d.source) == nil:
-					t.side = trAs("松开替换 ", "Replace ") + fuseSplitName(f, d.pair.slots[i])
-				case i == 0:
-					t.side = trAs("松开放在左侧", "Drop on left")
-				default:
-					t.side = trAs("松开放在右侧", "Drop on right")
-				}
-			}
-			targets = append(targets, t)
+		old := f.split
+		same := old != nil && slices.Equal(p.slots, old.slots)
+		var gone *fuseSlot // 被替换掉的那扇
+		if old != nil && !old.has(d.source) && len(p.slots) == len(old.slots) {
+			gone = old.slots[i]
 		}
+		targets = fuseSplitPlanTargets(stage, p, d.source, func(j int, s *fuseSlot) string {
+			n := len(p.slots)
+			switch {
+			case s != d.source && n == 2 && j == 0:
+				return trAs("左侧", "Left")
+			case s != d.source && n == 2:
+				return trAs("右侧", "Right")
+			case s != d.source:
+				return itoa(j+1) + " / " + itoa(n)
+			case gone != nil:
+				return trAs("松开替换 ", "Replace ") + fuseSplitName(f, gone)
+			case same && n == 2 && j == 0:
+				return trAs("松开放回左侧", "Release to keep left")
+			case same && n == 2:
+				return trAs("松开放回右侧", "Release to keep right")
+			case same:
+				return trAs("松开放回原位", "Release to keep")
+			case n == 2 && j == 0:
+				return trAs("松开放在左侧", "Drop on left")
+			case n == 2:
+				return trAs("松开放在右侧", "Drop on right")
+			default:
+				return trAs("松开放在这里", "Drop here")
+			}
+		})
 	} else {
 		why := "无：不在舞台上"
 		switch {
@@ -374,6 +406,24 @@ type fuseSplitTarget struct {
 	left, width float32
 	side        string
 	lead        bool
+}
+
+// fuseSplitPlanTargets：按 plan 各扇的位置画落点块（plan 是松手后的并排）。lead 是拖着的那扇，label 给每块的说明。
+func fuseSplitPlanTargets(stage ui.Rect, plan *fuseSplit, lead *fuseSlot, label func(i int, s *fuseSlot) string) []fuseSplitTarget {
+	cols := fuseSplitPlan(stage, plan.shares)
+	out := make([]fuseSplitTarget, len(plan.slots))
+	for i, s := range plan.slots {
+		// 落点块之间不留缝：块自己四周内缩（fuseSplitTargets），相邻两块的边线不挤在一起
+		left, right := cols[i].X, cols[i].X+cols[i].W
+		if i > 0 {
+			left -= fuseSplitGap / 2
+		}
+		if i < len(cols)-1 {
+			right += fuseSplitGap / 2
+		}
+		out[i] = fuseSplitTarget{slot: s, left: left, width: right - left, side: label(i, s), lead: s == lead}
+	}
+	return out
 }
 
 func fuseSplitName(f *fusion, s *fuseSlot) string {
@@ -403,7 +453,7 @@ func fuseSlideMotion(c *ui.Context) ui.ElementTransition {
 // fuseSplitTargets：舞台上铺一层实色底，再按窗口画每块落点。拖着的那扇（总览里）只留虚线落位框，缩略图跟着指针。
 func (a *app) fuseSplitTargets(c *ui.Context, k tokens, f *fusion, d *fuseRailDrag, stage ui.Rect, targets []fuseSplitTarget, cards map[*fuseSlot]fuseOverviewCard, card bool) {
 	plate := ui.Box(c).Absolute().Left(stage.X).Top(stage.Y).Size(stage.W, stage.H).Radius(fuseHoleRadius).Key("split-plate").IgnoreInput(true)
-	if cards[targets[0].slot].thumb != nil || len(targets) > 1 && cards[targets[1].slot].thumb != nil {
+	if slices.ContainsFunc(targets, func(t fuseSplitTarget) bool { return cards[t.slot].thumb != nil }) {
 		// 缩略图下铺实色，避免与原窗口文字和总览中的卡片重叠。
 		plate.Background(ui.RGB(k.window.R, k.window.G, k.window.B))
 	}

@@ -57,6 +57,7 @@ type fusion struct {
 	adrift    bool          // 当前窗口在改大小 / 被应用自己挪：外框淡出、侧脊藏起，停稳后在它的新位置合拢
 	tow       fuseTowState  // 当前窗口被按着鼠标拖着走（大小没变）：外框、底板、侧脊跟着平移，不淡出（fuseTowStep）
 	resize    *fuseResize   // 外框主动缩放，直到最后一次窗口调整返回
+	dividerAt int           // 按下的是第几条并排分隔线（fuseDividerInput 记下，开始拖分隔线时用）
 	aligning  bool          // 其余窗口正在跟随舞台
 	matLag    bool          // 合拢时底板先留在原处盖着其余窗口，等它们挪到新舞台再过去
 	strays    bool          // 其余窗口还没摆到现在的舞台上（舞台挪过、改过大小）
@@ -312,7 +313,7 @@ func (f *fusion) sync() {
 	}
 	ids := make([]uint32, 0, len(f.slots))
 	for _, s := range f.slots {
-		if s != f.cur && !s.away && f.split.other(s) == nil {
+		if s != f.cur && !s.away && !f.split.has(s) {
 			ids = append(ids, s.ID)
 		}
 	}
@@ -689,8 +690,8 @@ func (a *app) fuseSetCur(s *fuseSlot, why string) {
 		f.closeOverview()
 	}
 	f.closePreview()
-	if f.split != nil && f.split.other(s) == nil {
-		// 切到第三个成员后，原来的两侧交给 fuseAlign 异步铺满，按键回调不等应用答复。
+	if f.split != nil && !f.split.has(s) {
+		// 切到并排外的成员后，原来的几扇交给 fuseAlign 异步铺满，按键回调不等应用答复。
 		f.split = nil
 		f.previewRegion()
 	}
@@ -721,7 +722,7 @@ func (a *app) fuseSwitch(s *fuseSlot) {
 	if f == nil || !slices.Contains(f.slots, s) || (f.split != nil && f.resize != nil) {
 		return
 	}
-	paired := f.split.other(s) != nil && !s.away
+	paired := f.split.has(s) && !s.away
 	// 总览展开时已有不透明背景，直接在其下置前窗口，不叠加轨道切换的盖板。
 	changed := s != f.cur && !paired && !f.overview.expanding(s)
 	// 能取图时先不盖同色底板：取到新窗口的图就拿图渐显盖住旧窗口，取不到再盖底板（fusion_photo.go）。
@@ -867,14 +868,14 @@ func (a *app) fuseOrderFrame(stack []macos.StackWin, di int) {
 		in := r.X >= f.stage.X-1 && r.Y >= f.stage.Y-1 && r.X+r.W <= f.stage.X+f.stage.W+1 && r.Y+r.H <= f.stage.Y+f.stage.H+1
 		return !in && r.X < fr.X+fr.W && r.X+r.W > fr.X && r.Y < fr.Y+fr.H && r.Y+r.H > fr.Y
 	}
-	bottom, anchor := di, f.matAnchor()
+	bottom := di // 底板垫在哪个窗口下面：当前窗口，并排时是几扇里最靠下的那扇
 	fi, mi, low := -1, -1, -1 // 外框、底板、当前窗口之上最靠下的那个压边窗口，在 stack 里的位置
 	for i, w := range stack {
 		switch {
 		case w.ID == f.frameID && f.frameID != 0:
 			fi = i
-		case w.ID == anchor:
-			bottom = max(di, i)
+		case f.split.hasID(w.ID):
+			bottom = max(bottom, i)
 		case w.ID == f.matID && f.matID != 0:
 			mi = i
 		case i < di && w.Layer == 0 && !f.has(w.ID) && edge(w.Frame):
@@ -882,7 +883,8 @@ func (a *app) fuseOrderFrame(stack []macos.StackWin, di int) {
 		}
 	}
 	want, ok := fuseZLift, true // ok：外框现在的前后与要的相符（外框不在屏上时没得比）
-	if low >= 0 {
+	// 拖着并排里的一扇时外框总在高一层：替身和铺底要盖住真窗口（fuseSplitStandIn）
+	if low >= 0 && (f.split == nil || !f.split.live) {
 		want, ok = fuseZAbove, fi < 0 || (fi > low && fi < di)
 	}
 	if want != f.z || !ok {
@@ -1603,8 +1605,10 @@ func (a *app) fuseTick() {
 			}
 		}
 	}
-	if p := f.split; p != nil && (p.slots[0].away || p.slots[1].away) {
-		a.fuseEndSplit()
+	if p := f.split; p != nil && !f.placing {
+		if i := slices.IndexFunc(p.slots, func(s *fuseSlot) bool { return s.away }); i >= 0 {
+			a.fuseSplitLose(p.slots[i], "不在当前桌面")
+		}
 	}
 	if f.placing {
 		return // 后台在摆并排：窗口位置和最上面的窗口都在变，摆好再看（不然会把半宽的窗口当成被挪走，或在两扇之间来回认当前窗口）
@@ -1894,9 +1898,14 @@ func (a *app) fuseDetach(s *fuseSlot, why string, back bool) {
 	}
 	f.closePreview()
 	f.slots = slices.Delete(f.slots, i, i+1)
-	partner := f.split.other(s)
-	if partner != nil {
-		a.fuseEndSplit()
+	var partner *fuseSlot // 并排里留下的一扇（离开的是当前窗口时由它顶上来）
+	if p := f.split; p.has(s) {
+		for _, x := range p.slots {
+			if x != s && partner == nil {
+				partner = x
+			}
+		}
+		a.fuseSplitLose(s, "离开融合")
 	}
 	f.tools.removeWindow(s)
 	if f.want == s {

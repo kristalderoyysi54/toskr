@@ -84,7 +84,7 @@ func TestFuseOverviewRailRoundTrip(t *testing.T) {
 func TestFuseOverviewReverseSplit(t *testing.T) {
 	a, _ := splitTestApp(t)
 	f := a.fuse
-	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{f.slots[0], f.slots[1]}, ratio: .62}, f.slots[1], nil)
+	a.fusePlaceSplit(f, fuseSplitAt(f.slots[0], f.slots[1], .62, false), f.slots[1], nil)
 	fuseTicks(a, 5)
 	pair := *f.split
 	overviewMarked(t, f)
@@ -108,7 +108,7 @@ func TestFuseOverviewReverseSplit(t *testing.T) {
 	}
 	fuseTicks(a, 3)
 	tt.Advance(time.Second)
-	if f.overview != nil || *f.split != pair || f.cur != pair.slots[1] {
+	if f.overview != nil || !fuseSameSplit(*f.split, pair) || f.cur != pair.slots[1] {
 		t.Fatal("返回改变了双窗")
 	}
 }

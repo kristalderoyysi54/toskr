@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -30,7 +31,7 @@ func TestFuseOverviewDragSplit(t *testing.T) {
 	// 松手点与上一次指针所在区域不同。
 	tt.Release(210, 410)
 	tt.Frame()
-	if f.split == nil || f.split.slots != [2]*fuseSlot{source, current} || f.cur != source || !f.overview.expanding(source) || h.order[0] != source.ID || !slices.Equal(fuseIDs(f), []uint32{7, 8}) {
+	if f.split == nil || !slices.Equal(f.split.slots, []*fuseSlot{source, current}) || f.cur != source || !f.overview.expanding(source) || h.order[0] != source.ID || !slices.Equal(fuseIDs(f), []uint32{7, 8}) {
 		t.Fatal("应按松手位置放大到并排区域并保持成员顺序", f.split)
 	}
 }
@@ -41,8 +42,11 @@ func TestFuseOverviewDragReplace(t *testing.T) {
 	fuseAddWin(a, h, 9, 44, "Alma", fuseWinC)
 	a.fuseEnterTarget()
 	fuseTicks(a, fuseSettleTicks)
+	// 舞台放不下第三扇（每扇至少 fuseSplitPaneMin）：拖进来的替换最早加入的那扇
+	a.fuseMoveTo(mygo.Rectangle{X: f.frame.X, Y: f.frame.Y, Width: 1100, Height: f.frame.Height})
+	fuseTicks(a, fuseSettleTicks)
 	l, r, s := f.slots[0], f.slots[1], f.slots[2]
-	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{l, r}, ratio: .58, oldestRight: true}, l, nil)
+	a.fusePlaceSplit(f, fuseSplitAt(l, r, .58, true), l, nil)
 	fuseTicks(a, fuseSettleTicks)
 	a.fuseToggleOverview(f)
 	tt := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
@@ -53,7 +57,7 @@ func TestFuseOverviewDragReplace(t *testing.T) {
 	}
 	tt.Release(175, 170)
 	tt.Frame()
-	if f.split == nil || f.split.slots != [2]*fuseSlot{l, s} || f.split.ratio != .58 || f.split.oldestRight || f.cur != s || !f.overview.expanding(s) {
+	if f.split == nil || !slices.Equal(f.split.slots, []*fuseSlot{l, s}) || f.split.ratio() != .58 || f.split.oldestRight() || f.cur != s || !f.overview.expanding(s) {
 		t.Fatal("替换应保留原比例和另一侧窗口", f.split)
 	}
 	tt.Advance(300 * time.Millisecond)
@@ -199,7 +203,7 @@ func TestFuseOverviewDragScrolled(t *testing.T) {
 	}
 	tt.Release(680, 200)
 	tt.Frame()
-	if f.split == nil || f.split.slots != [2]*fuseSlot{f.slots[1], f.slots[0]} || f.overview != nil {
+	if f.split == nil || !slices.Equal(f.split.slots, []*fuseSlot{f.slots[1], f.slots[0]}) || f.overview != nil {
 		t.Fatal("滚动后拖动标题未放在右侧")
 	}
 }
@@ -244,7 +248,7 @@ func TestFuseOverviewDragSwapSplit(t *testing.T) {
 	a, h := splitTestApp(t)
 	f := a.fuse
 	l, r := f.slots[0], f.slots[1]
-	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{l, r}, ratio: .6}, r, nil)
+	a.fusePlaceSplit(f, fuseSplitAt(l, r, .6, false), r, nil)
 	fuseTicks(a, fuseSettleTicks)
 	overviewMarked(t, f) // 留下的那扇（当前窗口 Claude）的预览是红色
 	a.fuseToggleOverview(f)
@@ -270,7 +274,7 @@ func TestFuseOverviewDragSwapSplit(t *testing.T) {
 	tt.Release(700, 300)
 	tt.Frame()
 	fuseTicks(a, fuseSettleTicks)
-	if f.split == nil || f.split.slots != [2]*fuseSlot{r, l} || math.Abs(f.split.ratio-.4) > .02 {
+	if f.split == nil || !slices.Equal(f.split.slots, []*fuseSlot{r, l}) || math.Abs(f.split.ratio()-.4) > .02 {
 		t.Fatal("松手应两扇互换、各自宽度不变", f.split)
 	}
 	// 外框两侧的颜色按 split.slots / frames 的位置拼（fuseTintsOf）：真窗口也得跟着换了边
@@ -321,7 +325,7 @@ func TestFuseOverviewDragSwapReduced(t *testing.T) {
 	a, _ := splitTestApp(t)
 	f := a.fuse
 	l, r := f.slots[0], f.slots[1]
-	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{l, r}, ratio: .6}, r, nil)
+	a.fusePlaceSplit(f, fuseSplitAt(l, r, .6, false), r, nil)
 	fuseTicks(a, fuseSettleTicks)
 	old := reduceMotionPref
 	reduceMotionPref = true

@@ -17,8 +17,9 @@ type fuseResize struct {
 	edge                             string
 	from                             mygo.Point
 	start, work, want                mygo.Rectangle
-	startLeft, startRatio, wantRatio float64
-	busy, up                         bool // 辅助功能调用未返回、鼠标已松开
+	startLeft, startRatio, wantRatio float64 // 拖分隔线：左边那扇起始宽度、起始与想要的比例（占可用宽度）
+	div                              int     // 拖的是第几条分隔线（第 div 扇与第 div+1 扇之间）
+	busy, up                         bool    // 辅助功能调用未返回、鼠标已松开
 }
 
 func fuseOverSpine(p mygo.Point, pb mygo.Rectangle) bool {
@@ -85,6 +86,28 @@ func (a *app) fuseResizeInput(b ui.Element, f *fusion, edge string) {
 	b.HandleInput(a.fuseResizeHandler(f, edge))
 }
 
+// fuseDividerInput：第 div 条分隔线的拖动；双击（第二下按下没挪就松开）各扇等分，第二下按住拖照常调宽度。
+func (a *app) fuseDividerInput(b ui.Element, f *fusion, div int) {
+	h := a.fuseResizeHandler(f, fuseDivider)
+	var even bool
+	var at mygo.Point
+	b.HandleInput(func(ev ui.InputEvent) bool {
+		if ev.Kind == ui.InputPointerDown {
+			f.dividerAt = div
+			even, at = ev.Button == 0 && ev.Clicks == 2, fuseCursor()
+		}
+		handled := h(ev)
+		if ev.Kind == ui.InputPointerUp && even {
+			even = false
+			p := fuseCursor()
+			if !ev.Canceled && f.resize == nil && a.fuse == f && max(p.X-at.X, at.X-p.X) <= 3 && max(p.Y-at.Y, at.Y-p.Y) <= 3 {
+				a.fuseSplitEqualize(f)
+			}
+		}
+		return handled
+	})
+}
+
 // 外框四边、四角：拖动调整大小，双击最大化 / 还原（原来四边中间的移动抓手已去掉，用户 2026-12-15；移动靠右栏留白和窗口标题栏）。
 // 左栏、侧脊的留白（fusePan）拖动整体移动，双击同样最大化 / 还原，同 macOS 双击标题栏（用户 2026-12-15）。
 func (a *app) fuseResizeHandler(f *fusion, edge string) func(ui.InputEvent) bool {
@@ -110,8 +133,9 @@ func (a *app) fuseResizeHandler(f *fusion, edge string) func(ui.InputEvent) bool
 			}
 			f.resize = &fuseResize{edge: edge, from: p, start: f.frame, work: fuseWorkArea(p), want: f.frame}
 			if edge == fuseDivider {
-				f.resize.startLeft = f.split.frames[0].W
-				f.resize.startRatio, f.resize.wantRatio = f.split.ratio, f.split.ratio
+				d := min(max(f.dividerAt, 0), len(f.split.slots)-2)
+				f.resize.div, f.resize.startLeft = d, f.split.frames[d].W
+				f.resize.startRatio, f.resize.wantRatio = f.split.shares[d], f.split.shares[d]
 			}
 			f.mark.Store(nil)
 			f.hoverN, f.awayAt = 0, time.Time{}
@@ -161,9 +185,12 @@ func (a *app) fuseResizeTo(p mygo.Point, up, cancel bool) {
 	var changed bool
 	if r.edge == fuseDivider {
 		ratio := r.startRatio
-		if !cancel && p.X != r.from.X {
-			usable := f.stage.W - fuseSplitGap
-			ratio = max(0, min(1, (r.startLeft+float64(p.X-r.from.X))/usable))
+		if sp := f.split; !cancel && p.X != r.from.X {
+			n := len(sp.slots)
+			usable := f.stage.W - float64(n-1)*fuseSplitGap
+			// 只动相邻两扇：两扇合起来的比例不变，各自不窄于布局的下限（fuseSplitWidths）
+			pair, least := sp.shares[r.div]+sp.shares[r.div+1], min(120, usable/float64(n))/usable
+			ratio = max(least, min(pair-least, (r.startLeft+float64(p.X-r.from.X))/usable))
 		}
 		changed, r.wantRatio = r.wantRatio != ratio, ratio
 	} else {
@@ -190,10 +217,10 @@ func (a *app) fuseResizeApply(f *fusion, r *fuseResize) {
 	pair, from, final := f.split, f.stage, r.up
 	var layout *fuseSplit
 	if pair != nil {
-		snapshot := *pair
-		layout = &snapshot
+		layout = pair.clone()
 		if r.edge == fuseDivider {
-			layout.ratio = ratio
+			sum := pair.shares[r.div] + pair.shares[r.div+1]
+			layout.shares[r.div], layout.shares[r.div+1] = ratio, sum-ratio
 		}
 	}
 	stage := fuseRectOf(fuseOnScreen(want, fuseStage(want.Width, want.Height)))
@@ -237,9 +264,12 @@ func (a *app) fuseResizeApply(f *fusion, r *fuseResize) {
 				if pair != nil {
 					pair.frames = layout.frames
 					if r.edge == fuseDivider {
-						pair.ratio = ratio
+						// 按应用实际接受的宽度记比例（终端按字符对齐、应用有最小宽度）
+						d, sum := r.div, pair.shares[r.div]+pair.shares[r.div+1]
+						pair.shares[d], pair.shares[d+1] = ratio, sum-ratio
 						if ratio != r.startRatio {
-							pair.ratio = pair.frames[0].W / (stage.W - fuseSplitGap)
+							got := pair.frames[d].W / (stage.W - float64(len(pair.slots)-1)*fuseSplitGap)
+							pair.shares[d], pair.shares[d+1] = got, sum-got
 						}
 						f.previewRegion()
 					}

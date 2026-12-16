@@ -176,7 +176,7 @@ func TestFuseMarkerSplit(t *testing.T) {
 	a, _, _ := fuseToolsFixture(t)
 	f := a.fuse
 	f.frame.X = -1500
-	f.split = &fuseSplit{slots: [2]*fuseSlot{{}, f.cur}, frames: [2]macos.Rect{{X: -1440, W: 500, H: 600}, {X: -934, Y: 60, W: 820, H: 600}}}
+	f.split = &fuseSplit{slots: []*fuseSlot{{}, f.cur}, shares: []float64{.5, .5}, frames: []macos.Rect{{X: -1440, W: 500, H: 600}, {X: -934, Y: 60, W: 820, H: 600}}}
 	b := f.markFrame()
 	if b.X != 566 || b.Width != 820 {
 		t.Fatal(b)

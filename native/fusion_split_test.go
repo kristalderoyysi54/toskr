@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -108,7 +109,7 @@ func TestFuseSplitResize(t *testing.T) {
 	before, frames := f.frame, f.split.frames
 	h.wins[l.ID].minW = 490
 	resize(150)
-	if f.frame != before || f.split.frames != frames || h.wins[l.ID].win.Frame != frames[0] || h.wins[r.ID].win.Frame != frames[1] {
+	if f.frame != before || !slices.Equal(f.split.frames, frames) || h.wins[l.ID].win.Frame != frames[0] || h.wins[r.ID].win.Frame != frames[1] {
 		t.Fatal("放不下时必须回滚", f.frame, f.split.frames)
 	}
 	stack := h.Stack()

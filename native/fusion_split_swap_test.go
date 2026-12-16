@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"image"
 	"testing"
 
@@ -15,7 +16,7 @@ func TestFuseSplitDragSwap(t *testing.T) {
 	a, h := splitTestApp(t)
 	f := a.fuse
 	l, r := f.slots[0], f.slots[1]
-	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{l, r}, ratio: .6}, l, nil)
+	a.fusePlaceSplit(f, fuseSplitAt(l, r, .6, false), l, nil)
 	fuseTicks(a, 8)
 	if f.split == nil || f.split.frames[0].W <= f.split.frames[1].W {
 		t.Fatal("准备：左宽右窄的并排", f.split)
@@ -38,28 +39,28 @@ func TestFuseSplitDragSwap(t *testing.T) {
 	tt := ui.NewTester(tourView(a), 1080, 675)
 	drag(old[0].X + grabX + 30)
 	settled(tt, false)
-	if !f.split.live || f.split.swap || !tt.HasText("松开放回左侧") || !tt.HasText("右侧") {
+	if !f.split.live || f.split.swap() || !tt.HasText("松开放回左侧") || !tt.HasText("右侧") {
 		t.Fatal("拖着还在左侧：提示放回左侧", tt.Texts())
 	}
 	drag(mid + fuseSideBand + 10)
 	settled(tt, false)
-	if !f.split.swap || !tt.HasText("松开换到右侧") || !tt.HasText("换到左侧") {
+	if !f.split.swap() || !tt.HasText("松开换到右侧") || !tt.HasText("换到左侧") {
 		t.Fatal("过了分隔线：提示两扇互换", tt.Texts())
 	}
 	tourShot(t, tt, "fuse-split-swap")
 	drag(mid - fuseSideBand + 10) // 回到分隔线附近：不翻回去
-	if !f.split.swap {
+	if !f.split.swap() {
 		t.Fatal("分隔线附近不应来回翻")
 	}
 	drag(mid - fuseSideBand - 10)
-	if f.split.swap {
+	if f.split.swap() {
 		t.Fatal("越过分隔线回到原侧应取消互换")
 	}
 	drag(mid + fuseSideBand + 40)
 	down = false
 	fuseTicks(a, 8)
 	p := f.split
-	if p == nil || p.slots != [2]*fuseSlot{r, l} || p.live || p.dragged != nil {
+	if p == nil || !slices.Equal(p.slots, []*fuseSlot{r, l}) || p.live || p.dragged != nil {
 		t.Fatal("在对侧松手应两扇互换", p)
 	}
 	if h.wins[r.ID].win.Frame != p.frames[0] || h.wins[l.ID].win.Frame != p.frames[1] || f.cur != l {
@@ -82,12 +83,12 @@ func TestFuseSplitDragSwap(t *testing.T) {
 	down, pt = true, mygo.Point{X: int(wide.X), Y: int(wide.Y + 200)}
 	h.wins[l.ID].win.Frame = wide
 	fuseTicks(a, 2)
-	if p.live || p.swap || p.dragged != nil {
+	if p.live || p.swap() || p.dragged != nil {
 		t.Fatal("改大小不是拖着走，不提示换边")
 	}
 	down = false
 	fuseTicks(a, fuseStillTicks+4)
-	if f.split != p || p.slots != [2]*fuseSlot{r, l} || h.wins[l.ID].win.Frame != p.frames[1] {
+	if f.split != p || !slices.Equal(p.slots, []*fuseSlot{r, l}) || h.wins[l.ID].win.Frame != p.frames[1] {
 		t.Fatal("改大小松手后按并排归位")
 	}
 }
@@ -98,7 +99,7 @@ func TestFuseSplitSwapUnevenNudge(t *testing.T) {
 	a, h := splitTestApp(t)
 	f := a.fuse
 	l, r := f.slots[0], f.slots[1]
-	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{l, r}, ratio: .7}, l, nil)
+	a.fusePlaceSplit(f, fuseSplitAt(l, r, .7, false), l, nil)
 	fuseTicks(a, 8)
 	old := f.split.frames
 	down, pt := true, mygo.Point{}
@@ -110,7 +111,7 @@ func TestFuseSplitSwapUnevenNudge(t *testing.T) {
 	h.wins[l.ID].win.Frame = to
 	pt = mygo.Point{X: int(x + 30), Y: int(to.Y + 12)}
 	fuseTicks(a, 2)
-	if !f.split.live || f.split.swap {
+	if !f.split.live || f.split.swap() {
 		t.Fatal("还在自己这扇上：不提示换边")
 	}
 	down = false
@@ -123,7 +124,7 @@ func TestFuseSplitSwapUnevenNudge(t *testing.T) {
 	}
 	down = false
 	fuseTicks(a, fuseStillTicks+4)
-	if f.split == nil || f.split.slots != [2]*fuseSlot{l, r} || h.wins[l.ID].win.Frame != old[0] {
+	if f.split == nil || !slices.Equal(f.split.slots, []*fuseSlot{l, r}) || h.wins[l.ID].win.Frame != old[0] {
 		t.Fatal("挪一点松手应放回原位，不换边、不结束并排")
 	}
 }
@@ -155,8 +156,8 @@ func TestFuseSplitSwapPhoto(t *testing.T) {
 		pt = mygo.Point{X: int(x), Y: int(to.Y + 12)}
 		fuseTicks(a, 1)
 	}
-	if !f.split.swap || grabs != 2 {
-		t.Fatalf("到对侧应取两扇的图且只取一次：swap=%v 取了 %d 次", f.split.swap, grabs)
+	if !f.split.swap() || grabs != 2 {
+		t.Fatalf("到对侧应取两扇的图且只取一次：swap=%v 取了 %d 次", f.split.swap(), grabs)
 	}
 	stage, hole := f.stage, fuseStage(f.frame.Width, f.frame.Height)
 	down = false

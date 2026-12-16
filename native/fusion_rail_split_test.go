@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -41,10 +42,10 @@ func TestFuseRailSplitDrop(t *testing.T) {
 		}
 		tt.Release(x, 180)
 		tt.Frame()
-		if f.split == nil || f.split.slots != want || f.cur != source || h.order[0] != source.ID || f.matAnchor() != cur.ID {
+		if f.split == nil || !slices.Equal(f.split.slots, want[:]) || f.cur != source || h.order[0] != source.ID || f.matAnchor() != cur.ID {
 			t.Fatalf("左右落位或焦点错误 right=%v 位置=%v 置前=%v", right, f.split, h.order)
 		}
-		if f.railDrag != nil || f.split.oldestRight == right || !slices.Equal(fuseIDs(f), []uint32{7, 8}) || f.railSort.active != "" {
+		if f.railDrag != nil || f.split.oldestRight() == right || !slices.Equal(fuseIDs(f), []uint32{7, 8}) || f.railSort.active != "" {
 			t.Fatal("横拖影响了左栏顺序")
 		}
 	}
@@ -57,6 +58,9 @@ func TestFuseRailSplitReplace(t *testing.T) {
 	a.fuseEnterTarget()
 	fuseAddWin(a, h, 10, 45, "Notes", fuseWinB)
 	a.fuseEnterTarget()
+	fuseTicks(a, fuseSettleTicks)
+	// 舞台放不下第三扇（每扇至少 fuseSplitPaneMin）：拖进来的替换最早加入的那扇
+	a.fuseMoveTo(mygo.Rectangle{X: f.frame.X, Y: f.frame.Y, Width: 1100, Height: f.frame.Height})
 	fuseTicks(a, fuseSettleTicks)
 	ids := fuseIDs(f)
 	tt := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
@@ -74,17 +78,17 @@ func TestFuseRailSplitReplace(t *testing.T) {
 			t.Fatal("左右顺序、焦点或成员变动", f.split, f.cur.ID, fuseIDs(f))
 		}
 		a.lastSet = nil
-		if a.fuseLastSet().Split.OldestRight != f.split.oldestRight {
+		if panes, _, joined := a.fuseLastSet().Split.panes(); (joined[0] == panes[1]) != f.split.oldestRight() {
 			t.Fatal("顺序未保存")
 		}
 	}
 	drop("Cursor", "松开放在左侧", 210, 7, 10, 7)
-	f.split.ratio = .58
+	f.split.shares = []float64{.58, .42}
 	a.fuseSwitch(f.split.slots[1])
 	fuseTicks(a, 6)
 	drop("Claude", "松开替换 Notes", 210, 7, 8, 8)
 	drop("Alma", "松开替换 Cursor", float32(f.frame.Width-180), 9, 8, 9)
-	if f.split.ratio != .58 || h.wins[10].win.Frame != f.stage || h.wins[7].win.Frame != f.stage {
+	if f.split.ratio() != .58 || h.wins[10].win.Frame != f.stage || h.wins[7].win.Frame != f.stage {
 		t.Fatal("比例丢失或被替换的窗口没有回到后台")
 	}
 }
@@ -168,7 +172,7 @@ func TestFuseRailSplitShortAndMulti(t *testing.T) {
 	}
 	tt.Release(420, 112)
 	tt.Frame()
-	if f.split == nil || f.split.slots != [2]*fuseSlot{r, l} {
+	if f.split == nil || !slices.Equal(f.split.slots, []*fuseSlot{r, l}) {
 		t.Fatal("同应用应按窗口区分")
 	}
 }
@@ -182,7 +186,7 @@ func TestFuseRailSplitCovered(t *testing.T) {
 	a.fuseStartSplit(f, f.slots[0], f.slots[1])
 	fuseTicks(a, 6)
 	old := f.split
-	old.oldestRight = true
+	old.joined = []*fuseSlot{old.slots[1], old.slots[0]}
 	f.open = true
 	// 面板覆盖了分隔线，提示应在看得到的区域展示。
 	panelW := a.fusePanelHit().Width

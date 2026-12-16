@@ -96,7 +96,7 @@ func TestFuseMoveSplitCancel(t *testing.T) {
 	a, h := splitTestApp(t)
 	f := a.fuse
 	left, right := f.slots[0], f.slots[1]
-	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{left, right}, ratio: .63, oldestRight: true}, right, nil)
+	a.fusePlaceSplit(f, fuseSplitAt(left, right, .63, true), right, nil)
 	fuseTicks(a, 6)
 	// 应用实际宽度与比例计算值不一定相等。
 	f.split.frames[0].W -= 5
@@ -122,14 +122,14 @@ func TestFuseMoveSplitCancel(t *testing.T) {
 			t.Fatal("应按实际尺寸挪动两侧窗口", i, f.split.frames[i], want)
 		}
 	}
-	if !f.open || panel.Y+14 != a.fusePanelBounds().Y || f.split.ratio != before.ratio || f.dividerRect() != d || f.cur != right || !f.split.oldestRight {
+	if !f.open || panel.Y+14 != a.fusePanelBounds().Y || f.split.ratio() != before.ratio() || f.dividerRect() != d || f.cur != right || !f.split.oldestRight() {
 		t.Fatal("平移改变了展开面板、分隔线、焦点或替换顺序")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Release(x+93, y+14)
 	tt.Frame()
-	if f.resize != nil || f.frame != start || *f.split != before || a.fusePanelBounds() != panel || h.wins[left.ID].win.Frame != before.frames[0] || h.wins[right.ID].win.Frame != before.frames[1] {
+	if f.resize != nil || f.frame != start || !fuseSameSplit(*f.split, before) || a.fusePanelBounds() != panel || h.wins[left.ID].win.Frame != before.frames[0] || h.wins[right.ID].win.Frame != before.frames[1] {
 		t.Fatal("Esc 应恢复两侧窗口和面板")
 	}
 }
@@ -191,7 +191,7 @@ func TestFuseMoveRefused(t *testing.T) {
 	h.wins[8].busy = 2
 	tt.Release(152, y)
 	tt.Frame()
-	if f.resize != nil || f.frame != frame || *f.split != before || h.wins[7].win.Frame != before.frames[0] || h.wins[8].win.Frame != before.frames[1] {
+	if f.resize != nil || f.frame != frame || !fuseSameSplit(*f.split, before) || h.wins[7].win.Frame != before.frames[0] || h.wins[8].win.Frame != before.frames[1] {
 		t.Fatal("一侧拒绝落位应退回拖动前的组合", f.frame, f.split)
 	}
 }

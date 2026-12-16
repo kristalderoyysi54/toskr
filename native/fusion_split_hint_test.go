@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -101,7 +102,10 @@ func TestFuseSplitHintReplace(t *testing.T) {
 	fuseAddWin(a, h, 9, 44, "Alma", fuseWinC)
 	a.fuseEnterTarget()
 	fuseTicks(a, fuseSettleTicks)
-	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{f.slots[0], f.slots[1]}, ratio: .6, oldestRight: true}, f.slots[1], nil)
+	// 舞台放不下第三扇（每扇至少 fuseSplitPaneMin）：拖进来的替换最早加入的那扇
+	a.fuseMoveTo(mygo.Rectangle{X: f.frame.X, Y: f.frame.Y, Width: 1100, Height: f.frame.Height})
+	fuseTicks(a, fuseSettleTicks)
+	a.fusePlaceSplit(f, fuseSplitAt(f.slots[0], f.slots[1], .6, true), f.slots[1], nil)
 	fuseTicks(a, fuseSettleTicks)
 	old := fuseOverviewImage
 	t.Cleanup(func() { fuseOverviewImage = old })
@@ -116,7 +120,7 @@ func TestFuseSplitHintReplace(t *testing.T) {
 	settled(tt, true)
 	dragRailTo(t, tt, "Alma · 空闲", 150, 150)
 	settleHint(tt)
-	if !tt.HasText("松开替换 Claude") || tt.Image().RGBAAt(450, 400).R != 140 || tt.Image().RGBAAt(1130, 400).R != 180 {
+	if !tt.HasText("松开替换 Claude") || tt.Image().RGBAAt(330, 400).R != 140 || tt.Image().RGBAAt(850, 400).R != 180 {
 		t.Fatal("应按实际并排比例显示保留的左窗和新右窗")
 	}
 }

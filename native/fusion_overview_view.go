@@ -296,10 +296,13 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 				}
 				text(c, s.App, 13, 19, 600, k.fg).Grow(1).Basis(0).SingleLine()
 				side := ""
-				if v.left == s || (f.split != nil && f.split.slots[0] == s) {
+				switch i, n := f.split.index(s), f.split.count(); {
+				case v.left == s || (n == 2 && i == 0):
 					side = trAs("左侧", "Left")
-				} else if f.split != nil && f.split.slots[1] == s {
+				case n == 2 && i == 1:
 					side = trAs("右侧", "Right")
+				case i >= 0:
+					side = trAs("并排 ", "Split ") + itoa(i+1) + "/" + itoa(n)
 				}
 				if side != "" {
 					text(c, side, 11, 16, 500, k.muted).Padding(1, 5).Background(k.track).Radius(5).Shrink(0).SingleLine().

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,15 +20,53 @@ import (
 // 上次组合与崩溃后归位清单分开。只记本机应用、用户指定的分类和布局，不记窗口号、标题或监听内容。
 type fuseMember struct{ Bundle, App, Group string }
 
-// 左右位置指向同一份 Members，即使同一个应用有多个窗口也按选窗顺序匹配。
+// 各扇位置指向同一份 Members，即使同一个应用有多个窗口也按选窗顺序匹配。
+// Panes 从左到右、Shares 各扇比例、Joined 加入先后（都是 Members 的下标）。1.1 及更早只有两扇：Left / Right / Ratio /
+// OldestRight，读的时候换算（panes），写只写新格式。
 type fuseSavedSplit struct {
-	Left, Right int
-	Ratio       float64
-	OldestRight bool `json:",omitempty"`
+	Panes       []int     `json:",omitempty"`
+	Shares      []float64 `json:",omitempty"`
+	Joined      []int     `json:",omitempty"`
+	Left, Right int       `json:",omitempty"`
+	Ratio       float64   `json:",omitempty"`
+	OldestRight bool      `json:",omitempty"`
+}
+
+// panes：各扇（Members 下标，从左到右）、比例、加入先后；旧格式换算过来。
+func (p fuseSavedSplit) panes() (panes []int, shares []float64, joined []int) {
+	if len(p.Panes) > 0 {
+		return p.Panes, p.Shares, p.Joined
+	}
+	if p.Ratio == 0 {
+		return nil, nil, nil
+	}
+	joined = []int{p.Left, p.Right}
+	if p.OldestRight {
+		joined = []int{p.Right, p.Left}
+	}
+	return []int{p.Left, p.Right}, []float64{p.Ratio, 1 - p.Ratio}, joined
 }
 
 func (p fuseSavedSplit) valid(n int) bool {
-	return p.Left >= 0 && p.Left < n && p.Right >= 0 && p.Right < n && p.Left != p.Right && p.Ratio > 0 && p.Ratio < 1
+	panes, shares, _ := p.panes()
+	if len(panes) < 2 || len(panes) > fuseSplitMax || len(shares) != len(panes) {
+		return false
+	}
+	sum := 0.0
+	for i, x := range panes {
+		if x < 0 || x >= n || slices.Index(panes, x) != i || shares[i] <= 0 || shares[i] >= 1 {
+			return false
+		}
+		sum += shares[i]
+	}
+	return math.Abs(sum-1) < .01
+}
+
+// equal：两份记的是同一个布局（新旧格式换算后比）。
+func (p fuseSavedSplit) equal(q fuseSavedSplit) bool {
+	pp, ps, pj := p.panes()
+	qp, qs, qj := q.panes()
+	return slices.Equal(pp, qp) && slices.Equal(ps, qs) && slices.Equal(pj, qj)
 }
 
 type fuseSet struct {
@@ -95,7 +134,7 @@ func (a *app) fuseOpenSet() *fuseSet {
 }
 
 func (a *app) fuseSaveSet(set fuseSet) {
-	if old := a.lastSet; old != nil && old.Active == set.Active && old.Frame == set.Frame && old.Split == set.Split && old.Section == set.Section && slices.Equal(old.Members, set.Members) {
+	if old := a.lastSet; old != nil && old.Active == set.Active && old.Frame == set.Frame && old.Split.equal(set.Split) && old.Section == set.Section && slices.Equal(old.Members, set.Members) {
 		return
 	}
 	err := fuseWriteSet(fuseSetPath(), set)
@@ -141,7 +180,7 @@ func (a *app) fuseCurrentSet() (fuseSet, bool) {
 		return fuseSet{}, false
 	}
 	set := fuseSet{Frame: f.frame, Section: f.bind, Members: make([]fuseMember, 0, len(f.slots)+len(f.missing))}
-	left, right := -1, -1
+	pos := map[*fuseSlot]int{} // 并排各扇在 Members 里的下标
 	for _, s := range f.slots {
 		if s.Bundle == "" {
 			continue
@@ -149,13 +188,8 @@ func (a *app) fuseCurrentSet() (fuseSet, bool) {
 		if s == f.cur {
 			set.Active = len(set.Members)
 		}
-		if p := f.split; p != nil {
-			switch s {
-			case p.slots[0]:
-				left = len(set.Members)
-			case p.slots[1]:
-				right = len(set.Members)
-			}
+		if f.split.has(s) {
+			pos[s] = len(set.Members)
 		}
 		set.Members = append(set.Members, fuseMember{s.Bundle, s.App, s.group})
 	}
@@ -165,18 +199,26 @@ func (a *app) fuseCurrentSet() (fuseSet, bool) {
 		}
 		idx := min(m.index, len(set.Members))
 		set.Members = slices.Insert(set.Members, idx, m.member)
-		if idx <= left {
-			left++
-		}
-		if idx <= right {
-			right++
+		for s, x := range pos {
+			if idx <= x {
+				pos[s] = x + 1
+			}
 		}
 		if idx <= set.Active {
 			set.Active++
 		}
 	}
-	if left >= 0 && right >= 0 {
-		set.Split = fuseSavedSplit{Left: left, Right: right, Ratio: f.split.ratio, OldestRight: f.split.oldestRight}
+	if p := f.split; p != nil && len(pos) == len(p.slots) {
+		sp := fuseSavedSplit{Shares: slices.Clone(p.shares)}
+		for _, s := range p.slots {
+			sp.Panes = append(sp.Panes, pos[s])
+		}
+		for _, s := range p.joined {
+			if x, ok := pos[s]; ok {
+				sp.Joined = append(sp.Joined, x)
+			}
+		}
+		set.Split = sp
 	} else if f.retrySplit && a.lastSet != nil && slices.Equal(set.Members, a.lastSet.Members) {
 		set.Split = a.lastSet.Split
 	}
@@ -397,7 +439,8 @@ func (a *app) fuseBatchApply(p *fuseBatch) {
 		}
 	}
 	h := a.fuseDragHost()
-	var active, left, right *fuseSlot
+	var active *fuseSlot
+	panes := map[int]*fuseSlot{} // 上次并排的各扇：Members 下标 → 这次选到的窗口
 	var missing []fuseMissingMember
 	added := 0
 	for i, w := range ws {
@@ -411,11 +454,8 @@ func (a *app) fuseBatchApply(p *fuseBatch) {
 		if p.restore != nil {
 			a.fuse.cur.group = p.restore.Members[i].Group
 			if sp := p.restore.Split; sp.valid(len(ws)) {
-				switch i {
-				case sp.Left:
-					left = a.fuse.cur
-				case sp.Right:
-					right = a.fuse.cur
+				if idx, _, _ := sp.panes(); slices.Contains(idx, i) {
+					panes[i] = a.fuse.cur
 				}
 			}
 			if i == p.restore.Active {
@@ -442,16 +482,27 @@ func (a *app) fuseBatchApply(p *fuseBatch) {
 		a.fuseBindRestore(f, p.restore.Section)
 		a.fuseRepaint()
 	}
-	// 批量选窗时禁止切换布局。成员全部核对后再恢复，仅将这两侧按最终焦点顺序置前。
+	// 批量选窗时禁止切换布局。成员全部核对后再恢复，仅将并排各扇按最终焦点顺序置前。
+	tried := false // 试过恢复并排：摆不成时留着它自己的提示
 	if p.restore != nil && p.restore.Split.valid(len(ws)) {
 		f.retrySplit = true
-		if left != nil && right != nil {
-			a.fuseDismissBatch()
-			if active != right {
-				active = left
+		idx, shares, joined := p.restore.Split.panes()
+		sp := &fuseSplit{shares: slices.Clone(shares)}
+		for _, x := range idx {
+			sp.slots = append(sp.slots, panes[x])
+		}
+		for _, x := range joined {
+			if s := panes[x]; s != nil {
+				sp.joined = append(sp.joined, s)
 			}
-			sp := p.restore.Split
-			a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{left, right}, ratio: sp.Ratio, oldestRight: sp.OldestRight}, active, nil)
+		}
+		if !slices.Contains(sp.slots, nil) {
+			a.fuseDismissBatch()
+			tried = true
+			if !sp.has(active) {
+				active = sp.slots[0]
+			}
+			a.fusePlaceSplit(f, sp, active, nil)
 		}
 	}
 	if f.split == nil {
@@ -462,7 +513,7 @@ func (a *app) fuseBatchApply(p *fuseBatch) {
 		f.enterOverview = fuseNow()
 	}
 	a.fuseSnapshot()
-	if f.retrySplit && left != nil && right != nil {
+	if f.retrySplit && tried {
 		return // 保留布局失败的具体提示
 	}
 	if added < len(ws) {

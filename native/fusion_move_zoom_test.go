@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -119,11 +120,11 @@ func TestFuseMoveZoomSplit(t *testing.T) {
 	a, h := splitTestApp(t)
 	f := a.fuse
 	left, right := f.slots[0], f.slots[1]
-	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{left, right}, ratio: .63, oldestRight: true}, right, nil)
+	a.fusePlaceSplit(f, fuseSplitAt(left, right, .63, true), right, nil)
 	fuseTicks(a, 6)
 	start, pair := f.frame, *f.split
 	testFuseZoom(t, a, "上")
-	if f.frame != fuseTestWork || f.cur != right || f.split.ratio != pair.ratio || !f.split.oldestRight || f.split.frames == pair.frames {
+	if f.frame != fuseTestWork || f.cur != right || f.split.ratio() != pair.ratio() || !f.split.oldestRight() || slices.Equal(f.split.frames, pair.frames) {
 		t.Fatal("最大化双窗布局异常", f.frame)
 	}
 	for i, s := range pair.slots {
@@ -132,7 +133,7 @@ func TestFuseMoveZoomSplit(t *testing.T) {
 		}
 	}
 	testFuseZoom(t, a, "右")
-	if f.frame != start || *f.split != pair || f.cur != right {
+	if f.frame != start || !fuseSameSplit(*f.split, pair) || f.cur != right {
 		t.Fatal("从另一边双击未还原双窗")
 	}
 }

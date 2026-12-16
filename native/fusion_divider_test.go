@@ -47,7 +47,7 @@ func TestFuseDividerDrag(t *testing.T) {
 	}
 	tt.CancelPress()
 	tt.Frame()
-	if f.resize != nil || f.split.frames != before || f.split.ratio != .5 {
+	if f.resize != nil || !slices.Equal(f.split.frames, before) || f.split.ratio() != .5 {
 		t.Fatal("取消应恢复开始时的比例", f.split)
 	}
 	pt.X -= 140
@@ -58,7 +58,7 @@ func TestFuseDividerDrag(t *testing.T) {
 	tt.Frame()
 	fuseTicks(a, 6)
 	want := (before[0].W - 200) / (f.stage.W - fuseSplitGap)
-	if f.resize != nil || f.split.ratio != want || f.cur != l || f.frame != b {
+	if f.resize != nil || f.split.ratio() != want || f.cur != l || f.frame != b {
 		t.Fatal("松手后保留实际比例与活动侧", f.split)
 	}
 	a.fuseNumber(1)
@@ -67,7 +67,7 @@ func TestFuseDividerDrag(t *testing.T) {
 	fr.Width -= 210
 	f.resize = &fuseResize{edge: "e", start: b, want: fr, up: true}
 	a.fuseResizeApply(f, f.resize)
-	if f.cur != r || f.split.ratio != want || f.split.frames[0].W != math.Round(want*(f.stage.W-fuseSplitGap)) {
+	if f.cur != r || f.split.ratio() != want || f.split.frames[0].W != math.Round(want*(f.stage.W-fuseSplitGap)) {
 		t.Fatal("换侧和外框缩放不能重置比例", f.split)
 	}
 	end := f.dividerRect()
@@ -118,7 +118,7 @@ func TestFuseDividerLimitsAndCoalescing(t *testing.T) {
 		t.Fatal("最后位置未补发")
 	}
 	jobs[1]()
-	if f.resize != nil || f.frame != before || f.split.frames[1].W != 540 || f.split.ratio != (f.stage.W-fuseSplitGap-540)/(f.stage.W-fuseSplitGap) {
+	if f.resize != nil || f.frame != before || f.split.frames[1].W != 540 || f.split.ratio() != (f.stage.W-fuseSplitGap-540)/(f.stage.W-fuseSplitGap) {
 		t.Fatal("应停在右侧实际最小宽度", f.split)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -13,35 +14,158 @@ import (
 
 const fuseSplitGap = 6
 
-// ratio 是左侧占可用宽度的比例，frames 记录应用实际接受的位置。Origin 仍是加入前的位置。
+// fuseSplitMax：并排最多几扇（用户 2026-12-16）。fuseSplitPaneMin：再加一扇后每扇至少这么宽才加——应用的最小宽度常在
+// 300–500pt，窄了大多摆不下；放不下就改成替换最早加入的那扇（fuseRailDrag.placement）。
+const (
+	fuseSplitMax     = 5
+	fuseSplitPaneMin = 360
+)
+
+// 并排：舞台从左到右分成 2–5 扇。shares 是每扇占可用宽度（舞台宽减去缝）的比例，和为 1；frames 是应用实际接受的位置。
+// 加入、移走一扇后各扇等分；拖分隔线只改相邻两扇；换位时每扇带着自己的宽度走。Origin 仍是加入前的位置。
 type fuseSplit struct {
-	slots       [2]*fuseSlot
-	frames      [2]macos.Rect
-	ratio       float64
-	oldestRight bool           // 先加入并排的一侧，不随切换焦点或左栏排序变化
-	dragged     *fuseSlot      // 用户按着拖走的那一侧（按下时光标在它上面、大小没变）：只有它按「拖出外框 / 换边」处理
-	out         bool           // 拖着时光标此刻在外框外：外框描边提示「松开结束并排」（松手按最后一次按着时的状态算）
-	swap        bool           // 拖着时光标在对侧：松开两扇互换左右（fusion_split_swap.go）
-	live        bool           // 正按着拖：舞台上画左右落点，松手就收起
-	shots       *[2]*ui.Bitmap // 这次拖动第一次到对侧时取的两扇截图（按 slots 的顺序），换边过渡用；nil = 还没取（每次拖动只取一次）
+	slots   []*fuseSlot  // 从左到右
+	frames  []macos.Rect // 与 slots 同序
+	shares  []float64    // 与 slots 同序
+	joined  []*fuseSlot  // 加入的先后，最早的在前：扇数满了、或舞台放不下再一扇时替换最早那扇（不随切换焦点或换位变化）
+	dragged *fuseSlot    // 用户按着拖走的那扇（按下时光标在它上面、大小没变）：只有它按「拖出外框 / 换位」处理
+	out     bool         // 拖着时光标此刻在外框外：外框描边提示「松开结束并排」（松手按最后一次按着时的状态算）
+	to      int          // 拖着时光标对着第几扇的位置：松开拖着那扇换到这里，其余按原顺序让开（fusion_split_swap.go）
+	live    bool         // 正按着拖：舞台上画各扇落点，松手就收起
+	shots   map[*fuseSlot]*ui.Bitmap // 这次拖动开始时取的各扇截图（替身、松手过渡用）；nil = 还没取（每次拖动只取一次）
+	grab    ui.Point                 // 按住的位置在拖着那扇窗口里的偏移（替身缩小后这一点仍在光标下）
+	sway    float32                  // 替身此刻的摆角（度，顺时针为正），按横向速度算、弹簧回正
+	swayX   float32                  // 上一帧光标的横坐标与时刻，算速度用
+	swayAt  time.Time
+	float   ui.Rect // 上一帧替身画在外框视图里的位置（松手从这里过渡到摆好的位置）
+	stood   bool    // 这次拖动画过替身（松手时按替身的位置过渡，不露出被拖偏的真窗口）
 }
 
-func (p *fuseSplit) other(s *fuseSlot) *fuseSlot {
-	if p != nil {
-		for i, slot := range p.slots {
-			if slot == s {
-				return p.slots[1-i]
-			}
-		}
+// fuseSplitOf：按 slots 从左到右等分，加入先后同左右顺序。
+func fuseSplitOf(slots ...*fuseSlot) *fuseSplit {
+	return &fuseSplit{slots: slots, shares: fuseEqualShares(len(slots)), joined: slices.Clone(slots)}
+}
+
+func fuseEqualShares(n int) []float64 {
+	out := make([]float64, n)
+	for i := range out {
+		out[i] = 1 / float64(n)
+	}
+	return out
+}
+
+func (p *fuseSplit) index(s *fuseSlot) int {
+	if p == nil || s == nil {
+		return -1
+	}
+	return slices.Index(p.slots, s)
+}
+
+// count：几扇（p 为 nil 时 0）。
+func (p *fuseSplit) count() int {
+	if p == nil {
+		return 0
+	}
+	return len(p.slots)
+}
+
+// has：s 在这组并排里（p 为 nil 时没有）。
+func (p *fuseSplit) has(s *fuseSlot) bool { return p.index(s) >= 0 }
+
+func (p *fuseSplit) hasID(id uint32) bool {
+	return p != nil && slices.ContainsFunc(p.slots, func(s *fuseSlot) bool { return s.ID == id })
+}
+
+// partner：两扇并排时 s 旁边那扇；三扇以上、或 s 不在里面时为 nil（只有两扇时「另一扇」才有意义：结束并排后由它铺满）。
+func (p *fuseSplit) partner(s *fuseSlot) *fuseSlot {
+	if i := p.index(s); i >= 0 && len(p.slots) == 2 {
+		return p.slots[1-i]
 	}
 	return nil
 }
 
+// oldest：最早加入的那扇。
+func (p *fuseSplit) oldest() *fuseSlot {
+	for _, s := range p.joined {
+		if p.has(s) {
+			return s
+		}
+	}
+	return p.slots[0]
+}
+
+// clone：布局副本（后台摆放只改副本，不碰界面线程上的这份）。拖动状态不带。
+func (p *fuseSplit) clone() *fuseSplit {
+	return &fuseSplit{slots: slices.Clone(p.slots), frames: slices.Clone(p.frames), shares: slices.Clone(p.shares), joined: slices.Clone(p.joined)}
+}
+
+// moved：第 from 扇换到第 to 扇的位置，其余按原顺序让开，每扇带着自己的宽度。
+func (p *fuseSplit) moved(from, to int) *fuseSplit {
+	q := p.clone()
+	s, w := q.slots[from], q.shares[from]
+	q.slots, q.shares = slices.Delete(q.slots, from, from+1), slices.Delete(q.shares, from, from+1)
+	q.slots, q.shares = slices.Insert(q.slots, to, s), slices.Insert(q.shares, to, w)
+	q.frames = nil
+	return q
+}
+
+// with：s 加在第 at 扇的位置，各扇等分。
+func (p *fuseSplit) with(s *fuseSlot, at int) *fuseSplit {
+	q := p.clone()
+	q.slots = slices.Insert(q.slots, at, s)
+	q.shares, q.frames = fuseEqualShares(len(q.slots)), nil
+	q.joined = append(q.joined, s)
+	return q
+}
+
+// without：去掉 s，其余等分。
+func (p *fuseSplit) without(s *fuseSlot) *fuseSplit {
+	q := p.clone()
+	i := q.index(s)
+	q.slots = slices.Delete(q.slots, i, i+1)
+	q.shares, q.frames = fuseEqualShares(len(q.slots)), nil
+	q.joined = slices.DeleteFunc(q.joined, func(x *fuseSlot) bool { return x == s })
+	return q
+}
+
+// replaced：old 那扇换成 s，宽度不变；s 算最新加入的。
+func (p *fuseSplit) replaced(old, s *fuseSlot) *fuseSplit {
+	q := p.clone()
+	q.slots[q.index(old)] = s
+	q.frames = nil
+	q.joined = append(slices.DeleteFunc(q.joined, func(x *fuseSlot) bool { return x == old }), s)
+	return q
+}
+
+// fuseSplitFits：舞台宽 w 能不能放下 n 扇（每扇至少 fuseSplitPaneMin）。
+func fuseSplitFits(w float64, n int) bool {
+	return n <= fuseSplitMax && (w-float64(n-1)*fuseSplitGap)/float64(n) >= fuseSplitPaneMin
+}
+
+// matAnchor：底板垫在哪扇窗下面——并排时是几扇里叠在最下面的那扇（按屏上的前后），否则是当前窗口。
 func (f *fusion) matAnchor() uint32 {
-	if other := f.split.other(f.cur); other != nil {
-		return other.ID
+	if p := f.split; p != nil {
+		if id := f.splitBottom(f.host.Stack()); id != 0 {
+			return id
+		}
+		for _, s := range p.slots {
+			if s != f.cur {
+				return s.ID
+			}
+		}
 	}
 	return f.cur.ID
+}
+
+// splitBottom：stack（自顶向下）里并排各扇最靠下的那扇；一扇都不在时为 0。
+func (f *fusion) splitBottom(stack []macos.StackWin) uint32 {
+	var id uint32
+	for _, w := range stack {
+		if f.split.hasID(w.ID) {
+			id = w.ID
+		}
+	}
+	return id
 }
 
 func (f *fusion) splitLive(s *fuseSlot) bool {
@@ -51,13 +175,31 @@ func (f *fusion) splitLive(s *fuseSlot) bool {
 
 var errSplitSize = errors.New("窗口最小尺寸超出舞台")
 
-// 按上次分配的宽度摆放。遇到应用最小宽度时把余量让给它。外框拖动也走这里，
+// fuseSplitWidths：按比例分给各扇的宽度（最后一扇拿剩下的，摆的时候算）。
+func fuseSplitWidths(stageW float64, shares []float64) []float64 {
+	n := len(shares)
+	usable := stageW - float64(n-1)*fuseSplitGap
+	// 与可选窗口下限一致，极窄的舞台保留等分机会。应用自己的下限由读回值决定。
+	minWidth := min(120, usable/float64(n))
+	out := make([]float64, n)
+	for i, s := range shares {
+		out[i] = math.Round(max(minWidth, usable*s))
+	}
+	return out
+}
+
+// 按上次分配的宽度从左到右摆。遇到应用最小宽度时，记下它要的宽度，其余各扇按比例让出余量再摆一次。外框拖动也走这里，
 // 在后台只使用本次布局的副本。任一步失败都退回上次接受的尺寸。
-func (p fuseSplit) layout(f *fusion, stage macos.Rect) ([2]macos.Rect, error) {
+func (p fuseSplit) layout(f *fusion, stage macos.Rect) ([]macos.Rect, error) {
 	const gap = fuseSplitGap
-	before := p.frames
+	n := len(p.slots)
+	before := slices.Clone(p.frames)
+	p.frames = make([]macos.Rect, n)
+	copy(p.frames, before)
 	end := stage.X + stage.W
+	asked := make([]float64, n)
 	put := func(i int, x, w float64) error {
+		asked[i] = w
 		if w <= 0 {
 			return errSplitSize
 		}
@@ -77,24 +219,59 @@ func (p fuseSplit) layout(f *fusion, stage macos.Rect) ([2]macos.Rect, error) {
 		p.frames[i] = got
 		return nil
 	}
-	usable := stage.W - gap
-	// 与可选窗口下限一致，极窄的舞台保留等分机会。应用自己的下限由读回值决定。
-	minWidth := min(120, usable/2)
-	left := math.Round(max(minWidth, min(usable-minWidth, usable*p.ratio)))
-	err := put(0, stage.X, left)
-	if err == nil {
-		x := stage.X + p.frames[0].W + gap
-		err = put(1, x, end-x)
-		if err == nil && x+p.frames[1].W > end+1 {
-			x = end - p.frames[1].W
-			if err = put(0, stage.X, x-stage.X-gap); err == nil {
-				err = put(1, x, end-x)
+	run := func(widths []float64) error {
+		x := stage.X
+		for i := range n {
+			w := widths[i]
+			if i == n-1 {
+				w = end - x
+			}
+			if err := put(i, x, w); err != nil {
+				return err
+			}
+			x += p.frames[i].W + gap
+		}
+		return nil
+	}
+	widths := fuseSplitWidths(stage.W, p.shares)
+	err := run(widths)
+	if last := p.frames[n-1]; err == nil && last.X+last.W > end+1 {
+		// 有应用不肯变窄：它们按读回的宽度定死，其余各扇按比例分剩下的，再摆一次
+		usable := stage.W - float64(n-1)*gap
+		var fixed, flex float64
+		for i, fr := range p.frames {
+			if fr.W > asked[i]+1 {
+				fixed += fr.W
+			} else {
+				flex += p.shares[i]
 			}
 		}
+		rest := usable - fixed
+		if rest <= 0 || flex <= 0 {
+			err = errSplitSize
+		} else {
+			again := make([]float64, n)
+			for i, fr := range p.frames {
+				if fr.W > asked[i]+1 {
+					again[i] = fr.W
+				} else {
+					again[i] = math.Round(rest * p.shares[i] / flex)
+				}
+			}
+			err = run(again)
+		}
 	}
-	l, r := p.frames[0], p.frames[1]
-	if err == nil && (math.Abs(l.X-stage.X) > 1 || r.X+r.W > end+1 || l.X+l.W+gap > r.X+1 || r.X-l.X-l.W > gap+16) {
-		err = errSplitSize
+	if err == nil {
+		first, last := p.frames[0], p.frames[n-1]
+		if math.Abs(first.X-stage.X) > 1 || last.X+last.W > end+1 {
+			err = errSplitSize
+		}
+		for i := 1; i < n && err == nil; i++ {
+			l, r := p.frames[i-1], p.frames[i]
+			if l.X+l.W+gap > r.X+1 || r.X-l.X-l.W > gap+16 {
+				err = errSplitSize
+			}
+		}
 	}
 	if err != nil {
 		p.restore(f, before)
@@ -103,8 +280,11 @@ func (p fuseSplit) layout(f *fusion, stage macos.Rect) ([2]macos.Rect, error) {
 	return p.frames, nil
 }
 
-func (p *fuseSplit) restore(f *fusion, frames [2]macos.Rect) {
+func (p *fuseSplit) restore(f *fusion, frames []macos.Rect) {
 	for i, s := range p.slots {
+		if i >= len(frames) || frames[i].W <= 0 {
+			continue
+		}
 		if f.splitLive(s) {
 			if r, ok := f.host.Bounds(s.ID); ok && !fuseNear(r, frames[i]) {
 				if _, err := f.host.SetFrame(s.ID, frames[i]); err != nil {
@@ -117,12 +297,20 @@ func (p *fuseSplit) restore(f *fusion, frames [2]macos.Rect) {
 
 func (a *app) fuseStartSplit(f *fusion, l, r *fuseSlot) {
 	if f.split == nil {
-		a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{l, r}, ratio: .5}, l, func(bool) {})
+		a.fusePlaceSplit(f, fuseSplitOf(l, r), l, func(bool) {})
 	}
 }
 
+func fuseSplitIDs(p *fuseSplit) []uint32 {
+	ids := make([]uint32, len(p.slots))
+	for i, s := range p.slots {
+		ids[i] = s.ID
+	}
+	return ids
+}
+
 // then 为 nil：同步摆好再返回（恢复上次融合时后面的步骤要看结果）。
-// 否则改大小、置前放到后台：每次要等应用答复（最多 0.3 秒），两扇窗加起来可能好几秒，界面线程上等会卡住总览（用户 2026-12-15）。
+// 否则改大小、置前放到后台：每次要等应用答复（最多 0.3 秒），几扇窗加起来可能好几秒，界面线程上等会卡住总览（用户 2026-12-15）。
 // 摆的期间 f.placing 挡住定时检查和新的并排；摆好回到界面线程，融合没变才采用，再调 then。
 func (a *app) fusePlaceSplit(f *fusion, p *fuseSplit, active *fuseSlot, then func(ok bool)) {
 	fail := func() {
@@ -130,13 +318,20 @@ func (a *app) fusePlaceSplit(f *fusion, p *fuseSplit, active *fuseSlot, then fun
 			then(false)
 		}
 	}
-	l, r := p.slots[0], p.slots[1]
-	if a.fuse != f || f.resize != nil || f.moving() || f.shot || a.fuseDropBusy() || l == r {
+	n := len(p.slots)
+	dup := false
+	for i, s := range p.slots {
+		dup = dup || slices.Index(p.slots, s) != i
+	}
+	if a.fuse != f || f.resize != nil || f.moving() || f.shot || a.fuseDropBusy() || n < 2 || n > fuseSplitMax || dup || !p.has(active) {
 		fail()
 		return
 	}
+	if len(p.shares) != n {
+		p.shares = fuseEqualShares(n)
+	}
 	previous := f.split
-	behind := p.other(active)
+	p.frames = make([]macos.Rect, n)
 	for i, s := range p.slots {
 		frame, ok := f.host.Bounds(s.ID)
 		if !ok || !slices.Contains(f.slots, s) || s.away || !f.splitLive(s) || fuseFullDisplay(frame) {
@@ -153,23 +348,35 @@ func (a *app) fusePlaceSplit(f *fusion, p *fuseSplit, active *fuseSlot, then fun
 	}
 	f.pickID.Store(0)
 	f.mark.Store(nil)
-	// 后台只用这里取好的值，不读融合的状态
+	// 后台只用这里取好的值，不读融合的状态。置前顺序：其余各扇（本来就在前台的当前窗口不重复激活，免得与新窗口争抢焦点）→ 要用的那扇
 	stage, cur := f.stage, f.cur
-	raiseBehind := behind != f.cur || f.want != nil || f.overview != nil // 保留的窗口本来就在前台时，重复激活会与新窗口争抢焦点
-	back := previous.other(f.cur)
-	place := func() ([2]macos.Rect, error) {
+	var raise []uint32
+	for _, s := range p.slots {
+		if s != active && (s != f.cur || f.want != nil || f.overview != nil) {
+			raise = append(raise, s.ID)
+		}
+	}
+	raise = append(raise, active.ID)
+	var back []uint32 // 摆不成时把原来那组并排的其余各扇、当前窗口按原样置前
+	if previous != nil {
+		for _, s := range previous.slots {
+			if s != f.cur {
+				back = append(back, s.ID)
+			}
+		}
+	}
+	place := func() ([]macos.Rect, error) {
 		frames, err := p.layout(f, stage)
 		if err == nil {
-			if raiseBehind {
-				err = f.host.Raise(behind.ID)
-			}
-			if err == nil {
-				err = f.host.Raise(active.ID)
+			for _, id := range raise {
+				if err = f.host.Raise(id); err != nil {
+					break
+				}
 			}
 			if err != nil {
 				p.restore(f, p.frames)
-				if back != nil && f.splitLive(back) {
-					_ = f.host.Raise(back.ID)
+				for _, id := range back {
+					_ = f.host.Raise(id)
 				}
 				if f.splitLive(cur) {
 					_ = f.host.Raise(cur.ID)
@@ -178,12 +385,15 @@ func (a *app) fusePlaceSplit(f *fusion, p *fuseSplit, active *fuseSlot, then fun
 		}
 		return frames, err
 	}
-	commit := func(frames [2]macos.Rect, err error) bool {
+	commit := func(frames []macos.Rect, err error) bool {
 		if err != nil {
-			diag.Push("融合: 双窗并排失败 %d / %d: %v", l.ID, r.ID, err)
-			if err == errSplitSize {
+			diag.Push("融合: 并排失败 %v: %v", fuseSplitIDs(p), err)
+			switch {
+			case err == errSplitSize && n == 2:
 				a.showHUD("warn", trAs("两个窗口放不下，请拉宽融合外框", "Widen the frame to fit both windows"))
-			} else {
+			case err == errSplitSize:
+				a.showHUD("warn", trAs(itoa(n)+" 扇窗口放不下，请拉宽融合外框", "Widen the frame to fit "+itoa(n)+" windows"))
+			default:
 				a.showHUD("warn", trAs("窗口暂时无法并排", "Could not arrange these windows"))
 			}
 			return false
@@ -195,19 +405,19 @@ func (a *app) fusePlaceSplit(f *fusion, p *fuseSplit, active *fuseSlot, then fun
 			f.strays = true
 		}
 		f.retrySplit = false
-		a.fuseSetCur(active, "双窗并排")
+		a.fuseSetCur(active, "并排")
 		f.previewRegion()
 		f.sync()
 		f.want, f.wantAt, f.cover = active, fuseNow(), false
 		f.still, f.loose = 0, false
-		// 外接屏切换桌面后，底板可能仍属于旧桌面。只在缺席时让它回到当前桌面，再排到两窗之下。
+		// 外接屏切换桌面后，底板可能仍属于旧桌面。只在缺席时让它回到当前桌面，再排到几扇之下。
 		if f.mat != nil && !f.host.OnScreen(f.matID) {
 			f.mat.Hide()
 			f.mat.ShowInactive()
-			fuseSetMat(f, behind.ID)
+			fuseSetMat(f, raise[0])
 		}
 		a.fuseRepaint()
-		diag.Push("融合: 双窗并排 %d / %d", l.ID, r.ID)
+		diag.Push("融合: 并排 %v", fuseSplitIDs(p))
 		return true
 	}
 	if then == nil {
@@ -224,17 +434,49 @@ func (a *app) fusePlaceSplit(f *fusion, p *fuseSplit, active *fuseSlot, then fun
 				then(false)
 				return
 			}
-			diag.Push("融合: 并排摆放 %d / %d 用时 %dms", l.ID, r.ID, fuseNow().Sub(start).Milliseconds())
-			if err == nil && (f.split != previous || f.resize != nil || l.away || r.away || !slices.Contains(f.slots, l) || !slices.Contains(f.slots, r)) {
-				// 摆的期间融合变了（旧并排结束、成员离开、开始拖外框）：不采用，两扇窗交给 fuseAlign 送回舞台
-				diag.Push("融合: 并排摆好时融合已变化，不采用 %d / %d", l.ID, r.ID)
-				l.returning, r.returning, f.strays = true, true, true
+			diag.Push("融合: 并排摆放 %v 用时 %dms", fuseSplitIDs(p), fuseNow().Sub(start).Milliseconds())
+			gone := slices.ContainsFunc(p.slots, func(s *fuseSlot) bool { return s.away || !slices.Contains(f.slots, s) })
+			if err == nil && (f.split != previous || f.resize != nil || gone) {
+				// 摆的期间融合变了（旧并排结束、成员离开、开始拖外框）：不采用，几扇窗交给 fuseAlign 送回舞台
+				diag.Push("融合: 并排摆好时融合已变化，不采用 %v", fuseSplitIDs(p))
+				for _, s := range p.slots {
+					s.returning = true
+				}
+				f.strays = true
 				a.fuseRepaint()
 				then(false)
 				return
 			}
 			then(commit(frames, err))
 		})
+	})
+}
+
+// fuseSplitLose：s 离开了并排（关掉、拖出外框、去了别的桌面、从融合里分离）。只剩一扇就结束并排；
+// 否则其余各扇等分重排，s 交给 fuseAlign 铺回舞台（它若还在融合里）。重排不成也结束并排。
+func (a *app) fuseSplitLose(s *fuseSlot, why string) {
+	f := a.fuse
+	p := f.split
+	if !p.has(s) {
+		return
+	}
+	if len(p.slots) <= 2 {
+		a.fuseEndSplit()
+		return
+	}
+	np := p.without(s)
+	active := f.cur
+	if !np.has(active) {
+		active = np.slots[0]
+	}
+	s.returning, f.strays = true, true
+	diag.Push("融合: 窗口 %d 离开并排（%s），其余 %d 扇重排", s.ID, why, len(np.slots))
+	a.fusePlaceSplit(f, np, active, func(ok bool) {
+		if !ok && f.split == p {
+			a.fuseEndSplit()
+		} else if ok {
+			a.fuseSnapshot()
+		}
 	})
 }
 
@@ -304,16 +546,17 @@ func (a *app) fuseSplitTick(stack []macos.StackWin, at map[uint32]int) bool {
 				p.dragged = nil
 				a.fuseSplitOut(p, false)
 				if fuseGrabbing(r) && fuseSameSize(r, p.frames[i]) {
-					p.dragged = s
+					pt := fuseCursor()
+					p.dragged, p.grab = s, ui.Point{X: float32(float64(pt.X) - r.X), Y: float32(float64(pt.Y) - r.Y)}
 				}
 			}
 			if p.dragged == s {
 				a.fuseSplitDragTrack(p, i)
 			}
-		} else if p.dragged == s && p.live { // 刚松手：收起落点；在对侧就两扇互换，否则停稳后按「拖出外框 / 归位」处理
+		} else if p.dragged == s && p.live { // 刚松手：收起落点；对着别的位置就换过去，否则停稳后按「拖出外框 / 归位」处理
 			p.live = false
 			a.fuseRepaint()
-			if p.swap {
+			if !p.out && (p.to != i || p.stood) { // 画过替身：原位松手也由替身过渡回去，不露出拖偏的真窗口
 				a.fuseSplitSwap(p, s, r)
 				return false
 			}
@@ -338,13 +581,13 @@ func (a *app) fuseSplitTick(stack []macos.StackWin, at map[uint32]int) bool {
 func (a *app) fuseSplitReturn(p *fuseSplit, s *fuseSlot, r macos.Rect) {
 	f := a.fuse
 	out := p.dragged == s && p.out
-	layout, stage := *p, f.stage
+	layout, stage := *p.clone(), f.stage
 	f.placing = true
 	fuseAsync(func() {
 		// 系统切换桌面时，窗口列表可能暂时显示缩略图的尺寸。只处理应用也确认的位移。
 		current, err := f.host.Frame(s.ID)
 		moved := err == nil && fuseNear(current, r)
-		var frames [2]macos.Rect
+		var frames []macos.Rect
 		var lerr error
 		if moved && !out {
 			frames, lerr = layout.layout(f, stage)
@@ -355,8 +598,11 @@ func (a *app) fuseSplitReturn(p *fuseSplit, s *fuseSlot, r macos.Rect) {
 				return
 			}
 			if f.split != p {
-				if !out { // 归位期间并排已经结束：刚摆成半宽的两扇交给 fuseAlign 送回舞台
-					p.slots[0].returning, p.slots[1].returning, f.strays = true, true, true
+				if !out { // 归位期间并排已经结束：刚摆成窄条的几扇交给 fuseAlign 送回舞台
+					for _, s := range p.slots {
+						s.returning = true
+					}
+					f.strays = true
 				}
 				return
 			}
@@ -405,14 +651,21 @@ func fuseSplitOutView(c *ui.Context, f *fusion) {
 	})
 }
 
-// fuseSplitDraggedOut：并排时把其中一个窗口拖到外框外松手 → 回到单窗，留在外框里的那个顶上来。
-// 拖出去的窗口仍在融合里（拆开只走分离按钮或把左栏图标拖出外框），结束并排时和其余窗口一样放回舞台（用户 2026-12-15）。
+// fuseSplitDraggedOut：并排时把其中一扇拖到外框外松手。两扇时回到单窗，留在外框里的那扇顶上来；
+// 三扇以上时其余各扇等分重排（fuseSplitLose）。拖出去的窗口仍在融合里（拆开只走分离按钮或把左栏图标拖出外框），
+// 和其余窗口一样放回舞台（用户 2026-12-15）。
 func (a *app) fuseSplitDraggedOut(s *fuseSlot) {
 	f := a.fuse
-	partner := f.split.other(s)
+	p := f.split
 	diag.Push("融合: 并排里的窗口 %d 拖出了外框", s.ID)
+	if len(p.slots) > 2 {
+		a.fuseSplitLose(s, "拖出了外框")
+		a.showHUD("info", trAs("已移出并排", "Removed from split"))
+		return
+	}
+	partner := p.slots[1-p.index(s)]
 	a.fuseEndSplit()
-	if partner != nil && slices.Contains(f.slots, partner) {
+	if slices.Contains(f.slots, partner) {
 		a.fuseSetCur(partner, "并排里的另一个拖出了外框")
 		f.want, f.wantAt = partner, fuseNow()
 		h, id := f.host, partner.ID

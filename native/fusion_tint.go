@@ -370,7 +370,11 @@ func (a *app) fuseTintsOf(k tokens) fuseTints {
 		return fuseSlotTints(nil, k)
 	}
 	if p := f.split; p != nil {
-		return fuseSplitTints(fuseSlotTints(p.slots[0], k), fuseSlotTints(p.slots[1], k), p.frames, f.stage, fuseSlotTints(f.cur, k).key)
+		tints := make([]fuseTints, len(p.slots))
+		for i, s := range p.slots {
+			tints[i] = fuseSlotTints(s, k)
+		}
+		return fuseSplitTints(tints, p.frames, f.stage, fuseSlotTints(f.cur, k).key)
 	}
 	return fuseSlotTints(f.cur, k)
 }
@@ -383,32 +387,38 @@ func fuseSlotTints(s *fuseSlot, k tokens) fuseTints {
 	return fuseTints{key: fuseBaseTint(k.dark)}
 }
 
-// fuseSplitTints：并排时外框的一套颜色。lf / rf 是左右两窗在屏上的位置，stage 是舞台。四条边都给出沿途的颜色（不留空），
-// 画的时候不会退回主色。
-func fuseSplitTints(l, r fuseTints, frames [2]macos.Rect, stage macos.Rect, key ui.Color) fuseTints {
+// fuseSplitTints：并排时外框的一套颜色。tints / frames 是各扇（从左到右）的颜色和在屏上的位置，stage 是舞台。
+// 左边跟最左那扇、右边跟最右那扇，上下带子按各扇拼；四条边都给出沿途的颜色（不留空），画的时候不会退回主色。
+func fuseSplitTints(tints []fuseTints, frames []macos.Rect, stage macos.Rect, key ui.Color) fuseTints {
 	out := fuseTints{key: key}
-	out.edge[fuseEdgeLeft] = l.stops(fuseEdgeLeft)
-	out.edge[fuseEdgeRight] = r.stops(fuseEdgeRight)
+	n := len(tints)
+	out.edge[fuseEdgeLeft] = tints[0].stops(fuseEdgeLeft)
+	out.edge[fuseEdgeRight] = tints[n-1].stops(fuseEdgeRight)
 	for _, e := range [...]int{fuseEdgeTop, fuseEdgeBottom} {
-		out.edge[e] = fuseSplitRow(l.stops(e), r.stops(e), frames[0], frames[1], stage)
+		rows := make([][]fuseStop, n)
+		for i, t := range tints {
+			rows[i] = t.stops(e)
+		}
+		out.edge[e] = fuseSplitRow(rows, frames, stage)
 	}
 	return out
 }
 
-// fuseSplitRow：上 / 下带子沿途的颜色——两窗各自那条边的停靠点换算到整个舞台的取样段上（fuseBands 按舞台两端各让开
-// fuseTintSkip 铺停靠点）。左窗的颜色一直到它的右缘，过了中间的缝换成右窗的；停靠点太多时每侧各自等距重取，不超过一条渐变的上限。
-func fuseSplitRow(ls, rs []fuseStop, lf, rf, stage macos.Rect) []fuseStop {
+// fuseSplitRow：上 / 下带子沿途的颜色——各扇那条边的停靠点换算到整个舞台的取样段上（fuseBands 按舞台两端各让开
+// fuseTintSkip 铺停靠点）。每扇的颜色一直到它的右缘，过了缝换成下一扇的；停靠点太多时每扇各自等距重取，不超过一条渐变的上限。
+func fuseSplitRow(rows [][]fuseStop, frames []macos.Rect, stage macos.Rect) []fuseStop {
 	skip := min(float64(fuseTintSkip), stage.W/2)
 	span := stage.W - 2*skip
-	if span <= 0 || len(ls) == 0 || len(rs) == 0 {
-		return ls
+	n := len(rows)
+	if span <= 0 || slices.ContainsFunc(rows, func(st []fuseStop) bool { return len(st) == 0 }) {
+		return rows[0]
 	}
 	along := func(fr macos.Rect, at float32) float64 { // 窗口自己那条取样带上 at 处的横坐标
 		s := min(float64(fuseTintSkip), fr.W/2)
 		return fr.X + s + float64(at)*(fr.W-2*s)
 	}
-	thin := func(st []fuseStop) []fuseStop { // 停靠点太多：每侧各自等距重取（缝两边的硬切不能跟着抹成渐变）
-		const most = (fuseStopsMax - 4 - 2) / 2 // 两头 4 个归 fuseBandStops，缝两边各钉 1 个
+	most := max(2, (fuseStopsMax-4-2*(n-1))/n) // 两头 4 个归 fuseBandStops，每条缝两边各钉 1 个
+	thin := func(st []fuseStop) []fuseStop { // 停靠点太多：每扇各自等距重取（缝两边的硬切不能跟着抹成渐变）
 		if len(st) <= most {
 			return st
 		}
@@ -419,8 +429,12 @@ func fuseSplitRow(ls, rs []fuseStop, lf, rf, stage macos.Rect) []fuseStop {
 		}
 		return even
 	}
-	ls, rs = thin(ls), thin(rs)
-	out := make([]fuseStop, 0, len(ls)+len(rs)+2)
+	total := 0
+	for i := range rows {
+		rows[i] = thin(rows[i])
+		total += len(rows[i]) + 2
+	}
+	out := make([]fuseStop, 0, total)
 	put := func(x float64, c ui.Color) {
 		at := float32(min(max((x-stage.X-skip)/span, 0), 1))
 		if n := len(out); n > 0 && at < out[n-1].at {
@@ -428,13 +442,17 @@ func fuseSplitRow(ls, rs []fuseStop, lf, rf, stage macos.Rect) []fuseStop {
 		}
 		out = append(out, fuseStop{at, c})
 	}
-	for _, s := range ls {
-		put(along(lf, s.at), s.c)
-	}
-	put(lf.X+lf.W, ls[len(ls)-1].c)
-	put(rf.X, rs[0].c)
-	for _, s := range rs {
-		put(along(rf, s.at), s.c)
+	for i, st := range rows {
+		fr := frames[i]
+		if i > 0 {
+			put(fr.X, st[0].c)
+		}
+		for _, s := range st {
+			put(along(fr, s.at), s.c)
+		}
+		if i < n-1 {
+			put(fr.X+fr.W, st[len(st)-1].c)
+		}
 	}
 	return out
 }
@@ -444,9 +462,14 @@ func fuseSplitRow(ls, rs []fuseStop, lf, rf, stage macos.Rect) []fuseStop {
 // 按上次试过的宽比（取没取到都算试过）：取不到色时不会每拍重试。另一侧过期时也再取（调用处取之前清掉过期标记）。
 func (f *fusion) tintDue(r macos.Rect) (*fuseSlot, macos.Rect) {
 	if p := f.split; p != nil {
-		order := [2]int{0, 1}
-		if p.slots[1] == f.cur {
-			order = [2]int{1, 0}
+		order := make([]int, 0, len(p.slots)) // 当前窗口先
+		if i := p.index(f.cur); i >= 0 {
+			order = append(order, i)
+		}
+		for i := range p.slots {
+			if p.slots[i] != f.cur {
+				order = append(order, i)
+			}
 		}
 		for _, i := range order {
 			s := p.slots[i]
@@ -628,7 +651,7 @@ func fuseInkOn(tint ui.Color) fuseInk {
 func (a *app) fuseSample(s *fuseSlot, fr macos.Rect, loud bool) {
 	f := a.fuse
 	f.sampling, f.tintWait = true, 0
-	s.tintW, s.tintSplit = fr.W, f.split.other(s) != nil
+	s.tintW, s.tintSplit = fr.W, f.split.has(s)
 	h, id := f.host, s.ID
 	fuseAsync(func() {
 		t, ok := h.Tint(id, fr)
@@ -686,7 +709,7 @@ func (a *app) fuseSetTint(s *fuseSlot, t fuseTints) {
 			len(t.edge[fuseEdgeTop]), len(t.edge[fuseEdgeRight]), len(t.edge[fuseEdgeBottom]), len(t.edge[fuseEdgeLeft]))
 	}
 	s.tint, s.edge, s.tinted = t.key, t.edge, true
-	if a.fuse.cur == s || a.fuse.split.other(s) != nil { // 并排时两侧的颜色都在外框上
+	if a.fuse.cur == s || a.fuse.split.has(s) { // 并排时两侧的颜色都在外框上
 		a.fuseRepaint()
 	}
 }

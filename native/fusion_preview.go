@@ -46,7 +46,7 @@ func (f *fusion) inputRegions() []mygo.Rectangle {
 		regions = append(regions, r)
 	}
 	if f.split != nil {
-		regions = append(regions, f.dividerRect())
+		regions = append(regions, f.dividerRects()...)
 	}
 	if p := f.preview; p != nil && p.rect.Width > 0 {
 		regions = append(regions, p.rect)

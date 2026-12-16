@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"math"
 	"os"
 	"strings"
@@ -20,16 +21,16 @@ func TestFuseSplitRestoreRoundTrip(t *testing.T) {
 	a.fuseStartSplit(f, l, r)
 	a.fuseNumber(0)
 	a.fuseSnapshot()
-	if a.lastSet.Split != (fuseSavedSplit{Left: 1, Right: 0, Ratio: .5}) || a.lastSet.Active != 0 {
+	if !a.lastSet.Split.equal((fuseSavedSplit{Left: 1, Right: 0, Ratio: .5})) || a.lastSet.Active != 0 {
 		t.Fatal("左右应与左栏顺序独立", a.lastSet)
 	}
 	f.resize = &fuseResize{edge: fuseDivider, start: f.frame, want: f.frame, startLeft: f.split.frames[0].W, startRatio: .5, wantRatio: .5}
 	a.fuseResizeTo(mygo.Point{X: 137}, true, false)
 	want := f.split.frames
-	ratio := f.split.ratio
+	ratio := f.split.ratio()
 	a.lastSet = nil
-	if s := a.fuseLastSet(); s.Split.Ratio != ratio || ratio == .5 {
-		t.Fatal("只变比例也要写盘", s)
+	if _, shares, _ := a.fuseLastSet().Split.panes(); len(shares) != 2 || shares[0] != ratio || ratio == .5 {
+		t.Fatal("只变比例也要写盘", a.lastSet)
 	}
 	raw, err := os.ReadFile(fuseSetPath())
 	if err != nil || strings.Contains(string(raw), "main.go") || strings.Contains(string(raw), "PID") || strings.Contains(string(raw), "的窗口") {
@@ -43,11 +44,11 @@ func TestFuseSplitRestoreRoundTrip(t *testing.T) {
 	tt.Frame()
 	mustClick(t, tt, "融合")
 	f = a.fuse
-	if f == nil || f.split == nil || f.split.slots[0].ID != l.ID || f.split.slots[1].ID != r.ID || f.split.frames != want || f.cur.ID != r.ID || h.order[0] != r.ID || f.matAnchor() != l.ID {
+	if f == nil || f.split == nil || f.split.slots[0].ID != l.ID || f.split.slots[1].ID != r.ID || !slices.Equal(f.split.frames, want) || f.cur.ID != r.ID || h.order[0] != r.ID || f.matAnchor() != l.ID {
 		t.Fatal("恢复后左右、比例、活动侧或层级错误", a.lastSet)
 	}
 	fuseTicks(a, 10)
-	if f.split == nil || f.split.frames != want || len(*f.others.Load()) != 0 {
+	if f.split == nil || !slices.Equal(f.split.frames, want) || len(*f.others.Load()) != 0 {
 		t.Fatal("恢复后被单窗逻辑重置")
 	}
 	a.fuseEndSplit()
@@ -55,7 +56,7 @@ func TestFuseSplitRestoreRoundTrip(t *testing.T) {
 	a.lastSet = nil
 	tt.Frame()
 	mustClick(t, tt, "融合")
-	if a.fuse == nil || a.fuse.split != nil || a.lastSet.Split != (fuseSavedSplit{}) {
+	if a.fuse == nil || a.fuse.split != nil || !a.lastSet.Split.equal((fuseSavedSplit{})) {
 		t.Fatal("主动结束后重新进入应保留单窗")
 	}
 }
@@ -69,7 +70,7 @@ func TestFuseSplitRestoreMissing(t *testing.T) {
 	h.wins[9].otherSpace = true
 	mustClick(t, tt, "融合")
 	f := a.fuse
-	if f == nil || f.split == nil || f.split.slots[0].ID != 8 || f.split.slots[1].ID != 7 || !f.split.oldestRight || a.lastSet.Split != set.Split {
+	if f == nil || f.split == nil || f.split.slots[0].ID != 8 || f.split.slots[1].ID != 7 || !f.split.oldestRight() || !a.lastSet.Split.equal(set.Split) {
 		t.Fatal("中间暂缺成员扰乱了两侧索引", a.lastSet)
 	}
 	a.fuseExit("测试")
@@ -77,7 +78,7 @@ func TestFuseSplitRestoreMissing(t *testing.T) {
 	tt.Frame()
 	mustClick(t, tt, "融合")
 	fuseTicks(a, 5)
-	if a.fuse == nil || a.fuse.split != nil || a.fuse.cur.ID != 7 || a.lastSet.Split != set.Split {
+	if a.fuse == nil || a.fuse.split != nil || a.fuse.cur.ID != 7 || !a.lastSet.Split.equal(set.Split) {
 		t.Fatal("缺少左窗应只显示可用窗口，并为下次保留配对", a.lastSet)
 	}
 	a.fuseExit("测试")
@@ -86,12 +87,12 @@ func TestFuseSplitRestoreMissing(t *testing.T) {
 	tt.Frame()
 	mustClick(t, tt, "融合")
 	f = a.fuse
-	if f == nil || f.split == nil || f.split.slots[0].ID != 8 || f.split.slots[1].ID != 7 || a.lastSet.Split.Left != 1 || a.lastSet.Split.Right != 0 {
+	if f == nil || f.split == nil || f.split.slots[0].ID != 8 || f.split.slots[1].ID != 7 || !slices.Equal(a.lastSet.Split.Panes, []int{1, 0}) {
 		t.Fatal("分组重新排序后未按应用还原", a.lastSet)
 	}
 	a.fuseSwitch(f.slots[2])
 	a.fuseExit("测试")
-	if a.lastSet.Split != (fuseSavedSplit{}) {
+	if !a.lastSet.Split.equal((fuseSavedSplit{})) {
 		t.Fatal("切到第三窗不能复活原配对")
 	}
 }
@@ -136,7 +137,7 @@ func TestFuseSplitRestoreFallback(t *testing.T) {
 		if sp.valid(2) {
 			want = sp
 		}
-		if a.lastSet.Split != want {
+		if !a.lastSet.Split.equal(want) {
 			t.Fatal("只保留暂时放不下的合法记录", a.lastSet)
 		}
 		a.fuseExit("测试")

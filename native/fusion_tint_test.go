@@ -824,7 +824,7 @@ func TestFuseSplitRowThin(t *testing.T) {
 	}
 	ls := many(ui.RGB(0x30, 0x20, 0x20), ui.RGB(0x20, 0x30, 0x20), end, false)
 	rs := many(ui.RGB(0xd0, 0xe0, 0xd0), ui.RGB(0xe0, 0xd0, 0xd0), start, true)
-	row := fuseSplitRow(ls, rs, lf, rf, stage)
+	row := fuseSplitRow([][]fuseStop{ls, rs}, []macos.Rect{lf, rf}, stage)
 	if len(row)+4 > fuseStopsMax {
 		t.Fatalf("加上两头应不超过 %d 个停靠点：%d 个", fuseStopsMax, len(row)+4)
 	}
