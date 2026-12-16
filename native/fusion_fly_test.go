@@ -228,3 +228,64 @@ func flyShot(t *testing.T, tt *ui.Tester, name string) {
 	tt.SetDark(false)
 	tt.Frame()
 }
+
+// 并排里的笔记 ⠿ 拖出外框（停进融合的笔记默认和当前窗口并排，最常见）：同样回成独立窗口，应用那扇留在舞台上、并排结束。
+func TestFuseGripSplitPopOut(t *testing.T) {
+	a, w, p, note := flyTestApp(t)
+	f := a.fuse
+	app := f.split.slots[1-f.split.index(note)]
+	fr := f.split.frames[f.split.index(note)]
+	down, at := true, mygo.Point{X: int(fr.X) + 40, Y: int(fr.Y) + 12}
+	fuseMouseDown = func() bool { return down }
+	fuseCursor = func() mygo.Point { return at }
+	a.fuseGripStart(p)
+	if f.lift != nil || f.split.dragged != note {
+		t.Fatal("并排里按 ⠿ 走并排的拖动")
+	}
+	at = mygo.Point{X: f.frame.X + f.frame.Width + 60, Y: f.frame.Y + 300}
+	a.fuseTick()
+	frameT := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
+	frameT.Advance(time.Second)
+	frameT.Frame()
+	if !f.split.out || a.hudText != "松开变回独立窗口" || !slices.Contains(frameT.Texts(), "松开变回独立窗口") {
+		t.Fatal("并排里拖出外框也应提示变回独立窗口", f.split.out, a.hudText, frameT.Texts())
+	}
+	tourShot(t, frameT, "fuse-grip-split-out")
+	down = false
+	a.fuseTick()
+	fuseTicks(a, fuseSettleTicks)
+	if slices.Contains(f.slots, note) || w.undock == nil || f.cur != app || f.split != nil {
+		t.Fatal("松手：笔记离开融合，应用那扇留在舞台上、并排结束", f.slots, f.split)
+	}
+	if u := *w.undock; u.Width != int(ownTestOrigin.W) || u.Height != int(ownTestOrigin.H) || u.X+u.Width > fuseTestWork.X+fuseTestWork.Width {
+		t.Fatal("摆在松手处、大小同停进来之前、夹在屏内", u)
+	}
+	if !strings.HasPrefix(a.hudText, "已从融合移除") || a.hudUndo == nil {
+		t.Fatal("应能撤销", a.hudText)
+	}
+}
+
+// 没取到图（直接收进暂存、取图还没回来就松手）时飞的是一张卡片 + 文件图标。
+func TestFuseFlyNoShot(t *testing.T) {
+	a, _, _, note := flyTestApp(t)
+	f := a.fuse
+	for _, dark := range []bool{false, true} {
+		tt := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
+		tt.SetDark(dark)
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		note.own.tabY = 300
+		f.fly = &fuseFly{slot: note, stage: f.stageView(f.split.frames[f.split.index(note)])}
+		tt.Frame()
+		tt.Advance(fuseFlyOut / 2)
+		tt.Frame()
+		if f.fly == nil {
+			t.Fatal("飞到一半不该撤掉")
+		}
+		if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" {
+			save(t, filepath.Join(dir, "fuse-fly-card-"+map[bool]string{false: "light", true: "dark"}[dark]+".png"), tt.Image())
+		}
+		f.fly = nil
+	}
+}
