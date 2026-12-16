@@ -38,8 +38,10 @@ type fuseOwnWin interface {
 
 // fuseOwn：停在融合里的笔记窗。
 type fuseOwn struct {
-	pane *detailPane
-	win  fuseOwnWin
+	pane  *detailPane
+	win   fuseOwnWin
+	thumb *ui.Bitmap // 收回侧脊时取的小图（半分辨率）：放回舞台时从侧脊飞出来的就是它（fusion_fly.go）
+	tabY  float32    // 侧脊上它那一格的中线离侧脊上沿多远（侧脊画格子时记下）：收回 / 放回飞到 / 飞出的地方
 }
 
 // fuseOwnMinW：详情窗的最小宽（建窗时的 MinWidth）。比这窄时操作坞放不下，摆的时候当它是应用的最小宽度
@@ -304,7 +306,7 @@ func (a *app) fuseDockOwn(w fuseOwnWin, id uint32, title string, pane *detailPan
 	}
 	host.add(id, w)
 	w.Dock()
-	s := &fuseSlot{fuseDock: fuseDock{ID: id, PID: int32(a.sys.SelfPID()), App: "Toskr", Title: title, Origin: origin}, own: &fuseOwn{pane, w}}
+	s := &fuseSlot{fuseDock: fuseDock{ID: id, PID: int32(a.sys.SelfPID()), App: "Toskr", Title: title, Origin: origin}, own: &fuseOwn{pane: pane, win: w}}
 	np, gone := f.ownPlan(s)
 	w.SetBounds(f.ownColumn(np, s)) // 先摆到它那一栏再露出来：别的几扇等应用答复的期间它不在别处闪一下
 	w.Raise()                       // 暂存着（藏起）的要先露出来，摆并排时才看得到它在哪

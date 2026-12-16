@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/diag"
+	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -20,7 +21,8 @@ import (
 
 const fuseStashMax = 5
 
-// fuseGripStart：按下了笔记窗 pane 的把手。
+// fuseGripStart：按下了笔记窗 pane 的把手。在并排里：走并排的替身（同按标题栏拖）；单独一扇：只这一扇的拖动状态（f.lift），
+// 替身同样缩小跟着光标走，舞台上露出接着顶上来的那扇（用户 2026-12-16：单独一扇时拖不动）。
 func (a *app) fuseGripStart(pane *detailPane) {
 	f := a.fuse
 	s := a.fuseOwnSlot(pane)
@@ -28,15 +30,23 @@ func (a *app) fuseGripStart(pane *detailPane) {
 		return
 	}
 	f.grip = s
-	if p := f.split; p.has(s) && !p.live {
-		i := p.index(s)
-		pt, fr := fuseCursor(), p.frames[i]
-		p.dragged = s
-		p.grab = ui.Point{X: float32(float64(pt.X) - fr.X), Y: float32(float64(pt.Y) - fr.Y)}
-		a.fuseSplitDragTrack(p, i)
+	pt := fuseCursor()
+	if p := f.split; p.has(s) {
+		if !p.live {
+			i := p.index(s)
+			fr := p.frames[i]
+			p.dragged = s
+			p.grab = ui.Point{X: float32(float64(pt.X) - fr.X), Y: float32(float64(pt.Y) - fr.Y)}
+			a.fuseSplitDragTrack(p, i)
+		}
+	} else {
+		fr := f.stage
+		f.lift = &fuseSplit{slots: []*fuseSlot{s}, frames: []macos.Rect{fr}, shares: []float64{1}, dragged: s,
+			grab: ui.Point{X: float32(float64(pt.X) - fr.X), Y: float32(float64(pt.Y) - fr.Y)}}
+		a.fuseSplitDragTrack(f.lift, 0)
 	}
 	a.fuseGripOver()
-	diag.Push("融合: 按住笔记窗 %d 的把手", s.ID)
+	diag.Push("融合: 按住笔记窗 %d 的把手（单独一扇=%v）", s.ID, f.lift != nil)
 }
 
 // fuseGripTick：按着把手的一拍（约 0.1 秒）；松手时按最后一拍的落点处理。
@@ -45,6 +55,9 @@ func (a *app) fuseGripTick() {
 	s := f.grip
 	p := f.split
 	in := p.has(s) && p.dragged == s
+	if f.lift != nil {
+		p, in = f.lift, true
+	}
 	if !slices.Contains(f.slots, s) { // 拖着的时候它没了（关掉、融合在收拾）
 		a.fuseGripEnd(p, in)
 		return
@@ -56,15 +69,35 @@ func (a *app) fuseGripTick() {
 		a.fuseGripOver()
 		return
 	}
-	stash := f.stashHot
+	stash, solo := f.stashHot, f.lift != nil
+	pop := in && p.out && s.own != nil && len(f.slots) > 1
+	var shot *ui.Bitmap
+	var from ui.Rect
+	var grab ui.Point
+	if in { // 松手前替身在哪、用的哪张图：收回 / 落回从那里接着飞
+		shot, grab = p.shots[s], p.grab
+		from = f.stageView(p.frames[p.index(s)])
+		if p.stood {
+			from = p.float
+		}
+	}
 	a.fuseGripEnd(p, false)
 	switch {
 	case stash:
 		if in {
 			a.fuseSplitDragReset(p)
 		}
-		a.fuseStash(s)
+		a.fuseStashNow(s, shot, from)
+	case pop:
+		a.fuseSplitDragReset(p)
+		a.fuseOwnPopOut(s, grab)
 	case !in:
+	case solo: // 单独一扇原位松手：替身落回舞台再淡掉（下面的真窗口没动过）
+		stood := p.stood
+		a.fuseSplitDragReset(p)
+		if stood && fuseFlies(f) {
+			f.fly = &fuseFly{slot: s, bmp: shot, from: from, stage: f.stageView(f.stage), back: true}
+		}
 	case p.out:
 		a.fuseSplitDragReset(p)
 		a.fuseSplitDraggedOut(s)
@@ -78,7 +111,7 @@ func (a *app) fuseGripTick() {
 // fuseGripEnd：这次按把手结束，清掉状态（reset：顺带清掉并排的拖动状态）。
 func (a *app) fuseGripEnd(p *fuseSplit, reset bool) {
 	f := a.fuse
-	f.grip, f.stashHot = nil, false
+	f.grip, f.stashHot, f.lift = nil, false, nil
 	if reset {
 		a.fuseSplitDragReset(p)
 	}
@@ -97,11 +130,63 @@ func (a *app) fuseGripOver() {
 	}
 }
 
-// fuseStash：把笔记那扇从舞台拿下来暂存（窗口藏起，侧脊上多一格）。
+// fuseOwnPopOut：笔记的把手拖出外框松手（用户 2026-12-16）——离开融合、回成独立窗口，摆在松手的地方（大小同停进来之前），
+// 夹在光标所在屏的可用区域里。走用户分离（fuseDetachByUser）：气泡里能撤销，撤销 = 重新停进来。
+func (a *app) fuseOwnPopOut(s *fuseSlot, grab ui.Point) {
+	pt := fuseCursor()
+	o, work := s.Origin, fuseWorkArea(pt)
+	gx, gy := min(float64(grab.X), o.W/2), min(float64(grab.Y), 40)
+	x := max(min(float64(pt.X)-gx, float64(work.X+work.Width)-o.W), float64(work.X))
+	y := max(min(float64(pt.Y)-gy, float64(work.Y+work.Height)-o.H), float64(work.Y))
+	s.Origin = macos.Rect{X: x, Y: y, W: o.W, H: o.H}
+	diag.Push("融合: 笔记窗 %d 的把手拖出外框松手，回成独立窗口（%.0f,%.0f）", s.ID, x, y)
+	a.fuseDetachByUser(s)
+}
+
+// fuseStash：把笔记那扇收回侧脊（窗口藏起，侧脊上多一格）。要飞的话先在后台取这一栏的图（自己的窗口不要录屏授权），
+// 取到（或没取到）再藏窗、飞；期间融合换了、这扇已经不在舞台上就不收，正在摆窗口时说一声。
 func (a *app) fuseStash(s *fuseSlot) {
 	f := a.fuse
 	if s.own == nil || len(f.slots) < 2 || !slices.Contains(f.slots, s) {
 		return
+	}
+	if !fuseFlies(f) {
+		a.fuseStashNow(s, nil, ui.Rect{})
+		return
+	}
+	fr := f.stage
+	if p := f.split; p.has(s) {
+		fr = p.frames[p.index(s)]
+	}
+	id, pid := s.ID, s.PID
+	fuseAsync(func() {
+		img := fusePhotoTake(id, pid, fr.W, fr.H)
+		a.onMain(func() {
+			if a.fuse != f || s.own == nil || len(f.slots) < 2 || !slices.Contains(f.slots, s) {
+				return
+			}
+			if f.placing || f.grip != nil || f.resize != nil {
+				a.showHUD("info", trAs("融合正在调整窗口，稍后再收", "Fusion is busy, try again shortly"))
+				return
+			}
+			var bmp *ui.Bitmap
+			if img != nil {
+				bmp = ui.NewBitmap(img)
+				s.own.thumb = ui.NewBitmap(fuseHalf(img))
+			}
+			a.fuseStashNow(s, bmp, f.stageView(fr))
+		})
+	})
+}
+
+// fuseStashNow：收回侧脊这一下（bmp / from：飞的图和起点，from 为空时不飞）。
+func (a *app) fuseStashNow(s *fuseSlot, bmp *ui.Bitmap, from ui.Rect) {
+	f := a.fuse
+	if s.own == nil || len(f.slots) < 2 || !slices.Contains(f.slots, s) {
+		return
+	}
+	if fuseFlies(f) && from.W > 0 && from.H > 0 {
+		f.fly = &fuseFly{slot: s, bmp: bmp, stage: from}
 	}
 	s.own.win.Hide()
 	a.fuseDetach(s, "暂存", false)
@@ -115,11 +200,11 @@ func (a *app) fuseStash(s *fuseSlot) {
 		old.own.win.Close()
 		a.showHUD("info", tr("暂存最多 5 条，已关掉最早的一条"))
 	}
-	diag.Push("融合: 暂存笔记窗 %d，暂存共 %d 条", s.ID, len(f.stash))
+	diag.Push("融合: 暂存笔记窗 %d，暂存共 %d 条（飞=%v 有图=%v）", s.ID, len(f.stash), f.fly != nil && f.fly.slot == s, bmp != nil)
 	a.fuseRepaint()
 }
 
-// fuseUnstash：把暂存的笔记放回舞台，和当前窗口并排。融合正忙时留在暂存里。
+// fuseUnstash：把暂存的笔记放回舞台，和当前窗口并排；收回时留的小图从侧脊那一格长到它那一栏。融合正忙时留在暂存里。
 func (a *app) fuseUnstash(s *fuseSlot) {
 	f := a.fuse
 	i := slices.Index(f.stash, s)
@@ -127,8 +212,25 @@ func (a *app) fuseUnstash(s *fuseSlot) {
 		return
 	}
 	f.stash = slices.Delete(f.stash, i, i+1)
+	if fuseFlies(f) && a.fuseOwnReady() {
+		np, _ := f.ownPlan(s)
+		col := f.ownColumn(np, s)
+		to := f.stageView(macos.Rect{X: float64(col.X), Y: float64(col.Y), W: float64(col.Width), H: float64(col.Height)})
+		f.fly = &fuseFly{slot: s, bmp: s.own.thumb, stage: to, in: true, tabY: s.own.tabY, until: fuseNow().Add(fuseFlyMax)}
+	}
+	landed := func(ok bool) {
+		if fl := f.fly; fl != nil && fl.slot == s && fl.in {
+			if ok {
+				fl.placed = true
+			} else {
+				f.fly = nil
+			}
+			a.fuseRepaint()
+		}
+	}
 	w := s.own.win
 	if !a.fuseDockOwn(w, s.ID, s.Title, s.own.pane, s.Origin, func(ok bool, why string) {
+		landed(ok)
 		if ok {
 			w.Focus()
 		} else if a.fuse == f { // 没摆成：回到暂存
@@ -138,11 +240,12 @@ func (a *app) fuseUnstash(s *fuseSlot) {
 			a.fuseOwnMiss(why, ownMissHeld())
 		}
 	}) {
+		landed(false)
 		f.stash = slices.Insert(f.stash, i, s)
 		a.fuseOwnMiss(a.fuseOwnBlock(), ownMissHeld())
 		return
 	}
-	diag.Push("融合: 暂存的笔记窗 %d 放回舞台", s.ID)
+	diag.Push("融合: 暂存的笔记窗 %d 放回舞台（飞=%v）", s.ID, f.fly != nil && f.fly.slot == s)
 	a.fuseRepaint()
 }
 
@@ -288,6 +391,9 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 	for _, t := range tabs {
 		s := t.s
 		top, ch := float32(y)/z, float32(tabH-4)/z
+		if s != nil && s.own != nil { // 收回 / 放回的飞行对准这一格（fusion_fly.go）
+			s.own.tabY = float32(y) + float32(tabH-4)/2
+		}
 		ground := groundAt(top + ch/2)
 		ink := fuseInkOn(ground)
 		isHeld := s != nil && slices.Contains(f.stash, s)

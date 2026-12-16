@@ -61,6 +61,8 @@ type fusion struct {
 	dividerAt int           // 按下的是第几条并排分隔线（fuseDividerInput 记下，开始拖分隔线时用）
 	grip      *fuseSlot     // 正按着笔记窗左上角的把手拖（fusion_stash.go）
 	stashHot  bool          // 拖着把手、光标在右侧侧脊上：松手就暂存
+	lift      *fuseSplit    // 拖着单独一扇笔记的把手：只这一扇的拖动状态（替身、落点），不挂在 f.split 上（fusion_stash.go）
+	fly       *fuseFly      // 笔记收回侧脊 / 放回舞台时飞的那张图（fusion_fly.go）
 	stash     []*fuseSlot   // 暂存的笔记窗：从舞台拿下来、窗口藏着，右侧侧脊上一格一条，点它放回舞台
 	pages     []*fuseSplit  // 收起的并排（切到并排外的窗口时收成一页，左栏上一格叠放图标，fusion_page.go）
 	aligning  bool          // 其余窗口正在跟随舞台
@@ -901,8 +903,8 @@ func (a *app) fuseOrderFrame(stack []macos.StackWin, di int) {
 		}
 	}
 	want, ok := fuseZLift, true // ok：外框现在的前后与要的相符（外框不在屏上时没得比）
-	// 拖着并排里的一扇时外框总在高一层：替身和铺底要盖住真窗口（fuseSplitStandIn）
-	if low >= 0 && (f.split == nil || !f.split.live) {
+	// 拖着并排里的一扇（或单独一扇笔记的把手）时外框总在高一层：替身和铺底要盖住真窗口（fuseSplitStandIn）
+	if low >= 0 && (f.split == nil || !f.split.live) && f.lift == nil {
 		want, ok = fuseZAbove, fi < 0 || (fi > low && fi < di)
 	}
 	if want != f.z || !ok {

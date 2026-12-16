@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -18,11 +19,42 @@ import (
 // 外框比应用窗口高一层、舞台是洞，提示画在洞上盖着窗口：只描边加浅底，标签在每块中央。
 // 状态由定时检查（约 0.1 秒一拍）按光标更新，松手按最后一次按着时的状态算，和看到的提示一致。
 
+// dragging：正在拖的那一组——拖着单独一扇笔记的把手时是 f.lift，否则是并排。
+func (f *fusion) dragging() *fuseSplit {
+	if f.lift != nil {
+		return f.lift
+	}
+	return f.split
+}
+
+// leavePlan：拖着的那扇离开舞台（收回侧脊、回成独立窗口、移出并排）后舞台上剩下的：并排里的其余各扇；
+// 单独一扇时是接着顶上来的那扇（同 fuseDetach 的挑法），没有时为空。
+func (f *fusion) leavePlan(p *fuseSplit, s *fuseSlot) *fuseSplit {
+	switch n := len(p.slots); {
+	case n > 2:
+		return p.without(s)
+	case n == 2:
+		return &fuseSplit{slots: []*fuseSlot{p.slots[1-p.index(s)]}, shares: []float64{1}}
+	}
+	i := slices.Index(f.slots, s)
+	rest := slices.DeleteFunc(slices.Clone(f.slots), func(x *fuseSlot) bool { return x == s })
+	if i < 0 || len(rest) == 0 {
+		return &fuseSplit{}
+	}
+	return &fuseSplit{slots: []*fuseSlot{rest[min(i, len(rest)-1)]}, shares: []float64{1}}
+}
+
+// fusePopLabel：笔记的把手拖出外框松手 = 回成独立窗口（fuseOwnPopOut）。
+func fusePopLabel() string { return trAs("松开变回独立窗口", "Release to pop out") }
+
 // fuseSplitDragTrack：按着拖并排里第 i 扇的一拍，按光标更新「出外框 / 对着第几扇」。
 func (a *app) fuseSplitDragTrack(p *fuseSplit, i int) {
 	f := a.fuse
 	pt := fuseCursor()
 	out := fuseOutside(pt, f.frame)
+	if p == f.lift && len(f.slots) < 2 { // 融合里只剩这一条笔记：拖出去融合就空了，不算出外框
+		out = false
+	}
 	prev := p.to
 	if !p.live {
 		prev = i
@@ -56,10 +88,14 @@ func (a *app) fuseSplitShots(f *fusion, p *fuseSplit) {
 	}
 	shots := map[*fuseSlot]*ui.Bitmap{}
 	p.shots = shots
-	if !fusePhotoLive(f) || reduceMotionPref || !fuseCanCapture() {
+	if !fusePhotoLive(f) || reduceMotionPref {
 		return
 	}
+	can := fuseCanCapture()
 	for i, s := range p.slots {
+		if !can && s.own == nil { // 自己的窗口（笔记）取图不要录屏授权
+			continue
+		}
 		id, pid, fr := s.ID, s.PID, p.frames[i]
 		fuseAsync(func() {
 			img := fusePhotoTake(id, pid, fr.W, fr.H)
@@ -67,8 +103,11 @@ func (a *app) fuseSplitShots(f *fusion, p *fuseSplit) {
 				return
 			}
 			a.onMain(func() {
-				if f.split == p && p.shots != nil && s.ID == id {
+				if (f.split == p || f.lift == p) && p.shots != nil && s.ID == id {
 					p.shots[s] = ui.NewBitmap(img)
+					if s.own != nil && s == p.dragged { // 拖去侧脊收回时留着，放回时从侧脊飞出来（fusion_fly.go）
+						s.own.thumb = ui.NewBitmap(fuseHalf(img))
+					}
 					a.fuseRepaint()
 				}
 			})
@@ -144,7 +183,7 @@ func (f *fusion) stageView(fr macos.Rect) ui.Rect {
 // fuseSplitSwapView：拖着并排里的一扇时舞台上的各扇落点（同左栏拖去并排的落点块，fuseSplitTargets）。
 // 各块按窗口认身份，换位时从原位置滑过去；没有缩略图，不铺实色底，下面的真窗口照样看得见。
 func (a *app) fuseSplitSwapView(c *ui.Context, k tokens, f *fusion) {
-	p := f.split
+	p := f.dragging()
 	if p == nil || !p.live || p.dragged == nil || f.overview != nil || f.photo != nil {
 		return
 	}
@@ -159,7 +198,22 @@ func (a *app) fuseSplitSwapView(c *ui.Context, k tokens, f *fusion) {
 		return
 	}
 	var targets []fuseSplitTarget
+	pop := s.own != nil && len(f.slots) > 1 // 笔记拖出外框：回成独立窗口
+	end, remove := trAs("松开结束并排", "Release to end split"), trAs("松开移出并排", "Release to remove")
+	if pop {
+		end, remove = fusePopLabel(), fusePopLabel()
+	}
 	switch {
+	case n == 1 && (f.stashHot || p.out): // 单独一扇：舞台上换成接着顶上来的那扇
+		label := end
+		if f.stashHot {
+			label = trAs("松开暂存到右侧", "Release to hold on the right")
+		}
+		if next := f.leavePlan(p, s); len(next.slots) > 0 {
+			targets = []fuseSplitTarget{{slot: next.slots[0], left: stage.X, width: stage.W, side: label, lead: true}}
+		}
+	case n == 1:
+		targets = []fuseSplitTarget{{slot: s, left: stage.X, width: stage.W, side: trAs("松开放回原位", "Release to keep"), lead: true}}
 	case f.stashHot && n == 2:
 		targets = []fuseSplitTarget{{slot: p.slots[1-i], left: stage.X, width: stage.W, side: trAs("松开暂存到右侧", "Release to hold on the right"), lead: true}}
 	case f.stashHot:
@@ -171,12 +225,12 @@ func (a *app) fuseSplitSwapView(c *ui.Context, k tokens, f *fusion) {
 			return itoa(j+1) + " / " + itoa(len(rest.slots))
 		})
 	case p.out && n == 2:
-		targets = []fuseSplitTarget{{slot: p.slots[1-i], left: stage.X, width: stage.W, side: trAs("松开结束并排", "Release to end split"), lead: true}}
+		targets = []fuseSplitTarget{{slot: p.slots[1-i], left: stage.X, width: stage.W, side: end, lead: true}}
 	case p.out:
 		rest := p.without(s)
 		targets = fuseSplitPlanTargets(stage, rest, nil, func(j int, _ *fuseSlot) string {
 			if j == 0 {
-				return trAs("松开移出并排", "Release to remove")
+				return remove
 			}
 			return itoa(j+1) + " / " + itoa(len(rest.slots))
 		})
@@ -230,7 +284,7 @@ const fuseStashScale = .28
 // 真窗口在铺底下面被系统拖着走（别的应用的窗口改不了大小）。替身每帧按光标画（不等 0.1 秒一拍的定时检查）。
 // 拖着那扇还没取到图、没有录屏权限、减弱动态时返回 false，退回只画落点块（fuseSplitSwapView）。
 func (a *app) fuseSplitStandIn(c *ui.Context, k tokens, f *fusion) bool {
-	p := f.split
+	p := f.dragging()
 	s := p.dragged
 	i := p.index(s)
 	bmp := p.shots[s]
@@ -242,10 +296,12 @@ func (a *app) fuseSplitStandIn(c *ui.Context, k tokens, f *fusion) bool {
 	stage := ui.Rect{X: float32(hole.X), Y: float32(hole.Y), W: float32(hole.Width), H: float32(hole.Height)}
 	plan, label := p.moved(i, p.to), ""
 	switch n := len(p.slots); {
-	case f.stashHot && n == 2: // 拖着笔记的把手到了右侧侧脊：其余铺满，替身缩成一小块往侧脊去（fusion_stash.go）
-		plan, label = &fuseSplit{slots: []*fuseSlot{p.slots[1-i]}, shares: []float64{1}}, trAs("松开暂存到右侧", "Release to hold on the right")
-	case f.stashHot:
-		plan, label = p.without(s), trAs("松开暂存到右侧", "Release to hold on the right")
+	case f.stashHot: // 拖着笔记的把手到了右侧侧脊：其余铺满（单独一扇时露出接着顶上来的那扇），替身缩成一小块往侧脊去（fusion_stash.go）
+		plan, label = f.leavePlan(p, s), trAs("松开暂存到右侧", "Release to hold on the right")
+	case p.out && s.own != nil && len(f.slots) > 1: // 笔记的把手拖出外框：回成独立窗口
+		plan, label = f.leavePlan(p, s), fusePopLabel()
+	case n == 1:
+		label = trAs("松开放回原位", "Release to keep")
 	case p.out && n == 2:
 		plan, label = &fuseSplit{slots: []*fuseSlot{p.slots[1-i]}, shares: []float64{1}}, trAs("松开结束并排", "Release to end split")
 	case p.out:

@@ -196,6 +196,7 @@ func (a *app) fuseFrameView(c *ui.Context) {
 		a.fuseSplitSwapView(c, k, f) // 拖着并排里的一扇（真窗口）：左右落点
 	}
 	a.fusePhotoView(c, k, f)
+	a.fuseFlyView(c, k, f) // 笔记收回侧脊 / 放回舞台（fusion_fly.go）
 	// 这些操作会换窗口的前后、关掉按钮所在的窗口：等这一帧画完再做
 	act := drop
 	switch {

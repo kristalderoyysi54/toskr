@@ -1,0 +1,230 @@
+package main
+
+import (
+	"image"
+	"image/color"
+	"image/draw"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+// flyTestApp：融合里一扇应用窗口 + 停进来的一条笔记（和它并排）；外框当作有窗口（替身、飞行都画），取图给一张浅蓝的图。
+func flyTestApp(t *testing.T) (*app, *fakeOwnWin, *detailPane, *fuseSlot) {
+	a, _, h, _ := fuseTestApp(t, "周会纪要：下周一前交方案，评审放到周三")
+	a.fuseEnterTarget()
+	fuseAddWin(a, h, 8, 43, "Claude", fuseWinB)
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseSettleTicks)
+	n := a.store.Notes()[0]
+	p := &detailPane{st: &detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, text: n.Text}}
+	a.panes = []*detailPane{p}
+	w := ownTestWin(a, h, 60)
+	if !a.fuseDockOwn(w, 60, "周会纪要", p, ownTestOrigin, nil) {
+		t.Fatal("应停得进去")
+	}
+	fuseTicks(a, fuseSettleTicks)
+	oLive, oGrab := fusePhotoLive, fusePhotoGrab
+	t.Cleanup(func() { fusePhotoLive, fusePhotoGrab = oLive, oGrab })
+	fusePhotoLive = func(*fusion) bool { return true }
+	fusePhotoGrab = func(_ uint32, _ int32, w, h float64) *image.NRGBA {
+		img := image.NewNRGBA(image.Rect(0, 0, int(w), int(h)))
+		draw.Draw(img, img.Bounds(), &image.Uniform{color.NRGBA{220, 232, 255, 255}}, image.Point{}, draw.Src)
+		return img
+	}
+	return a, w, p, a.fuseOwnSlot(p)
+}
+
+// 单独一扇笔记也能按把手拖（用户 2026-12-16：自己全屏的时候拖不动）：替身缩小跟着光标，原位松手落回去；
+// 拖出外框提示「松开变回独立窗口」，松手回成独立窗口、摆在松手的地方，气泡里能撤销。
+func TestFuseGripSolo(t *testing.T) {
+	a, w, p, note := flyTestApp(t)
+	f := a.fuse
+	a.fuseEndSplit()
+	fuseTicks(a, fuseSettleTicks)
+	a.fuseSwitch(note)
+	fuseTicks(a, fuseSettleTicks)
+	if f.cur != note || f.split.has(note) {
+		t.Fatal("笔记应单独一扇在舞台上")
+	}
+	down, at := true, mygo.Point{X: int(f.stage.X) + 40, Y: int(f.stage.Y) + 12}
+	fuseMouseDown = func() bool { return down }
+	fuseCursor = func() mygo.Point { return at }
+	frameT := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
+	frame := func() {
+		frameT.Advance(200 * time.Millisecond)
+		frameT.Frame()
+	}
+	shows := func(s string) bool { return slices.Contains(frameT.Texts(), s) }
+
+	// 按住、挪一点、原位松手：替身落回舞台
+	a.fuseGripStart(p)
+	if f.lift == nil || !f.lift.live || f.lift.shots[note] == nil {
+		t.Fatal("单独一扇按住把手应有拖动状态和替身的图", f.lift)
+	}
+	at = mygo.Point{X: at.X + 160, Y: at.Y + 120}
+	a.fuseTick()
+	frame()
+	if !shows("松开放回原位") {
+		t.Fatal("单独一扇拖着时应画替身和「松开放回原位」", frameT.Texts())
+	}
+	tourShot(t, frameT, "fuse-grip-solo")
+	down = false
+	a.fuseTick()
+	if f.lift != nil || f.grip != nil || !slices.Contains(f.slots, note) || f.fly == nil || !f.fly.back {
+		t.Fatal("原位松手：拖动状态清掉，笔记留在舞台上，替身落回去", f.lift, f.fly)
+	}
+	frame()
+	frame()
+	frame()
+	if f.fly != nil {
+		t.Fatal("落回去之后替身应撤掉")
+	}
+
+	// 拖出外框：提示回成独立窗口；松手回成独立窗口
+	down, at = true, mygo.Point{X: int(f.stage.X) + 40, Y: int(f.stage.Y) + 12}
+	a.fuseGripStart(p)
+	at = mygo.Point{X: f.frame.X - 80, Y: f.frame.Y + 200}
+	a.fuseTick()
+	frame()
+	if !f.lift.out || a.hudText != "松开变回独立窗口" || !shows("松开变回独立窗口") {
+		t.Fatal("拖出外框应提示松开变回独立窗口", f.lift.out, a.hudText, frameT.Texts())
+	}
+	tourShot(t, frameT, "fuse-grip-solo-out")
+	down = false
+	a.fuseTick()
+	if slices.Contains(f.slots, note) || f.lift != nil || w.undock == nil {
+		t.Fatal("松手应离开融合、回成独立窗口", f.slots, w.undock)
+	}
+	u, work := *w.undock, fuseTestWork
+	if u.Width != int(ownTestOrigin.W) || u.Height != int(ownTestOrigin.H) || u.X < work.X || u.Y < work.Y || u.X+u.Width > work.X+work.Width {
+		t.Fatal("回成独立窗口：大小同停进来之前，摆在松手处、夹在屏内", u)
+	}
+	if !strings.HasPrefix(a.hudText, "已从融合移除") || a.hudUndo == nil {
+		t.Fatal("回成独立窗口应能撤销", a.hudText)
+	}
+}
+
+// 融合里只剩这一条笔记时拖出外框不算（拖出去融合就空了）。
+func TestFuseGripSoloLast(t *testing.T) {
+	a, _, p, note := flyTestApp(t)
+	f := a.fuse
+	for _, s := range slices.Clone(f.slots) { // 应用的几扇都离开：只剩笔记
+		if s.own == nil {
+			a.fuseDetach(s, "用户分离", true)
+			fuseTicks(a, fuseSettleTicks)
+		}
+	}
+	if len(f.slots) != 1 || f.cur != note {
+		t.Fatal("应只剩笔记", len(f.slots))
+	}
+	down, at := true, mygo.Point{X: int(f.stage.X) + 40, Y: int(f.stage.Y) + 12}
+	fuseMouseDown = func() bool { return down }
+	fuseCursor = func() mygo.Point { return at }
+	a.fuseGripStart(p)
+	at = mygo.Point{X: f.frame.X - 80, Y: f.frame.Y + 200}
+	a.fuseTick()
+	if f.lift.out || f.stashHot {
+		t.Fatal("只剩一条笔记时拖出外框不算")
+	}
+	down = false
+	a.fuseTick()
+	if a.fuse != f || !slices.Contains(f.slots, note) {
+		t.Fatal("松手照旧留在融合里")
+	}
+}
+
+// 收回 / 放回的动画（用户 2026-12-16）：拖到侧脊松手，替身接着缩小飞进侧脊那一格；点暂存的那格放回，小图从侧脊长到舞台上它那一栏，
+// 真窗口摆好后淡掉；点「收纳到右侧」先取这一栏的图再飞。
+func TestFuseFlyStashUnstash(t *testing.T) {
+	a, _, p, note := flyTestApp(t)
+	f := a.fuse
+	fr := f.split.frames[f.split.index(note)]
+	down, at := true, mygo.Point{X: int(fr.X) + 40, Y: int(fr.Y) + 12}
+	fuseMouseDown = func() bool { return down }
+	fuseCursor = func() mygo.Point { return at }
+	a.fuseGripStart(p)
+	spine := fusePanelRect(f.frame, fuseSpineW, false)
+	at = mygo.Point{X: spine.X + spine.Width/2, Y: spine.Y + 260}
+	a.fuseTick()
+	frameT := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
+	frameT.Advance(time.Second)
+	frameT.Frame()
+	if !f.stashHot || !slices.Contains(frameT.Texts(), "松开暂存到右侧") {
+		t.Fatal("拖到侧脊上应提示暂存", f.stashHot, frameT.Texts())
+	}
+	down = false
+	a.fuseTick()
+	fl := f.fly
+	if !slices.Contains(f.stash, note) || fl == nil || fl.in || fl.bmp == nil || note.own.thumb == nil {
+		t.Fatal("拖到侧脊松手：收回侧脊、接着飞进去，留下小图", f.stash, fl)
+	}
+	spineT := ui.NewTester(a.panelView, fuseSpineW, f.frame.Height)
+	spineT.Advance(time.Second)
+	spineT.Frame()
+	if note.own.tabY <= 0 {
+		t.Fatal("侧脊画格子时应记下那一格的位置")
+	}
+	flyT := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
+	flyT.Frame()
+	flyT.Advance(fuseFlyOut / 2)
+	flyT.Frame()
+	flyShot(t, flyT, "fuse-fly-out")
+	flyT.Advance(fuseFlyOut)
+	flyT.Frame()
+	if f.fly != nil {
+		t.Fatal("飞进侧脊后应撤掉")
+	}
+
+	// 放回：小图从侧脊那一格长出来，摆好后淡掉
+	a.fuseUnstash(note)
+	fl = f.fly
+	if fl == nil || !fl.in || fl.bmp != note.own.thumb || fl.tabY <= 0 {
+		t.Fatal("放回应从侧脊那一格飞出收回时留的小图", fl)
+	}
+	fuseTicks(a, fuseSettleTicks)
+	if !fl.placed {
+		t.Fatal("真窗口摆好后应标记，好淡掉")
+	}
+	flyT = ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
+	flyT.Frame()
+	flyT.Advance(fuseFlyIn / 2)
+	flyT.Frame()
+	flyShot(t, flyT, "fuse-fly-in")
+	flyT.Advance(fuseFlyIn + fuseFlyFade)
+	flyT.Frame()
+	flyT.Advance(fuseFlyFade)
+	flyT.Frame()
+	if f.fly != nil {
+		t.Fatal("放回摆好、淡掉后应撤掉")
+	}
+
+	// 点「收纳到右侧」：先取这一栏的图，再收回、飞
+	back := a.fuseOwnSlot(p)
+	back.own.thumb = nil
+	a.fuseStash(back)
+	if !slices.Contains(f.stash, back) || f.fly == nil || f.fly.bmp == nil || back.own.thumb == nil {
+		t.Fatal("点按收回也应取图、飞", f.stash, f.fly)
+	}
+}
+
+// flyShot：飞到一半时的浅色 / 深色截图（不往前走时间，tourShot 会走 1 秒、飞完了）。
+func flyShot(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	dir := os.Getenv("TOSKR_SHOT_DIR")
+	for _, dark := range []bool{false, true} {
+		tt.SetDark(dark)
+		tt.Frame()
+		if dir != "" {
+			save(t, filepath.Join(dir, name+"-"+map[bool]string{false: "light", true: "dark"}[dark]+".png"), tt.Image())
+		}
+	}
+	tt.SetDark(false)
+	tt.Frame()
+}

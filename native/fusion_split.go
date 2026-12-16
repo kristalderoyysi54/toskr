@@ -698,7 +698,11 @@ func (a *app) fuseSplitOut(p *fuseSplit, out bool) {
 		p.out = out
 		a.fuseRepaint()
 		if out { // 舞台上的窗口盖在外框上面，字写在外框里看不见：走气泡
-			a.showHUD("info", trAs("松开结束并排", "Release to unsplit"))
+			if p.dragged != nil && p.dragged.own != nil {
+				a.showHUD("info", fusePopLabel())
+			} else {
+				a.showHUD("info", trAs("松开结束并排", "Release to unsplit"))
+			}
 		}
 	}
 }
@@ -708,7 +712,7 @@ func fuseSplitOutView(c *ui.Context, f *fusion) {
 	w, h := c.Size()
 	accent := stok(c).primary
 	ui.Overlay(c, func() { // 浮层每帧都在：描边消失时能淡出（Exit 要父层还在才画）
-		if f.split == nil || !f.split.out {
+		if p := f.dragging(); p == nil || !p.out {
 			return
 		}
 		ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).PassThrough().Key("split-out").Transition(fuseOpacityTr(c)).Draw(func(p *ui.Painter, r ui.Rect) {
