@@ -36,7 +36,7 @@ func (f *fusion) markerRule(id string) (store.FusionRule, *fuseRunState) {
 }
 
 func (a *app) canUseMarker(f *fusion) bool {
-	return f.canMark() && f.tools.picking == nil && f.tools.edit == nil && !f.tools.creating && f.preview == nil && f.tour == nil &&
+	return f.canMark() && f.tools.picking == nil && f.tools.edit == nil && !f.tools.creating && f.preview == nil && !f.viewMenuShown() && f.tour == nil &&
 		a.fdrag.id == 0 && !a.deliverBusy && len(a.pending) == 0 && len(a.enterAsk) == 0
 }
 

@@ -9,6 +9,9 @@ import (
 	"github.com/toskr/native/internal/diag"
 )
 
+// fuseOverviewSide：标题栏左右两边各占的宽度（标题居中）。右边放得下「并排 / 结束并排」、焦点开关、⌘0 和关闭。
+const fuseOverviewSide = 170
+
 // 保持左栏的顺序。常用尺寸下尽量一屏容纳所有窗口，窄窗用纵向滚动。
 func fuseOverviewGrid(w, h float32, n int) (cols int, width, height, gap float32) {
 	gap = min(24, max(12, w*.02))
@@ -22,7 +25,7 @@ func fuseOverviewGrid(w, h float32, n int) (cols int, width, height, gap float32
 	return
 }
 
-func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fuseSlot) (pick *fuseSlot, add, closeView, endSplit bool, drop func()) {
+func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fuseSlot) (pick *fuseSlot, add, closeView, endSplit, focus bool, drop func()) {
 	v := f.overviewShown()
 	// 刚收起、还在淡出的那个（f.overviewGhost）：只画，不接点击和按键，淡完撤掉
 	ghost := v != f.overview
@@ -92,7 +95,7 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 	panel.Children(func() {
 		ui.Row(c).Opacity(v.grid).FillWidth().Height(52).AlignItems(ui.Center).Padding(0, 14).Gap(8).Children(func() {
 			if !compact {
-				ui.Row(c).Width(146).AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Row(c).Width(fuseOverviewSide).AlignItems(ui.Center).Gap(6).Children(func() {
 					if v.capture {
 						ui.Box(c).Size(6, 6).Radius(3).Background(k.ok)
 						text(c, trAs("实时预览", "Live preview"), 11, 16, 500, k.muted)
@@ -118,7 +121,7 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 			ui.Box(c).Grow(1)
 			actions := ui.Row(c).AlignItems(ui.Center).Gap(6)
 			if !compact {
-				actions.Width(146)
+				actions.Width(fuseOverviewSide)
 			}
 			actions.Children(func() {
 				if !compact {
@@ -154,6 +157,19 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 							v.selecting, v.left = !v.selecting, nil
 							c.Invalidate()
 						}
+					}
+				}
+				// 焦点模式（fusion_focus.go）：总览收起，舞台让出一条缩略图侧栏。图标开关（同左栏那枚），不和「并排」排成一排同款按钮
+				if !v.selecting {
+					tip := trAs("焦点模式", "Focus mode")
+					if f.focus != nil {
+						tip = trAs("退出焦点模式", "Exit focus mode")
+					}
+					ink := fuseInk{fg: k.fg, muted: k.muted, track: k.track, sel: k.fg.Alpha(.14), tick: k.fg.Alpha(.3)}
+					b := a.fuseFocusButton(c, k, f, ink, 27, "overview-focus", tip)
+					solid = append(solid, b.Bounds())
+					if b.Clicked() && f.resize == nil {
+						focus = true
 					}
 				}
 				if !compact {

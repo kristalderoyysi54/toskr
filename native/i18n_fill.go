@@ -1449,6 +1449,8 @@ var enFill = map[string]string{
 	"有多个匹配窗口，请从「融合」菜单选择": "Multiple windows match. Choose one from the Fusion menu.",
 	"退出融合":                "Exit Fusion",
 	"融合：重新取色":             "Fusion: resample the frame color",
+	"融合：退出焦点模式":           "Fusion: exit focus mode",
+	"融合：焦点模式（主窗口 + 缩略图侧栏）": "Fusion: focus mode (main window + thumbnail strip)",
 	"取色需要屏幕录制授权":            "Matching the frame color needs Screen Recording permission",
 	"这次没取到颜色，稍后再试":          "Couldn't read the color this time; try again later",
 	"融合：摆进当前应用的窗口":        "Fusion: bring in the current app's window",

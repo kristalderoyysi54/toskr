@@ -30,6 +30,11 @@ type fusePreviewRow struct {
 }
 
 func (a *app) fuseCanPreview(f *fusion) bool {
+	return a.fuseRailHoverFree(f) && !f.viewMenuShown()
+}
+
+// fuseRailHoverFree：左栏悬停能弹东西（窗口预览、视图分段条）的公共闸门。
+func (a *app) fuseRailHoverFree(f *fusion) bool {
 	return f.tools.picking == nil && f.overview == nil && !f.shot && !f.parked && !f.moving() && f.resize == nil && f.railSort.active == "" &&
 		!f.showNumbers && !f.cover && a.fdrag.id == 0 && !a.fuseDropBusy()
 }
@@ -50,6 +55,9 @@ func (f *fusion) inputRegions() []mygo.Rectangle {
 	}
 	if p := f.preview; p != nil && p.rect.Width > 0 {
 		regions = append(regions, p.rect)
+	}
+	if f.viewMenuShown() {
+		regions = append(regions, f.viewMenu.rect)
 	}
 	if f.tourShown() && f.tour.rect.Width > 0 {
 		regions = append(regions, f.tour.rect)

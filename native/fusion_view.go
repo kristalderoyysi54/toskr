@@ -99,19 +99,12 @@ func (a *app) fuseFrameView(c *ui.Context) {
 		if icon == "log-out" {
 			keys = b.Bounds()
 		}
-		if icon == "window-overview" {
-			b.Focusable()
-			overviewKey = b.FocusVisible()
-			if f.overviewReturn {
-				b.Focus(ui.FocusOptions{PreventScroll: true})
-				f.overviewReturn = false
-			}
-		}
 		return b.Clicked()
 	}
 	var pick, detach *fuseSlot
 	var drop func()
 	var exit, toggle, add, endSplit bool
+	var focusToggle, focusFlip, stripAdd bool // 左栏 / 总览标题栏 / 侧栏 ✕ 开关焦点模式；侧栏 ⇄ 换边、「添加窗口」（fusion_focus.go）
 	v := f.overview
 	var selectWindow *fuseSlot
 	// 拖窗口进来时两处落点的强调程度（0 平常、.5 指着、1 停够两拍）：描边颜色和粗细渐变过去，不是一帧变粗
@@ -158,10 +151,29 @@ func (a *app) fuseFrameView(c *ui.Context) {
 	}).Children(func() {
 		ui.Column(c).Width(fuseRailW).FillHeight().Padding(top, 0, top, 0).Gap(gap).AlignItems(ui.Center).Children(func() {
 			// 总览在左栏顶上，不随图标列滚动；退出单独留在底部，两者分开不误点（用户 2026-12-14）
-			toggle = button("window-overview", trAs("窗口总览", "Window overview"), top+btn/2)
+			// 总览和焦点合成一枚：点了开关总览，悬停右边展开「总览 | 焦点」（fusion_view_menu.go）
+			var railFocus bool
+			toggle, railFocus, overviewKey = a.fuseViewButton(c, k, f, fuseInkOn(groundAt(top+btn/2)), btn, top+btn/2, gap)
+			focusToggle = focusToggle || railFocus
 			pick, detach, drop = a.fuseRailList(c, f, top+btn+gap, gap, groundAt)
 			exit = button("log-out", tr("退出融合，全部放回原位"), fh-top-btn/2)
 		})
+		// 焦点侧栏：在洞外、外框这一层里（外框淡出时一起淡），总览之下。字和描边按侧栏那一边的外框底色配
+		if ff := f.focus; ff != nil {
+			ground := tint
+			if graded {
+				edge := fuseEdgeRight
+				if ff.left {
+					edge = fuseEdgeLeft
+				}
+				ground = fuseSideAt(to, edge, fh-2*fusePad, fh/2-fusePad)
+			}
+			focusPick, focusAdd, flip, out := a.fuseFocusView(c, k, f, ground)
+			if pick == nil {
+				pick = focusPick // 同点左栏：总览开着时从那张卡片放大
+			}
+			stripAdd, focusFlip, focusToggle = focusAdd, flip, focusToggle || out
+		}
 		a.fuseMarkView(c, k, f)
 		a.fuseResizeHandles(c, f)
 	})
@@ -169,9 +181,10 @@ func (a *app) fuseFrameView(c *ui.Context) {
 	restore := toggle && v != nil && !v.selecting && !reduceMotion(c)
 	// 总览有自己的实色背景，不跟随透明外框的初始淡入。
 	if v != nil {
-		var closeView bool
+		var closeView, focus bool
 		var arrange func()
-		selectWindow, add, closeView, endSplit, arrange = a.fuseOverviewView(c, k, f, pick)
+		selectWindow, add, closeView, endSplit, focus, arrange = a.fuseOverviewView(c, k, f, pick)
+		focusToggle = focusToggle || focus
 		if arrange != nil {
 			drop = arrange
 		}
@@ -179,7 +192,16 @@ func (a *app) fuseFrameView(c *ui.Context) {
 	} else if f.overviewGhost != nil {
 		a.fuseOverviewView(c, k, f, nil) // 只画淡出，不接操作
 	}
+	add = add || stripAdd
 	a.fusePreviewView(c, k, f)
+	if menuOverview, menuFocus := a.fuseViewMenuView(c, k, f); menuOverview || menuFocus {
+		toggle, focusToggle = toggle || menuOverview, focusToggle || menuFocus
+		a.fuseViewPick = fuseViewOverview // 按钮换成选的这项：之后直接点就是它
+		if menuFocus {
+			a.fuseViewPick = fuseViewFocus
+		}
+		f.closeViewMenu() // 点完就收：总览开着时整窗接鼠标，关总览后不能把分段条的矩形带回来
+	}
 	a.fuseTourView(c, k, f, keys)
 	fuseSplitOutView(c, f)
 	if tip := f.spineTip; tip.label != "" {
@@ -209,6 +231,10 @@ func (a *app) fuseFrameView(c *ui.Context) {
 				a.fuseDetachByUser(detach)
 			}
 		}
+	case focusFlip:
+		act = func() { a.fuseFocusFlip("侧栏换边按钮") }
+	case focusToggle:
+		act = func() { a.fuseFocusToggle("按钮") }
 	case pick != nil && selectWindow == nil:
 		act = func() { a.fuseSwitch(pick) }
 	case toggle || add || endSplit || selectWindow != nil:

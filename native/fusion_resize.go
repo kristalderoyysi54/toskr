@@ -170,10 +170,10 @@ func (r *fuseResize) rect(p mygo.Point) mygo.Rectangle {
 		return b
 	}
 	if strings.Contains(r.edge, "w") {
-		dx = min(max(dx, min(0, w.X-b.X)), b.Width-fuseFloorW)
+		dx = min(max(dx, min(0, w.X-b.X)), b.Width-fuseMinFrameW())
 		b.X, b.Width = b.X+dx, b.Width-dx
 	} else if strings.Contains(r.edge, "e") {
-		b.Width = max(fuseFloorW, min(b.Width+dx, max(b.Width, w.X+w.Width-b.X)))
+		b.Width = max(fuseMinFrameW(), min(b.Width+dx, max(b.Width, w.X+w.Width-b.X)))
 	}
 	if strings.Contains(r.edge, "n") {
 		dy = min(max(dy, min(0, w.Y-b.Y)), b.Height-fuseFloorH)

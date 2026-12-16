@@ -167,6 +167,7 @@ type app struct {
 	lastSet, defaultSet         *fuseSet           // 上次组合，仅保存在本机
 	fuseStartPicker             fusePicker         // 尚未进入融合时标题栏的候选窗口
 	fuseGiving                  bool               // 正在把分出去的窗口放回原位（期间不接受再摆窗口进来）
+	fuseViewPick                fuseViewChoice     // 左栏视图按钮上次在分段条里选的（fusion_view_menu.go），只在本次运行内记着
 	fuseDeskCheck               time.Time          // 等待原屏或桌面重新可用
 	fuseRecoverAfter            time.Time          // 锁屏时保留清单，解锁后再启动归位
 	fuseGiveN                   int                // 还有几批窗口在放回

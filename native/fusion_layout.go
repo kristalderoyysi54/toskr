@@ -35,13 +35,37 @@ func fuseFrameRect(work mygo.Rectangle) (r mygo.Rectangle, ok bool) {
 	return mygo.Rectangle{X: work.X + (work.Width-w)/2, Y: work.Y + (work.Height-h)/2, Width: w, Height: h}, true
 }
 
-// fuseStage：舞台（停靠窗口占的那块）在外框内容区里的位置，w×h 是内容区大小。
+// fuseStage：舞台（停靠窗口占的那块）在外框内容区里的位置，w×h 是内容区大小。焦点模式开着时让出侧栏那一条（fusion_focus.go）。
 func fuseStage(w, h int) mygo.Rectangle {
-	return mygo.Rectangle{
+	inset, left := fuseFocusInset()
+	r := mygo.Rectangle{
 		X: fuseRailW, Y: fusePad,
-		Width:  max(w-fuseRailW-fuseGap-fuseSpineW-fusePad, 0),
+		Width:  max(w-fuseRailW-fuseGap-fuseSpineW-fusePad-inset, 0),
 		Height: max(h-2*fusePad, 0),
 	}
+	if left {
+		r.X += inset
+	}
+	return r
+}
+
+// fuseFocusSlot：焦点侧栏在外框内容区里的位置（没开焦点模式时为空）。在右：舞台与侧脊之间；在左：紧挨左栏。
+func fuseFocusSlot(w, h int) mygo.Rectangle {
+	inset, left := fuseFocusInset()
+	if inset == 0 {
+		return mygo.Rectangle{}
+	}
+	r := mygo.Rectangle{X: fuseRailW, Y: fusePad, Width: inset - fuseGap, Height: max(h-2*fusePad, 0)}
+	if !left {
+		r.X = max(w-fusePad-fuseSpineW-inset, 0)
+	}
+	return r
+}
+
+// fuseMinFrameW：外框宽度的下限，焦点侧栏另算（拖窄外框时舞台仍留得下 fuseFloorW 那么宽）。
+func fuseMinFrameW() int {
+	inset, _ := fuseFocusInset()
+	return fuseFloorW + inset
 }
 
 // fuseSpineSlot：侧脊槽位在外框内容区里的位置。
@@ -109,12 +133,18 @@ func fuseAround(bounds, content, stage mygo.Rectangle) []mygo.Rectangle {
 }
 
 // fuseHug：正好围住窗口的外框——舞台就是窗口占的那块（x, y, w, h 是窗口在屏幕上的位置大小）。窗口比下限还小时外框停在下限。
+// 与 fuseStage 互为逆运算：焦点侧栏的宽度两边都要算上。
 func fuseHug(x, y, w, h int) mygo.Rectangle {
-	return mygo.Rectangle{
+	inset, left := fuseFocusInset()
+	r := mygo.Rectangle{
 		X: x - fuseRailW, Y: y - fusePad,
-		Width:  max(w+fuseRailW+fuseGap+fuseSpineW+fusePad, fuseFloorW),
+		Width:  max(w+fuseRailW+fuseGap+fuseSpineW+fusePad+inset, fuseMinFrameW()),
 		Height: max(h+2*fusePad, fuseFloorH),
 	}
+	if left {
+		r.X -= inset
+	}
+	return r
 }
 
 // fuseInside：r 整个在 in 里面。

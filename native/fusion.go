@@ -158,6 +158,9 @@ type fusion struct {
 	mixGen         int       // 换过几次
 	mixed          bool      // 画过第一帧了
 
+	focus    *fuseFocus    // 焦点模式开着时的侧栏状态（fusion_focus.go）；nil = 没开
+	viewMenu *fuseViewMenu // 左栏视图按钮悬停展开的「总览 | 焦点」（fusion_view_menu.go）
+
 	fusePicker
 }
 
@@ -596,6 +599,7 @@ func (a *app) fusePlace(h fuseHost, s *fuseSlot, stage macos.Rect) (placed macos
 
 // fuseBegin：开融合——第一个窗口摆上舞台，开外框和底板，面板收成侧脊。
 func (a *app) fuseBegin(h fuseHost, s *fuseSlot, where mygo.Point, resume *fuseRejoin) {
+	fuseFocusGeoAt.Store(nil) // 新开的融合从整块舞台开始（焦点模式只在本次融合内有效）
 	fr, ok := fuseFrameRect(fuseWorkArea(where))
 	var unzoom mygo.Rectangle // 上次组合记的还原位置，只跟着它的外框一起用
 	if p := a.batch; p != nil && p.restore != nil && p.applying {
@@ -1620,6 +1624,9 @@ func (a *app) fuseTick() {
 		if a.fuse == f && f.preview != nil {
 			a.fusePreviewTick(f)
 		}
+		if a.fuse == f && f.viewMenu != nil {
+			a.fuseViewMenuTick(f)
+		}
 		if a.fuse == f && (len(f.tools.markerHits) > 0 || f.tools.hover.id != "") {
 			a.fuseMarkerTick(f)
 		}
@@ -1627,6 +1634,7 @@ func (a *app) fuseTick() {
 	a.fuseEntryOverviewTick(f)
 	a.fuseTourTick(f)
 	a.fuseGroupTick(f)
+	a.fuseFocusTick(f)
 	if f.tools.picking != nil && !f.canMark() {
 		f.cancelScope()
 	}
