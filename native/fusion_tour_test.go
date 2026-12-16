@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image"
 	"os"
 	"path/filepath"
 	"testing"
@@ -74,7 +75,7 @@ func TestFuseTour(t *testing.T) {
 	settled(tt, false)
 	cell := f.slots[0].App + " · " + tr(fuseStateNames[f.stateOf(f.slots[0])])
 	titles := []string{"左栏切换窗口", "拖动：并排或移除", "右栏：Toskr 与监听", "退出：窗口回原位"}
-	tiles := [][]string{{"点图标", "直达", "总览"}, {"加窗口", "放上并排", "拖出移除"}, {"完整", "融合", "收件"}, {"退出", "回原位", "可撤销"}}
+	tiles := [][]string{{"点图标", "直达", "总览"}, {"加窗口", "放上并排", "拖出移除"}, {"Toskr", "融合", "收件"}, {"退出", "回原位", "可撤销"}}
 	var cardAt mygo.Rectangle
 	for i, title := range titles {
 		tourShot(t, tt, "fuse-tour-"+itoa(i+1))
@@ -100,6 +101,12 @@ func TestFuseTour(t *testing.T) {
 		case tourDrag:
 			target, _ = tt.Find(cell)
 		case tourSpine:
+			if a.fuseTourTiles(f, tourSpine)[0].icon != "toskr" {
+				t.Fatal("第 3 步 Toskr 图示格应使用小狐狸图标")
+			}
+			if tile, ok := tt.Find("Toskr"); !ok || !hasWarmPixel(tt.Image(), tile) {
+				t.Fatalf("第 3 步 Toskr 图示格未绘出彩色小狐狸图标：%+v", tile)
+			}
 			s := fuseSpineSlot(w, h)
 			target = ui.Rect{X: float32(s.X), Y: float32(s.Y), W: float32(s.Width), H: float32(s.Height)}
 		default:
@@ -304,6 +311,21 @@ func slicesHasRect(rs []mygo.Rectangle, r mygo.Rectangle) bool {
 	for _, x := range rs {
 		if x == r {
 			return true
+		}
+	}
+	return false
+}
+
+func hasWarmPixel(img image.Image, r ui.Rect) bool {
+	b := img.Bounds()
+	x0, y0 := max(b.Min.X, int(r.X)), max(b.Min.Y, int(r.Y))
+	x1, y1 := min(b.Max.X, int(r.X+r.W)), min(b.Max.Y, int(r.Y+r.H))
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			cr, cg, cb, _ := img.At(x, y).RGBA()
+			if cr > cg+0x1800 && cr > cb+0x4000 {
+				return true
+			}
 		}
 	}
 	return false

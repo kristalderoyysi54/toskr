@@ -44,6 +44,23 @@ func PhysFootprint(pid int32) uint64 {
 	return v
 }
 
+// PeakFootprint 是进程启动以来实际内存占用的最高值（rusage_info_v4.ri_lifetime_max_phys_footprint，偏移 240），字节；取不到返回 0。
+func PeakFootprint(pid int32) uint64 {
+	loadProc()
+	if procRusage == nil {
+		return 0
+	}
+	var buf [296]byte // rusage_info_v4
+	if procRusage(pid, 4, unsafe.Pointer(&buf[0])) != 0 {
+		return 0
+	}
+	var v uint64
+	for i := 7; i >= 0; i-- {
+		v = v<<8 | uint64(buf[240+i])
+	}
+	return v
+}
+
 // ProcessStartMs 是内核记录的进程启动时刻（proc_bsdinfo.pbi_start_tvsec/usec，偏移 120/128）。
 // pid 被复用时该值必然不同，用于目标身份锁定。取不到返回 0。
 func ProcessStartMs(pid int32) int64 {

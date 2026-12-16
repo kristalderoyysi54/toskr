@@ -17,6 +17,14 @@ func splitHintImage(c color.NRGBA) *image.NRGBA {
 	return im
 }
 
+// settleHint：落点块换边、出现都有过渡，等它停稳再核对像素
+func settleHint(tt *ui.Tester) {
+	for range 10 {
+		tt.Advance(80 * time.Millisecond)
+		tt.Frame()
+	}
+}
+
 func TestFuseSplitHintThumbnails(t *testing.T) {
 	for _, source := range []string{"左栏", "总览左栏", "预览卡片"} {
 		t.Run(source, func(t *testing.T) {
@@ -48,11 +56,22 @@ func TestFuseSplitHintThumbnails(t *testing.T) {
 			}
 			tt := ui.NewTester(a.fuseFrameView, 1100, 676)
 			settled(tt, false)
-			check := func(left, right color.NRGBA) {
+			check := func(left, right color.NRGBA, px int) {
 				t.Helper()
-				tt.Advance(250 * time.Millisecond)
-				tt.Frame()
-				for x, want := range map[int]color.NRGBA{293: left, 791: right} {
+				settleHint(tt)
+				want := map[int]color.NRGBA{293: left, 791: right}
+				if source == "预览卡片" {
+					// 拖着的缩略图跟着指针走，它要去的那块只留落位框
+					if px < 550 {
+						delete(want, 293)
+					} else {
+						delete(want, 791)
+					}
+					if c := tt.Image().RGBAAt(px, 550); c.R != red.R || c.G != red.G || c.B != red.B {
+						t.Fatalf("指针下应是拖着的窗口缩略图，得到 %v", c)
+					}
+				}
+				for x, want := range want {
 					c := tt.Image().RGBAAt(x, 300)
 					if c.R != want.R || c.G != want.G || c.B != want.B || c.A != 255 {
 						t.Fatalf("分区 %d 缺少对应缩略图，得到 %v，预期 %v", x, c, want)
@@ -63,9 +82,9 @@ func TestFuseSplitHintThumbnails(t *testing.T) {
 				}
 			}
 			dragRailTo(t, tt, label, 125, 550)
-			check(red, blue)
+			check(red, blue, 125)
 			tt.Move(960, 550)
-			check(blue, red)
+			check(blue, red, 960)
 			tt.Key(0, ui.KeyEscape)
 			tt.Release(960, 550)
 			tt.Frame()
@@ -82,7 +101,7 @@ func TestFuseSplitHintReplace(t *testing.T) {
 	fuseAddWin(a, h, 9, 44, "Alma", fuseWinC)
 	a.fuseEnterTarget()
 	fuseTicks(a, fuseSettleTicks)
-	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{f.slots[0], f.slots[1]}, ratio: .6, oldestRight: true}, f.slots[1])
+	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{f.slots[0], f.slots[1]}, ratio: .6, oldestRight: true}, f.slots[1], nil)
 	fuseTicks(a, fuseSettleTicks)
 	old := fuseOverviewImage
 	t.Cleanup(func() { fuseOverviewImage = old })
@@ -96,8 +115,7 @@ func TestFuseSplitHintReplace(t *testing.T) {
 	tt := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
 	settled(tt, true)
 	dragRailTo(t, tt, "Alma · 空闲", 150, 150)
-	tt.Advance(250 * time.Millisecond)
-	tt.Frame()
+	settleHint(tt)
 	if !tt.HasText("松开替换 Claude") || tt.Image().RGBAAt(450, 400).R != 140 || tt.Image().RGBAAt(1130, 400).R != 180 {
 		t.Fatal("应按实际并排比例显示保留的左窗和新右窗")
 	}
@@ -143,7 +161,7 @@ func TestFuseSplitHintCapture(t *testing.T) {
 	for _, job := range jobs {
 		job()
 	}
-	tt.Frame()
+	settleHint(tt)
 	if len(jobs) == 0 || len(late.cards) != 0 || len(f.railDrag.cards) != 1 || !tt.HasText("右侧") || tt.Image().RGBAAt(230, 220).R != 200 {
 		t.Fatal("迟到的图应丢弃，单侧缺图时另一侧仍显示预览")
 	}

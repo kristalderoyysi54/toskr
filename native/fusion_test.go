@@ -31,6 +31,11 @@ func fuseTestApp(t *testing.T, texts ...string) (*app, *ui.Tester, *fakeFuseHost
 	oEvents, evPath := agentEventsFile, filepath.Join(t.TempDir(), agentEventsName) // 不读真的事件文件
 	agentEventsFile = func() string { return evPath }
 	fuseTourOff = true // 走查卡只在它自己的测试里出
+	oGroup, oIdle, oDrag := fuseStageGroupOn, fuseInputIdle, fuseDragPointer
+	fuseStageGroupOn = false // 进入融合时的自动编组只在它自己的测试里开
+	fuseInputIdle = func() bool { return true }
+	fuseDragPointer = func(_, _, _ mygo.Point) {} // 不动这台机器上真的鼠标
+	t.Cleanup(func() { fuseStageGroupOn, fuseInputIdle, fuseDragPointer = oGroup, oIdle, oDrag })
 	oHooks := fuseHookStates
 	fuseHookStates = func() map[string]int { return nil } // 不读这台机器上真的 Claude / Codex 配置
 	t.Cleanup(func() { agentEventsFile, fuseHookStates = oEvents, oHooks })

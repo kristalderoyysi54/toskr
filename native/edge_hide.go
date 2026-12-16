@@ -149,6 +149,9 @@ func (a *app) blurHide() {
 			a.pickOttyPane(q)
 			return
 		}
+		if a.fuseMenuHeld() {
+			diag.Push("融合: 融合菜单开着，失焦不收回侧脊")
+		}
 		if !a.fuseHoldPanel() {
 			a.fuseSetOpen(false)
 		}

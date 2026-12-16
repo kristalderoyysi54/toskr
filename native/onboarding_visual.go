@@ -57,7 +57,14 @@ func flowTiles(c *ui.Context, k tokens, id string, hot int, steps ...vstep) {
 			t.Border(1, t.AnimateColor("bd", map[bool]ui.Color{true: p.Alpha(0.6), false: k.inputBorder}[on], tweenTw))
 			t.Children(func() {
 				fg := map[bool]ui.Color{true: p, false: k.fg}[on]
-				if s.icon != "" {
+				if s.icon == "toskr" {
+					hudLogoOnce.Do(loadHUDLogo)
+					ui.Box(c).Height(22).Center().Children(func() {
+						if hudLogo != nil {
+							ui.Image(c, hudLogo).Size(20, 20)
+						}
+					})
+				} else if s.icon != "" {
 					ui.Box(c).Height(22).Center().Children(func() { licon(c, s.icon, 18, fg) })
 				} else {
 					ui.Row(c).Height(22).Padding(0, keyPad).Radius(5).Background(k.window).Border(1, k.inputBorder).AlignItems(ui.Center).Children(func() {

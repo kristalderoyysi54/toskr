@@ -64,7 +64,7 @@ func TestFuseRailMenu(t *testing.T) {
 		if err := tt.ChooseMenuItem("移除"); err != nil {
 			t.Fatal(err)
 		}
-		tt.Frame()
+		settled(tt, false) // 移走后其余各格滑到新位置，停稳再点
 	}
 	before := len(h.calls)
 	detach("Cursor · main.go · 空闲")

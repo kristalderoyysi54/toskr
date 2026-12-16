@@ -219,7 +219,7 @@ func (a *app) fuseChoosePreview(f *fusion, p *fusePreview, row fusePreviewRow) {
 		a.showHUD("warn", trAs("窗口已变化，请重新选择", "Window changed. Choose again."))
 		return
 	}
-	next := &fuseSlot{fuseDock: fuseDock{ID: row.ID, PID: pid, App: row.App, Bundle: row.Bundle, Title: row.Title, Origin: r}, group: old.group}
+	next := &fuseSlot{fuseDock: fuseDock{ID: row.ID, PID: pid, App: row.App, Bundle: row.Bundle, Title: row.Title, Origin: fuseOrigin(h, row.ID, r)}, group: old.group}
 	if i := slices.IndexFunc(a.fuseOwed, func(d fuseDock) bool { return d.ID == row.ID && d.PID == pid }); i >= 0 {
 		next.Origin = a.fuseOwed[i].Origin
 		a.fuseOwed = slices.Delete(a.fuseOwed, i, i+1)
@@ -242,15 +242,16 @@ func (a *app) fuseChoosePreview(f *fusion, p *fusePreview, row fusePreviewRow) {
 }
 
 func (a *app) fusePreviewView(c *ui.Context, k tokens, f *fusion) {
-	p := f.preview
-	if p == nil || p.rect.Width == 0 {
-		return
-	}
-	r, accent := p.rect, stok(c).primary
+	// 浮层层每帧都在：关掉时浮层淡出、换应用时旧的淡出新的从图标旁滑出来（Exit 要父层还在才画）
 	ui.Overlay(c, func() {
+		p := f.preview
+		if p == nil || p.rect.Width == 0 {
+			return
+		}
+		r, accent := p.rect, stok(c).primary
 		ui.Column(c).Absolute().Left(float32(r.X)).Top(float32(r.Y)).Size(float32(r.Width), float32(r.Height)).
 			Background(k.card).Radius(rr(13)).Padding(6).Border(1, k.floatBorder).Shadow(0, 8, 24, -4, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).
-			Key("fuse-preview-" + itoa(int(p.slot.ID))).Children(func() {
+			Key("fuse-preview-" + itoa(int(p.slot.ID))).Transition(fuseFadeTr(c, ui.Motion{Opacity: 0, X: -8})).Children(func() {
 			ui.Row(c).FillWidth().Height(34).Padding(0, 8).AlignItems(ui.Center).Gap(6).Children(func() {
 				text(c, p.slot.App, 13, 18, 600, k.fg)
 				text(c, itoa(len(p.rows))+trAs(" 个窗口", " windows"), 11, 15, 500, k.muted)
@@ -282,31 +283,33 @@ func (a *app) fusePreviewView(c *ui.Context, k tokens, f *fusion) {
 						}
 						btn := ui.Row(c).Height(68).FillWidth().Gap(11).Padding(7, 8).AlignItems(ui.Center).Radius(rr(9)).
 							Key("preview-window-" + itoa(int(row.ID))).Role(ui.RoleButton).Label(title + " · " + hint)
+						bg := ui.Transparent
 						if btn.Hovered() {
-							btn.Background(k.track)
+							bg = k.track
 						} else if current {
-							btn.Background(accent.Alpha(.10))
+							bg = accent.Alpha(.10)
 						}
+						fadeColor(btn, "bg", bg, tweenControl)
 						btn.Children(func() {
 							box := ui.Box(c).Size(92, 54).Center().Background(k.chip).Radius(rr(6)).Border(1, k.floatBorder).Clip()
-							box.Children(func() {
+							box.Children(func() { // 缩略图到了：图标淡出、缩略图淡入
 								if row.thumb != nil {
-									ui.Image(c, row.thumb).Fill().Fit(ui.Contain)
+									ui.Image(c, row.thumb).Fill().Fit(ui.Contain).Key("thumb").Transition(fuseSwapTr(c))
 								} else {
-									licon(c, "app-window", 19, k.muted)
+									licon(c, "app-window", 19, k.muted).Key("icon").Transition(fuseSwapTr(c))
 								}
 							})
 							ui.Column(c).Grow(1).Basis(0).Gap(4).Children(func() {
 								text(c, title, 12, 17, 550, k.fg).SingleLine()
 								text(c, hint, 11, 15, 400, k.muted).SingleLine()
 							})
-							if current {
-								licon(c, "check", 14, accent)
-							} else if btn.Hovered() {
-								licon(c, "arrow-up-right", 14, k.muted)
-							} else {
-								ui.Box(c).Size(14, 14)
-							}
+							ui.Box(c).Size(14, 14).Center().Children(func() {
+								if current {
+									licon(c, "check", 14, accent).Key("check")
+								} else if btn.Hovered() {
+									licon(c, "arrow-up-right", 14, k.muted).Key("go").Transition(fuseSwapTr(c))
+								}
+							})
 						})
 						if btn.Clicked() {
 							fuseAsync(func() { a.onMain(func() { a.fuseChoosePreview(f, p, row) }) })

@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/diag"
+	"github.com/toskr/native/internal/macos"
 )
 
 // 融合介绍：四步，每步把要说的那一块圈出来、其余压暗；卡片上只有标题和一排图示格。
@@ -20,7 +22,12 @@ type fuseTour struct {
 	step       int
 	rect       mygo.Rectangle // 卡片在外框里的位置（量出来的）：这一块要接鼠标
 	list, view ui.Rect        // 左栏图标列与它所在滚动区的位置（左栏自己量）
+	at         time.Time      // 开始的时间：过了 fuseTourCheck 还没出来就说原因，出来了就查有没有被挡住（只查一次）
+	checked    bool
 }
+
+// fuseTourCheck：点了「融合介绍」这么久还看不到，就告诉用户为什么（用户 2026-12-15：有时不显示，不知道是挡住了还是没出来）。
+const fuseTourCheck = 1200 * time.Millisecond
 
 const (
 	tourRail  = iota // 左栏：切换
@@ -48,8 +55,81 @@ func (f *fusion) tourBlocked() bool {
 
 func (f *fusion) tourShown() bool { return f.tour != nil && !f.tourBlocked() }
 
+// tourWait：介绍这会儿出不来的原因（日志和气泡用）；"" = 出得来。
+func (f *fusion) tourWait() string {
+	switch {
+	case f.park&fuseParkSpace != 0:
+		return "外框不在当前桌面"
+	case f.shelved():
+		return "当前窗口在台前调度左侧"
+	case f.shot:
+		return "正在截图"
+	case f.resize != nil:
+		return "正在调整大小"
+	case f.moving():
+		return "窗口在动"
+	case f.overview != nil:
+		return "窗口总览开着"
+	case f.open:
+		return "侧栏展开着"
+	case f.railDrag != nil || f.tools.picking != nil:
+		return "正在拖动或框选"
+	case f.parked:
+		return "外框藏着"
+	}
+	return ""
+}
+
+// fuseTourChecked：介绍开始 fuseTourCheck 之后看一次——还没出来就用气泡说原因；出来了但卡片被别的应用的窗口盖着
+// （外框在那扇窗口下面），把融合换到前面。
+func (a *app) fuseTourChecked(f *fusion) {
+	t := f.tour
+	if t == nil || t.checked || fuseNow().Sub(t.at) < fuseTourCheck {
+		return
+	}
+	t.checked = true
+	if why := f.tourWait(); why != "" && !f.tourShown() {
+		diag.Push("融合: 融合介绍还没出来：%s", why)
+		switch why {
+		case "外框不在当前桌面":
+			a.showHUD("info", trAs("融合在另一个桌面，切过去再看介绍", "Fusion is on another desktop. Switch there to see the tour"))
+		case "当前窗口在台前调度左侧":
+			a.showHUD("info", trAs("融合窗口在台前调度左侧，点回它再看介绍", "Fusion is in the Stage Manager strip. Click it to see the tour"))
+		default:
+			a.showHUD("info", trAs("外框停稳后显示融合介绍", "The tour appears once the frame settles"))
+		}
+		return
+	}
+	if id, pid := f.tourCovered(int32(a.sys.SelfPID())); id != 0 {
+		diag.Push("融合: 融合介绍被 %s 的窗口 %d 挡住，把融合换到前面", fuseAppNames()[pid], id)
+		a.fuseSwitch(f.cur)
+	}
+}
+
+// tourCovered：介绍卡那一块上面压着别的应用的普通窗口（叠放顺序在外框之上）。返回最上面那扇。
+func (f *fusion) tourCovered(self int32) (uint32, int32) {
+	r := f.tour.rect
+	if f.frameID == 0 || r.Width == 0 {
+		return 0, 0
+	}
+	x, y := float64(f.frame.X+r.X), float64(f.frame.Y+r.Y)
+	card := macos.Rect{X: x, Y: y, W: float64(r.Width), H: float64(r.Height)}
+	for _, w := range f.host.Stack() {
+		if w.ID == f.frameID {
+			return 0, 0
+		}
+		o := w.Frame
+		if w.Layer != 0 || w.PID == self || w.Shelved || o.X >= card.X+card.W || card.X >= o.X+o.W || o.Y >= card.Y+card.H || card.Y >= o.Y+o.H {
+			continue
+		}
+		return w.ID, w.PID
+	}
+	return 0, 0
+}
+
 // fuseTourTick：外框淡进来、手上没在拖之后看一次要不要出介绍。fuseTick 每拍调。
 func (a *app) fuseTourTick(f *fusion) {
+	a.fuseTourChecked(f)
 	if f.tour != nil || a.fuseTourFor == f || fuseTourOff || f.age < fuseFreshTicks || a.batch != nil || a.fdrag.id != 0 || f.tourBlocked() {
 		return
 	}
@@ -73,13 +153,21 @@ func (a *app) fuseTourReplay() {
 	if f.overview != nil {
 		f.closeOverview()
 	}
-	diag.Push("融合: 重看融合介绍")
+	// 台前调度把融合的窗口收到左侧了、或前台是融合外的应用（它的窗口可能盖在介绍卡上）：先把融合换到前面
+	if f.cur.away || f.park&fuseParkAway != 0 {
+		a.fuseSwitch(f.cur)
+	}
+	if why := f.tourWait(); why != "" {
+		diag.Push("融合: 重看融合介绍（暂时出不来：%s）", why)
+	} else {
+		diag.Push("融合: 重看融合介绍")
+	}
 	a.fuseTourStart(f)
 }
 
 func (a *app) fuseTourStart(f *fusion) {
 	a.fuseTourFor = f
-	f.tour = &fuseTour{}
+	f.tour = &fuseTour{at: fuseNow()}
 	if f.win != nil {
 		f.win.Focus() // 接 → / ← / Esc；点回应用就还给应用
 	}
@@ -119,7 +207,7 @@ func (a *app) fuseTourTiles(f *fusion, step int) []vstep {
 		if watching, _ := a.fuseToolsBadge(); watching {
 			mid = vi("focus", trAs("监听", "Live"))
 		}
-		return []vstep{vi("panel-right", trAs("完整", "Full")), mid, vi("inbox", trAs("收件", "Inbox"))}
+		return []vstep{vi("toskr", "Toskr"), mid, vi("inbox", trAs("收件", "Inbox"))}
 	}
 	return []vstep{vi("log-out", "退出"), vi("app-window", "回原位"), vi("undo-2", "可撤销")}
 }
@@ -156,21 +244,36 @@ func fuseTourDim(k tokens) ui.Color {
 // fuseTourView：介绍卡和压暗（在外框的视图里调，画在最上面）。keys 是左下角退出按钮的位置。
 func (a *app) fuseTourView(c *ui.Context, k tokens, f *fusion, keys ui.Rect) {
 	t := f.tour
-	if !f.tourShown() {
-		return
-	}
-	if keys.W == 0 { // 按钮这一帧才第一次排出来，下一帧再画
+	shown := f.tourShown() && keys.W > 0
+	if f.tourShown() && keys.W == 0 { // 按钮这一帧才第一次排出来，下一帧再画
 		c.Invalidate()
-		return
 	}
 	w, h := c.Size()
-	holes, dashed := f.fuseTourHoles(t.step, w, h, keys)
 	stage := fuseStage(int(w), int(h))
 	accent := stok(c).primary
-	last := t.step == tourSteps-1
+	last := shown && t.step == tourSteps-1
 	var next, back, skip bool
+	// 收起后浮层照建、里面空着：压暗和卡片照各自的 Exit 淡出（Exit 要父层还在才画）
 	ui.Overlay(c, func() {
-		ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
+		if !shown {
+			return
+		}
+		holes, dashed := f.fuseTourHoles(t.step, w, h, keys)
+		dim := ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).PassThrough().Key("fuse-tour-dim").Transition(fuseOpacityTr(c))
+		// 换步时圈的那一处从上一处滑过去（只圈一处时；圈几处的直接换）
+		if len(holes) == 1 {
+			r := holes[0]
+			if reduceMotion(c) {
+				dim.Jump("hx", r.X)
+				dim.Jump("hy", r.Y)
+				dim.Jump("hw", r.W)
+				dim.Jump("hh", r.H)
+			} else {
+				holes = []ui.Rect{{X: dim.AnimateTo("hx", r.X, springSnappy), Y: dim.AnimateTo("hy", r.Y, springSnappy),
+					W: dim.AnimateTo("hw", r.W, springSnappy), H: dim.AnimateTo("hh", r.H, springSnappy)}}
+			}
+		}
+		dim.Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Clip(r, fuseCorner, func() {
 				dimHoles(p, r, holes, 10, fuseTourDim(k))
 			})
@@ -182,9 +285,10 @@ func (a *app) fuseTourView(c *ui.Context, k tokens, f *fusion, keys ui.Rect) {
 			}
 		})
 		cw := min(float32(268), max(220, float32(stage.Width)-20))
-		card := ui.Column(c).Absolute().Width(cw).Padding(12).Gap(10).Radius(rr(13)).
+		// 同一张卡片滑到下一处，里面的内容交叉淡化（fuseSwapTr）
+		card := ui.Column(c).Absolute().Width(cw).Padding(12).Radius(rr(13)).
 			Background(k.card).Border(1, k.floatBorder).Shadow(0, 8, 24, -4, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).
-			Key("fuse-tour-" + itoa(t.step)).Label(tr(fuseTourTitles[t.step]))
+			Key("fuse-tour-card").Transition(fuseMoveTr(c)).Label(tr(fuseTourTitles[t.step]))
 		switch t.step { // 挨着它圈的那一处
 		case tourRail, tourDrag:
 			card.Left(fuseRailW + 10).Top(float32(stage.Y) + 10)
@@ -194,22 +298,7 @@ func (a *app) fuseTourView(c *ui.Context, k tokens, f *fusion, keys ui.Rect) {
 			card.Left(fuseRailW + 10).Bottom(h - keys.Y - keys.H)
 		}
 		card.Children(func() {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				text(c, tr(fuseTourTitles[t.step]), 13, 18, 600, k.fg).Grow(1).Basis(0).Wrap().MaxLines(2)
-				text(c, fmt.Sprintf("%d / %d", t.step+1, tourSteps), 11, 16, 500, k.muted).FontFeatures("tnum").Shrink(0)
-			})
-			flowTiles(c, k, "fuse-tour", -1, a.fuseTourTiles(f, t.step)...)
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				if !last {
-					skip = linkButton(c, k, "fuse-tour-skip", tr("跳过"))
-				}
-				ui.Box(c).Grow(1)
-				label := tr("下一步")
-				if last {
-					label = tr("开始用")
-				}
-				next = primaryButton(c, k, "fuse-tour-next", label)
-			})
+			ui.Column(c).FillWidth().Gap(10).Key("fuse-tour-" + itoa(t.step)).Transition(fuseSwapTr(c)).Children(func() { a.fuseTourCardBody(c, k, f, t, last, &next, &skip) })
 		})
 		if r := card.Bounds(); r.W > 0 { // 外框只在登记过的区域接鼠标：把卡片这一块登记上
 			at := mygo.Rectangle{X: int(r.X), Y: int(r.Y), Width: int(r.W) + 1, Height: int(r.H) + 1}
@@ -219,6 +308,9 @@ func (a *app) fuseTourView(c *ui.Context, k tokens, f *fusion, keys ui.Rect) {
 			}
 		}
 	})
+	if !shown {
+		return
+	}
 	if !c.ShortcutRepeated() {
 		next = next || c.Shortcut(0, ui.KeyRight) || c.Shortcut(0, ui.KeyEnter)
 		back = c.Shortcut(0, ui.KeyLeft) && t.step > 0
@@ -242,8 +334,8 @@ func (a *app) fuseTourView(c *ui.Context, k tokens, f *fusion, keys ui.Rect) {
 
 // fuseTourSpineScrim：右栏是另一个置顶窗口，外框的压暗盖不到它；介绍出着、不在讲右栏时右栏自己压暗。w、h 是右栏的视图尺寸。
 func (a *app) fuseTourSpineScrim(c *ui.Context, k tokens, f *fusion, w, h float32) {
-	if f.tourShown() && f.tour.step != tourSpine {
-		ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Background(fuseTourDim(k)).PassThrough().Key("fuse-tour-scrim")
+	if f.tourShown() && f.tour.step != tourSpine { // 和外框的压暗一起淡入淡出
+		ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Background(fuseTourDim(k)).PassThrough().Key("fuse-tour-scrim").Transition(fuseOpacityTr(c))
 	}
 }
 
@@ -299,4 +391,30 @@ func dimHoles(p *ui.Painter, bounds ui.Rect, holes []ui.Rect, radius float32, co
 			p.FillPath(&corner, col)
 		}
 	}
+}
+
+// fuseTourCardBody：介绍卡里随步骤换的内容（标题、图标格、按钮）；换步时整块交叉淡化，卡片本身滑过去。
+func (a *app) fuseTourCardBody(c *ui.Context, k tokens, f *fusion, t *fuseTour, last bool, next, skip *bool) {
+	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+		text(c, tr(fuseTourTitles[t.step]), 13, 18, 600, k.fg).Grow(1).Basis(0).Wrap().MaxLines(2)
+		text(c, fmt.Sprintf("%d / %d", t.step+1, tourSteps), 11, 16, 500, k.muted).FontFeatures("tnum").Shrink(0)
+	})
+	flowTiles(c, k, "fuse-tour", -1, a.fuseTourTiles(f, t.step)...)
+	if t.step == tourDrag && f.stageMgr { // 台前调度开着：融合外的应用从左侧缩略图拖进来
+		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			licon(c, "layers", 12, k.muted)
+			text(c, trAs("台前调度：缩略图拖到中央即加入", "Stage Manager: drag a thumbnail to the center to add it"), 11, 15, 500, k.muted).Grow(1).Basis(0).Wrap()
+		})
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+		if !last {
+			*skip = linkButton(c, k, "fuse-tour-skip", tr("跳过"))
+		}
+		ui.Box(c).Grow(1)
+		label := tr("下一步")
+		if last {
+			label = tr("开始用")
+		}
+		*next = primaryButton(c, k, "fuse-tour-next", label)
+	})
 }

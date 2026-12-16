@@ -3,6 +3,7 @@ package macos
 import (
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/ebitengine/purego/objc"
 )
@@ -13,6 +14,7 @@ import (
 
 var (
 	trackingMenu  atomic.Uintptr // 正在追踪的根菜单（NSMenu*，不持有；结束通知先于菜单释放）
+	trackingEnded atomic.Int64   // 上一次菜单追踪结束的时刻（UnixNano）
 	menuWatchOnce sync.Once
 	menuObservers [2]objc.Block // 常驻，不释放
 )
@@ -22,7 +24,10 @@ func WatchMenuTracking() {
 	menuWatchOnce.Do(func() {
 		load()
 		menuObservers[0] = objc.NewBlock(func(_ objc.Block, n objc.ID) { trackingMenu.Store(uintptr(n.Send(sel("object")))) })
-		menuObservers[1] = objc.NewBlock(func(_ objc.Block, _ objc.ID) { trackingMenu.Store(0) })
+		menuObservers[1] = objc.NewBlock(func(_ objc.Block, _ objc.ID) {
+			trackingMenu.Store(0)
+			trackingEnded.Store(time.Now().UnixNano())
+		})
 		withPool(func() {
 			center := class("NSNotificationCenter").Send(sel("defaultCenter"))
 			for i, name := range []string{"NSMenuDidBeginTrackingNotification", "NSMenuDidEndTrackingNotification"} {
@@ -34,6 +39,14 @@ func WatchMenuTracking() {
 
 // MenuTracking：此刻有原生菜单开着。任意线程可调。
 func MenuTracking() bool { return trackingMenu.Load() != 0 }
+
+// MenuTrackingEnded：上一次原生菜单关掉的时刻；还没关过时为零值。
+func MenuTrackingEnded() time.Time {
+	if n := trackingEnded.Load(); n != 0 {
+		return time.Unix(0, n)
+	}
+	return time.Time{}
+}
 
 // CancelMenuTracking 关掉正在追踪的菜单（不选任何项），返回是否关了一个。主线程调用。
 func CancelMenuTracking() bool {

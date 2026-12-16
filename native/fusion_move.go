@@ -26,11 +26,13 @@ func (a *app) fuseSidebarPan(b ui.Element, f *fusion) {
 }
 
 // 最大化使用双击处所在屏幕的可用区域，保留菜单栏和程序坞。
+// 基本铺满（fuseFills）也算已最大化：应用按字符格取整后外框会略小于可用区域。
 func (f *fusion) zoomTarget(work mygo.Rectangle) mygo.Rectangle {
-	if f.frame == f.zoomed && f.unzoom.Width > 0 {
+	full := fuseFills(f.frame, work)
+	if (f.frame == f.zoomed || full) && f.unzoom.Width > 0 {
 		return f.unzoom
 	}
-	if f.frame == work { // 从上次融合直接恢复到了最大化尺寸
+	if full { // 从上次融合直接恢复到了最大化尺寸
 		if normal, ok := fuseFrameRect(work); ok {
 			return normal
 		}
@@ -49,6 +51,20 @@ type fuseTowState struct {
 
 // moving：当前窗口在动（淡出着，或被拖着走）——别开预览、编号、框选、走查，别从外框拖边，别取样。
 func (f *fusion) moving() bool { return f.adrift || f.tow.on }
+
+// fuseGrabPad：拖边缩放时光标离窗口边缘最远多少（按字符格对齐的终端会差半格以上）。
+const fuseGrabPad = 24
+
+// fuseGrabbing：按着鼠标、光标在窗口 r 上或边缘附近——窗口这时动了才算用户拖的。
+// 光标在别处（点台前调度左侧、Dock、别的应用）时窗口变了是系统或应用在挪它（用户 2026-12-15：台前调度收起当前窗口，其余窗口被拉成缩略图大小）。
+func fuseGrabbing(r macos.Rect) bool {
+	if !fuseMouseDown() {
+		return false
+	}
+	p := fuseCursor()
+	x, y := float64(p.X), float64(p.Y)
+	return x >= r.X-fuseGrabPad && x <= r.X+r.W+fuseGrabPad && y >= r.Y-fuseGrabPad && y <= r.Y+r.H+fuseGrabPad
+}
 
 func fuseSameSize(a, b macos.Rect) bool {
 	return math.Abs(a.W-b.W) <= 1 && math.Abs(a.H-b.H) <= 1

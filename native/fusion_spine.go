@@ -97,9 +97,12 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 	var trigger string
 	var keyboard bool
 	y := fuseSpinePad
+	dividers := 0
 	divider := func(gap int) {
 		mid := float32(y+gap/2) / z
-		ui.Box(c).Absolute().Top(mid).Left(w/4).Size(w/2, 1/z).Background(fuseInkOn(groundAt(mid)).sel)
+		dividers++
+		ui.Box(c).Absolute().Top(mid).Left(w/4).Size(w/2, 1/z).Background(fuseInkOn(groundAt(mid)).sel).
+			Key("spine-div-" + itoa(dividers)).Transition(fuseMoveTr(c))
 		y += gap
 	}
 	button := func(icon, label, tip string, count int, run func()) {
@@ -134,7 +137,12 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 				badge = ui.RGB(255, 198, 111)
 			}
 		}
-		b := ui.Column(c).Absolute().Top(top).Left(3).Size(w-6, ch).Center().Gap(2).Radius(rr(8)).Key("spine-" + icon).
+		// 「融合 / 监听 / 暂停」是同一格换图标：按格认身份，图标在格里交叉淡化（fuseSwapTr）；多出文件夹时各格滑到新位置
+		key := "spine-" + icon
+		if icon == "blend" || icon == "focus" || icon == "circle-pause" {
+			key = "spine-tools"
+		}
+		b := ui.Column(c).Absolute().Top(top).Left(3).Size(w-6, ch).Center().Radius(rr(8)).Key(key).Transition(fuseMoveTr(c)).
 			Role(ui.RoleButton).Label(tip).Focusable()
 		if !f.open && !f.hidesSpine() && !f.shot && !f.slide.active {
 			ui.TooltipBase(c, b, func(t ui.Element) {
@@ -146,11 +154,13 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 			b.Focus(ui.FocusOptions{PreventScroll: true})
 			f.spineFocus = ""
 		}
+		gap := float32(2)
 		if active {
 			b.Border(1/z, fg.Alpha(.32))
 			if count > 0 {
 				// 给右上角的计数留白，各种位数共用同一图标位置。
-				b.Padding(5/z, 0, 0, 0).Gap(1 / z)
+				b.Padding(5/z, 0, 0, 0)
+				gap = 1 / z
 			}
 			if b.Hovered() {
 				bg = fuseMixColor(bg, fg, .10)
@@ -163,42 +173,45 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 			b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), .93)}, tweenControl)
 		}
 		b.Children(func() {
-			if icon == "toskr" {
-				hudLogoOnce.Do(loadHUDLogo)
-				if hudLogo != nil {
-					size := min(ch-2, float32(20))
-					ui.Image(c, hudLogo).Size(size, size)
-				}
-				if away {
-					// 前台是融合外的应用：右上角叠它的图标，表示发送对象是它（同计数角标的位置）。
-					size, ring := 15/z, 1.5/z
-					offset := max(-4/z, ch/2-22)
-					ui.Box(c).Absolute().Top(offset).Right(1.5/z-3).Size(size+2*ring, size+2*ring).Radius(5 / z).Background(ground).Center().
-						PassThrough().Key("spine-away-target").Children(func() {
-						if img := a.appIcon(a.target.BundleID); img != nil {
-							ui.Image(c, img).Size(size, size).Radius(4 / z)
-						} else {
-							ui.Box(c).Size(size, size).Radius(4 / z).Background(ink.track).Center().Children(func() { licon(c, "app-window", 9/z, ink.fg) })
+			// 图标和文字一起换：旧的模糊淡出、新的模糊淡入
+			ui.Column(c).Center().Gap(gap).Key("face-" + icon).Transition(fuseSwapTr(c)).Children(func() {
+				if icon == "toskr" {
+					hudLogoOnce.Do(loadHUDLogo)
+					if hudLogo != nil {
+						size := min(ch-2, float32(20))
+						ui.Image(c, hudLogo).Size(size, size)
+					}
+				} else {
+					// 最短窗口加上文件夹后每格只有 20 点，图标仍保留至少 12 点。
+					size := min(15, max(12/z, ch-12/z))
+					if active {
+						size = min(18, 20/z, max(12/z, ch-12/z))
+						if count > 0 && ch >= 36 {
+							size = min(size, ch-min(15, 16/z)-7/z)
 						}
-					})
+					}
+					licon(c, icon, size, fg)
 				}
-			} else {
-				// 最短窗口加上文件夹后每格只有 20 点，图标仍保留至少 12 点。
-				size := min(15, max(12/z, ch-12/z))
-				if active {
-					size = min(18, 20/z, max(12/z, ch-12/z))
-					if count > 0 && ch >= 36 {
-						size = min(size, ch-min(15, 16/z)-7/z)
+				if ch >= 36 {
+					if active {
+						text(c, label, min(11, 12/z), min(15, 16/z), 600, fg).SingleLine()
+					} else {
+						text(c, label, 9, 13, 500, fg).MaxWidth(w - 8).SingleLine()
 					}
 				}
-				licon(c, icon, size, fg)
-			}
-			if ch >= 36 {
-				if active {
-					text(c, label, min(11, 12/z), min(15, 16/z), 600, fg).SingleLine()
-				} else {
-					text(c, label, 9, 13, 500, fg).MaxWidth(w - 8).SingleLine()
-				}
+			})
+			if icon == "toskr" && away {
+				// 前台是融合外的应用：右上角叠它的图标，表示发送对象是它（同计数角标的位置）。
+				size, ring := 15/z, 1.5/z
+				offset := max(-4/z, ch/2-22)
+				ui.Box(c).Absolute().Top(offset).Right(1.5/z-3).Size(size+2*ring, size+2*ring).Radius(5 / z).Background(ground).Center().
+					PassThrough().Key("spine-away-target").Transition(fusePopTr(c)).Children(func() {
+					if img := a.appIcon(a.target.BundleID); img != nil {
+						ui.Image(c, img).Size(size, size).Radius(4 / z)
+					} else {
+						ui.Box(c).Size(size, size).Radius(4 / z).Background(ink.track).Center().Children(func() { licon(c, "app-window", 9/z, ink.fg) })
+					}
+				})
 			}
 			if count > 0 {
 				// 角标独立贴在窄栏右上方，按窗口点计量，不参与图标和文字的居中。
@@ -215,7 +228,8 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 				if active {
 					offset, right = -3/z, -3
 				}
-				ui.Box(c).Absolute().Top(offset).Right(right).Size(bw, bh).Radius(bh / 2).Background(badge).Center().PassThrough().Children(func() {
+				ui.Box(c).Absolute().Top(offset).Right(right).Size(bw, bh).Radius(bh / 2).Background(badge).Center().PassThrough().
+					Key("count").Transition(fusePopTr(c)).Children(func() {
 					text(c, num, size, bh, 600, fuseInkOn(badge).fg).SingleLine()
 				})
 			}
@@ -225,12 +239,12 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 		}
 		y += cell
 	}
-	full := trAs("打开完整 Toskr", "Open Toskr")
+	full := trAs("打开 Toskr", "Open Toskr")
 	if away {
 		full += trAs(" · 发送到 ", " · Sends to ") + awayName
 	}
-	button("toskr", trAs("完整", "Full"), full, 0, func() { a.fuseShowMain(-1, false) })
-	// 不改「完整」的命中范围和 HUD 锚点。多出文件夹时，剩下六格等分可用高度。
+	button("toskr", "Toskr", full, 0, func() { a.fuseShowMain(-1, false) })
+	// 不改「Toskr」的命中范围和 HUD 锚点。多出文件夹时，剩下六格等分可用高度。
 	const folderGap = 8
 	if folder != "" {
 		cell = fuseSpineCellH(height - cell - folderGap)
@@ -271,6 +285,9 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 		divider(folderGap)
 		name := a.sectionName(folder)
 		button("folder", name, trAs("打开笔记文件夹 · ", "Open folder · ")+name, 0, func() { a.fuseOpenFolder(folder) })
+	}
+	if f.bye != nil {
+		return // 退出后淡出期间只画样子（fusion_bye.go）
 	}
 	f.setSpineTip(hover)
 	a.fuseTourSpineScrim(c, tok(c), f, w, float32(height)/z)

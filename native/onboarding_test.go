@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -458,5 +460,45 @@ func TestLessonSendUsesLastExternalFront(t *testing.T) {
 	a.sendLessonSamples()
 	if a.target.PID != 42 {
 		t.Fatalf("应发往刚才点过的应用，得到 %d", a.target.PID)
+	}
+}
+
+func TestOnboardingPermissionUsesToskrMascot(t *testing.T) {
+	a, tt := testApp(t)
+	a.transitionOnboarding(store.OnboardingEvent{Type: "start"})
+	cases := []struct {
+		name  string
+		setup func()
+	}{
+		{"ax", func() { a.permAX = false }},
+		{"im", func() {
+			a.permAX = true
+			a.tapErr = ""
+			a.tapStarted = time.Now()
+			a.tapReceiving.Store(false)
+			a.permNoAuth = 2
+		}},
+	}
+	for _, tc := range cases {
+		tc.setup()
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		settled(tt, false)
+		tile, ok := tt.Find("打开 Toskr")
+		if !ok || !hasWarmPixel(tt.Image(), tile) {
+			t.Fatalf("%s 权限步骤的「打开 Toskr」格未绘出彩色小狐狸图标：%+v", tc.name, tile)
+		}
+		if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" {
+			for _, dark := range []bool{false, true} {
+				settled(tt, dark)
+				save(t, filepath.Join(dir, "onboarding-perm-"+tc.name+"-"+map[bool]string{false: "light", true: "dark"}[dark]+".png"), tt.Image())
+			}
+			settled(tt, false)
+		}
+	}
+	// 确认全局词表里「打开 Toskr」仍译为 Turn on Toskr，不被融合工具页的 Open Toskr 覆盖。
+	defer langEN.Store(langEN.Load())
+	langEN.Store(true)
+	if got := tr("打开 Toskr"); got != "Turn on Toskr" {
+		t.Fatalf("权限步骤英文应为 Turn on Toskr，得到 %q", got)
 	}
 }

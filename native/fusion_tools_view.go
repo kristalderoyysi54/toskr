@@ -16,9 +16,11 @@ func fuseTip(c *ui.Context, k tokens, msg string) {
 
 func fuseToolRow(c *ui.Context, k tokens, key, icon, label, hint string) bool {
 	b := ui.Row(c).FillWidth().Padding(7, 5).Gap(8).Radius(rr(8)).AlignItems(ui.Center).Key(key).Role(ui.RoleButton).Label(label)
+	bg := ui.Transparent
 	if b.Hovered() {
-		b.Background(k.track)
+		bg = k.track
 	}
+	fadeColor(b, "bg", bg, tweenControl)
 	b.Children(func() {
 		licon(c, icon, 15, stok(c).primary).Shrink(0)
 		ui.Column(c).Grow(1).Basis(0).Gap(1).Children(func() {
@@ -44,9 +46,11 @@ func fuseConfirm(c *ui.Context, k tokens, label string) bool {
 
 func fuseCheckLine(c *ui.Context, k tokens, key, label string, on bool) bool {
 	b := ui.Row(c).FillWidth().Padding(5, 2).Gap(7).AlignItems(ui.Center).Key(key).Role(ui.RoleButton).Label(label)
+	bg := ui.Transparent
 	if b.Hovered() {
-		b.Background(k.track)
+		bg = k.track
 	}
+	fadeColor(b, "bg", bg, tweenControl)
 	b.Children(func() {
 		if on {
 			licon(c, "square-check-big", 14, stok(c).primary)
@@ -94,7 +98,7 @@ func (a *app) fuseToolsView(c *ui.Context, k tokens) {
 			label = tr("新建规则")
 		}
 		a.fusePanelHeading(text(c, label, 13, 18, 600, k.fg).Grow(1).SingleLine())
-		full = actionButton(c, k, s, "arrow-up-right", tr("完整 Toskr"), back, false)
+		full = actionButton(c, k, s, "arrow-up-right", trAs("打开 Toskr", "Open Toskr"), back, false)
 		if a.iconButton(c, k, "chevrons-right", 22, 14, tr("收起")) {
 			back = false
 			closeTools = true
@@ -235,7 +239,24 @@ func (a *app) fuseToolsView(c *ui.Context, k tokens) {
 	} else if t.creating {
 		page = "create"
 	}
-	ui.Scroll(c).Grow(1).Basis(0).FillWidth().Scrollbars(false).Key("fusion-" + page + "-" + f.cur.Bundle).Children(func() {
+	// 换页横滑：往里走（规则 → 编辑 → 下一步）从右边进来，退回时从左边进来；旧页原地淡出
+	depth := 0
+	switch {
+	case t.edit != nil:
+		depth = 2 + t.planIndex()
+	case t.creating || t.showHistory:
+		depth = 1
+	}
+	var dir float32 // 同一层换页（换了当前应用）只交叉淡化
+	switch {
+	case depth > t.pageDepth:
+		dir = 1
+	case depth < t.pageDepth:
+		dir = -1
+	}
+	t.pageDepth = depth
+	ui.Scroll(c).Grow(1).Basis(0).FillWidth().Scrollbars(false).Key("fusion-" + page + "-" + f.cur.Bundle).
+		Transition(fusePageTr(c, dir)).Children(func() {
 		gap := float32(10)
 		if t.edit != nil {
 			gap = 6

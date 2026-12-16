@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -22,7 +23,19 @@ func fuseOverviewGrid(w, h float32, n int) (cols int, width, height, gap float32
 }
 
 func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fuseSlot) (pick *fuseSlot, add, closeView, endSplit bool, drop func()) {
-	v := f.overview
+	v := f.overviewShown()
+	// 刚收起、还在淡出的那个（f.overviewGhost）：只画，不接点击和按键，淡完撤掉
+	ghost := v != f.overview
+	var fade float32
+	if ghost {
+		t := float32(c.Now().Sub(v.shut)) / float32(fuseOverviewFade)
+		if t >= 1 {
+			f.dropOverviewGhost()
+			return
+		}
+		fade = v.shown * (1 - easeMInOut(t))
+		c.AnimationFrame()
+	}
 	w, h := c.Size()
 	r := fuseStage(int(w), int(h))
 	sw, sh := float32(r.Width), float32(r.Height)
@@ -32,21 +45,31 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 	}
 	compact := sw < 530
 	cols, cw, ch, gap := fuseOverviewGrid(sw, sh, n)
-	if f.resize == nil {
+	if f.resize == nil && !ghost {
 		closeView = c.Shortcut(0, ui.KeyEscape)
 		if closeView && v.selecting {
 			v.selecting, v.left, closeView = false, nil, false
 		}
 	}
-	opaque, done := v.advance(c, f)
+	opaque, done := true, false
+	if !ghost {
+		opaque, done = v.advance(c, f)
+	}
 	closeView = closeView || done
 	previews := make([]fuseOverviewPreview, len(f.slots))
-	panel := ui.Column(c).Absolute().Left(float32(r.X)).Top(float32(r.Y)).Size(sw, sh).Material(a.fuseOverviewGlass(k, v, opaque)).
+	panel := ui.Column(c).Absolute().Left(float32(r.X)).Top(float32(r.Y)).Size(sw, sh).Material(a.fuseOverviewGlass(k, v, opaque && !ghost)).
 		Radius(fuseHoleRadius).Clip().Key("fusion-overview")
-	if !opaque {
+	switch {
+	case ghost: // 系统玻璃已换成实色底（它不跟元素透明度）
+		panel.Opacity(fade).IgnoreInput(true)
+	case !opaque:
 		panel.Opacity(0)
-	} else if v.out > 0 {
-		panel.Opacity(1 - v.out)
+		v.shown = 0
+	default:
+		if v.out > 0 {
+			panel.Opacity(1 - v.out)
+		}
+		v.shown = 1 - v.out
 	}
 	// 卡片之外的空白处按住拖动，整个融合跟着走（用户 2026-12-14）。面板先于卡片收到按下，
 	// 落在卡片和按钮上（上一帧的位置）就不接，照常点开、拖去左栏。
@@ -86,7 +109,9 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 					title, count = trAs("选右窗", "Choose right"), "2/2"
 				}
 			}
-			text(c, title, 15, 21, 600, k.fg).SingleLine().Role(ui.RoleHeading).Level(1).Focusable().AutoFocus(ui.FocusOptions{PreventScroll: true})
+			// 换成「选左窗 / 选右窗」时交叉淡化
+			text(c, title, 15, 21, 600, k.fg).Key("title-" + title).Transition(fuseSwapTr(c)).
+				SingleLine().Role(ui.RoleHeading).Level(1).Focusable().AutoFocus(ui.FocusOptions{PreventScroll: true})
 			if sw >= 320 {
 				text(c, count, 12, 17, 600, k.muted).Padding(1, 6).Radius(6).Background(k.track)
 			}
@@ -152,7 +177,9 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 									break
 								}
 								label := trAs("添加窗口", "Add windows")
-								tile := ui.Box(c).Opacity(v.tileAlpha(i)).Size(cw-12, ch-12).Margin(6).Center().Key("overview-add").Role(ui.RoleButton).Focusable().Label(label).Radius(rr(10)).Border(1, k.floatBorder)
+								// 进入「选并排」时这一格缩小淡出，退出时淡回来
+								tile := ui.Box(c).Opacity(v.tileAlpha(i)).Size(cw-12, ch-12).Margin(6).Center().Key("overview-add").Role(ui.RoleButton).Focusable().Label(label).Radius(rr(10)).Border(1, k.floatBorder).
+									Transition(fuseRailTr(c, false))
 								bg := k.fg.Alpha(.035)
 								if tile.Hovered() {
 									bg = k.fg.Alpha(.08)
@@ -176,12 +203,20 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 			}
 		}
 	})
+	if ghost {
+		return
+	}
 	d := v.drag
 	v.drag = nil
 	for _, item := range previews {
 		if item.button.Dragging() {
 			if d == nil || d.source != item.slot {
 				d = a.fuseRailBegin(f, item.slot)
+				// 记下拿起的位置：缩略图跟着指针时，指针压在卡片的同一处
+				x, y, _ := c.Root().PointerPosition()
+				d.from = item.box.Bounds()
+				// 按在卡片标题上（预览框外）时收进框内：缩略图总在指针下面
+				d.grab = ui.Point{X: min(max(12, x-d.from.X), d.from.W-12), Y: min(max(12, y-d.from.Y), d.from.H-12)}
 			}
 			v.drag = d
 			a.fuseSplitDragHint(c, k, f, d)
@@ -197,7 +232,7 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 
 func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h float32, compact, fromRail bool, item *fuseOverviewPreview) bool {
 	s := f.slots[i]
-	v := f.overview
+	v := f.overviewShown()
 
 	card, loaded := v.cards[s]
 	title := card.title
@@ -217,14 +252,14 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 	tile := ui.Column(c).Opacity(item.alpha).Width(w).Gap(6).Key("overview-slot-" + itoa(int(s.ID)))
 	accent := stok(c).primary
 	line := ui.Transparent
-	if (v.selecting && v.left == s) || (!v.selecting && s == f.cur) {
-		line = accent
-	} else if tile.Hovered() {
+	selected := (v.selecting && v.left == s) || (!v.selecting && s == f.cur)
+	if !selected && tile.Hovered() {
 		line = k.muted.Alpha(.46)
 	}
 	var preview ui.Element
 	tile.Children(func() {
-		ui.Box(c).Size(w, h).Padding(4).Border(2, line).Radius(rr(15)).Children(func() {
+		// 悬停描边渐变；选中框是另一层（见下），换选中时从上一张卡片滑过来
+		ui.Box(c).Size(w, h).Padding(4).Border(2, line).Radius(rr(15)).Key("frame").Transition(fuseColorTr(c)).Children(func() {
 			preview = ui.Box(c).Fill().Radius(rr(10)).Clip().Center().Background(k.card).Padding(1)
 			item.box = preview
 			if s == f.cur && v.zoom == nil {
@@ -267,7 +302,8 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 					side = trAs("右侧", "Right")
 				}
 				if side != "" {
-					text(c, side, 11, 16, 500, k.muted).Padding(1, 5).Background(k.track).Radius(5).Shrink(0).SingleLine()
+					text(c, side, 11, 16, 500, k.muted).Padding(1, 5).Background(k.track).Radius(5).Shrink(0).SingleLine().
+						Key("side-" + side).Transition(fusePopTr(c))
 				}
 				if state != fuseQuiet {
 					fg, bg := k.muted, k.track
@@ -296,6 +332,13 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 		// 用空的命中层拖动，避免 mygo 复制整张卡片。窗口号不会被左栏排序接收。
 		item.button = ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
 			Role(ui.RoleButton).Focusable().Label(desc).Description(title).Drag(s.ID)
+		if selected { // 选中框：换选中时从上一张卡片滑过来（同一个 Match）
+			ring := ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Border(2, accent).Radius(rr(15)).PassThrough().Key("ring")
+			if !reduceMotion(c) {
+				ring.Transition(ui.ElementTransition{Animation: &springSnappy, Position: true, Size: true, Match: layoutID{"overview-ring"},
+					Enter: &ui.Motion{Opacity: 0, Scale: .98}, Exit: &ui.Motion{Opacity: 0, Scale: .98}, ExitDuration: 120 * time.Millisecond})
+			}
+		}
 	})
 	if !v.reduced && v.zoom == nil && v.enter.slot != s {
 		tile.AnimatePose(ui.Pose{Scale: pressScale(item.button.Pressed() && !item.button.Dragging(), .985)}, tweenControl)

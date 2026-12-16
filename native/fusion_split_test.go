@@ -1,8 +1,10 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/toskr/native/internal/macos"
 )
@@ -194,5 +196,88 @@ func TestFuseSplitOtherWindow(t *testing.T) {
 	fuseTicks(a, 8)
 	if f.split != nil || f.cur != l || h.wins[l.ID].win.Frame != f.stage || h.wins[r.ID].win.Frame != r.Origin {
 		t.Fatal("分离一侧后应恢复另一侧")
+	}
+}
+
+// 并排时拖着其中一个窗口、光标出了外框再松手：回到单窗，留在外框里的那个成为当前窗口；拖出去的仍是融合成员，放回舞台
+// （用户 2026-12-15）。只看光标：窗口边露出外框、光标还在框里不算拖出去（用户 2026-12-16）。没出外框：照旧按并排归位。
+func TestFuseSplitDragOut(t *testing.T) {
+	a, h := splitTestApp(t)
+	f := a.fuse
+	l, r := f.slots[0], f.slots[1]
+	a.fuseStartSplit(f, l, r)
+	fuseTicks(a, 8)
+	if f.split == nil {
+		t.Fatal("准备：应进入并排")
+	}
+	down, pt := true, mygo.Point{}
+	fuseMouseDown = func() bool { return down }
+	fuseCursor = func() mygo.Point { return pt }
+	grab := func(to macos.Rect) mygo.Point { return mygo.Point{X: int(to.X + to.W/2), Y: int(to.Y + 12)} } // 标题栏中间
+	drag := func(to macos.Rect, at mygo.Point) {
+		down, pt = true, at
+		h.wins[r.ID].win.Frame = to
+		fuseTicks(a, 2)
+	}
+	release := func() {
+		down = false
+		fuseTicks(a, fuseStillTicks+4)
+	}
+	inside := f.split.frames[1]
+	inside.X -= 40
+	drag(inside, grab(inside))
+	release()
+	if f.split == nil || h.wins[r.ID].win.Frame != f.split.frames[1] {
+		t.Fatalf("没拖出外框应按并排归位：%+v", h.wins[r.ID].win.Frame)
+	}
+	edge := f.split.frames[1]
+	edge.X = float64(f.frame.X+f.frame.Width) - edge.W/2 - 40 // 窗口右半边露出外框，光标（标题栏中间）还在框里
+	drag(edge, grab(edge))
+	if f.split.out || !f.split.live || f.split.dragged != r {
+		t.Fatalf("窗口边露出去、光标在框里：不提示结束并排 out=%v live=%v", f.split.out, f.split.live)
+	}
+	release()
+	if f.split == nil || h.wins[r.ID].win.Frame != f.split.frames[1] {
+		t.Fatal("光标没出外框，松手应按并排归位")
+	}
+	out := f.split.frames[1]
+	out.X = float64(f.frame.X+f.frame.Width) - out.W/2 + 20 // 标题栏中间出了外框
+	// 不是用户拖的（没按过鼠标）：应用或系统挪出去的，照旧归位
+	down, pt = false, grab(out)
+	h.wins[r.ID].win.Frame = out
+	fuseTicks(a, fuseStillTicks+4)
+	if f.split == nil || h.wins[r.ID].win.Frame != f.split.frames[1] {
+		t.Fatalf("没按鼠标挪出去的应按并排归位：split=%v %+v", f.split != nil, h.wins[r.ID].win.Frame)
+	}
+	// 按着鼠标但光标不在这扇上（点 Dock、台前调度）：不算拖它，光标在框外也不提示
+	drag(out, mygo.Point{X: f.frame.X - 300, Y: f.frame.Y + 10})
+	if f.split.out || f.split.dragged != nil {
+		t.Fatal("光标不在窗口上时窗口被挪，不算用户拖的")
+	}
+	release()
+	a.hudText = ""
+	drag(out, grab(out)) // 拖着、光标出了外框：外框提示「松开结束并排」
+	if !f.split.out {
+		t.Fatal("拖着光标出外框时应提示")
+	}
+	if !strings.Contains(a.hudText, "松开结束并排") {
+		t.Fatalf("应用气泡说松开结束并排：%q", a.hudText)
+	}
+	tt := ui.NewTester(tourView(a), 1080, 675)
+	settled(tt, false)
+	if !tt.HasText("松开结束并排") {
+		t.Fatal("舞台上应提示留下的那扇铺满、松开结束并排", tt.Texts())
+	}
+	tourShot(t, tt, "fuse-split-out")
+	a.hudText = ""
+	release()
+	if f.split != nil {
+		t.Fatal("拖出外框应结束并排")
+	}
+	if f.cur != l || len(f.slots) != 2 {
+		t.Fatalf("留在外框里的应成为当前窗口，两个都还在融合里：cur=%d 共 %d", f.cur.ID, len(f.slots))
+	}
+	if h.wins[r.ID].win.Frame != f.stage || !strings.Contains(a.hudText, "结束并排") {
+		t.Fatalf("拖出去的放回舞台并提示：%+v 气泡 %q", h.wins[r.ID].win.Frame, a.hudText)
 	}
 }

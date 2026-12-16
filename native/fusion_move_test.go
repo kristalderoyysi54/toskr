@@ -96,7 +96,7 @@ func TestFuseMoveSplitCancel(t *testing.T) {
 	a, h := splitTestApp(t)
 	f := a.fuse
 	left, right := f.slots[0], f.slots[1]
-	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{left, right}, ratio: .63, oldestRight: true}, right)
+	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{left, right}, ratio: .63, oldestRight: true}, right, nil)
 	fuseTicks(a, 6)
 	// 应用实际宽度与比例计算值不一定相等。
 	f.split.frames[0].W -= 5

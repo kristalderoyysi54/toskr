@@ -7,6 +7,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/toskr/native/internal/macos"
 )
 
 const fuseCenterDwell = 250 * time.Millisecond
@@ -39,8 +41,14 @@ func fuseCenterBox(f *fusion, panel mygo.Rectangle) mygo.Rectangle {
 }
 
 // 只认跟随光标移动的原窗口，且下面直接是融合舞台。防止拖文件、缩放、后台窗口自行移动或隔着其他窗口误加入。
+// 融合里的窗口被台前调度收到左侧时舞台是空的，下面是什么都算（shelved）。
+// 拖的是台前调度左侧的缩略图时窗口不跟着光标（d.thumb）：跳过被拖应用自己的窗口和缩略图大小的（拖动中的影像），
+// 下面第一扇正常大小的窗口得是融合的当前窗口。
 func (d *fuseDrag) canDropCenter(p mygo.Point) bool {
 	f := d.group
+	if d.thumb && d.id == f.cur.ID { // 成员的缩略图：台前调度已经把它放回台上、成了当前窗口
+		return true
+	}
 	x, y := float64(p.X), float64(p.Y)
 	found := false
 	for _, w := range f.host.Stack() {
@@ -48,8 +56,14 @@ func (d *fuseDrag) canDropCenter(p mygo.Point) bool {
 		if w.Layer != 0 || w.ID == f.frameID || x < r.X || x >= r.X+r.W || y < r.Y || y >= r.Y+r.H {
 			continue
 		}
+		if d.thumb {
+			if w.PID == d.pid || w.Shelved || r.W < macos.ShelfMax && r.H < macos.ShelfMax {
+				continue
+			}
+			return w.ID == f.cur.ID || f.shelved()
+		}
 		if found {
-			return w.ID == f.cur.ID
+			return w.ID == f.cur.ID || f.shelved()
 		}
 		if w.ID != d.id || w.PID != d.pid || math.Abs(r.W-d.origin.W) > 1 || math.Abs(r.H-d.origin.H) > 1 ||
 			math.Abs(r.X-d.origin.X-float64(p.X-d.start.X)) > 24 || math.Abs(r.Y-d.origin.Y-float64(p.Y-d.start.Y)) > 24 {
@@ -57,7 +71,7 @@ func (d *fuseDrag) canDropCenter(p mygo.Point) bool {
 		}
 		found = true
 	}
-	return false
+	return found && f.shelved()
 }
 
 // 监督循环和进度环共用停留时间。只有按住期间实际停稳才点亮，松手时不补算下一拍的时间。

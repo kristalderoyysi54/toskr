@@ -61,6 +61,11 @@ func (a *app) panelView(c *ui.Context) {
 	if a.fuse != nil && a.batch == nil {
 		a.fusePanelNumbers(c)
 	}
+	if a.fuse == nil && a.fuseBye != nil { // 退出融合后面板还在侧脊的位置：照退出前的侧脊画着一起淡掉（fusion_bye.go）
+		c.Root().Background(ui.Transparent)
+		a.fuseByeDraw(a.fuseBye, func() { a.fuseSpineView(c, k) })
+		return
+	}
 	var dx float32
 	if f := a.fuse; f != nil {
 		dx = a.fusePanelGround(c, k)

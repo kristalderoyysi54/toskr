@@ -40,6 +40,7 @@ func fuseKindName(kind string) string {
 }
 
 type fuseTools struct {
+	pageDepth                int // 工具面板上一帧在第几层（概览 0、新建 / 历史 1、编辑 2 起）：换页往里还是往外滑（fusion_tools_view.go）
 	binding                  *terminalBinding
 	almaBound                almaPane
 	bark                     fuseBarkEditorState

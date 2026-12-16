@@ -246,5 +246,6 @@ func start() (*app, error) {
 	agentTrimEvents()
 	a.fuseRecoverAtStart()
 	a.runFuseCheckIfAsked()
+	a.watchMemProbe()
 	return a, nil
 }

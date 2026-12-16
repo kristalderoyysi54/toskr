@@ -4,6 +4,7 @@ package macos
 
 import (
 	"errors"
+	"math"
 	"os"
 	"sync"
 	"unsafe"
@@ -41,6 +42,51 @@ type StackWin struct {
 	PID   int32
 	Layer int32
 	Frame Rect
+	// Shelved：台前调度把它收在屏幕左侧那一条里（或正在收进、放出）。Frame 是缩略图，不是窗口真实的位置大小。
+	Shelved bool
+}
+
+// ShelfMax：台前调度左侧缩略图的边长上限（实测 50–250pt）。窗口本身在左侧条外按住标题栏拖动时也有替身，但大小是窗口原样。
+const ShelfMax = 320
+
+// stageManagerOwner：台前调度画左侧条与拖动替身的进程名（窗口服务器列表里的 owner）。
+const stageManagerOwner = "WindowManager"
+
+// markShelved 去掉台前调度自己的窗口，并标出被它收在左侧的窗口。
+// 台前调度给左侧条里每个缩略图、以及按住标题栏拖动中的窗口，都叠一个同位置同大小的替身窗口，压在真窗口上面；
+// 替身不是谁的窗口，留在列表里会被当成「拖着的窗口上面还压着别的窗口」或「被拖着的窗口」。
+func markShelved(ws []StackWin, stage []Rect) []StackWin {
+	for i := range ws {
+		ws[i].Shelved = onShelf(ws[i].Frame, stage)
+	}
+	return ws
+}
+
+// onShelf：r 是台前调度左侧条里的缩略图（够小，且压着一个同框替身）。
+func onShelf(r Rect, stage []Rect) bool {
+	if r.W >= ShelfMax || r.H >= ShelfMax {
+		return false
+	}
+	for _, s := range stage {
+		if math.Abs(s.X-r.X) <= .5 && math.Abs(s.Y-r.Y) <= .5 && math.Abs(s.W-r.W) <= .5 && math.Abs(s.H-r.H) <= .5 {
+			return true
+		}
+	}
+	return false
+}
+
+// stageRects：台前调度自己的窗口（替身、图标块）各在哪。
+func stageRects(arr uintptr) []Rect {
+	var stage []Rect
+	for i := range cfArrayGetCount(arr) {
+		d := cfArrayGetValueAtIndex(arr, i)
+		layer, ok := dictInt32(d, kWinLayer)
+		r, okR := dictRect(d)
+		if ok && okR && layer >= 0 && goString(cfDictionaryGetValue(d, kWinOwnerName)) == stageManagerOwner {
+			stage = append(stage, r)
+		}
+	}
+	return stage
 }
 
 const (
@@ -102,7 +148,8 @@ func onScreenList() uintptr {
 	return cgWindowListCopyWindowInfo(onScreenOnly|excludeDesktop, 0)
 }
 
-// WindowStack：屏上所有窗口自顶向下，含本应用自己的和各层级的；只问窗口服务器，可以高频调用。
+// WindowStack：屏上所有窗口自顶向下，含本应用自己的和各层级的（台前调度自己的窗口除外，见 markShelved）；
+// 只问窗口服务器，可以高频调用。
 func WindowStack() []StackWin {
 	loadWinhost()
 	arr := onScreenList()
@@ -111,17 +158,23 @@ func WindowStack() []StackWin {
 	}
 	defer CFRelease(arr)
 	var out []StackWin
+	var stage []Rect
 	for i := range cfArrayGetCount(arr) {
 		d := cfArrayGetValueAtIndex(arr, i)
 		id, ok1 := dictInt32(d, kWinNumber)
 		pid, ok2 := dictInt32(d, kWinOwnerPID)
 		layer, ok3 := dictInt32(d, kWinLayer)
 		r, ok4 := dictRect(d)
-		if ok1 && ok2 && ok3 && ok4 {
-			out = append(out, StackWin{ID: uint32(id), PID: pid, Layer: layer, Frame: r})
+		if !ok1 || !ok2 || !ok3 || !ok4 {
+			continue
 		}
+		if layer >= 0 && goString(cfDictionaryGetValue(d, kWinOwnerName)) == stageManagerOwner {
+			stage = append(stage, r)
+			continue
+		}
+		out = append(out, StackWin{ID: uint32(id), PID: pid, Layer: layer, Frame: r})
 	}
-	return out
+	return markShelved(out, stage)
 }
 
 // Windows：别的应用显示在当前桌面上的普通窗口，自顶向下。有辅助功能授权时只留用户叫得出名字的
@@ -154,6 +207,7 @@ func windowsForPID(only int32, preview bool) []Win {
 	defer CFRelease(arr)
 	self := int32(os.Getpid())
 	trusted := AXIsProcessTrustedWithOptions(0)
+	stage := stageRects(arr) // 收在台前调度左侧的窗口只有缩略图大小，不按最小尺寸滤掉
 	standard := map[int32]map[uint32]Win{}
 	var out []Win
 	for i := range cfArrayGetCount(arr) {
@@ -168,7 +222,8 @@ func windowsForPID(only int32, preview bool) []Win {
 		}
 		num, ok := dictInt32(d, kWinNumber)
 		r, okR := dictRect(d)
-		if !ok || !okR || r.W < winMinW || r.H < winMinH {
+		if !ok || !okR || (r.W < winMinW || r.H < winMinH) && !onShelf(r, stage) ||
+			goString(cfDictionaryGetValue(d, kWinOwnerName)) == stageManagerOwner {
 			continue
 		}
 		w := Win{ID: uint32(num), PID: pid, Frame: r, App: goString(cfDictionaryGetValue(d, kWinOwnerName))}
@@ -389,6 +444,7 @@ const (
 	FullScreen
 	OtherSpace
 	HiddenWindow
+	StageShelf // 台前调度收在左侧（只由 WindowStack 的 Shelved 判断，WindowAbsence 不返回它）
 )
 
 // WindowAbsence 只用于已不在屏上的窗口。不能将 AX 无响应算成另一个桌面。

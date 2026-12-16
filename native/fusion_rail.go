@@ -134,6 +134,7 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 			fuseRailSelection(list, offset[idx], fuseInkOn(at(idx)).sel, f.railKey, jump, reduceMotion(c))
 		}
 		f.railKey = false
+		shift := fuseRailShift(c, f, ids, st.active == "")
 		px, py, over := list.PointerPosition()
 		var regroup bool
 		list.Children(func() {
@@ -147,8 +148,9 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 					h := offset[end-1] + fuseRailCell - y
 					ink := fuseInkOn(at(i))
 					hot := over && py >= y-gap/2 && py < y+h+gap/2 && st.active == ""
-					box := ui.Column(c).Absolute().Left(3).Top(y).Size(fuseRailW-6, h+2).Radius(rr(9)).AlignItems(ui.Center).PassThrough().Key("rail-group-" + s.fuseGroup())
-					if hot {
+					box := ui.Column(c).Absolute().Left(3).Top(y).Size(fuseRailW-6, h+2).Radius(rr(9)).AlignItems(ui.Center).PassThrough().Key("rail-group-" + s.fuseGroup()).
+						Transition(fuseRailTr(c, shift))
+					if hot { // 悬停时底色渐变，标题和分隔线交叉淡化
 						box.Background(ink.fg.Alpha(.055)).Padding((header-12)/2, 0, 0, 0).Children(func() {
 							title := tr(s.fuseGroup())
 							if langEN.Load() {
@@ -159,10 +161,12 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 									title = "Term"
 								}
 							}
-							text(c, title, 9, 12, 600, ink.muted).SingleLine()
+							text(c, title, 9, 12, 600, ink.muted).SingleLine().Key("title").Transition(fuseSwapTr(c))
 						})
 					} else if i > 0 {
-						box.Children(func() { ui.Box(c).Size(17, 1).Margin(header/2, 0, 0, 0).Background(ink.fg.Alpha(.22)) })
+						box.Children(func() {
+							ui.Box(c).Size(17, 1).Margin(header/2, 0, 0, 0).Background(ink.fg.Alpha(.22)).Key("line").Transition(fuseSwapTr(c))
+						})
 					}
 				}
 				id := ids[i]
@@ -170,7 +174,7 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 				if heads[i] {
 					pad = header
 				}
-				slot := ui.Box(c).Size(fuseRailCell, fuseRailCell+pad).Padding(pad, 0, 0, 0).Key("rail-" + id)
+				slot := ui.Box(c).Size(fuseRailCell, fuseRailCell+pad).Padding(pad, 0, 0, 0).Key("rail-" + id).Transition(fuseRailTr(c, shift))
 				if f.railReveal && s == f.cur && st.active == "" {
 					slot.ScrollIntoView()
 					f.railReveal = false
@@ -221,6 +225,11 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 								}
 							})
 							a.fuseHookMenu(m, s)
+							if f.ungrouped(s) {
+								if m.Item(trAs("编进台前调度当前组", "Add to this Stage Manager set")).Chosen() {
+									fuseAsync(func() { a.onMain(func() { a.fuseStageGroup(f, "左栏菜单", []*fuseSlot{s}, nil) }) })
+								}
+							}
 							m.Separator()
 							if m.Item(tr("移除")).Chosen() {
 								detach = s

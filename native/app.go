@@ -160,6 +160,7 @@ type app struct {
 	bigImgs                     *imgCache          // 详情窗内嵌大图缓存
 	docked                      bool               // 面板当前停靠在伴随应用窗口旁（位置不由自己记）
 	fuse                        *fusion            // 融合布局开着（fusion.go）；nil = 没开
+	fuseBye                     *fusion            // 刚退出、外框和侧脊还在淡出的那份融合（fusion_bye.go）
 	batch                       *fuseBatch         // 当前批量选窗或主动恢复
 	localOCR                    fusionOCRModel
 	bark                        fuseBarkDevice

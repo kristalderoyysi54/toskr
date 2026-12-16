@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -50,8 +51,14 @@ func TestFuseMoveSidebar(t *testing.T) {
 			}
 			tt.ClickAt(x, y)
 			tt.ClickAt(x, y)
+			if f.frame != fuseTestWork || f.open || f.resize != nil {
+				t.Fatal("侧栏空白双击应最大化外框，且不展开面板", f.frame)
+			}
+			tt.Advance(time.Second) // 隔开两次双击，否则算三击、四击
+			tt.ClickAt(x, y)
+			tt.ClickAt(x, y)
 			if f.frame != start || f.open {
-				t.Fatal("侧栏空白双击不应最大化或展开面板")
+				t.Fatal("侧栏空白再双击应还原", f.frame, start)
 			}
 		})
 	}
@@ -112,7 +119,7 @@ func TestFuseMoveZoomSplit(t *testing.T) {
 	a, h := splitTestApp(t)
 	f := a.fuse
 	left, right := f.slots[0], f.slots[1]
-	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{left, right}, ratio: .63, oldestRight: true}, right)
+	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{left, right}, ratio: .63, oldestRight: true}, right, nil)
 	fuseTicks(a, 6)
 	start, pair := f.frame, *f.split
 	testFuseZoom(t, a, "上")
@@ -155,7 +162,7 @@ func TestFuseMoveSidebarButtons(t *testing.T) {
 		spine := ui.NewTester(a.panelView, fuseSpineW, height-2*fusePad)
 		for tt, labels := range map[*ui.Tester][]string{
 			rail:  {"Cursor · 空闲", "加入窗口", "窗口总览"},
-			spine: {"打开完整 Toskr", "打开收件箱", "当前窗口的融合工具"},
+			spine: {"打开 Toskr", "打开收件箱", "当前窗口的融合工具"},
 		} {
 			settled(tt, false)
 			for _, label := range labels {

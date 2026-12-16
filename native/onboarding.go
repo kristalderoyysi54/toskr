@@ -283,7 +283,7 @@ func (a *app) rehearsalStep(c *ui.Context, k tokens, o store.OnboardingState, ac
 		switch a.permissionStatus() {
 		case "accessibilityDenied":
 			stepTitle(c, k, tr("允许辅助功能"))
-			flow(c, k, "ax", vi("settings-2", "系统设置"), vi("shield-check", "辅助功能"), vi("check", "打开 Toskr"))
+			flow(c, k, "ax", vi("settings-2", "系统设置"), vi("shield-check", "辅助功能"), vi("toskr", "打开 Toskr"))
 			btn(tr("打开辅助功能设置"), func() { openPrivacy("Privacy_Accessibility") })
 		case "tapUnavailable":
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
@@ -296,7 +296,7 @@ func (a *app) rehearsalStep(c *ui.Context, k tokens, o store.OnboardingState, ac
 			flow(c, k, "space", vk("␣", "空格"), vi("shield-check", "就绪"))
 		case "inputMonitoringBlocked":
 			text(c, tr("允许输入监控"), 12, 17, 500, k.danger)
-			flow(c, k, "im", vi("settings-2", "系统设置"), vi("keyboard", "输入监控"), vi("check", "打开 Toskr"))
+			flow(c, k, "im", vi("settings-2", "系统设置"), vi("keyboard", "输入监控"), vi("toskr", "打开 Toskr"))
 			ui.Row(c).Gap(6).Children(func() {
 				if btnOf(c, tr("重置输入监控授权")).Grow(1).Basis(0).Clicked() {
 					*act = a.resetInputMonitoring

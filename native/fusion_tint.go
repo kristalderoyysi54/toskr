@@ -26,7 +26,7 @@ const (
 	fuseTintSkip  = 32 // 两端各让开 32pt：圆角
 
 	fuseTintCell  = 8   // 沿边每 8pt 一格，各算一个颜色
-	fuseRunNear   = 14  // 一格和它前面那一段每个通道都差不到这么多：算同一段
+	fuseRunNear   = 6   // 一格和它前面那一段每个通道都差不到这么多：算同一段。浅色侧栏和白页面常只差十来个色阶（Alma #f2f2f4 / #fdfdfe），并成一段就是两边都不像的平均色
 	fuseRunMin    = 3   // 不到 3 格（24pt）的一段并进旁边：图标、文字、分隔线，不是这条边的底色
 	fuseRunMax    = 10  // 一条边分出的段数超过这个：是图片或花纹，改成等距的 fuseBlurStops 个平均色
 	fuseBlurStops = 12  // 图片 / 花纹边：这么多个等距的平均色连成渐变
@@ -157,7 +157,8 @@ func fuseEdgeCells(pix []byte, pw, ph int, vertical bool) []ui.Color {
 // fuseProfile：一条边各格的颜色归成沿途的停靠点。
 // 相邻、颜色相近的格连成段；很短的段（图标、文字）并进旁边；段与段之间留一小截过渡，其余是纯色——
 // 工具栏和内容区这种分界照原样对上，只在交界处化开。段太多（图片、花纹）时改成等距的平均色，连成一条平缓的渐变。
-// 整条一个颜色、且和 key 看不出差别：返回 nil（这条边就是 key）。
+// 整条一个颜色、且和 key 看不出差别（每通道差不到 fuseTintStep）：返回 nil（这条边就是 key）。
+// key 是上沿按 16 档归桶的平均色，侧栏和页面落在同一桶时它是两者的混合，所以这里要按「贴在一起看不出」比，不能放宽。
 func fuseProfile(cells []ui.Color, key ui.Color) []fuseStop {
 	n := len(cells)
 	if n == 0 {
@@ -219,7 +220,7 @@ func fuseProfile(cells []ui.Color, key ui.Color) []fuseStop {
 		}
 	}
 	if len(runs) == 1 {
-		if c := col(runs[0]); !fuseColorNear(c, key, fuseRunNear) {
+		if c := col(runs[0]); !fuseColorNear(c, key, fuseTintStep) {
 			return []fuseStop{{0, c}}
 		}
 		return nil
@@ -361,11 +362,105 @@ func fuseBaseTint(dark bool) ui.Color {
 }
 
 // fuseTintsOf：外框和侧脊现在该用的颜色（没取到色时按 Toskr 的浅 / 深色给一个底色）。
+// 双窗并排时按位置拼：轨道挨着左窗、右边带子和侧脊挨着右窗，上下带子左段跟左窗、右段跟右窗——和谁是当前窗口无关；
+// 主色（换应用的盖板、分隔条的前景）仍跟当前窗口。
 func (a *app) fuseTintsOf(k tokens) fuseTints {
-	if f := a.fuse; f != nil && f.cur.tinted {
-		return fuseTints{key: f.cur.tint, edge: f.cur.edge}
+	f := a.fuse
+	if f == nil {
+		return fuseSlotTints(nil, k)
+	}
+	if p := f.split; p != nil {
+		return fuseSplitTints(fuseSlotTints(p.slots[0], k), fuseSlotTints(p.slots[1], k), p.frames, f.stage, fuseSlotTints(f.cur, k).key)
+	}
+	return fuseSlotTints(f.cur, k)
+}
+
+// fuseSlotTints：一个窗口记着的颜色；没取到时按 Toskr 的浅 / 深色给一个底色。
+func fuseSlotTints(s *fuseSlot, k tokens) fuseTints {
+	if s != nil && s.tinted {
+		return fuseTints{key: s.tint, edge: s.edge}
 	}
 	return fuseTints{key: fuseBaseTint(k.dark)}
+}
+
+// fuseSplitTints：并排时外框的一套颜色。lf / rf 是左右两窗在屏上的位置，stage 是舞台。四条边都给出沿途的颜色（不留空），
+// 画的时候不会退回主色。
+func fuseSplitTints(l, r fuseTints, frames [2]macos.Rect, stage macos.Rect, key ui.Color) fuseTints {
+	out := fuseTints{key: key}
+	out.edge[fuseEdgeLeft] = l.stops(fuseEdgeLeft)
+	out.edge[fuseEdgeRight] = r.stops(fuseEdgeRight)
+	for _, e := range [...]int{fuseEdgeTop, fuseEdgeBottom} {
+		out.edge[e] = fuseSplitRow(l.stops(e), r.stops(e), frames[0], frames[1], stage)
+	}
+	return out
+}
+
+// fuseSplitRow：上 / 下带子沿途的颜色——两窗各自那条边的停靠点换算到整个舞台的取样段上（fuseBands 按舞台两端各让开
+// fuseTintSkip 铺停靠点）。左窗的颜色一直到它的右缘，过了中间的缝换成右窗的；停靠点太多时每侧各自等距重取，不超过一条渐变的上限。
+func fuseSplitRow(ls, rs []fuseStop, lf, rf, stage macos.Rect) []fuseStop {
+	skip := min(float64(fuseTintSkip), stage.W/2)
+	span := stage.W - 2*skip
+	if span <= 0 || len(ls) == 0 || len(rs) == 0 {
+		return ls
+	}
+	along := func(fr macos.Rect, at float32) float64 { // 窗口自己那条取样带上 at 处的横坐标
+		s := min(float64(fuseTintSkip), fr.W/2)
+		return fr.X + s + float64(at)*(fr.W-2*s)
+	}
+	thin := func(st []fuseStop) []fuseStop { // 停靠点太多：每侧各自等距重取（缝两边的硬切不能跟着抹成渐变）
+		const most = (fuseStopsMax - 4 - 2) / 2 // 两头 4 个归 fuseBandStops，缝两边各钉 1 个
+		if len(st) <= most {
+			return st
+		}
+		even := make([]fuseStop, most)
+		for i := range even {
+			at := float32(i) / float32(most-1)
+			even[i] = fuseStop{at, fuseStopAt(st, at)}
+		}
+		return even
+	}
+	ls, rs = thin(ls), thin(rs)
+	out := make([]fuseStop, 0, len(ls)+len(rs)+2)
+	put := func(x float64, c ui.Color) {
+		at := float32(min(max((x-stage.X-skip)/span, 0), 1))
+		if n := len(out); n > 0 && at < out[n-1].at {
+			at = out[n-1].at
+		}
+		out = append(out, fuseStop{at, c})
+	}
+	for _, s := range ls {
+		put(along(lf, s.at), s.c)
+	}
+	put(lf.X+lf.W, ls[len(ls)-1].c)
+	put(rf.X, rs[0].c)
+	for _, s := range rs {
+		put(along(rf, s.at), s.c)
+	}
+	return out
+}
+
+// tintDue：并排换了宽度时该再取色的窗口和它现在的位置（当前窗口先）。各边沿途的颜色按取色时的宽排：开始并排、
+// 拖分隔条后两侧变窄，结束并排后又回到满宽，位置都对不上。不在并排里、也不是刚从并排出来的不管（那边「摆好之后取」走 tintWait）。
+// 按上次试过的宽比（取没取到都算试过）：取不到色时不会每拍重试。另一侧过期时也再取（调用处取之前清掉过期标记）。
+func (f *fusion) tintDue(r macos.Rect) (*fuseSlot, macos.Rect) {
+	if p := f.split; p != nil {
+		order := [2]int{0, 1}
+		if p.slots[1] == f.cur {
+			order = [2]int{1, 0}
+		}
+		for _, i := range order {
+			s := p.slots[i]
+			// 过期（系统换过深浅色）只看另一侧：当前窗口过期由 tintWait 取，取不到时标记留着，这里再看会多取一次
+			if (s.stale && s != f.cur) || !s.tintSplit || math.Abs(s.tintW-p.frames[i].W) > 2 {
+				return s, p.frames[i]
+			}
+		}
+		return nil, macos.Rect{}
+	}
+	if f.cur.tintSplit {
+		return f.cur, r
+	}
+	return nil, macos.Rect{}
 }
 
 // fuseTintOf：外框的主色——底板、换应用时洞里的盖板用它。
@@ -533,6 +628,7 @@ func fuseInkOn(tint ui.Color) fuseInk {
 func (a *app) fuseSample(s *fuseSlot, fr macos.Rect, loud bool) {
 	f := a.fuse
 	f.sampling, f.tintWait = true, 0
+	s.tintW, s.tintSplit = fr.W, f.split.other(s) != nil
 	h, id := f.host, s.ID
 	fuseAsync(func() {
 		t, ok := h.Tint(id, fr)
@@ -560,10 +656,23 @@ func (a *app) fuseSample(s *fuseSlot, fr macos.Rect, loud bool) {
 }
 
 // fuseResample：用户叫的「重新取色」（应用自己换了主题、换了标签页颜色时用）。取的是当前窗口。
+// 并排时 f.seen 不跟着当前窗口走：按它在并排里的位置取，另一侧记成过期，停稳后由 tintDue 接着取。
 func (a *app) fuseResample() {
-	if f := a.fuse; f != nil && !f.sampling {
-		a.fuseSample(f.cur, f.seen, true)
+	f := a.fuse
+	if f == nil || f.sampling {
+		return
 	}
+	fr := f.seen
+	if p := f.split; p != nil {
+		for i, s := range p.slots {
+			if s == f.cur {
+				fr = p.frames[i]
+			} else {
+				s.stale = true
+			}
+		}
+	}
+	a.fuseSample(f.cur, fr, true)
 }
 
 // fuseSetTint：记下 s 的边缘色（没变就不动）。它是当前窗口时外框、底板和收着的侧脊重画，颜色在画面里渐变过去。
@@ -577,7 +686,7 @@ func (a *app) fuseSetTint(s *fuseSlot, t fuseTints) {
 			len(t.edge[fuseEdgeTop]), len(t.edge[fuseEdgeRight]), len(t.edge[fuseEdgeBottom]), len(t.edge[fuseEdgeLeft]))
 	}
 	s.tint, s.edge, s.tinted = t.key, t.edge, true
-	if a.fuse.cur == s {
+	if a.fuse.cur == s || a.fuse.split.other(s) != nil { // 并排时两侧的颜色都在外框上
 		a.fuseRepaint()
 	}
 }

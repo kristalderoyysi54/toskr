@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -41,7 +42,7 @@ func TestFuseOverviewDragReplace(t *testing.T) {
 	a.fuseEnterTarget()
 	fuseTicks(a, fuseSettleTicks)
 	l, r, s := f.slots[0], f.slots[1], f.slots[2]
-	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{l, r}, ratio: .58, oldestRight: true}, l)
+	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{l, r}, ratio: .58, oldestRight: true}, l, nil)
 	fuseTicks(a, fuseSettleTicks)
 	a.fuseToggleOverview(f)
 	tt := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
@@ -73,15 +74,21 @@ func TestFuseOverviewDragZoom(t *testing.T) {
 	card := overviewRed(tt)
 	row, _ := tt.Find("Cursor · 空闲 · ⌘1")
 	dragRailTo(t, tt, "Cursor · 空闲 · ⌘1", 1050, 650)
+	settleHint(tt)
+	hint := overviewRed(tt) // 留下的那扇在落点提示里的缩略图
 	tt.Release(1050, 650)
 	tt.Frame()
 	if !f.overview.expanding(source) || f.split == nil || f.split.slots[1] != source || f.inputRegions() != nil || f.cover {
 		t.Fatal("松手后应先在总览中放大，再交还输入")
 	}
-	from := f.overview.zoom.from
-	if from.X < row.X || from.X > row.X+10 || from.Y < row.Y || from.Y > row.Y+10 || card.Empty() || overviewRed(tt) != card {
-		t.Fatal("首帧应从各自的卡片开始", from, row, card, overviewRed(tt))
+	// 拖着的那扇没有预览（跟手的是图标）：从卡片放大；留下的那扇从提示里的位置放大，不先跳回卡片
+	from, now := f.overview.zoom.from, overviewRed(tt)
+	near := func(a, b int) bool { return a-b <= 6 && b-a <= 6 }
+	if from.X < row.X || from.X > row.X+10 || from.Y < row.Y || from.Y > row.Y+10 || card.Empty() || hint == card ||
+		!near(now.Min.X, hint.Min.X) || !near(now.Max.X, hint.Max.X) || !near(now.Min.Y, hint.Min.Y) || !near(now.Max.Y, hint.Max.Y) {
+		t.Fatal("首帧应从各自松手前的位置开始", from, row, card, hint, now)
 	}
+	card = now
 	tt.Advance(fuseOverviewZoomTime * 4 / 10) // 新曲线起步柔，取与旧时长 90ms 处相当的进度（约 0.8）
 	mid := overviewRed(tt)
 	tt.Advance(fuseOverviewZoomTime)
@@ -221,7 +228,7 @@ func TestFuseOverviewDragUnavailable(t *testing.T) {
 	a.fuseStartSplit(f, f.slots[0], f.slots[1])
 	fuseTicks(a, fuseSettleTicks)
 	a.fuseToggleOverview(f)
-	check("Cursor · 空闲 · ⌘1")
+	// 并排里右侧那扇拖到右侧：提示「放回」，松手不动
 	check("Claude · 空闲 · ⌘2")
 	if err := tt.Click("Claude · 空闲 · ⌘2"); err != nil {
 		t.Fatal(err)
@@ -229,5 +236,107 @@ func TestFuseOverviewDragUnavailable(t *testing.T) {
 	tt.Frame()
 	if !f.overview.expanding(f.slots[1]) {
 		t.Fatal("拖动结束后仍应可以点击放大")
+	}
+}
+
+// 并排时在总览里拖其中一扇：过中线两扇互换（另一扇滑到对侧），各自宽度不变；拖出外框松手结束并排（用户 2026-12-15）
+func TestFuseOverviewDragSwapSplit(t *testing.T) {
+	a, h := splitTestApp(t)
+	f := a.fuse
+	l, r := f.slots[0], f.slots[1]
+	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{l, r}, ratio: .6}, r, nil)
+	fuseTicks(a, fuseSettleTicks)
+	overviewMarked(t, f) // 留下的那扇（当前窗口 Claude）的预览是红色
+	a.fuseToggleOverview(f)
+	tt := ui.NewTester(a.fuseFrameView, 900, 560)
+	settled(tt, false)
+	dragRailTo(t, tt, "Cursor · 空闲 · ⌘1", 200, 300)
+	settleHint(tt)
+	if !tt.HasText("松开放回左侧") {
+		t.Fatal("拖回原来那侧应提示放回", tt.Texts())
+	}
+	stayed := overviewRed(tt).Min.X
+	// 过中线：另一扇从右侧滑到左侧，中途在两处之间
+	tt.Move(700, 300)
+	tt.Frame()
+	tt.Advance(60 * time.Millisecond)
+	tt.Frame()
+	mid := overviewRed(tt).Min.X
+	settleHint(tt)
+	moved := overviewRed(tt).Min.X
+	if !tt.HasText("松开放在右侧") || !(moved < mid && mid < stayed) {
+		t.Fatal("另一扇应滑到对侧，不是一帧换过去", stayed, mid, moved, tt.Texts())
+	}
+	tt.Release(700, 300)
+	tt.Frame()
+	fuseTicks(a, fuseSettleTicks)
+	if f.split == nil || f.split.slots != [2]*fuseSlot{r, l} || math.Abs(f.split.ratio-.4) > .02 {
+		t.Fatal("松手应两扇互换、各自宽度不变", f.split)
+	}
+	// 外框两侧的颜色按 split.slots / frames 的位置拼（fuseTintsOf）：真窗口也得跟着换了边
+	if lf, rf := h.wins[l.ID].win.Frame, h.wins[r.ID].win.Frame; rf.X >= lf.X || f.split.frames[0] != rf || f.split.frames[1] != lf {
+		t.Fatal("互换后真窗口应换边", lf, rf, f.split.frames)
+	}
+	w := h.wins[l.ID].win.Frame.W
+	// 拖出外框：留下的那扇铺满提示，松手结束并排
+	a.fuseToggleOverview(f)
+	for f.overview == nil || f.overview.zoom != nil {
+		a.fuseToggleOverview(f)
+	}
+	settled(tt, false)
+	dragRailTo(t, tt, "Cursor · 空闲 · ⌘1", 920, 300)
+	settleHint(tt)
+	if !tt.HasText("松开结束并排") {
+		t.Fatal("拖出外框应提示结束并排", tt.Texts())
+	}
+	// 改大小、置前要等应用答复：都在后台做，界面线程上不碰真窗口
+	q := queueFuseAsync(t)
+	onUI, n := 0, len(h.calls)
+	h.beforeSet = func() {
+		if !q.inBg {
+			onUI++
+		}
+	}
+	tt.Release(920, 300)
+	tt.Frame()
+	for i := 0; i < 4 && f.split != nil && q.next(true); i++ {
+	}
+	if f.split != nil || f.cur != r || !f.overview.expanding(r) {
+		t.Fatal("松手应结束并排，留下的那扇放大铺满")
+	}
+	if onUI != 0 || slices.Contains(h.calls[n:], "raise") {
+		t.Fatal("界面线程上不应改窗口大小或置前", onUI, h.calls[n:])
+	}
+	q.all()
+	fuseTicks(a, fuseSettleTicks)
+	// 结束并排不是离开融合（拆开只走专门的分离按钮）：拖着的那扇仍在融合里，也回到满宽
+	if w <= 0 || h.wins[r.ID].win.Frame != f.stage || h.wins[l.ID].win.Frame != f.stage ||
+		!slices.Equal(fuseIDs(f), []uint32{l.ID, r.ID}) || l.away {
+		t.Fatal("结束并排后两扇都应留在融合里、铺满舞台", h.wins[l.ID].win.Frame, h.wins[r.ID].win.Frame, f.stage, fuseIDs(f))
+	}
+}
+
+// 减弱动态效果：换边一帧到位，不滑
+func TestFuseOverviewDragSwapReduced(t *testing.T) {
+	a, _ := splitTestApp(t)
+	f := a.fuse
+	l, r := f.slots[0], f.slots[1]
+	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{l, r}, ratio: .6}, r, nil)
+	fuseTicks(a, fuseSettleTicks)
+	old := reduceMotionPref
+	reduceMotionPref = true
+	t.Cleanup(func() { reduceMotionPref = old })
+	overviewMarked(t, f)
+	a.fuseToggleOverview(f)
+	tt := ui.NewTester(a.fuseFrameView, 900, 560)
+	settled(tt, false)
+	dragRailTo(t, tt, "Cursor · 空闲 · ⌘1", 200, 300)
+	settleHint(tt)
+	tt.Move(700, 300)
+	tt.Frame()
+	now := overviewRed(tt).Min.X
+	settleHint(tt)
+	if end := overviewRed(tt).Min.X; now != end || end == 0 {
+		t.Fatal("减弱动态效果时换边应一帧到位", now, end)
 	}
 }

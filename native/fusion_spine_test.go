@@ -20,7 +20,7 @@ func TestFuseSpineLeaveAfterClick(t *testing.T) {
 		tt := ui.NewTester(a.panelView, fuseSpineW, 560)
 		tt.Frame()
 		tt.Frame()
-		if err := tt.Click("打开完整 Toskr"); err != nil {
+		if err := tt.Click("打开 Toskr"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -164,7 +164,7 @@ func TestFuseSpineActions(t *testing.T) {
 	if a.page != pageClip {
 		t.Fatal("剪贴入口没有定位到剪贴板")
 	}
-	click("打开完整 Toskr")
+	click("打开 Toskr")
 	if a.page != pageClip {
 		t.Fatal("完整面板应保留上次页签")
 	}
@@ -207,7 +207,7 @@ func TestFuseSpineActions(t *testing.T) {
 	if !a.fuse.tools.visible {
 		t.Fatal("融合入口未进入专属页")
 	}
-	click("打开完整 Toskr")
+	click("打开 Toskr")
 	if a.fuse.tools.visible {
 		t.Fatal("完整入口应离开专属页")
 	}
@@ -237,7 +237,7 @@ func TestFuseSpineReturnToNotes(t *testing.T) {
 	if !tt.HasText("区域提醒") || tt.HasText("提问补全") || tt.HasText("记住约定") || tt.HasText("跨 AI 续接") || tt.HasText("主面板原笔记") {
 		t.Fatalf("展开后应显示区域提醒，隐藏三个低频入口，得到 %v", tt.Texts())
 	}
-	if err := tt.Click("完整 Toskr"); err != nil {
+	if err := tt.Click("打开 Toskr"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -351,7 +351,7 @@ func TestFuseSpineClosing(t *testing.T) {
 		tt := ui.NewTester(a.panelView, w, 560)
 		tt.Frame()
 		tt.Frame()
-		r, ok := tt.Find("完整")
+		r, ok := tt.Find("Toskr")
 		if center := r.X + r.W/2; !ok || center < float32(w)-fuseSpineW/2-1 || center > float32(w)-fuseSpineW/2+1 {
 			t.Fatalf("收起到宽 %d 时按钮中心应距右侧 %d，得到 %+v", w, fuseSpineW/2, r)
 		}
@@ -391,7 +391,7 @@ func TestFuseSpineAdaptive(t *testing.T) {
 			tt.Frame()
 			tt.Frame()
 			var bottom float32
-			for i, label := range []string{"打开完整 Toskr", "当前窗口的融合工具", "打开剪贴板", "打开笔记", "打开任务", "打开收件箱"} {
+			for i, label := range []string{"打开 Toskr", "当前窗口的融合工具", "打开剪贴板", "打开笔记", "打开任务", "打开收件箱"} {
 				r, ok := tt.Find(label)
 				if !ok || r.Y < bottom-0.5 || r.Y+r.H > float32(h) || r.X < 0 || r.X+r.W > fuseSpineW+0.5 || r.H < 20 {
 					t.Fatalf("缩放 %d 高度 %d 入口 %s 越界或重叠 %+v，上个入口底部 %v", zoom, h, label, r, bottom)
@@ -525,12 +525,12 @@ func TestFuseHUDAnchor(t *testing.T) {
 			tt := ui.NewTester(a.panelView, fuseSpineW, height)
 			tt.Frame()
 			tt.Frame()
-			cell, ok := tt.Find("打开完整 Toskr")
+			cell, ok := tt.Find("打开 Toskr")
 			if !ok {
 				t.Fatal("缺少图标")
 			}
 			center := cell.Y + cell.H/2
-			if label, shown := tt.Find("完整"); shown {
+			if label, shown := tt.Find("Toskr"); shown {
 				center = label.Y - 12*float32(z)/100
 			}
 			check := func(w mygo.Rectangle) {
@@ -611,7 +611,7 @@ func TestFuseSpineStatus(t *testing.T) {
 	r.pending = &fuseSuggestion{hits: 1}
 	settled(tt, false)
 	flowShot(t, tt, "spine-watch")
-	full, _ := tt.Find("打开完整 Toskr")
+	full, _ := tt.Find("打开 Toskr")
 	view, found := tt.Find("查看待处理建议")
 	clips, _ := tt.Find("打开剪贴板")
 	if !ok || !found || live != idle || view != idle || live.Y < full.Y+full.H || live.Y > full.Y+full.H+12 || view.Y+view.H > clips.Y {
@@ -647,7 +647,7 @@ func TestFuseSpineFolder(t *testing.T) {
 			tt := ui.NewTester(a.panelView, fuseSpineW, h)
 			settled(tt, false)
 			var bottom float32
-			for i, label := range []string{"打开完整 Toskr", "当前窗口的融合工具", "打开剪贴板", "打开笔记", "打开任务", "打开收件箱", folder} {
+			for i, label := range []string{"打开 Toskr", "当前窗口的融合工具", "打开剪贴板", "打开笔记", "打开任务", "打开收件箱", folder} {
 				r, ok := tt.Find(label)
 				if !ok || r.Y < bottom-.5 || r.Y+r.H > float32(h) || r.H < 19.99 || fuseSpineHover(int(r.Y+r.H/2), h) != (i == 0) {
 					t.Errorf("%d%% 高 %d，%s 位置不对 %v 上一项底部 %v", zoom, h, label, r, bottom)

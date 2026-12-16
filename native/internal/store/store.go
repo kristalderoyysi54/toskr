@@ -170,12 +170,15 @@ type Settings struct {
 	// 融合布局里换应用的全局快捷键（只在融合开着时注册）。nil = 没设过，用默认；指向 "" = 用户清掉了，不注册
 	FuseNextKey *string `json:"fuseNextKey,omitempty"`
 	FusePrevKey *string `json:"fusePrevKey,omitempty"`
-	// 融合的另外三个全局快捷键：进入 / 退出、加入前台窗口、分离当前窗口。空 = 不注册（默认）
+	// 融合的另外四个全局快捷键：进入 / 退出、加入前台窗口、分离当前窗口、外框最大化 / 还原。空 = 不注册（默认）
 	FuseToggleKey string `json:"fuseToggleKey,omitempty"`
 	FuseAddKey    string `json:"fuseAddKey,omitempty"`
 	FuseDetachKey string `json:"fuseDetachKey,omitempty"`
+	FuseZoomKey   string `json:"fuseZoomKey,omitempty"`
 	// 启动时恢复上次融合（没开着的成员应用会被打开）。默认关
 	FuseRestoreOnLaunch bool `json:"fuseRestoreOnLaunch,omitempty"`
+	// 台前调度开着时，进入融合不再替用户把收在左侧的成员拖进当前组（默认会拖）
+	FuseStageGroupOff bool `json:"fuseStageGroupOff,omitempty"`
 	// 第一次进融合的三步走查看过了（或跳过了）：只出现一次
 	FuseTourSeen bool `json:"fuseTourSeen,omitempty"`
 	// 目标行融合入口的新功能卡看过了（升级用户只出一次；新装用户看完首启导览即记为已看）
@@ -370,7 +373,7 @@ func evaluationDefaults() Settings {
 // SchemaVersion：数据文件的格式版本。两种身份（迭代期 / 正式版）可能读写同一份数据，而反序列化会丢掉不认识的字段——
 // 旧版本一保存，新版本写的字段就没了。所以读到比自己新的版本一律只读（ErrNewer）。
 // 给持久化的结构体增删字段时把它 +1（schema_test.go 的字段指纹会在忘了改时失败）。
-const SchemaVersion = 25
+const SchemaVersion = 27
 
 type snapshot struct {
 	Version      int            `json:"version"`

@@ -285,7 +285,8 @@ func (a *app) fuseStateMark(c *ui.Context, st fuseState, ground ui.Color, ink fu
 	}
 	still := reduceMotion(c)
 	dot, done := fuseNewsColor(ground, ink), fuseDoneColor(ground, ink)
-	ui.Box(c).Absolute().Right(0).Top(0).Size(fuseMarkSize, fuseMarkSize).PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
+	// 换状态（运行 → 完成 → 未读）时旧标记缩小淡出、新标记轻弹出来
+	ui.Box(c).Absolute().Right(0).Top(0).Size(fuseMarkSize, fuseMarkSize).PassThrough().Key("state-" + itoa(int(st))).Transition(fusePopTr(c)).Draw(func(p *ui.Painter, r ui.Rect) {
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
 		p.Fill(r, ground, r.W/2)
 		switch st {

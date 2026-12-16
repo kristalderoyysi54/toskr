@@ -186,8 +186,8 @@ func TestFuseAwayKeepsSpine(t *testing.T) {
 	sp := ui.NewTester(a.panelView, fuseSpineW, 560)
 	sp.Frame()
 	sp.Frame()
-	if _, ok := sp.Find("打开完整 Toskr · 发送到 推推"); !ok {
-		t.Fatal("侧脊「完整」应标出发送对象是推推")
+	if _, ok := sp.Find("打开 Toskr · 发送到 推推"); !ok {
+		t.Fatal("侧脊「Toskr」应标出发送对象是推推")
 	}
 	if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" {
 		for _, dark := range []bool{false, true} {

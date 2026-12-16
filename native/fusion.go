@@ -28,41 +28,48 @@ import (
 
 // fusion 是融合开着时的状态（a.fuse）。
 type fusion struct {
-	missing  []fuseMissingMember // 恢复时暂缺的窗口
-	host     fuseHost
-	win      *mygo.Window     // 外框窗口（无头测试里没有）
-	mat      *mygo.Window     // 底板：垫在当前窗口正下方的一块，和外框同色
-	panelKey func() bool      // 侧栏此刻是否拿着键盘（无头测试里为空）
-	yieldAll func()           // 外框、底板、侧栏一起交还键盘（原做法，会闪一帧；取消激活没交还成功时退回它）
-	frame    mygo.Rectangle   // 外框在屏幕上的位置（外框没有标题栏，内容区等于窗口）
-	zoomed   mygo.Rectangle   // 应用实际接受的最大化外框，手动改变外框后不再沿用旧位置
-	unzoom   mygo.Rectangle   // 双击抓手前的位置和大小
-	slots    []*fuseSlot      // 停靠的窗口，按轨道上的顺序
-	stack    []macos.StackWin // 最近一拍屏上的窗口（自顶向下）：deliveryWindow 按它看目标应用最上面是哪扇
-	cur      *fuseSlot        // 现在在舞台最上面的那个
-	want     *fuseSlot        // 刚请到最上面、窗口服务器还没照办的那个：这一小段里不按叠放顺序改当前窗口
-	cover    bool             // 洞里盖着一层外框的颜色（轨道上换应用的转场）；want 一清就撤
-	wantAt   time.Time
-	pickID   atomic.Uint32 // 主动选中的窗口，切换桌面时 curID 暂为 0，仍要防止旧的置前操作生效
-	frameID  uint32        // 外框的窗口号（无头测试里可以是假窗口的号；0 = 不看它在不在屏上）
-	matID    uint32        // 底板的窗口号（同上）
-	stage    macos.Rect    // 舞台（外框的洞）在屏幕上的位置：左上角始终跟着当前窗口
-	seen     macos.Rect    // 上一拍看到当前窗口在哪
-	seenID   uint32        // seen 是哪个窗口的：换了当前窗口后的第一眼不当成它动了
-	still    int           // 当前窗口连续几拍没动
-	loose    bool          // 当前窗口动过、还没按停稳后的样子收拾（外框挪过去、大小对不上时重新围一次）
-	adrift   bool          // 当前窗口在改大小 / 被应用自己挪：外框淡出、侧脊藏起，停稳后在它的新位置合拢
-	tow      fuseTowState  // 当前窗口被按着鼠标拖着走（大小没变）：外框、底板、侧脊跟着平移，不淡出（fuseTowStep）
-	resize   *fuseResize   // 外框主动缩放，直到最后一次窗口调整返回
-	aligning bool          // 其余窗口正在跟随舞台
-	matLag   bool          // 合拢时底板先留在原处盖着其余窗口，等它们挪到新舞台再过去
-	strays   bool          // 其余窗口还没摆到现在的舞台上（舞台挪过、改过大小）
-	askedAt  time.Time     // 上一次由我们改当前窗口大小的时刻：这之后一小段里它不照办就不再催
-	apart    int           // 连续几拍：前台既不是停靠的应用也不是 Toskr
-	z        int           // 外框现在排在哪（fuseZ*）；0 = 还没排 / 要重排
-	park     uint8         // 侧脊为什么藏着（fusePark*，可以同时有几个原因）；0 = 没藏
-	parked   bool          // 侧脊藏起着（park != 0）
-	shot     bool          // 截图期间藏起着（「截图时隐藏 Toskr」）
+	missing   []fuseMissingMember // 恢复时暂缺的窗口
+	host      fuseHost
+	win       *mygo.Window     // 外框窗口（无头测试里没有）
+	mat       *mygo.Window     // 底板：垫在当前窗口正下方的一块，和外框同色
+	panelKey  func() bool      // 侧栏此刻是否拿着键盘（无头测试里为空）
+	yieldAll  func()           // 外框、底板、侧栏一起交还键盘（原做法，会闪一帧；取消激活没交还成功时退回它）
+	frame     mygo.Rectangle   // 外框在屏幕上的位置（外框没有标题栏，内容区等于窗口）
+	zoomed    mygo.Rectangle   // 应用实际接受的最大化外框，手动改变外框后不再沿用旧位置
+	unzoom    mygo.Rectangle   // 双击抓手前的位置和大小
+	castFrom  mygo.Rectangle   // 当前窗口开始自己动（fuseCastOff）时外框在哪，拖着走的从拖之前算：应用把窗口最大化后还原回这里
+	slots     []*fuseSlot      // 停靠的窗口，按轨道上的顺序
+	stack     []macos.StackWin // 最近一拍屏上的窗口（自顶向下）：deliveryWindow 按它看目标应用最上面是哪扇
+	cur       *fuseSlot        // 现在在舞台最上面的那个
+	want      *fuseSlot        // 刚请到最上面、窗口服务器还没照办的那个：这一小段里不按叠放顺序改当前窗口
+	cover     bool             // 洞里盖着一层外框的颜色（轨道上换应用的转场）；want 一清就撤
+	photo     *fusePhoto       // 洞上盖着的截图过渡（换窗口时跟着 cover 撤，并排开场摆好后撤；fusion_photo.go）
+	photoAt   time.Time        // 上次为过渡取图的时刻：紧接着的下一次不取
+	wantAt    time.Time
+	pickID    atomic.Uint32 // 主动选中的窗口，切换桌面时 curID 暂为 0，仍要防止旧的置前操作生效
+	frameID   uint32        // 外框的窗口号（无头测试里可以是假窗口的号；0 = 不看它在不在屏上）
+	matID     uint32        // 底板的窗口号（同上）
+	stage     macos.Rect    // 舞台（外框的洞）在屏幕上的位置：左上角始终跟着当前窗口
+	seen      macos.Rect    // 上一拍看到当前窗口在哪
+	seenID    uint32        // seen 是哪个窗口的：换了当前窗口后的第一眼不当成它动了
+	still     int           // 当前窗口连续几拍没动
+	loose     bool          // 当前窗口动过、还没按停稳后的样子收拾（外框挪过去、大小对不上时重新围一次）
+	adrift    bool          // 当前窗口在改大小 / 被应用自己挪：外框淡出、侧脊藏起，停稳后在它的新位置合拢
+	tow       fuseTowState  // 当前窗口被按着鼠标拖着走（大小没变）：外框、底板、侧脊跟着平移，不淡出（fuseTowStep）
+	resize    *fuseResize   // 外框主动缩放，直到最后一次窗口调整返回
+	aligning  bool          // 其余窗口正在跟随舞台
+	matLag    bool          // 合拢时底板先留在原处盖着其余窗口，等它们挪到新舞台再过去
+	strays    bool          // 其余窗口还没摆到现在的舞台上（舞台挪过、改过大小）
+	askedAt   time.Time     // 上一次由我们改当前窗口大小的时刻：这之后一小段里它不照办就不再催
+	apart     int           // 连续几拍：前台既不是停靠的应用也不是 Toskr
+	z         int           // 外框现在排在哪（fuseZ*）；0 = 还没排 / 要重排
+	park      uint8         // 侧脊为什么藏着（fusePark*，可以同时有几个原因）；0 = 没藏
+	parked    bool          // 侧脊藏起着（park != 0）
+	shot      bool          // 截图期间藏起着（「截图时隐藏 Toskr」）
+	spineOut  int           // 侧脊淡出后再藏窗口的那一次（fuseFadeSpine）；换了就作废
+	railSet   string        // 左栏上一帧有哪些窗口（排好序的窗口号）：变了 = 有窗口加入或移走（fuseRailShift）
+	railShift time.Time     // 上次有窗口加入或移走的时刻：这之后一小会儿左栏各格滑到新位置
+	bye       []*fuseSlot   // 退出后淡出期间轨道照着画的窗口（fusion_bye.go）；nil = 没在淡出
 
 	numberKey      func(int32, int, bool) bool
 	cmdSince       time.Time
@@ -76,6 +83,9 @@ type fusion struct {
 	overview       *fuseOverview
 	overviewReturn bool
 	overviewFade   time.Time
+	overviewShut   time.Time      // 收起总览的时刻，外框重画第一帧时记一行用了多久（看界面线程有没有被卡住）后清零
+	overviewGhost  *fuseOverview  // 刚收起、还在淡出的总览：只画不接输入，淡完撤掉（fuseOverviewView）
+	placing        bool           // 后台正在摆并排的两扇窗（fusePlaceSplit、fuseSplitTick 归位）：定时检查先不看位置和最上面的窗口
 	veilMeter      fuseFrameMeter // 换窗口时洞里遮罩淡入淡出的逐帧间隔（fuseFrameMeter）
 	tour           *fuseTour      // 第一次进融合的走查卡（fusion_tour.go）；nil = 没在出
 	enterOverview  time.Time      // 点融合按钮新进的融合：外框淡进来后先开窗口总览（fusion_entry_tip.go）；零值 = 不开
@@ -93,6 +103,8 @@ type fusion struct {
 	curID   atomic.Uint32              // 当前窗口的窗口号
 	mark    atomic.Pointer[fuseMark]   // 上一拍看到当前窗口在哪
 	gone    atomic.Bool                // 外框已经淡出（adrift）：不用再盯
+	grab    atomic.Bool                // 淡出是因为用户按着当前窗口拖边缩放：其余窗口和底板这才跟着走（fuseChase）
+	onShelf atomic.Bool                // 按在台前调度左侧的缩略图上：这时窗口变大小是台前调度在把它放回台上，不是用户拖边
 	others  atomic.Pointer[[]uint32]   // 其余停靠窗口的窗口号
 	done    atomic.Bool                // 融合已结束
 	towTo   atomic.Pointer[macos.Rect] // 拖着走时当前窗口最新的位置（fuseTowAsync 排到界面线程时读最新的）
@@ -101,8 +113,14 @@ type fusion struct {
 	tintWait int  // 还有几拍给当前窗口取下一次色；0 = 没排
 	sampling bool // 有一次取色还没回来
 	sysDark  bool // 上一拍系统是不是深色外观
+	// 并排换了宽度后停稳了几拍：到 fuseSettleTicks（应用按新宽度排好版）再取（tintDue）
+	tintSettle int
 
 	open      bool      // 侧脊已展开成面板
+	menuAt    time.Time // 融合 ▾ 菜单打开 / 送达选择的时刻：菜单开着和关掉后片刻不收回侧脊（fuseMenuHeld）
+	groupWait int       // 进入后数到 fuseGroupWait 再看台前调度编组（fuseGroupTick）
+	groupDone bool      // 这个融合已经看过要不要编组
+	stageMgr  bool      // 见过台前调度左侧的缩略图：台前调度开着
 	armed     bool      // 展开后光标进过面板：之后移开才收回（快捷键唤出时光标可能不在面板上）
 	hoverN    int       // 光标连续几拍停在侧脊上
 	waitLeave bool      // 收回、投递或缩放松手时光标还在入口上，等离开再允许展开
@@ -164,6 +182,9 @@ type fuseSlot struct {
 	edge   [4][]fuseStop // 四条边沿途的颜色（fuseTints.edge）；都空 = 整个外框就是 tint
 	tinted bool          // 取到过；没取到时按 Toskr 的浅 / 深色两档
 	stale  bool          // 颜色可能过期了（系统换过深浅色、取的时候不在最上面）：轮到它在最上面时再取
+	// 上次取色（不论取没取到）时窗口的宽、是不是在并排里：各边沿途的位置按这个宽算，并排换了宽度要按新宽度再取（tintDue）
+	tintW     float64
+	tintSplit bool
 }
 
 const (
@@ -464,8 +485,11 @@ func (a *app) fuseFetch(h fuseHost, pick func([]macos.Win) macos.Win, origin *ma
 			}
 		}
 		where := mygo.Point{X: int(at.X + at.W/2), Y: int(at.Y + at.H/2)} // 窗口现在在哪块屏上，融合就开在哪块屏上
-		if origin != nil {
+		// 从台前调度左侧拖进来的，按下时记的是缩略图：原位用应用报的窗口大小（台前调度放回来时就落在那里）
+		if origin != nil && (fuseHasOrigin(*origin) || !fuseHasOrigin(at)) {
 			at = *origin
+		} else if origin != nil {
+			diag.Push("融合: 拖进来的窗口 %d 按下时是缩略图 %.0f×%.0f，原位取应用报的 %.0f,%.0f %.0f×%.0f", w.ID, origin.W, origin.H, at.X, at.Y, at.W, at.H)
 		}
 		a.onMain(func() {
 			var previous *fuseSlot
@@ -700,16 +724,30 @@ func (a *app) fuseSwitch(s *fuseSlot) {
 	paired := f.split.other(s) != nil && !s.away
 	// 总览展开时已有不透明背景，直接在其下置前窗口，不叠加轨道切换的盖板。
 	changed := s != f.cur && !paired && !f.overview.expanding(s)
+	// 能取图时先不盖同色底板：取到新窗口的图就拿图渐显盖住旧窗口，取不到再盖底板（fusion_photo.go）。
+	// 在换当前窗口之前判断：总览开着时（换窗口会收起它）照旧走底板
+	photo := changed && f.photoFor(s)
 	a.fuseSetCur(s, "轨道")
-	f.want, f.wantAt, f.cover = s, fuseNow(), changed
+	f.want, f.wantAt, f.cover = s, fuseNow(), changed && !photo
+	f.photo = nil
 	f.pickID.Store(s.ID)
 	a.fuseRepaint()
 	h, id, pid, away, stage := f.host, s.ID, s.PID, s.away, f.stage
 	fuseAsync(func() {
-		if changed {
+		current := func() bool { return !f.done.Load() && f.pickID.Load() == id }
+		switch {
+		case photo && a.fusePhotoSwitch(f, s, h, stage, current):
+		case photo:
+			a.onMain(func() {
+				if current() && f.want == s {
+					f.cover = true
+					a.fuseRepaint()
+				}
+			})
+			fuseSleep(fuseVeilLead)
+		case changed:
 			fuseSleep(fuseVeilLead)
 		}
-		current := func() bool { return !f.done.Load() && f.pickID.Load() == id }
 		if owner, ok := h.Owner(id); !ok || owner != pid || !current() {
 			return
 		}
@@ -720,7 +758,8 @@ func (a *app) fuseSwitch(s *fuseSlot) {
 				a.onMain(func() {
 					if current() {
 						f.pickID.Store(0)
-						f.want, f.cover = nil, false
+						f.want = nil
+						f.uncover()
 						a.fuseRepaint()
 						diag.Push("融合: 窗口 %d 未能退出全屏: %v", id, err)
 						a.showHUD("warn", tr("请先退出全屏，再点选应用"))
@@ -779,7 +818,7 @@ func (a *app) fuseOpenFrame() {
 		Title: "Toskr Fusion", Panel: true, Hidden: true, Frameless: true, Transparent: true, DisableShadow: true,
 		// 外框由 fuseResizeHandles 统一调整，避免系统缩放与内部应用争抢同一次拖动。
 		DisableMove: true, DisableResize: true, CornerRadius: fuseCorner, Width: f.frame.Width, Height: f.frame.Height,
-		Content: ui.View(a.fuseFrameView),
+		Content: ui.View(func(c *ui.Context) { a.fuseFrameOf(c, f) }),
 	})
 	// 面板型窗口（点它不会把 Toskr 切成前台应用）默认浮在最上层、出现在所有桌面：
 	// 外框要和停靠的应用窗口在同一个桌面，切到别的应用或别的桌面时跟着留在后面
@@ -922,8 +961,10 @@ func (a *app) fuseWatch(f *fusion) {
 			if f.mark.Load() == nil { // 正从外框拖边，内部窗口是跟随方
 				continue
 			}
-			if f.gone.Load() { // 外框已经淡出、还按着：其余窗口和底板跟着当前窗口走
-				a.fuseChase(f, h, &chased)
+			if f.gone.Load() { // 外框已经淡出、还按着：用户拖边缩放的话，其余窗口和底板跟着当前窗口走
+				if f.grab.Load() {
+					a.fuseChase(f, h, &chased)
+				}
 				continue
 			}
 			chased = macos.Rect{}
@@ -948,11 +989,12 @@ func (a *app) fuseWatch(f *fusion) {
 			f.gone.Store(true) // 这一次已经交给界面线程：别重复排
 			id := m.id
 			mygo.RunOnMain(func() {
-				if a.fuse != f || f.cur.ID != id || f.resize != nil || f.split != nil || f.shot || !fuseMouseDown() {
+				// 鼠标不在窗口上（点了台前调度左侧、Dock、别的应用）：是系统或应用在改它，交给监督循环按「应用自己挪的」处理
+				if a.fuse != f || f.cur.ID != id || f.resize != nil || f.split != nil || f.shot || !fuseGrabbing(r) || f.onShelf.Load() {
 					f.gone.Store(f.adrift)
 					return
 				}
-				a.fuseCastOff("按着鼠标，改了大小")
+				a.fuseCastOff("按着鼠标，改了大小", true)
 			})
 		}
 	}()
@@ -991,13 +1033,17 @@ func (a *app) fuseChase(f *fusion, h fuseHost, chased *macos.Rect) {
 // 只是被按着拖着走、大小没变的不到这里（fuseTowStep）。
 // 按着鼠标键的时候其余停靠的窗口和底板跟着走（fuseChase）；应用自己挪的（没按鼠标键）它们留在原处、底板盖着，停稳后再过去。
 // 只有这一个窗口时底板下面没有要盖的，藏起。停稳后外框在窗口的新位置合拢（fuseReform）。界面线程。
-func (a *app) fuseCastOff(why string) {
+func (a *app) fuseCastOff(why string, grab bool) {
 	f := a.fuse
 	if f.adrift || f.shot {
 		return
 	}
-	f.adrift = true
+	f.adrift, f.castFrom = true, f.frame
+	if f.tow.on { // 拖着窗口走到屏幕顶部、系统铺满：还原回拖之前的位置，不是松手时外框被带到的地方
+		f.castFrom = f.tow.from
+	}
 	f.gone.Store(true)
+	f.grab.Store(grab)
 	if f.open {
 		a.fuseSetOpen(false)
 	}
@@ -1018,6 +1064,7 @@ func (a *app) fuseReform() {
 	f := a.fuse
 	f.adrift = false
 	f.gone.Store(false)
+	f.grab.Store(false)
 	f.z = 0 // 外框相对当前窗口重排
 	if f.win != nil {
 		f.win.SetIgnoreMouseEvents(false)
@@ -1069,7 +1116,19 @@ func (a *app) fuseSettle(r macos.Rect) {
 	if !ok {
 		return
 	}
+	// 应用自己最大化（⌥ 点绿灯、双击标题栏、系统「填充」）：外框铺满，记下动之前的位置，双击 / 快捷键 / 菜单还原回去
+	full := fuseFills(fr, work)
+	if full {
+		fr = work
+	}
+	from := f.frame
+	if f.adrift {
+		from = f.castFrom
+	}
 	a.fuseMoveTo(fr)
+	if full && !fuseFills(from, work) {
+		f.zoomed, f.unzoom = fr, from
+	}
 	f.askedAt = fuseNow()
 	diag.Push("融合: 窗口放大到外框围不住，外框占 %d×%d@%d,%d，窗口退进舞台", fr.Width, fr.Height, fr.X, fr.Y)
 	id, host, want := f.cur.ID, f.host, f.stage
@@ -1103,10 +1162,14 @@ func (a *app) fuseSetPark(bits uint8) {
 		return
 	}
 	if a.panel != nil && !f.shot {
+		f.spineOut++
 		if f.hidesSpine() {
-			a.panel.Hide()
-		} else if !a.panel.IsVisible() {
-			a.panel.ShowInactive()
+			a.fuseFadeSpine(f)
+		} else {
+			if !a.panel.IsVisible() {
+				a.panel.ShowInactive()
+			}
+			a.panel.Invalidate() // 从淡出的样子淡回来（fuseSpineView）
 		}
 	}
 	if !f.parked {
@@ -1173,6 +1236,7 @@ func (a *app) fuseShotShow() {
 
 // fuseTakePanel：面板让位——停掉伴随停靠与贴边滑走，收成侧脊，压在最上层，并把键盘让给停靠的应用。
 func (a *app) fuseTakePanel() {
+	a.fuseByeNow() // 上一份融合还在淡出：先收掉，面板回原位后再记进融合前的位置
 	f := a.fuse
 	a.closeGroupPeek("进入融合", false)
 	a.closeClipPeek("进入融合", false)
@@ -1244,7 +1308,45 @@ func (a *app) fusePanelHit() mygo.Rectangle {
 // 只按眼前真有的事项保持展开：选窗、菜单、等确认的发送。快捷键唤出的「保持展开」（holdOpen）不算——
 // 融合里面板贴着外框拖不动，那个标记解除不了，点哪都收不回侧脊（用户 2026-12-15 报「主面板关不掉」）。
 func (a *app) fuseHoldPanel() bool {
-	return a.batch != nil || a.menuOpen || len(a.pending) > 0 || len(a.enterAsk) > 0
+	return a.batch != nil || a.menuOpen || len(a.pending) > 0 || len(a.enterAsk) > 0 || a.fuseMenuHeld()
+}
+
+// 融合 ▾ 菜单是原生菜单：打开期间面板会失焦，选中的项要等菜单关掉后的下一帧才送达菜单按钮。
+// 侧脊这时收回就不画那个按钮，选择静默丢失（用户 2026-12-15：点「融合介绍」没反应）。
+// 菜单构建时记下时刻；菜单开着、或打开 / 关掉不到 fuseMenuGrace 时不收回。按时刻放开，不靠面板重画。
+func (a *app) fuseMenuHoldMark() {
+	if f := a.fuse; f != nil {
+		if f.menuAt.IsZero() {
+			diag.Push("融合: 打开融合菜单")
+		}
+		f.menuAt = fuseNow()
+	}
+}
+
+const fuseMenuGrace = 300 * time.Millisecond
+
+// fuseMenuTracking / fuseMenuEnded：原生菜单此刻开着、上次关掉的时刻（测试替换）。
+var (
+	fuseMenuTracking = macos.MenuTracking
+	fuseMenuEnded    = macos.MenuTrackingEnded
+)
+
+// fuseMenuHeld：融合 ▾ 菜单开着或刚关掉。过了宽限就放开并记一行。
+func (a *app) fuseMenuHeld() bool {
+	f := a.fuse
+	if f == nil || f.menuAt.IsZero() {
+		return false
+	}
+	now := fuseNow()
+	if fuseMenuTracking() || now.Sub(f.menuAt) < fuseMenuGrace {
+		return true
+	}
+	if end := fuseMenuEnded(); end.After(f.menuAt) && now.Sub(end) < fuseMenuGrace {
+		return true
+	}
+	f.menuAt = time.Time{}
+	diag.Push("融合: 融合菜单关了，侧脊照常收回")
+	return false
 }
 
 // fuseSetOpen 展开或收回侧脊。收回时若面板拿着键盘，让给停靠的应用。
@@ -1399,6 +1501,7 @@ func (a *app) fuseTick() {
 	}()
 	a.fuseEntryOverviewTick(f)
 	a.fuseTourTick(f)
+	a.fuseGroupTick(f)
 	if f.tools.picking != nil && !f.canMark() {
 		f.cancelScope()
 	}
@@ -1418,6 +1521,9 @@ func (a *app) fuseTick() {
 	}
 	stack := f.host.Stack()
 	f.stack = stack
+	if !f.stageMgr && slices.ContainsFunc(stack, func(w macos.StackWin) bool { return w.Shelved }) {
+		f.stageMgr = true
+	}
 	a.fuseNewWinTick(f, stack)
 	at := make(map[uint32]int, len(stack)) // 窗口号 → 自顶向下第几个
 	for i, w := range stack {
@@ -1433,7 +1539,7 @@ func (a *app) fuseTick() {
 		}
 		f.want = nil
 		if f.cover { // 盖板也撤：回来时不该还盖着
-			f.cover = false
+			f.uncover()
 			a.fuseRepaint()
 		}
 		a.fuseSetPark(f.park | fuseParkSpace)
@@ -1455,20 +1561,31 @@ func (a *app) fuseTick() {
 		if i, on := at[s.ID]; on && stack[i].PID == s.PID {
 			s.lost = 0
 			r := stack[i].Frame
-			full := !fuseNear(r, f.stage) && fuseFullDisplay(r)
+			// 台前调度把它收到了左侧（前台换成了别的应用）：屏上那块是缩略图，不跟、不挪它，等它回来（用户 2026-12-15：外框追着缩略图乱跳）
+			shelved := stack[i].Shelved
+			full := !shelved && !fuseNear(r, f.stage) && fuseFullDisplay(r)
 			reason := macos.UnknownAbsence
-			if full {
+			switch {
+			case full:
 				reason = macos.FullScreen
+			case shelved:
+				reason = macos.StageShelf
 			}
 			a.fuseAbsence(s, reason)
-			if full != s.away {
-				s.away = full
+			if away := full || shelved; away != s.away {
+				s.away = away
 				f.sync()
-				if !full && !fuseNear(r, f.stage) {
-					// 用全屏前的舞台还原，不让播放器返回时的临时尺寸改变整组窗口。
+				if shelved {
+					diag.Push("融合: %s 的窗口 %d 收进台前调度左侧", s.Bundle, s.ID)
+				}
+				if !away && !fuseNear(r, f.stage) {
+					// 用全屏前的舞台还原，不让播放器返回时的临时尺寸改变整组窗口。台前调度放回来的位置也可能偏一点。
 					s.returning = true
 					f.strays = true
 				}
+			}
+			if shelved {
+				continue // 缩略图不算「最上面的那个」
 			}
 			if top == nil || i < at[top.ID] {
 				top = s
@@ -1489,8 +1606,11 @@ func (a *app) fuseTick() {
 	if p := f.split; p != nil && (p.slots[0].away || p.slots[1].away) {
 		a.fuseEndSplit()
 	}
+	if f.placing {
+		return // 后台在摆并排：窗口位置和最上面的窗口都在变，摆好再看（不然会把半宽的窗口当成被挪走，或在两扇之间来回认当前窗口）
+	}
 	if top == nil || top.away {
-		a.fuseCastOff("不在最上面")
+		a.fuseCastOff("不在最上面", false)
 		if f.mat != nil && f.mat.IsVisible() {
 			f.mat.Hide()
 		}
@@ -1503,8 +1623,8 @@ func (a *app) fuseTick() {
 	if f.want != nil && (top == f.want || !slices.Contains(f.slots, f.want) || fuseNow().Sub(f.wantAt) > grace) {
 		f.want = nil
 	}
-	if f.want == nil && f.cover { // 新窗口到了（或等不到了）：盖板淡掉
-		f.cover = false
+	if f.want == nil && f.cover { // 新窗口到了（或等不到了）：盖板淡掉（截图跟着撤）
+		f.uncover()
 		a.fuseRepaint()
 	}
 	if f.want == nil && top != f.cur { // 用 ⌘Tab、点 Dock 换到了另一个停靠的应用：认它
@@ -1536,17 +1656,24 @@ func (a *app) fuseTick() {
 			f.still++
 		} else {
 			f.still, f.loose = 0, true
-			held := fuseMouseDown()
-			// 拖着走的时候松手那一下窗口可能还在动：仍算拖着走，不因为没按着就淡出
-			if !first && !picked && !f.adrift && (held || f.tow.on || fuseNow().Sub(f.askedAt) >= fuseAskGrace) {
-				if (held || f.tow.on) && fuseSameSize(r, prev) {
+			down := fuseMouseDown()
+			// 拖着走的时候松手那一下窗口可能还在动：仍算拖着走，不因为没按着就淡出。
+			// 拖着走只看按着鼠标：快拖时自绘标题栏的应用窗口落后光标好几十点，按光标位置判断会让外框淡出
+			if !first && !picked && !f.adrift && (down || f.tow.on || fuseNow().Sub(f.askedAt) >= fuseAskGrace) {
+				if (down || f.tow.on) && fuseSameSize(r, prev) {
 					a.fuseTowStep(r)
 				} else {
+					held := fuseGrabbing(r) && !f.onShelf.Load()
 					why := "没按鼠标，应用自己挪的"
-					if held {
+					switch {
+					case held:
 						why = "按着鼠标，改了大小"
+					case f.onShelf.Load():
+						why = "拖着台前调度左侧的缩略图，台前调度在放它回台上"
+					case down:
+						why = "按着鼠标但不在窗口上，系统或应用挪的"
 					}
-					a.fuseCastOff(why)
+					a.fuseCastOff(why, held)
 				}
 			}
 		}
@@ -1651,6 +1778,16 @@ func (a *app) fuseTick() {
 		}
 		if f.tintWait == 0 {
 			a.fuseSample(f.cur, r, false)
+		}
+	}
+	// 并排换了宽度（开始并排、拖分隔条、结束并排）：两侧停稳一会儿再按各自的新位置各取一次，不定时取
+	if s, fr := f.tintDue(r); s == nil || !stable || f.resize != nil || fuseMouseDown() { // 拖着分隔条停一下不算停稳
+		f.tintSettle = 0
+	} else if f.tintWait == 0 && !f.sampling {
+		if f.tintSettle++; f.tintSettle >= fuseSettleTicks {
+			f.tintSettle, s.stale = 0, false
+			diag.Push("融合: 并排换了宽度，按新位置取色 %s 宽 %.0f", s.Bundle, fr.W)
+			a.fuseSample(s, fr, false)
 		}
 	}
 
@@ -1828,7 +1965,8 @@ func (a *app) fuseExit(why string) {
 	for i, s := range f.slots {
 		docks[i] = s.fuseDock
 	}
-	f.slots = nil
+	a.fuseByeArm(f)
+	f.slots, f.photo = nil, nil
 	a.fuseClose(f)
 	diag.Push("融合: 退出（%s）", why)
 	a.fuseGiveBackAsync(f.host, docks)
@@ -1853,11 +1991,14 @@ func (a *app) fuseClose(f *fusion) {
 	}
 	f.done.Store(true)
 	f.closeOverview()
-	if f.win != nil {
-		f.win.Close()
-	}
 	if f.mat != nil {
 		f.mat.Close()
+	}
+	if a.fuseByeStart(f) {
+		return // 外框和侧脊淡完再关窗、面板回原位（fusion_bye.go）
+	}
+	if f.win != nil {
+		f.win.Close()
 	}
 	a.fuseReleasePanel(f)
 }
@@ -1917,6 +2058,9 @@ func (a *app) fuseGiveBackAsync(h fuseHost, docks []fuseDock) {
 		var remaining []fuseDock
 		failed := false
 		for _, d := range docks {
+			if !fuseHasOrigin(d.Origin) {
+				diag.Push("融合: %s 的窗口没记下原位（进融合时收在台前调度左侧），留在原处", d.Bundle)
+			}
 			if err := fuseGiveBack(h, d, fuseGiveBackTries); err != nil {
 				d.waitDesktop = err == errFuseWaitDesktop
 				failed = failed || !d.waitDesktop
@@ -1975,6 +2119,7 @@ func (a *app) fuseReleasePanel(f *fusion) {
 
 // fuseQuit：应用退出时把窗口放回原位。每个只试一次：应用卡住时不拖住退出，没放回的留在恢复清单里下次启动再放。
 func (a *app) fuseQuit() {
+	a.fuseByeNow()
 	a.fuseDismissBatch()
 	a.fuseSnapshot()
 	f := a.fuse

@@ -118,6 +118,11 @@ func (a *app) memLine() string {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 	mb := func(v uint64) float64 { return float64(v) / (1 << 20) }
-	return fmt.Sprintf("实占 %.0fMB · Go 堆在用 %.0fMB · 向系统申请 %.0fMB · 已归还 %.0fMB · 缩略图 %d 张 %.0fMB · 详情大图 %d 张 %.0fMB · 应用图标 %d",
-		mb(macos.PhysFootprint(int32(os.Getpid()))), mb(m.HeapInuse), mb(m.Sys), mb(m.HeapReleased), a.thumbs.len(), mb(uint64(a.thumbs.total)), a.bigImgs.len(), mb(uint64(a.bigImgs.total)), len(a.appIcons))
+	pid := int32(os.Getpid())
+	large := "大块缓存 开" // Info.plist 的 LSEnvironment 设了 MallocLargeCache=0 才关：经系统启动（open、访达、登录项）带上，更新后重启走 open 或继承本进程环境；直接运行可执行文件没有
+	if os.Getenv("MallocLargeCache") == "0" {
+		large = "大块缓存 关"
+	}
+	return fmt.Sprintf("实占 %.0fMB（峰值 %.0fMB，%s）· Go 堆在用 %.0fMB · 向系统申请 %.0fMB · 已归还 %.0fMB · 缩略图 %d 张 %.0fMB · 详情大图 %d 张 %.0fMB · 应用图标 %d",
+		mb(macos.PhysFootprint(pid)), mb(macos.PeakFootprint(pid)), large, mb(m.HeapInuse), mb(m.Sys), mb(m.HeapReleased), a.thumbs.len(), mb(uint64(a.thumbs.total)), a.bigImgs.len(), mb(uint64(a.bigImgs.total)), len(a.appIcons))
 }

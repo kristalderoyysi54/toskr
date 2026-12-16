@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/png"
 	"math"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 
@@ -15,7 +16,14 @@ import (
 // 来源应用图标（同 Tauri useAppIcon）：按 bundle 后台取一次、缩到 80px 缓存（失败也缓存 nil）。
 var (
 	appIconPNG   = macos.AppIconPNG
-	appIconAsync = func(f func()) { go f() } // 测试改为同步
+	appIconAsync = func(f func()) { // 一次只转一个，免得融合一开几个成员的图标同时占内存；测试改为同步
+		go func() {
+			appIconMu.Lock()
+			defer appIconMu.Unlock()
+			f()
+		}()
+	}
+	appIconMu sync.Mutex
 )
 
 func (a *app) appIcon(bundle string) ui.ImageSource {

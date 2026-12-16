@@ -127,6 +127,12 @@ func TestFuseTerminalOtty(t *testing.T) {
 	tt.SetSize(320, 710)
 	a.fuseUseExample(fuseExamples(fuseOtty)[0])
 	toolsClick(t, tt, "终端直连")
+	title, ok1 := tt.Find("当前 Otty 窗格")
+	tip, ok2 := tt.Find("先点击要监听的窗格，再读取预览。写入动作也会绑定到这里。")
+	if !ok1 || !ok2 || title.H < 10 || title.Y+title.H > tip.Y {
+		t.Fatal("窗格卡片的标题与说明重叠", title, tip)
+	}
+	flowShot(t, tt, "term-otty-connect")
 	toolsClick(t, tt, "读取预览")
 	if u.edit.Pane != "" || reads != 1 || len(writes) != 0 {
 		t.Fatal("预览不应绑定或执行")
@@ -169,6 +175,34 @@ func TestFuseTerminalOtty(t *testing.T) {
 	tick()
 	if reads != 0 || len(writes) != 2 {
 		t.Fatal("切换标签后仍然读取或写入", reads, writes)
+	}
+}
+
+// 侧栏交还键盘后 Otty 的焦点晚一拍才到：预览继续核对，始终核对不上才提示点窗格。
+func TestFuseOttyPreviewWaitsForFocus(t *testing.T) {
+	a, tt, _, d, _ := webFixture(t)
+	f := a.fuse
+	u := &f.tools
+	f.cur.Bundle, d.front.BundleID, f.cur.App = fuseOtty, fuseOtty, "Otty"
+	oldPane, oldCapture := currentOttyPane, captureOttyScreen
+	t.Cleanup(func() { currentOttyPane, captureOttyScreen = oldPane, oldCapture })
+	calls, ready := 0, 3
+	currentOttyPane = func(int32, uint32) (macos.FusionWebTarget, bool) {
+		calls++
+		return testOttyTarget(), calls >= ready
+	}
+	captureOttyScreen = func(string) (string, error) { return "ready", nil }
+	tt.SetSize(320, 710)
+	toolsClick(t, tt, "终端直连")
+	toolsClick(t, tt, "读取预览")
+	b := u.binding
+	if b == nil || b.key != ottyPaneKey(testOttyTarget()) || b.issue != "" || calls != ready {
+		t.Fatal("焦点晚到时应继续核对", calls, b)
+	}
+	calls, ready = 0, 99
+	toolsClick(t, tt, "重新读取")
+	if b.key != "" || b.issue == "" || calls != 4 || len(b.lines) != 0 {
+		t.Fatal("始终核对不上应提示并清掉旧预览", calls, b)
 	}
 }
 

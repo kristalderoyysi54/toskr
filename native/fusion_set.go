@@ -451,7 +451,7 @@ func (a *app) fuseBatchApply(p *fuseBatch) {
 				active = left
 			}
 			sp := p.restore.Split
-			a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{left, right}, ratio: sp.Ratio, oldestRight: sp.OldestRight}, active)
+			a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{left, right}, ratio: sp.Ratio, oldestRight: sp.OldestRight}, active, nil)
 		}
 	}
 	if f.split == nil {
@@ -487,6 +487,6 @@ func (a *app) fuseAdmitChoice(h fuseHost, w macos.Win) bool {
 		return false
 	}
 	at := mygo.Point{X: int(r.X + r.W/2), Y: int(r.Y + r.H/2)}
-	a.fuseAdmit(h, w, r, at, nil, fuseTints{}, false)
+	a.fuseAdmit(h, w, fuseOrigin(h, w.ID, r), at, nil, fuseTints{}, false)
 	return a.fuse != nil && a.fuse.cur.ID == w.ID
 }

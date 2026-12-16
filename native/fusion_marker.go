@@ -298,7 +298,7 @@ func (a *app) fuseMarkView(c *ui.Context, k tokens, f *fusion) {
 			return ui.Box(c).Absolute().Left(float32(b.X)+float32(r.X)).Top(float32(b.Y)+float32(r.Y)).Size(float32(r.W), float32(r.H)).PassThrough()
 		}
 		if word, ok := shot.ClipToScreen(m.word, float64(b.Width), float64(b.Height)); ok && words[m.word] == m.key {
-			band := place(word).Radius(rr(3)).Key("fusion-word-" + m.key)
+			band := place(word).Radius(rr(3)).Key("fusion-word-" + m.key).Transition(fuseOpacityTr(c)) // 标记出现 / 消失时淡入淡出
 			if m.highlight {
 				band.Background(k.amberBar.Alpha(.32)).Draw(func(p *ui.Painter, r ui.Rect) {
 					h := min(r.H, 2)
@@ -318,7 +318,7 @@ func (a *app) fuseMarkView(c *ui.Context, k tokens, f *fusion) {
 			if clipped, ok := shot.ClipToScreen(r, float64(b.Width), float64(b.Height)); ok {
 				x, y = clipped.X, max(3, clipped.Y-25)
 				m.breathing = m.breathing && !reduceMotion(c)
-				place(clipped).Key("fusion-watch-box-" + m.key).Draw(m.draw)
+				place(clipped).Key("fusion-watch-box-" + m.key).Transition(fuseOpacityTr(c)).Draw(m.draw)
 			}
 			for i, cut := range m.exclude {
 				if clipped, ok := shot.ClipToScreen(cut, float64(b.Width), float64(b.Height)); ok {
@@ -377,7 +377,7 @@ func (a *app) fuseMarkView(c *ui.Context, k tokens, f *fusion) {
 			}
 		}
 		ui.Row(c).Absolute().Left(float32(b.X)+float32(box.X)).Top(float32(b.Y)+float32(box.Y)).Padding(3, 7).Gap(4).AlignItems(ui.Center).Radius(rr(6)).
-			Background(k.card).Border(1, m.ink.Alpha(.32)).PassThrough().Key("fusion-watch-state-" + m.key).Children(func() {
+			Background(k.card).Border(1, m.ink.Alpha(.32)).PassThrough().Key("fusion-watch-state-" + m.key).Transition(fuseLabelTr(c)).Children(func() {
 			licon(c, m.icon, 12, m.ink)
 			text(c, m.label, 11, 15, 600, m.ink).SingleLine()
 		})

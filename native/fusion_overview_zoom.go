@@ -95,12 +95,16 @@ func (v *fuseOverview) advance(c *ui.Context, f *fusion) (opaque, done bool) {
 	if opening {
 		z = &v.enter
 	}
+	if !opening && f.placing {
+		return true, false // 拖去并排的两扇窗还在后台摆：停在起点，摆好再放大（不然当前窗口还没换过来就算放大失败）
+	}
 	if z.slot == nil || z.slot != f.cur || z.slot.away {
 		z.slot, v.grid = nil, 1
 		return true, !opening
 	}
 	if z.start.IsZero() {
-		if _, ready := v.cards[z.slot]; opening && !v.reduced && v.capture && v.busy && !ready {
+		// 首卡没到，或放大用图还在取（fusion_overview_sharp.go）：同一个 100ms 上限内等，过了就先用已有的起步
+		if _, ready := v.cards[z.slot]; opening && !v.reduced && v.capture && (v.busy && !ready || v.shots[z.slot].pending) {
 			if z.wait.IsZero() {
 				z.wait = now
 			}
@@ -178,7 +182,7 @@ type fuseOverviewPreview struct {
 }
 
 func (a *app) fuseOverviewImageView(c *ui.Context, k tokens, f *fusion, item fuseOverviewPreview) {
-	v, s := f.overview, item.slot
+	v, s := f.overviewShown(), item.slot
 	thumb := v.cards[s].thumb
 	if s.away {
 		thumb = nil
@@ -201,9 +205,24 @@ func (a *app) fuseOverviewImageView(c *ui.Context, k tokens, f *fusion, item fus
 			if z.peer != nil && z.slot == s {
 				layer.ZIndex(2)
 			}
+			a.fuseZoomShotAsync(f, v, s) // 铺满窗口原位那一端要原生分辨率的图（fusion_overview_sharp.go）
 		} else {
 			alpha = v.zoom.outgoing
 		}
+	}
+	if dr := v.drag; dr != nil && dr.source == s && !moving && dr.float.W > 0 {
+		alpha *= .3 // 缩略图已经拿在指针下面：卡片上只留个淡影
+	}
+	// 截到第一张图时缩略图盖着图标渐显（图标在底下照画到盖满），不是从图标一下换成缩略图
+	reveal := float32(1)
+	if thumb == nil || moving || v.reduced {
+		have := float32(0)
+		if thumb != nil {
+			have = 1
+		}
+		layer.Jump("thumb-in", have)
+	} else {
+		reveal = layer.AnimateTo("thumb-in", 1, tweenOverlay)
 	}
 	layer.Opacity(alpha).Draw(func(p *ui.Painter, stage ui.Rect) {
 		from := item.box.Bounds()
@@ -242,7 +261,19 @@ func (a *app) fuseOverviewImageView(c *ui.Context, k tokens, f *fusion, item fus
 			p.Clip(inner, rad-inset, func() {
 				if thumb != nil {
 					if t == 0 {
-						p.Image(thumb, inner, ui.Contain)
+						tw, th := thumb.Size()
+						sc := min(inner.W/float32(tw), inner.H/float32(th))
+						dst := ui.Rect{X: inner.X + (inner.W-float32(tw)*sc)/2, Y: inner.Y + (inner.H-float32(th)*sc)/2, W: float32(tw) * sc, H: float32(th) * sc}
+						if reveal >= 1 {
+							p.ImageRegion(thumb, ui.Rect{}, dst, ui.ImageOptions{})
+							return
+						}
+						if icon := a.appIcon(s.Bundle); icon != nil {
+							p.Image(icon, ui.Rect{X: r.X + r.W/2 - 19, Y: r.Y + r.H/2 - 19, W: 38, H: 38}, ui.Contain)
+						} else {
+							p.Icon(lucideIcon("app-window"), ui.Rect{X: r.X + r.W/2 - 15, Y: r.Y + r.H/2 - 15, W: 30, H: 30}, k.muted)
+						}
+						p.ImageRegion(thumb, ui.Rect{}, dst, ui.ImageOptions{Tint: ui.Color{R: 255, G: 255, B: 255, A: uint8(255*reveal + .5)}})
 						return
 					}
 					w, h := thumb.Size()
@@ -256,7 +287,13 @@ func (a *app) fuseOverviewImageView(c *ui.Context, k tokens, f *fusion, item fus
 						x = at(from.X+(from.W-base.W*start)/2, to.X)
 						y = at(from.Y+(from.H-base.H*start)/2, to.Y)
 					}
-					p.Transform(ui.Scaling(scale, scale).Then(ui.Translation(x, y)), 0, 0, func() { p.Image(thumb, base, ui.Contain) })
+					img := v.zoomBitmap(s, thumb, base.W*scale)
+					if img != thumb { // 比卡片的图铺得大：换成够用的原生分辨率那张，显示大小不变
+						iw, ih := img.Size()
+						scale *= base.W / float32(iw)
+						base = ui.Rect{W: float32(iw), H: float32(ih)}
+					}
+					p.Transform(ui.Scaling(scale, scale).Then(ui.Translation(x, y)), 0, 0, func() { p.Image(img, base, ui.Contain) })
 					return
 				}
 				b := item.icon.Bounds()

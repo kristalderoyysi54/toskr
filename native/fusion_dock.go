@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"time"
 
+	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/macos"
 )
 
@@ -113,10 +115,34 @@ func fuseAtOriginOrGone(h fuseHost, d fuseDock) bool {
 
 var errFuseWaitDesktop = errors.New("等待原屏幕和窗口可见")
 
+// fuseOrigin：窗口 id 进融合前的位置，窗口服务器看到它在 r。台前调度收在左侧的窗口 r 是缩略图，
+// 记它的话退出时会把窗口压成应用允许的最小尺寸、拉到屏幕左缘（用户 2026-12-15）——改问辅助功能（应用自己的窗口大小）；
+// 也只问到缩略图时不记原位，放回时不挪它。
+func fuseOrigin(h fuseHost, id uint32, r macos.Rect) macos.Rect {
+	if !slices.ContainsFunc(h.Stack(), func(w macos.StackWin) bool { return w.ID == id && w.Shelved }) {
+		return r
+	}
+	real, err := h.Frame(id)
+	if err == nil && fuseHasOrigin(real) {
+		diag.Push("融合: 窗口 %d 收在台前调度左侧（%.0f×%.0f），原位取应用报的 %.0f,%.0f %.0f×%.0f", id, r.W, r.H, real.X, real.Y, real.W, real.H)
+		return real
+	}
+	diag.Push("融合: 窗口 %d 收在台前调度左侧（%.0f×%.0f），问不到真实大小（%.0f×%.0f %v），不记原位", id, r.W, r.H, real.W, real.H, err)
+	return macos.Rect{}
+}
+
+// fuseHasOrigin：o 能当原位。两边都比台前调度缩略图小的不算——1.1.0 及之前的迭代版把左侧缩略图当原位记进了恢复清单，
+// 照着放回只会把窗口压成最小尺寸，而且每次启动都再压一次。
+func fuseHasOrigin(o macos.Rect) bool { return o.W >= macos.ShelfMax || o.H >= macos.ShelfMax }
+
 // fuseGiveBack 把窗口放回进融合前的位置，最多试 tries 次：应用暂时没答复、或第一次没放准时重试。
 // 窗口已经关掉算放回成功（没有东西可放）。返回 nil 表示窗口已在原位或已不存在。
 // 应用退出时只试一次（tries=1）：目标应用卡住时不能把退出拖住，没放回的留在恢复清单里下次启动再放。
 func fuseGiveBack(h fuseHost, d fuseDock, tries int) error {
+	if !fuseHasOrigin(d.Origin) {
+		h.Forget(d.ID)
+		return nil
+	}
 	var err error
 	for i := range tries {
 		if i > 0 {
@@ -215,6 +241,11 @@ func fuseRecoverPending(h fuseHost, path string, logf func(string)) (restored, t
 		}
 		if !trusted {
 			left = append(left, d)
+			continue
+		}
+		if !fuseHasOrigin(d.Origin) {
+			h.Forget(d.ID)
+			logf(fmt.Sprintf("融合: 上次停靠的 %s 窗口 %d 记的原位是台前调度缩略图（%.0f×%.0f），不挪它", d.App, d.ID, d.Origin.W, d.Origin.H))
 			continue
 		}
 		if err := fuseGiveBack(h, d, fuseGiveBackTries); err != nil {

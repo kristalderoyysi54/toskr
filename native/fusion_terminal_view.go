@@ -1,11 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/shot"
 	"github.com/toskr/native/internal/store"
@@ -90,7 +92,8 @@ func (a *app) previewTerminal(b *terminalBinding) {
 		return
 	}
 	b.busy = true
-	a.fuseYieldKey()
+	// 点「读取预览」时侧栏拿着键盘。只藏侧栏的话 AppKit 会把键盘转给外框，Otty 窗口一直不算获得焦点（keyback.go）。
+	a.fuseYieldMoveKey(f)
 	fuseAsync(func() {
 		var key, screen, issue string
 		var err error
@@ -100,10 +103,21 @@ func (a *app) previewTerminal(b *terminalBinding) {
 		} else if slot.Bundle == fuseAlma {
 			key, screen, err = herdrPreview(raw)
 		} else {
-			a.sys.Sleep(120 * time.Millisecond)
-			target, ok := currentOttyPane(slot.PID, slot.ID)
-			if !ok || !ottyTarget(target) {
+			// 交还键盘后，Otty 的焦点和 CLI 的 active 状态可能晚一拍；交还没生效时 150ms 后才兜底藏一下再显示。
+			var target macos.FusionWebTarget
+			ok := false
+			for attempt := 0; attempt < 4 && !ok; attempt++ {
+				a.sys.Sleep(100 * time.Millisecond)
+				target, ok = currentOttyPane(slot.PID, slot.ID)
+				ok = ok && ottyTarget(target)
+			}
+			if !ok {
 				issue = trAs("请点击目标 Otty 窗格，再读取预览", "Focus the Otty pane and retry")
+				front, _ := macos.Frontmost()
+				a.onMain(func() {
+					held, _ := a.toskrKeyWindow()
+					diag.Push("融合: Otty 预览没核对到窗格，前台=%s，键盘在 Toskr 的%s", front.BundleID, cmp.Or(held, "窗口之外"))
+				})
 			} else {
 				key = ottyPaneKey(target)
 				screen, err = captureOttyScreen(target.Label)
@@ -165,7 +179,15 @@ func (a *app) confirmTerminal(b *terminalBinding) {
 	}
 	t.binding, t.anchor, t.checking, t.webIssue, t.feedback = nil, nil, nil, "", ""
 	t.startSample(a.fuse.cur)
+	a.ottySampleKey()
 	a.fuseToolsRepaint()
+}
+
+// Otty 直连只读拿着焦点的窗格：在侧栏里点了确认绑定 / 查看内容，键盘还在侧栏，第一拍就会报「请切回」。交还给 Otty。
+func (a *app) ottySampleKey() {
+	if f := a.fuse; f != nil && f.tools.sample != nil && f.tools.edit != nil && f.tools.edit.Bundle == fuseOtty && directTerminal(*f.tools.edit) {
+		a.fuseYieldMoveKey(f)
+	}
 }
 
 func (a *app) terminalBindingView(c *ui.Context, k tokens, b *terminalBinding) {
@@ -201,7 +223,9 @@ func (a *app) terminalBindingView(c *ui.Context, k tokens, b *terminalBinding) {
 						}
 					}
 				} else {
-					fuseAreaHeading(c, k, "text-cursor-input", trAs("当前 Otty 窗格", "Current Otty pane"))
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
+						fuseAreaHeading(c, k, "text-cursor-input", trAs("当前 Otty 窗格", "Current Otty pane"))
+					})
 					fuseTip(c, k, trAs("先点击要监听的窗格，再读取预览。写入动作也会绑定到这里。", "Focus a pane before previewing. Writes use the same pane."))
 				}
 				if b.issue != "" {
@@ -272,6 +296,7 @@ func (a *app) terminalScope(c *ui.Context, k tokens, r *store.FusionRule) {
 			if a.fuse.tools.sample == nil {
 				if fuseAreaLink(c, k, "inspect-pane", "eye", trAs("查看内容", "Preview text")) {
 					a.fuse.tools.startSample(a.fuse.cur)
+					a.ottySampleKey()
 				}
 			} else {
 				method := trAs("仅当前活动窗格", "Focused pane only")

@@ -39,6 +39,7 @@ type fakeWin struct {
 	otherSpace bool
 	fullScreen bool
 	layer      int32
+	shelf      *macos.Rect // 台前调度收在左侧时窗口服务器看到的缩略图；辅助功能（Frame）仍是 win.Frame
 }
 
 func newFakeFuseHost(ws ...macos.Win) *fakeFuseHost {
@@ -183,7 +184,11 @@ func (h *fakeFuseHost) Stack() []macos.StackWin {
 	var out []macos.StackWin
 	for _, id := range h.order {
 		if w := h.wins[id]; w != nil && !w.hidden && !w.otherSpace {
-			out = append(out, macos.StackWin{ID: id, PID: w.win.PID, Layer: w.layer, Frame: w.win.Frame})
+			sw := macos.StackWin{ID: id, PID: w.win.PID, Layer: w.layer, Frame: w.win.Frame}
+			if w.shelf != nil {
+				sw.Frame, sw.Shelved = *w.shelf, true
+			}
+			out = append(out, sw)
 		}
 	}
 	return out
@@ -191,6 +196,9 @@ func (h *fakeFuseHost) Stack() []macos.StackWin {
 
 func (h *fakeFuseHost) Bounds(id uint32) (macos.Rect, bool) {
 	if w := h.wins[id]; w != nil && !w.hidden && !w.otherSpace {
+		if w.shelf != nil {
+			return *w.shelf, true
+		}
 		return w.win.Frame, true
 	}
 	return macos.Rect{}, false

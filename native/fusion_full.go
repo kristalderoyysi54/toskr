@@ -61,7 +61,7 @@ func (a *app) fuseFullTick() {
 		return
 	}
 	if !t.down {
-		*t = fuseFullDrag{down: true, snap: a.fuseDragSnap(), start: pos}
+		*t = fuseFullDrag{down: true, snap: a.fuseDragSnap(a.fuseDragHost().Stack()), start: pos}
 		return
 	}
 	if d.id == 0 {

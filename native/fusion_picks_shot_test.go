@@ -35,7 +35,7 @@ func TestFusePicksShots(t *testing.T) {
 		a.setJump = "快捷键"
 		set := ui.NewTester(a.settingsView, 1040, 900)
 		settled(set, dark)
-		for _, want := range []string{"进入 / 退出", "加入前台窗口", "移除当前窗口", "下一个应用"} {
+		for _, want := range []string{"进入 / 退出", "加入前台窗口", "移除当前窗口", "下一个应用", "最大化 / 还原"} {
 			if _, ok := set.Find(want); !ok {
 				t.Fatalf("快捷键页应有 %q：%v", want, set.Texts())
 			}

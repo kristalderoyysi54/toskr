@@ -361,6 +361,10 @@ func (a *app) settingsView(c *ui.Context) {
 					{title: tr("启动时恢复上次融合"), hint: tr("打开 Toskr 时自动恢复，没开着的应用会被打开"), icon: "rotate-ccw",
 						control: setToggle(st.FuseRestoreOnLaunch, func(s *store.Settings, v bool) { s.FuseRestoreOnLaunch = v })},
 				}},
+				{title: trAs("台前调度", "Stage Manager"), rows: []setRow{
+					{title: trAs("进入融合时自动编组", "Group on entering"), hint: trAs("成员不在当前组时，替你把左侧缩略图拖到台上，鼠标会动一下", "Drags members' thumbnails to the stage for you. The pointer moves briefly"), icon: "layers",
+						control: setToggle(!st.FuseStageGroupOff, func(s *store.Settings, v bool) { s.FuseStageGroupOff = !v })},
+				}},
 			},
 			{ // 低频定制，不占「通用」首屏；卡片右键菜单底部的「自定义此菜单…」直接跳到这里
 				{title: tr("卡片右键菜单"), rows: []setRow{
@@ -387,6 +391,7 @@ func (a *app) settingsView(c *ui.Context) {
 				{title: tr("移除当前窗口"), hint: tr("只在融合开着时生效，窗口放回原位"), control: func() { a.hotkeyField(c, k, hotkeySlots[7]) }},
 				{title: tr("下一个应用"), hint: tr("只在融合开着时生效；生效期间停靠的应用收不到这个组合键"), control: func() { a.hotkeyField(c, k, hotkeySlots[3]) }},
 				{title: tr("上一个应用"), hint: tr("按左栏上的顺序换，到头绕回去"), control: func() { a.hotkeyField(c, k, hotkeySlots[4]) }},
+				{title: trAs("最大化 / 还原", "Maximize / restore"), hint: tr("只在融合开着时生效；铺满外框所在的屏幕，再按回到原来的大小"), control: func() { a.hotkeyField(c, k, hotkeySlots[8]) }},
 			}},
 			{title: tr("面板内快捷键"), rows: []setRow{
 				{title: tr("面板内快捷键"), hint: trn("%d 项 · 面板里长按 ⌥ 也能速查", len(panelShortcuts)), control: func() {

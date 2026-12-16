@@ -31,12 +31,13 @@ var hotkeySlots = []hotkeySlot{
 	{"fuseprev", func(s store.Settings) string { return fuseKeyOf(s, s.FusePrevKey, fusePrevDefault) }, func(s *store.Settings, v string) { s.FusePrevKey = &v }, (*app).fusePrevApp, "融合：上一个应用"},
 }
 
-// 这三个的动作会走到 fuseBindKeys（它读 hotkeySlots），写进上面的声明里是初始化环，所以在 init 里追加。
+// 这几个的动作会走到 fuseBindKeys（它读 hotkeySlots），写进上面的声明里是初始化环，所以在 init 里追加。
 func init() {
 	hotkeySlots = append(hotkeySlots,
 		hotkeySlot{"fusion", func(s store.Settings) string { return s.FuseToggleKey }, func(s *store.Settings, v string) { s.FuseToggleKey = v }, (*app).fuseToggleKey, "融合：进入 / 退出"},
 		hotkeySlot{"fusionadd", func(s store.Settings) string { return s.FuseAddKey }, func(s *store.Settings, v string) { s.FuseAddKey = v }, (*app).fuseAddFrontKey, "融合：加入前台窗口"},
 		hotkeySlot{"fusedetach", func(s store.Settings) string { return s.FuseDetachKey }, func(s *store.Settings, v string) { s.FuseDetachKey = v }, (*app).fuseDetachCur, "融合：移除当前窗口"},
+		hotkeySlot{"fusezoom", func(s store.Settings) string { return s.FuseZoomKey }, func(s *store.Settings, v string) { s.FuseZoomKey = v }, (*app).fuseZoomKey, "融合：最大化 / 还原"},
 	)
 }
 

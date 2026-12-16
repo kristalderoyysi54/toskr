@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"image"
 	"image/png"
@@ -48,6 +49,11 @@ func (a *app) runFuseCheckIfAsked() {
 		pid, _ := strconv.Atoi(os.Getenv("TOSKR_FUSE_TARGET"))
 		pid2, _ := strconv.Atoi(os.Getenv("TOSKR_FUSE_OTHER"))
 		go a.runFuseEdgeCheck(out, int32(pid), int32(pid2))
+		return
+	}
+	if out := os.Getenv("TOSKR_SPLIT_CHECK"); out != "" && a.panel != nil {
+		runs, _ := strconv.Atoi(os.Getenv("TOSKR_SPLIT_RUNS"))
+		go a.runSplitCheck(out, max(1, cmp.Or(runs, 10)))
 		return
 	}
 	if out := os.Getenv("TOSKR_WIN_HAMMER"); out != "" {

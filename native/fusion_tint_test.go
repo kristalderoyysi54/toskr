@@ -2,6 +2,7 @@ package main
 
 import (
 	"image"
+	"slices"
 	"testing"
 	"time"
 
@@ -444,6 +445,17 @@ func TestFuseProfile(t *testing.T) {
 	if lo, hi := got[1].at*40, got[2].at*40; lo != 10-fuseBlend || hi != 10+fuseBlend {
 		t.Fatalf("过渡应以交界（第 10 格）为中心、向两边各 %.1f 格：%.2f–%.2f", fuseBlend, lo, hi)
 	}
+	// 浅色侧栏挨着白页面（Alma：侧栏 #f2f2f4、页面 #fdfdfe，每通道只差 11）：贴在一起看得出，不能当成同一个颜色
+	side, page := ui.RGB(0xf2, 0xf2, 0xf4), ui.RGB(0xfd, 0xfd, 0xfe)
+	if got := fuseProfile(rep(side, 40), page); len(got) != 1 || got[0].c != side {
+		t.Fatalf("整条是侧栏色、和主色差 11：应留一个停靠点 %v", got)
+	}
+	if got := fuseProfile(rep(side, 27, page, 100), page); len(got) != 4 || got[0].c != side || got[3].c != page {
+		t.Fatalf("侧栏 + 页面：两段各是各的颜色，不并成平均色 %v", got)
+	}
+	if got := fuseProfile(rep(ui.RGB(0xfc, 0xfc, 0xfd), 40), page); got != nil {
+		t.Fatalf("和主色每通道只差 1：看不出，不出停靠点 %v", got)
+	}
 	// 工具栏上的图标、分隔线：不到 3 格的段并进旁边
 	if got := fuseProfile(rep(dark, 12, blue, 1, dark, 9, white, 2, dark, 16), dark); got != nil {
 		t.Fatalf("短段不该留下停靠点 %v", got)
@@ -569,6 +581,48 @@ func TestFuseGradedRender(t *testing.T) {
 	}
 }
 
+// 浅色侧栏一直通到顶的窗口（Alma：侧栏 #f2f2f4、页面 #fdfdfe）：轨道和左上、左下角要是侧栏色。
+// 用户 2026-12-15 截图：轨道按主色画成 #fdfdfe，和窗口左缘差 11 个色阶，接缝一眼可见。各边颜色走真实的 fuseProfile。
+func TestFuseLightSidebarSeam(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t, "一", "二", "三")
+	side, page := ui.RGB(0xf2, 0xf2, 0xf4), ui.RGB(0xfd, 0xfd, 0xfe)
+	rep := func(c ui.Color, n int, more ...any) (out []ui.Color) {
+		parts := append([]any{c, n}, more...)
+		for i := 0; i < len(parts); i += 2 {
+			for range parts[i+1].(int) {
+				out = append(out, parts[i].(ui.Color))
+			}
+		}
+		return out
+	}
+	h.tintOK, h.tint = true, page
+	h.edges[fuseEdgeTop] = fuseProfile(rep(side, 27, page, 100), page)
+	h.edges[fuseEdgeBottom] = fuseProfile(rep(side, 27, page, 100), page)
+	h.edges[fuseEdgeLeft] = fuseProfile(rep(side, 60), page)
+	h.edges[fuseEdgeRight] = fuseProfile(rep(page, 60), page)
+	a.fuseEnterTarget()
+	const w, hh = 900, 560
+	fr := ui.NewTester(a.fuseFrameView, w, hh)
+	settled(fr, false)
+	for _, c := range []struct {
+		name string
+		x, y int
+		want ui.Color
+	}{
+		{"轨道外沿上段", 3, 120, side},
+		{"轨道外沿下段", 3, 420, side},
+		{"左上角（轨道上方）", 22, 3, side},
+		{"洞左上圆角里", fuseRailW + 2, fusePad + 2, side},
+		{"左下角（轨道下方）", 22, hh - 4, side},
+		{"上边带子中段（页面上方）", 500, 3, page},
+		{"下边带子中段", 500, hh - 4, page},
+	} {
+		if got := pxAt(fr, w, c.x, c.y); !fuseColorNear(got, c.want, 3) {
+			t.Errorf("%s = %v，应为 %v", c.name, got, c.want)
+		}
+	}
+}
+
 // 外框刚出现的头两拍不画、第 2 拍起淡进来：实机不这样做时 38 次进入里 6 次外框一直是空的，改成淡入后 60 次里 0 次
 // （原因见 fuseTick 里的说明，是推断）。没有真窗口时（无头）一开始就是画出来的。
 func TestFuseFrameFadesIn(t *testing.T) {
@@ -607,5 +661,178 @@ func TestFuseFrameFadesIn(t *testing.T) {
 	}
 	if f.age != fuseFreshTicks {
 		t.Fatalf("数到 %d 为止：age=%d", fuseFreshTicks, f.age)
+	}
+}
+
+// 双窗并排（用户 2026-12-15 截图：左窗深色 Claude、右窗浅色 Alma，轨道却是 Alma 的浅灰）：轨道挨着左窗，按左窗左边的颜色画；
+// 右边带子和侧脊挨着右窗，按右窗右边的颜色画；上下带子左段跟左窗、右段跟右窗；两窗之间的缝和里侧圆角（底板）各跟各的。
+// 并排里换焦点，外框颜色不跟着翻。
+func TestFuseSplitTintSides(t *testing.T) {
+	a, _ := splitTestApp(t)
+	f := a.fuse
+	l, r := f.slots[0], f.slots[1]
+	a.fuseStartSplit(f, l, r)
+	fuseTicks(a, 8)
+	if f.split == nil {
+		t.Fatal("应已并排")
+	}
+	dark, side, page := ui.RGB(0x27, 0x23, 0x2a), ui.RGB(0xf2, 0xf2, 0xf4), ui.RGB(0xfd, 0xfd, 0xfe)
+	rowR := []fuseStop{{0, side}, {0.3, side}, {0.36, page}, {1, page}} // 右窗：左边 30% 是侧栏，其余是页面
+	l.tint, l.edge, l.tinted, l.stale = dark, [4][]fuseStop{}, true, false
+	r.tint, r.edge, r.tinted, r.stale = page, [4][]fuseStop{fuseEdgeTop: rowR, fuseEdgeBottom: rowR, fuseEdgeLeft: {{0, side}}}, true, false
+	w, hh := f.frame.Width, f.frame.Height
+	stage := fuseStage(w, hh)
+	lf, rf := f.split.frames[0], f.split.frames[1]
+	vx := func(x float64) int { return stage.X + int(x-f.stage.X) } // 屏上横坐标 → 外框里的
+	rAt := func(at float64) int { return vx(rf.X + fuseTintSkip + at*(rf.W-2*fuseTintSkip)) }
+	for _, cur := range []*fuseSlot{l, r} {
+		a.fuseSetCur(cur, "测试")
+		fr := ui.NewTester(a.fuseFrameView, w, hh)
+		settled(fr, false)
+		for _, c := range []struct {
+			name string
+			x, y int
+			want ui.Color
+		}{
+			{"轨道外沿上段", 3, 120, dark},
+			{"轨道外沿下段", 3, hh - 120, dark},
+			{"左上角（轨道上方）", 22, 3, dark},
+			{"洞左上圆角里", stage.X + 2, stage.Y + 2, dark},
+			{"上边带子、左窗上方", vx(lf.X + lf.W/2), 3, dark},
+			{"下边带子、左窗下方", vx(lf.X + lf.W/2), hh - 4, dark},
+			{"上边带子、右窗侧栏上方", rAt(0.15), 3, side},
+			{"上边带子、右窗页面上方", rAt(0.8), 3, page},
+			{"下边带子、右窗页面下方", rAt(0.8), hh - 4, page},
+			{"右边带子中段", stage.X + stage.Width + 3, hh / 2, page},
+			{"右上角（侧脊上方）", w - 20, 3, page},
+		} {
+			if got := pxAt(fr, w, c.x, c.y); !fuseColorNear(got, c.want, 3) {
+				t.Errorf("当前窗口=%d：%s = %v，应为 %v", cur.ID, c.name, got, c.want)
+			}
+		}
+		sp := ui.NewTester(a.panelView, fuseSpineW, stage.Height)
+		settled(sp, false)
+		if got := pxAt(sp, fuseSpineW, 3, stage.Height/2); !fuseColorNear(got, page, 3) {
+			t.Errorf("当前窗口=%d：侧脊中段 = %v，应是右窗右边的颜色 %v", cur.ID, got, page)
+		}
+		mw, mh := int(f.stage.W), int(f.stage.H)
+		mt := ui.NewTester(a.fuseMatView, mw, mh)
+		settled(mt, false)
+		gap := int((lf.X+lf.W+rf.X)/2 - f.stage.X)
+		if got := pxAt(mt, mw, gap-2, mh/2); !fuseColorNear(got, dark, 3) {
+			t.Errorf("当前窗口=%d：缝的左半（左窗右边）= %v，应为 %v", cur.ID, got, dark)
+		}
+		if got := pxAt(mt, mw, gap+2, mh/2); !fuseColorNear(got, side, 3) {
+			t.Errorf("当前窗口=%d：缝的右半（右窗左边）= %v，应为 %v", cur.ID, got, side)
+		}
+	}
+}
+
+// 并排换了两侧的宽度：颜色是按铺满舞台时取的，各边沿途的位置对不上——停稳后两侧按各自的新位置各取一次，之后不再取；
+// 结束并排后当前窗口回到满宽，再取一次。取不到色（没有授权）也只试一次，不每拍重试（每取一次菜单栏紫点亮十几秒）。
+func TestFuseSplitTintResample(t *testing.T) {
+	for _, ok := range []bool{true, false} {
+		a, h := splitTestApp(t)
+		h.tint, h.tintOK = ui.RGB(0x19, 0x19, 0x19), ok
+		f := a.fuse
+		l, r := f.slots[0], f.slots[1]
+		fuseTicks(a, 10)
+		before := h.tints
+		a.fuseStartSplit(f, l, r)
+		fuseTicks(a, 40)
+		if f.split == nil || h.tints != before+2 {
+			t.Fatalf("取得到=%v：并排停稳后两侧应各取一次，取了 %d 次", ok, h.tints-before)
+		}
+		for i, s := range f.split.slots {
+			if s.tintW != f.split.frames[i].W {
+				t.Fatalf("取得到=%v：第 %d 侧应按并排后的宽 %.0f 取，记的是 %.0f", ok, i, f.split.frames[i].W, s.tintW)
+			}
+		}
+		fuseTicks(a, 300)
+		if h.tints != before+2 {
+			t.Fatalf("取得到=%v：并排停稳后不应再取：又取了 %d 次", ok, h.tints-before-2)
+		}
+		// 用户叫「重新取色」：当前窗口按它在并排里的位置取，另一侧停稳后接着取
+		f.cur.tintW = 0
+		a.fuseResample()
+		if h.tints != before+3 || f.cur.tintW != f.split.frames[slices.Index(f.split.slots[:], f.cur)].W {
+			t.Fatalf("取得到=%v：重新取色应按并排里的宽取当前窗口：取了 %d 次，宽 %.0f", ok, h.tints-before, f.cur.tintW)
+		}
+		fuseTicks(a, 40)
+		if h.tints != before+4 {
+			t.Fatalf("取得到=%v：重新取色后另一侧也应再取一次：取了 %d 次", ok, h.tints-before)
+		}
+		before += 2
+		a.fuseEndSplit()
+		fuseTicks(a, 40)
+		if h.tints != before+3 || f.cur.tintW != f.stage.W {
+			t.Fatalf("取得到=%v：结束并排后当前窗口应按满宽再取一次：共取 %d 次，宽 %.0f / %.0f", ok, h.tints-before, f.cur.tintW, f.stage.W)
+		}
+		fuseTicks(a, 300)
+		if h.tints != before+3 {
+			t.Fatalf("取得到=%v：结束并排后不应再取", ok)
+		}
+	}
+}
+
+// 并排里拖着分隔条停一下：鼠标还按着，不取色；松手停稳后才按新宽度取
+func TestFuseSplitTintWaitsForRelease(t *testing.T) {
+	a, h := splitTestApp(t)
+	h.tint, h.tintOK = ui.RGB(0x19, 0x19, 0x19), true
+	f := a.fuse
+	fuseTicks(a, 10)
+	for _, s := range f.slots { // 两侧都取到过色：换焦点本身不排取色，只看并排换宽度这一条
+		s.tinted, s.stale = true, false
+	}
+	before := h.tints
+	down := true
+	old := fuseMouseDown
+	fuseMouseDown = func() bool { return down }
+	t.Cleanup(func() { fuseMouseDown = old })
+	a.fuseStartSplit(f, f.slots[0], f.slots[1])
+	fuseTicks(a, 40)
+	if f.split == nil || h.tints != before {
+		t.Fatalf("按着鼠标时不应取色：取了 %d 次", h.tints-before)
+	}
+	down = false
+	fuseTicks(a, 40)
+	if h.tints != before+2 {
+		t.Fatalf("松手停稳后两侧应各取一次：取了 %d 次", h.tints-before)
+	}
+}
+
+// 两侧停靠点都很多：每侧各自等距重取，不超过一条渐变的上限；缝两边仍是各自的颜色，不被抹成一段渐变
+func TestFuseSplitRowThin(t *testing.T) {
+	stage := macos.Rect{X: 100, Y: 40, W: 1200, H: 800}
+	lf, rf := macos.Rect{X: 100, Y: 40, W: 597, H: 800}, macos.Rect{X: 703, Y: 40, W: 597, H: 800}
+	end, start := ui.RGB(0x10, 0x10, 0x10), ui.RGB(0xf0, 0xf0, 0xf0)
+	many := func(a, b, last ui.Color, first bool) []fuseStop {
+		out := make([]fuseStop, 20)
+		for i := range out {
+			c := a
+			if i%2 == 1 {
+				c = b
+			}
+			out[i] = fuseStop{float32(i) / 19, c}
+		}
+		if first {
+			out[0].c = last
+		} else {
+			out[19].c = last
+		}
+		return out
+	}
+	ls := many(ui.RGB(0x30, 0x20, 0x20), ui.RGB(0x20, 0x30, 0x20), end, false)
+	rs := many(ui.RGB(0xd0, 0xe0, 0xd0), ui.RGB(0xe0, 0xd0, 0xd0), start, true)
+	row := fuseSplitRow(ls, rs, lf, rf, stage)
+	if len(row)+4 > fuseStopsMax {
+		t.Fatalf("加上两头应不超过 %d 个停靠点：%d 个", fuseStopsMax, len(row)+4)
+	}
+	pos := func(x float64) float32 { return float32((x - stage.X - fuseTintSkip) / (stage.W - 2*fuseTintSkip)) }
+	if got := fuseStopAt(row, pos(lf.X+lf.W-2)); got != end {
+		t.Errorf("缝左边应是左窗最右的颜色 %v：%v", end, got)
+	}
+	if got := fuseStopAt(row, pos(rf.X+2)); got != start {
+		t.Errorf("缝右边应是右窗最左的颜色 %v：%v", start, got)
 	}
 }

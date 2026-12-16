@@ -17,6 +17,8 @@ import (
 type fuseOverview struct {
 	cards         map[*fuseSlot]fuseOverviewCard
 	capture, busy bool
+	shown         float32   // 上一帧面板的不透明度：收起时从这里淡出
+	shut          time.Time // 收起后淡出的起点（画第一帧淡出时记）
 	next          time.Time
 	closed        atomic.Bool
 	selecting     bool
@@ -31,6 +33,7 @@ type fuseOverview struct {
 	enter         fuseOverviewZoom // 缩入时仍允许交回首张图，不能当作正在切换窗口
 	zoom          *fuseOverviewZoom
 	drag          *fuseRailDrag
+	shots         map[*fuseSlot]fuseZoomShot // 缩放动画用的大图（fusion_overview_sharp.go），打开动画走完就放掉
 }
 
 type fuseOverviewCard struct {
@@ -38,7 +41,32 @@ type fuseOverviewCard struct {
 	title string
 }
 
-var fuseOverviewImage = macos.WindowOverview
+// fuseOverviewShot：按画面在卡片里显示的大小（pt）取图，像素按窗口所在屏的倍率算。
+var fuseOverviewShot = macos.WindowOverview
+
+// fuseOverviewImage：测试用来换掉画面来源（不看尺寸），nil 时走 fuseOverviewShot。
+var fuseOverviewImage func(id uint32, pid int32) (*image.NRGBA, string)
+
+// overviewGrab：按总览卡片的大小取一扇窗口的画面（测试里换成 fuseOverviewImage）。
+func (f *fusion) overviewGrab() func(id uint32, pid int32) (*image.NRGBA, string) {
+	if fuseOverviewImage != nil {
+		return fuseOverviewImage
+	}
+	pw, ph := f.overviewPicture()
+	return func(id uint32, pid int32) (*image.NRGBA, string) { return fuseOverviewShot(id, pid, pw, ph) }
+}
+
+// overviewPicture：总览卡片里画面的大小（pt），与 fuseOverviewView 同一套网格：
+// 卡片四周留白 4 + 描边 2，画面再内缩 1（fuseOverviewImageView 的 inner）。
+func (f *fusion) overviewPicture() (w, h float64) {
+	r := fuseStage(f.frame.Width, f.frame.Height)
+	n := len(f.slots)
+	if n < fuseMaxSlots {
+		n++
+	}
+	_, cw, ch, _ := fuseOverviewGrid(float32(r.Width), float32(r.Height), n)
+	return float64(cw - 14), float64(ch - 14)
+}
 
 func (a *app) fuseToggleOverview(f *fusion) {
 	if a.fuse != f {
@@ -60,6 +88,7 @@ func (a *app) fuseToggleOverview(f *fusion) {
 	f.closePreview()
 	f.hoverN = 0
 	f.overviewReturn, f.overviewFade = false, time.Time{}
+	f.dropOverviewGhost()
 	f.overview = &fuseOverview{cards: make(map[*fuseSlot]fuseOverviewCard)}
 	f.overview.enter = fuseOverviewZoom{slot: f.cur, begin: 1, position: 1}
 	f.previewRegion()
@@ -73,11 +102,18 @@ func (a *app) fuseToggleOverview(f *fusion) {
 func (f *fusion) closeOverview() {
 	if v := f.overview; v != nil {
 		v.closed.Store(true)
-		clear(v.cards)
 		f.overview = nil
-		f.overviewReturn = true
+		f.overviewReturn, f.overviewShut = true, fuseNow()
+		f.dropOverviewGhost()
 		if v.reduced {
 			f.overviewFade = v.lastFrame
+		}
+		// 不再一下子消失（用户 2026-12-15）：先关系统玻璃换实色底，整块淡出后撤掉（fuseOverviewView）。
+		// 系统玻璃不跟元素透明度，突然撤掉时偶尔会留在屏上；减弱动态走实色底板淡出；已经淡没了（点开窗口收尾）不再画
+		if f.done.Load() || v.reduced || v.shown <= 0 {
+			clear(v.cards)
+		} else {
+			v.shut, f.overviewGhost = v.lastFrame, v // 从最后画的那一帧算起：收起后外框一直没画（藏着、截图中），再画时已淡完，不会冒出旧总览
 		}
 		if f.done.Load() {
 			return
@@ -86,6 +122,22 @@ func (f *fusion) closeOverview() {
 		f.yieldFrameKey()
 		diag.Push("融合: 收起窗口总览")
 	}
+}
+
+// dropOverviewGhost：撤掉还在淡出的总览（淡完了，或又打开了一个）。
+func (f *fusion) dropOverviewGhost() {
+	if g := f.overviewGhost; g != nil {
+		clear(g.cards)
+		f.overviewGhost = nil
+	}
+}
+
+// overviewShown：画面上的总览——开着的那个，或刚收起、还在淡出的那个。
+func (f *fusion) overviewShown() *fuseOverview {
+	if f.overview != nil {
+		return f.overview
+	}
+	return f.overviewGhost
 }
 
 // 总览或分隔线使用过外框的键盘焦点，操作结束后还给真实应用（外框不藏，见 handBackKey）。
@@ -158,6 +210,9 @@ func (a *app) fuseOverviewTick(f *fusion) {
 		}
 		return
 	}
+	if v.enter.slot == nil {
+		v.shots = nil
+	}
 	if v.busy || now.Before(v.next) || f.resize != nil {
 		return
 	}
@@ -216,6 +271,12 @@ func (a *app) fuseOverviewTick(f *fusion) {
 			}
 		})
 	}
+	pw, ph := f.overviewPicture()
+	grab := f.overviewGrab()
+	zoomFirst := v.zoomShotWanted(first) // 打开动画从铺满舞台开始：首张卡片之后取放大用图，动画开始前最多等它 100ms
+	if zoomFirst {
+		v.zoomShotPending(first)
+	}
 	v.busy = true
 	fuseAsync(func() {
 		// 外框刚取得焦点时立刻向窗口服务器查图，连续打开曾阻塞约半秒。
@@ -223,18 +284,39 @@ func (a *app) fuseOverviewTick(f *fusion) {
 		if first != nil {
 			fuseSleep(time.Second / 60)
 		}
+		start := time.Now()
+		var firstMs, zoomMs int64
+		zoomPx := "未取"
 		rest := frames
 		for i, w := range frames {
 			if v.closed.Load() {
 				return
 			}
-			frames[i].img, frames[i].title = fuseOverviewImage(w.id, w.pid)
+			frames[i].img, frames[i].title = grab(w.id, w.pid)
+			if i == 0 {
+				firstMs = time.Since(start).Milliseconds()
+			}
 			// 当前窗口可以先开始缩入，不必等后台窗口逐个取完。
-			if i == 0 && w.slot == first && len(frames) > 1 {
+			if i == 0 && w.slot == first {
 				publish(frames[:1], false)
 				rest = frames[1:]
 			}
+			// 放大用图在首卡之后：取得慢只少些清晰，打开仍从窗口画面起步（不退成应用图标）
+			if i == 0 && zoomFirst {
+				var levels []*image.RGBA
+				levels, zoomMs = a.fuseZoomShotGrab(f, v, w.slot, w.id, w.pid)
+				zoomPx = zoomShotSize(levels)
+			}
 		}
 		publish(rest, true)
+		// 打开时记一行取图尺寸与耗时（只记尺寸，不记标题和画面），对照展开是否被取图拖慢
+		if first != nil && len(frames) > 0 {
+			px := "无图"
+			if im := frames[0].img; im != nil {
+				px = itoa(im.Rect.Dx()) + "×" + itoa(im.Rect.Dy()) + "px"
+			}
+			diag.Push("融合: 总览取图 %d 张 首张 %dms，放大用图 %s %dms，合计 %dms，画面 %.0f×%.0fpt，首张 %s",
+				len(frames), firstMs, zoomPx, zoomMs, time.Since(start).Milliseconds(), pw, ph, px)
+		}
 	})
 }

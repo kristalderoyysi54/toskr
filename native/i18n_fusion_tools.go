@@ -10,7 +10,6 @@ func init() {
 		"%d 个后台命令":    "%d background {command|commands}",
 		"当前融合":        "Fusion tools",
 		"新建规则":        "New rule",
-		"完整 Toskr":    "Full Toskr",
 		"选择支持的窗口":     "Choose a supported window",
 		"使用左侧的「＋」加入 Alma、Claude 或 Codex 客户端。": "Click + on the left to add Alma, Claude, or Codex.",
 		"此应用已排除捕获，无法启用规则。":                    "This app is excluded from capture. Rules are unavailable.",

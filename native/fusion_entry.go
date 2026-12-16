@@ -72,6 +72,7 @@ func (a *app) fuseEntryMenu(b ui.Element) {
 
 // 同一入口保留逐个添加，不必为单次操作清除上次组合。
 func (a *app) fuseOptionsMenu(m *ui.Menu) {
+	a.fuseMenuHoldMark()
 	if f := a.fuse; f != nil { // 融合中：加窗收进子菜单
 		m.Submenu(tr("加入窗口"), a.fuseAddMenu)
 		if set, ok := a.fuseCurrentSet(); ok {
@@ -89,7 +90,18 @@ func (a *app) fuseOptionsMenu(m *ui.Menu) {
 			})
 		}
 		m.Separator()
-		// 移除和退出会挪面板、换窗口前后，等这一帧画完再做。
+		// 最大化、移除和退出会挪面板、换窗口前后，等这一帧画完再做。
+		label := trAs("最大化", "Maximize")
+		if work := f.frameWork(); f.zoomTarget(work) != work {
+			label = trAs("还原", "Restore")
+		}
+		zoom := m.Item(label)
+		if acc := a.store.Settings().FuseZoomKey; acc != "" { // 原生菜单不画 Trailing，快捷键写在副标题
+			zoom.Subtitle(keyLabel(acc))
+		}
+		if zoom.Chosen() {
+			fuseAsync(func() { a.onMain(func() { a.fuseZoomFrame("融合菜单") }) })
+		}
 		if m.Item(tr("移除当前窗口")).Chosen() {
 			fuseAsync(func() { a.onMain(a.fuseDetachCur) })
 		}

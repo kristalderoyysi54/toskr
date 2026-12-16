@@ -71,7 +71,8 @@ func (a *app) fuseResizeHandles(c *ui.Context, f *fusion) {
 	if f.resize != nil && f.resize.edge != fuseDivider && f.resize.edge != fusePan {
 		w, _ := c.Size()
 		// 用应用实际接受的外框尺寸，遇到终端字符对齐或最小宽度时也准确。
-		ui.Box(c).Absolute().Bottom(fusePad+14).Left((w-112)/2).Size(112, 26).Radius(13).Background(ui.RGBA(28, 29, 33, 220)).Center().PassThrough().Key("fusion-size").Children(func() {
+		ui.Box(c).Absolute().Bottom(fusePad+14).Left((w-112)/2).Size(112, 26).Radius(13).Background(ui.RGBA(28, 29, 33, 220)).Center().PassThrough().
+			Key("fusion-size").Transition(fusePillTr(c)).Children(func() {
 			text(c, itoa(f.frame.Width)+" × "+itoa(f.frame.Height), 12, 16, 600, ui.RGB(255, 255, 255)).FontFeatures("tnum")
 		})
 	}
@@ -85,8 +86,9 @@ func (a *app) fuseResizeInput(b ui.Element, f *fusion, edge string) {
 }
 
 // 外框四边、四角：拖动调整大小，双击最大化 / 还原（原来四边中间的移动抓手已去掉，用户 2026-12-15；移动靠右栏留白和窗口标题栏）。
+// 左栏、侧脊的留白（fusePan）拖动整体移动，双击同样最大化 / 还原，同 macOS 双击标题栏（用户 2026-12-15）。
 func (a *app) fuseResizeHandler(f *fusion, edge string) func(ui.InputEvent) bool {
-	zoomable := slices.Contains([]string{"w", "e", "n", "s", "nw", "ne", "sw", "se"}, edge)
+	zoomable := slices.Contains([]string{"w", "e", "n", "s", "nw", "ne", "sw", "se", fusePan}, edge)
 	return func(ev ui.InputEvent) bool {
 		if a.fuse != f {
 			return false
@@ -103,6 +105,9 @@ func (a *app) fuseResizeHandler(f *fusion, edge string) func(ui.InputEvent) bool
 				return false
 			}
 			p := fuseCursor()
+			if zoomable && ev.Clicks == 2 && (edge != fusePan || f.overview == nil) { // 总览里的留白双击不缩放
+				return a.fuseZoomBy(f, fuseWorkArea(p), map[bool]string{true: "双击留白", false: "双击外框边"}[edge == fusePan])
+			}
 			f.resize = &fuseResize{edge: edge, from: p, start: f.frame, work: fuseWorkArea(p), want: f.frame}
 			if edge == fuseDivider {
 				f.resize.startLeft = f.split.frames[0].W
@@ -111,11 +116,6 @@ func (a *app) fuseResizeHandler(f *fusion, edge string) func(ui.InputEvent) bool
 			f.mark.Store(nil)
 			f.hoverN, f.awayAt = 0, time.Time{}
 			a.fdrag = fuseDrag{}
-			if zoomable && ev.Clicks == 2 {
-				r := f.resize
-				r.edge, r.want, r.up = fuseZoom, f.zoomTarget(r.work), true
-				a.fuseResizeApply(f, r)
-			}
 			return true
 		case ui.InputPointerMove, ui.InputPointerUp:
 			if rs := f.resize; rs != nil && rs.edge == edge && !rs.up {

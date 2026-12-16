@@ -15,8 +15,9 @@ func TestWindowStackAndList(t *testing.T) {
 	if len(stack) == 0 {
 		t.Skip("没有图形会话")
 	}
-	seen := map[uint32]bool{}
+	seen, shelved := map[uint32]bool{}, map[uint32]bool{}
 	for _, w := range stack {
+		shelved[w.ID] = w.Shelved
 		if seen[w.ID] {
 			t.Fatalf("叠放顺序里窗口 %d 出现两次", w.ID)
 		}
@@ -31,7 +32,7 @@ func TestWindowStackAndList(t *testing.T) {
 		if pid != w.PID {
 			t.Fatalf("窗口 %d 归属 %d，列表里是 %d", w.ID, pid, w.PID)
 		}
-		if w.Frame.W < winMinW || w.Frame.H < winMinH || w.PID == int32(os.Getpid()) {
+		if (w.Frame.W < winMinW || w.Frame.H < winMinH) && !shelved[w.ID] || w.PID == int32(os.Getpid()) { // 台前调度左侧的缩略图除外
 			t.Fatalf("窗口 %d 不该进列表：%+v", w.ID, w)
 		}
 	}

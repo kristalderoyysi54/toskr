@@ -205,7 +205,7 @@ func TestFuseOverviewRailPick(t *testing.T) {
 func TestFuseOverviewRailPickSplit(t *testing.T) {
 	a, _ := splitTestApp(t)
 	f := a.fuse
-	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{f.slots[0], f.slots[1]}, ratio: .62}, f.slots[1])
+	a.fusePlaceSplit(f, &fuseSplit{slots: [2]*fuseSlot{f.slots[0], f.slots[1]}, ratio: .62}, f.slots[1], nil)
 	fuseTicks(a, 5)
 	pair := *f.split
 	tt := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)

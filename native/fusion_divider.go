@@ -31,15 +31,15 @@ func (a *app) fuseDividerView(c *ui.Context, f *fusion) {
 			line = accent.Alpha(.8)
 		}
 	}
-	b.Children(func() {
-		ui.Box(c).Absolute().Top(0).Bottom(0).Left(2.5).Width(1).Background(line).PassThrough()
-		ui.Box(c).Size(3, 36).Radius(1.5).Background(grip).PassThrough()
+	b.Children(func() { // 悬停、拖动时颜色渐变过去
+		fadeColor(ui.Box(c).Absolute().Top(0).Bottom(0).Left(2.5).Width(1).PassThrough(), "line", line, tweenControl)
+		fadeColor(ui.Box(c).Size(3, 36).Radius(1.5).PassThrough(), "grip", grip, tweenControl)
 	})
 	a.fuseResizeInput(b, f, fuseDivider)
 	if active {
 		pct := int(math.Round(100 * f.split.frames[0].W / (f.stage.W - fuseSplitGap)))
 		ui.Box(c).Absolute().Bottom(fusePad+14).Left(float32(r.X+r.Width/2-52)).Size(104, 26).Radius(13).
-			Background(ui.RGBA(28, 29, 33, 220)).Center().PassThrough().Key("fusion-ratio").Children(func() {
+			Background(ui.RGBA(28, 29, 33, 220)).Center().PassThrough().Key("fusion-ratio").Transition(fusePillTr(c)).Children(func() {
 			text(c, itoa(pct)+"%  ·  "+itoa(100-pct)+"%", 12, 16, 600, ui.RGB(255, 255, 255)).FontFeatures("tnum")
 		})
 	}

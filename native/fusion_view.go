@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/macos"
 )
 
@@ -35,10 +36,16 @@ func (a *app) fuseFrameView(c *ui.Context) {
 	if f == nil {
 		return
 	}
+	if !f.overviewShut.IsZero() { // 收起总览后外框第一帧：离收起很久 = 界面线程被别的事卡住，总览在屏上停了这么久
+		diag.Push("融合: 收起总览后外框第一帧 %dms", fuseNow().Sub(f.overviewShut).Milliseconds())
+		f.overviewShut = time.Time{}
+	}
 	a.fusePanelNumbers(c)
 	row := ui.Row(c).Fill()
 	// 当前窗口在改大小或被应用自己挪：整个外框淡出（fuseCastOff），停稳后在新位置淡回来。按着拖着走的不淡出（fuseTowStep）
-	if f.adrift || f.age < fuseFreshTicks { // 淡出着，或刚出现还没到淡进来的那一拍（fuseTick）
+	if f.bye != nil { // 退出融合：淡完再关窗（fusion_bye.go）
+		row.AnimatePose(ui.Pose{Fade: 1}, fuseByeOut)
+	} else if f.adrift || f.age < fuseFreshTicks { // 淡出着，或刚出现还没到淡进来的那一拍（fuseTick）
 		row.AnimatePose(ui.Pose{Fade: 1}, fuseFormOut)
 	} else {
 		row.AnimatePose(ui.Pose{}, fuseFormIn)
@@ -57,7 +64,7 @@ func (a *app) fuseFrameView(c *ui.Context) {
 	}
 	// 换应用的转场：洞里先盖上一层外框的颜色，新窗口到了最上面再淡掉。不取窗口的图——颜色用按窗口记着的
 	veil, fade := ui.RGBA(0, 0, 0, 0), fuseVeilOut
-	if f.cover {
+	if f.cover && f.photo == nil { // 盖着截图时不再叠一层底色（fusion_photo.go）
 		veil, fade = ui.RGB(0, 0, 0), fuseVeilIn
 	}
 	va := row.AnimateColor("veil", veil, fade).A
@@ -106,6 +113,24 @@ func (a *app) fuseFrameView(c *ui.Context) {
 	var exit, toggle, add, endSplit bool
 	v := f.overview
 	var selectWindow *fuseSlot
+	// 拖窗口进来时两处落点的强调程度（0 平常、.5 指着、1 停够两拍）：描边颜色和粗细渐变过去，不是一帧变粗
+	// 不拖时也照常给 0：下次拖起来从平常的样子开始，不从上次松手时的粗描边退回来
+	var heat [2]float32
+	for i, side := range [2]fuseDropSide{fuseDropRail, fuseDropPanel} {
+		want := float32(0)
+		if a.fdrag.id != 0 && a.fdrag.side == side {
+			want = .5
+			if a.fdrag.hot >= fuseDropTicks {
+				want = 1
+			}
+		}
+		if a.fdrag.id == 0 || reduceMotion(c) {
+			row.Jump("drop-heat-"+itoa(i), want)
+			heat[i] = want
+		} else {
+			heat[i] = row.AnimateTo("drop-heat-"+itoa(i), want, tweenOverlay)
+		}
+	}
 	row.Draw(func(p *ui.Painter, r ui.Rect) {
 		s := fuseStage(int(r.W), int(r.H))
 		hole := ui.Rect{X: float32(s.X), Y: float32(s.Y), W: float32(s.Width), H: float32(s.Height)}
@@ -127,7 +152,7 @@ func (a *app) fuseFrameView(c *ui.Context) {
 			if graded {
 				right = fuseSideAt(to, fuseEdgeRight, r.H-2*fusePad, 27)
 			}
-			a.fdrag.drawEdges(p, r, fuseInkOn(groundAt(top+fuseRailCell/2)), fuseInkOn(right), f.open)
+			a.fdrag.drawEdges(p, r, fuseInkOn(groundAt(top+fuseRailCell/2)), fuseInkOn(right), f.open, heat)
 		}
 	}).Children(func() {
 		ui.Column(c).Width(fuseRailW).FillHeight().Padding(top, 0, top, 0).Gap(gap).AlignItems(ui.Center).Children(func() {
@@ -139,7 +164,7 @@ func (a *app) fuseFrameView(c *ui.Context) {
 		a.fuseMarkView(c, k, f)
 		a.fuseResizeHandles(c, f)
 	})
-	// 再点左栏从当前卡片还原。Esc、快捷键和自动关闭保持即时退出。
+	// 再点左栏从当前卡片还原。Esc、快捷键和自动关闭收起时整块淡出（f.overviewGhost）。
 	restore := toggle && v != nil && !v.selecting && !reduceMotion(c)
 	// 总览有自己的实色背景，不跟随透明外框的初始淡入。
 	if v != nil {
@@ -150,19 +175,27 @@ func (a *app) fuseFrameView(c *ui.Context) {
 			drop = arrange
 		}
 		toggle = toggle || closeView
+	} else if f.overviewGhost != nil {
+		a.fuseOverviewView(c, k, f, nil) // 只画淡出，不接操作
 	}
 	a.fusePreviewView(c, k, f)
 	a.fuseTourView(c, k, f, keys)
+	fuseSplitOutView(c, f)
 	if tip := f.spineTip; tip.label != "" {
 		anchor := ui.Box(c).Absolute().Right(fusePad+fuseSpineW).Top(fusePad+tip.y-.5).Size(1, 1).PassThrough()
 		ui.Overlay(c, func() {
-			box := ui.Box(c).AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).MarginEnd(8).PassThrough().Role(ui.RoleTooltip)
+			// 在按钮之间换时滑过去，出现 / 消失时淡入淡出
+			box := ui.Box(c).AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).MarginEnd(8).PassThrough().Role(ui.RoleTooltip).
+				Key("spine-tip").Transition(fuseFadeTr(c, ui.Motion{Opacity: 0, X: 4}))
 			fuseRailTip(c, box, k, tip.label)
 		})
 	}
 	if f.railDrag != nil {
 		a.fuseSplitDragHint(c, k, f, f.railDrag)
+	} else {
+		a.fuseSplitSwapView(c, k, f) // 拖着并排里的一扇（真窗口）：左右落点
 	}
+	a.fusePhotoView(c, k, f)
 	// 这些操作会换窗口的前后、关掉按钮所在的窗口：等这一帧画完再做
 	act := drop
 	switch {
@@ -224,10 +257,25 @@ func fuseRailTip(c *ui.Context, t ui.Element, k tokens, desc string) {
 }
 
 // fuseMatView：底板——垫在当前窗口正下方、和外框同一个颜色的一块。
+// 并排时两窗之间的缝和里侧的圆角露着它：缝两侧各一个圆角宽的一段，左边按左窗右边的颜色、右边按右窗左边的颜色画；
+// 其余部分照旧（盖在窗口下面，只有窗口外角和较矮的窗口下面露出来）。
 func (a *app) fuseMatView(c *ui.Context) {
 	k := tok(c)
 	box := ui.Box(c).Fill()
 	box.Background(box.AnimateColor("tint", a.fuseTintOf(k), fuseTintFade))
+	f := a.fuse
+	if f == nil || f.split == nil || f.adrift { // 改大小途中底板跟着当前窗口走，不是舞台
+		return
+	}
+	p := f.split
+	l, r := fuseSlotTints(p.slots[0], k), fuseSlotTints(p.slots[1], k)
+	mid := float32((p.frames[0].X+p.frames[0].W+p.frames[1].X)/2 - f.stage.X)
+	box.Draw(func(pt *ui.Painter, b ui.Rect) {
+		cut := min(max(mid, 0), b.W)
+		x0, x1 := max(cut-fuseHoleRadius, 0), min(cut+fuseHoleRadius, b.W)
+		pt.FillGradient(ui.Rect{X: b.X + x0, Y: b.Y, W: cut - x0, H: b.H}, ui.LinearGradient{Angle: 180, Stops: fuseSideStops(l, fuseEdgeRight, b.H, 1)}, 0)
+		pt.FillGradient(ui.Rect{X: b.X + cut, Y: b.Y, W: x1 - cut, H: b.H}, ui.LinearGradient{Angle: 180, Stops: fuseSideStops(r, fuseEdgeLeft, b.H, 1)}, 0)
+	})
 }
 
 func fuseAwayName(reason macos.Absence) string {
@@ -238,6 +286,8 @@ func fuseAwayName(reason macos.Absence) string {
 		return trAs("其他桌面", "Other desktop")
 	case macos.HiddenWindow:
 		return trAs("已隐藏", "Hidden")
+	case macos.StageShelf:
+		return trAs("在台前调度", "In Stage Manager")
 	}
 	return ""
 }
@@ -309,10 +359,17 @@ func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, s *fuseSlot
 		tip += " · " + trn("%d 个后台命令", s.claudeTasks)
 	}
 	away := fuseAwayName(s.absence)
+	ungrouped := f.ungrouped(s) // 和当前窗口不在台前调度同一组：切过去会把当前组收走，也没法并排
+	if ungrouped {
+		away = trAs("不在当前组", "Not in this set")
+	}
 	if away != "" {
 		tip += " · " + away
 	}
 	desc := tip + "  ·  " + tr(s.fuseGroup()) + "  ⌘" + itoa(index+1)
+	if ungrouped {
+		desc += "  ·  " + trAs("拖到台上或右键编进当前组", "Drag to the stage or right-click to add to this set")
+	}
 	if _, own := fuseHookOffers(s); own {
 		desc += "  ·  " + tr("未接入状态，右键接入")
 	}
@@ -368,12 +425,25 @@ func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, s *fuseSlot
 			if s.absence == macos.FullScreen {
 				icon = "maximize-2"
 			}
-			ui.Box(c).Absolute().Right(-1).Bottom(-1).Size(14, 14).Radius(rr(5)).Center().Background(ink.fg).Border(1, ground).PassThrough().Children(func() {
-				licon(c, icon, 10, fuseInkOn(ink.fg).fg).PassThrough()
+			badge := ink.fg
+			if ungrouped { // 小面积的主色：要处理一下，和「全屏 / 其他桌面」这类只是告知的区分开
+				badge = stok(c).primary
+			}
+			ui.Box(c).Absolute().Right(-1).Bottom(-1).Size(14, 14).Radius(rr(5)).Center().Background(badge).Border(1, ground).PassThrough().
+				Key("away-" + icon).Transition(fusePopTr(c)).Children(func() {
+				licon(c, icon, 10, fuseInkOn(badge).fg).PassThrough()
 			})
 		}
 		if f.showNumbers && f.railSort.active == "" && f.resize == nil {
-			ui.Box(c).Absolute().Left(-2).Bottom(-1).Size(15, 15).Radius(5).Center().Background(ink.fg).PassThrough().Children(func() {
+			// 按住 ⌘ 时编号自上而下依次弹出
+			pop := fusePopTr(c)
+			if pop.Animation != nil {
+				stagger := *pop.Animation
+				stagger.Delay = time.Duration(min(index, 8)) * 18 * time.Millisecond
+				pop.Animation, pop.ExitDelay = &stagger, -1
+			}
+			ui.Box(c).Absolute().Left(-2).Bottom(-1).Size(15, 15).Radius(5).Center().Background(ink.fg).PassThrough().
+				Key("num").Transition(pop).Children(func() {
 				text(c, itoa(index+1), 11, 14, 650, fuseInkOn(ink.fg).fg).FontFeatures("tnum").PassThrough()
 			})
 		}
@@ -441,6 +511,15 @@ func (a *app) fuseSpineView(c *ui.Context, k tokens) {
 	col := ui.Column(c).Absolute().Right(0).Top(0).Bottom(0).Width(fuseSpineW / c.Zoom())
 	if slide := a.fuse.slide; slide.active {
 		col.Opacity(slide.opacity).Disabled(a.fuse.open).DimDisabled(false).AccessHidden(a.fuse.open)
+	}
+	// 跟外框一起淡：外框淡出（当前窗口在动、拖窗口进来、退出融合）时侧脊也淡，淡完再藏窗口（fuseFadeSpine / fusion_bye.go）
+	switch f := a.fuse; {
+	case f.bye != nil:
+		col.AnimatePose(ui.Pose{Fade: 1}, fuseByeOut)
+	case f.hidesSpine() && !f.shot:
+		col.AnimatePose(ui.Pose{Fade: 1}, fuseFormOut)
+	default:
+		col.AnimatePose(ui.Pose{}, fuseFormIn)
 	}
 	from, to, gen := a.fuseMix(k)
 	frac := fuseMixFrac(col, gen)

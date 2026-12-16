@@ -346,7 +346,7 @@ func TestFuseToolsEditAndReturn(t *testing.T) {
 	toolsClick(t, tt, "支持 arm64、amd64")
 	draft := a.fuse.tools.edit
 	draft.Pattern = "架构"
-	toolsClick(t, tt, "完整 Toskr")
+	toolsClick(t, tt, "打开 Toskr")
 	toolsClick(t, tt, "返回规则草稿")
 	if a.fuse.tools.edit != draft || len(draft.Rows) != 1 || draft.Pattern != "架构" {
 		t.Fatal("查看笔记后丢了草稿")
