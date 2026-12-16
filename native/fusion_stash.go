@@ -1,11 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/diag"
+	"github.com/toskr/native/internal/store"
 )
 
 // 笔记窗的把手与暂存（用户 2026-12-16，参照 Dia 分屏窗格左上角的把手）：
@@ -14,6 +16,7 @@ import (
 //   - 暂存：笔记窗从舞台拿下来、窗口藏起，其余各扇等分补上；侧脊上多一格（标题 + 图标），点它放回舞台、和当前窗口并排，
 //     悬停出 ✕ 关掉。只有笔记能暂存，应用的窗口没有把手
 //   - 最多暂存 fuseStashMax 条，再多关掉最早那条（内容随关窗保存）；退出融合时暂存的随之关掉
+//   - 侧脊上的笔记格右键「钉在侧脊」（用户 2026-12-16）：钉住的常驻在最上面，窗口关了、退出再进融合都还在，点它在融合里打开
 
 const fuseStashMax = 5
 
@@ -162,17 +165,83 @@ func (a *app) fuseOwnGone(s *fuseSlot) {
 	a.fuseDetach(s, "笔记窗已关闭", false)
 }
 
-// fuseStashTabs：侧脊上的笔记格（在常驻按钮下面，y 是从哪儿开始，返回画完之后的 y）。Toskr 自己的内容都列在这里、不占左栏
-// （用户 2026-12-16）：先是停在融合里的（在舞台上的标成主色），再是暂存着的（淡一些）。拖着把手时多一格虚线落点。
-func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32) ui.Color) int {
-	f := a.fuse
-	var docked []*fuseSlot
+// fuseSpineTab：侧脊上的一格笔记。s 为 nil：钉住了、窗口没开着。
+type fuseSpineTab struct {
+	id, title string
+	s         *fuseSlot
+	pinned    bool
+}
+
+// fuseSpineTabMax：钉住最多几条（再多侧脊放不下停着的和暂存的）。
+const fuseSpineTabMax = 6
+
+// fuseSpineTabs：侧脊上的笔记格依次是——钉住的（按钉的先后，窗口开没开都在）、停在融合里的、暂存着的。
+func (a *app) fuseSpineTabs(f *fusion) (pinned, docked, held []fuseSpineTab) {
+	idOf := func(s *fuseSlot) string {
+		if s.own.pane == nil || s.own.pane.st == nil {
+			return ""
+		}
+		return s.own.pane.st.id
+	}
+	var own []*fuseSlot
 	for _, s := range f.slots {
 		if s.own != nil {
-			docked = append(docked, s)
+			own = append(own, s)
 		}
 	}
-	if len(docked)+len(f.stash) == 0 && f.grip == nil {
+	own = append(own, f.stash...)
+	pins := a.store.Settings().FusePinnedNotes
+	for _, id := range pins {
+		t := fuseSpineTab{id: id, pinned: true}
+		if i := slices.IndexFunc(own, func(s *fuseSlot) bool { return idOf(s) == id }); i >= 0 {
+			t.s, t.title = own[i], own[i].Title
+		} else if n, ok := a.store.Note(id); ok {
+			t.title = n.Title
+			if t.title == "" {
+				t.title = preview(n.Text, 24)
+			}
+		} else {
+			continue // 笔记删掉了
+		}
+		pinned = append(pinned, t)
+	}
+	for _, s := range own {
+		if id := idOf(s); id == "" || !slices.Contains(pins, id) {
+			t := fuseSpineTab{id: id, title: s.Title, s: s}
+			if slices.Contains(f.stash, s) {
+				held = append(held, t)
+			} else {
+				docked = append(docked, t)
+			}
+		}
+	}
+	return
+}
+
+// fuseTogglePin：右键侧脊上的笔记格「钉在侧脊 / 取消钉住」。
+func (a *app) fuseTogglePin(id string) {
+	pins := a.store.Settings().FusePinnedNotes
+	if !slices.Contains(pins, id) && len(pins) >= fuseSpineTabMax {
+		a.showHUD("info", fmt.Sprintf(trAs("最多钉住 %d 条笔记", "Up to %d pinned notes"), fuseSpineTabMax))
+		return
+	}
+	a.patchSettings(func(s *store.Settings) {
+		if i := slices.Index(s.FusePinnedNotes, id); i >= 0 {
+			s.FusePinnedNotes = slices.Delete(slices.Clone(s.FusePinnedNotes), i, i+1)
+		} else {
+			s.FusePinnedNotes = append(slices.Clone(s.FusePinnedNotes), id)
+		}
+	})
+	a.fuseRepaint()
+}
+
+// fuseStashTabs：侧脊上的笔记格（在常驻按钮下面，y 是从哪儿开始，返回画完之后的 y）。Toskr 自己的内容都列在这里、不占左栏
+// （用户 2026-12-16）：钉住的在最上面（左上角小图钉，窗口没开着时淡一些，点它在融合里打开）；再是停在融合里的（在舞台上的
+// 标成主色）、暂存着的（淡一些）。右键钉住 / 取消钉住。拖着把手时多一格虚线落点。
+func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32) ui.Color) int {
+	f := a.fuse
+	pinned, docked, held := a.fuseSpineTabs(f)
+	if len(pinned)+len(docked)+len(held) == 0 && f.grip == nil {
 		return y
 	}
 	z := c.Zoom()
@@ -187,28 +256,37 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 		room-- // 给落点留一格
 	}
 	room = max(room, 0)
-	docked = docked[:min(len(docked), room)] // 放不下时停着的优先，剩下的位置给最近暂存的
-	tabs := slices.Concat(docked, f.stash[max(0, len(f.stash)-(room-len(docked))):])
-	for _, s := range tabs {
+	// 放不下时钉住的优先，再是停着的，剩下的位置给最近暂存的
+	pinned = pinned[:min(len(pinned), room)]
+	docked = docked[:min(len(docked), room-len(pinned))]
+	tabs := slices.Concat(pinned, docked, held[max(0, len(held)-(room-len(pinned)-len(docked))):])
+	for _, t := range tabs {
+		s := t.s
 		top, ch := float32(y)/z, float32(tabH-4)/z
 		ground := groundAt(top + ch/2)
 		ink := fuseInkOn(ground)
-		held := slices.Contains(f.stash, s)
-		on := !held && (s == f.cur || f.split.has(s))
+		isHeld := s != nil && slices.Contains(f.stash, s)
+		on := s != nil && !isHeld && (s == f.cur || f.split.has(s))
 		fg, bg := ink.fg.Alpha(.8), ui.Transparent
-		tip := s.Title + trAs(" · 点按切换过去", " · Click to switch")
+		tip := t.title + trAs(" · 点按切换过去", " · Click to switch")
 		switch {
-		case held:
-			fg, tip = ink.fg.Alpha(.55), s.Title+trAs(" · 暂存着，点按放回舞台", " · Held, click to put back")
+		case s == nil:
+			fg, tip = ink.fg.Alpha(.45), t.title+trAs(" · 已钉住，点按在融合里打开", " · Pinned, click to open in Fusion")
+		case isHeld:
+			fg, tip = ink.fg.Alpha(.55), t.title+trAs(" · 暂存着，点按放回舞台", " · Held, click to put back")
 		case on: // 在舞台上：同侧脊「当前窗口」格的成对前景 / 底色
 			if fuseLuma(ground) < .18 {
 				fg, bg = ui.RGB(148, 201, 255), ui.RGB(25, 55, 92)
 			} else {
 				fg, bg = ui.RGB(20, 87, 202), ui.RGB(224, 237, 255)
 			}
-			tip = s.Title + trAs(" · 在舞台上", " · On stage")
+			tip = t.title + trAs(" · 在舞台上", " · On stage")
 		}
-		b := ui.Column(c).Absolute().Top(top).Left(3).Size(w-6, ch).Center().Gap(2).Radius(rr(8)).Key("stash-" + itoa(int(s.ID))).
+		key := "pin-" + t.id
+		if !t.pinned {
+			key = "stash-" + itoa(int(s.ID))
+		}
+		b := ui.Column(c).Absolute().Top(top).Left(3).Size(w-6, ch).Center().Gap(2).Radius(rr(8)).Key(key).
 			Transition(fuseMoveTr(c)).Role(ui.RoleButton).Label(tip).Focusable()
 		tipOf(c, b, tip)
 		hot := b.Hovered()
@@ -228,15 +306,38 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 		b.Children(func() {
 			ui.Column(c).Center().Gap(2).Key("face").Transition(fusePopTr(c)).Children(func() {
 				licon(c, "file-text", 14, fg)
-				text(c, s.Title, 9, 12, 500, fg).MaxWidth(w - 10).SingleLine()
+				text(c, t.title, 9, 12, 500, fg).MaxWidth(w - 10).SingleLine()
 			})
-			if hot {
+			if t.pinned {
+				ui.Box(c).Absolute().Top(2).Left(3).Key("pin").PassThrough().Transition(fusePopTr(c)).
+					Children(func() { liconFilled(c, "pin", 8, fg.Alpha(.7)) })
+			}
+			if hot && s != nil {
 				x := ui.Box(c).Absolute().Top(-3).Right(-3).Size(14, 14).Radius(7).Background(ground).Border(1, ink.sel).Center().
 					Key("x").Transition(fusePopTr(c)).Role(ui.RoleButton).Label(trAs("关闭这条笔记", "Close this note"))
 				x.Children(func() { licon(c, "x", 9, ink.fg) })
 				closed = x.Clicked()
 			}
 		})
+		id := t.id
+		if id != "" {
+			b.ContextMenu(func(m *ui.Menu) {
+				label := trAs("钉在侧脊", "Pin to sidebar")
+				if t.pinned {
+					label = trAs("取消钉住", "Unpin")
+				}
+				if m.Item(label).Chosen() {
+					a.onMain(func() { a.fuseTogglePin(id) })
+				}
+				if s != nil {
+					m.Separator()
+					if m.Item(trAs("关闭这条笔记", "Close this note")).Chosen() {
+						win := s.own.win
+						a.onMain(win.Close)
+					}
+				}
+			})
+		}
 		switch {
 		case closed:
 			win := s.own.win
@@ -245,6 +346,10 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 			a.onMain(func() {
 				switch {
 				case a.fuse != f:
+				case s == nil:
+					if n, ok := a.store.Note(id); ok {
+						a.openInFusion(n)
+					}
 				case slices.Contains(f.stash, s):
 					a.fuseUnstash(s)
 				case slices.Contains(f.slots, s):

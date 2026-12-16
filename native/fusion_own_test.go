@@ -526,3 +526,69 @@ func TestFuseOwnNotesPage(t *testing.T) {
 		t.Fatal("点侧脊上的笔记应恢复整页、它在前", f.split, f.cur)
 	}
 }
+
+// 用户 2026-12-16：侧脊上的笔记格右键「钉在侧脊」——钉住的常驻在最上面，窗口关了、退出再进融合都还在（淡一些，
+// 点它在融合里打开）；右键「取消钉住」拿掉。
+func TestFuseSpinePin(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t, "周会纪要：下周一前交方案，评审放到周三")
+	a.fuseEnterTarget()
+	fuseAddWin(a, h, 8, 43, "Claude", fuseWinB)
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseSettleTicks)
+	f := a.fuse
+	n := a.store.Notes()[0]
+	p := &detailPane{st: &detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, text: n.Text}}
+	a.panes = []*detailPane{p}
+	w := ownTestWin(a, h, 60)
+	if !a.fuseDockOwn(w, 60, "周会纪要", p, ownTestOrigin, nil) {
+		t.Fatal("应停得进去")
+	}
+	fuseTicks(a, fuseSettleTicks)
+	spineT := ui.NewTester(a.panelView, fuseSpineW, f.frame.Height)
+	frame := func() {
+		spineT.Advance(time.Second)
+		spineT.Frame()
+	}
+	frame()
+	if err := spineT.RightClick("周会纪要 · 在舞台上"); err != nil {
+		t.Fatal(err, spineT.Texts())
+	}
+	if err := spineT.ChooseMenuItem("钉在侧脊"); err != nil {
+		t.Fatal(err, spineT.Menu())
+	}
+	frame()
+	frame()
+	if !slices.Equal(a.store.Settings().FusePinnedNotes, []string{n.ID}) {
+		t.Fatal("应记下钉住的笔记", a.store.Settings().FusePinnedNotes)
+	}
+	tourShot(t, spineT, "fuse-spine-pinned")
+
+	closedTip := preview(n.Text, 24) + " · 已钉住，点按在融合里打开" // 窗口没开着：标题同打开时（标题或正文开头）
+	a.fuseOwnGone(a.fuseOwnSlot(p)) // 关掉笔记窗：钉住的那格留着
+	fuseTicks(a, fuseSettleTicks)
+	frame()
+	if _, ok := spineT.Find(closedTip); !ok {
+		t.Fatal("窗口关了钉住的那格应留着", spineT.Texts())
+	}
+	a.fuseExit("测试")
+	fuseTicks(a, fuseSettleTicks)
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseSettleTicks)
+	spineT = ui.NewTester(a.panelView, fuseSpineW, a.fuse.frame.Height)
+	frame()
+	if _, ok := spineT.Find(closedTip); !ok {
+		t.Fatal("退出再进融合，钉住的仍在侧脊", spineT.Texts())
+	}
+	tourShot(t, spineT, "fuse-spine-pinned-closed")
+	if err := spineT.RightClick(closedTip); err != nil {
+		t.Fatal(err)
+	}
+	if err := spineT.ChooseMenuItem("取消钉住"); err != nil {
+		t.Fatal(err, spineT.Menu())
+	}
+	frame()
+	frame()
+	if len(a.store.Settings().FusePinnedNotes) != 0 || spineT.HasText(preview(n.Text, 24)) {
+		t.Fatal("取消钉住后侧脊上不再有它", a.store.Settings().FusePinnedNotes, spineT.Texts())
+	}
+}
