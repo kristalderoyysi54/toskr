@@ -14,6 +14,7 @@ import (
 
 	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/macos"
+	"github.com/toskr/native/internal/store"
 )
 
 // 融合布局：把别的应用的真实窗口摆进一个外框的舞台上，主面板收成外框右缘的侧脊，悬停时展开。
@@ -602,6 +603,7 @@ func (a *app) fuseBegin(h fuseHost, s *fuseSlot, where mygo.Point, resume *fuseR
 		a.fuseRefuse(tr("这块屏幕放不下融合"), "屏幕可用区域太小")
 		return
 	}
+	fr = a.fuseShelfClear(h.Stack(), fr)
 	stage := fuseOnScreen(fr, fuseStage(fr.Width, fr.Height))
 	placed, ok := a.fusePlace(h, s, fuseRectOf(stage))
 	if !ok {
@@ -1474,6 +1476,37 @@ func (a *app) fuseRecoverFrame(stack []macos.StackWin, at map[uint32]int) {
 // 连着两拍都这样就整体跟过去（外框、侧脊、底板，当前窗口 / 并排的几扇平移到新舞台，同拖外框走 moveStage），
 // 不往回挪：挪回去系统还会再推，来回抢。当前窗口收在台前调度左侧时只挪外框，窗口回到台上时按新舞台归位。
 // 大小变了的不算（那是自己在改外框大小的途中）；外框在动、在摆、按着鼠标时不判断。true = 跟过去了。
+// fuseShelfOn：台前调度左侧那一条在 work 这块屏上（有收着的缩略图）。
+func fuseShelfOn(stack []macos.StackWin, work mygo.Rectangle) bool {
+	return slices.ContainsFunc(stack, func(w macos.StackWin) bool {
+		return w.Shelved && w.Frame.X >= float64(work.X) && w.Frame.X < float64(work.X+work.Width)
+	})
+}
+
+// fuseShelfLearn：外框被系统往右推开、这块屏上有台前调度左侧条——记下推到离工作区左缘多远，下次进融合直接摆在条外。
+func (a *app) fuseShelfLearn(stack []macos.StackWin, from, to mygo.Rectangle) {
+	work := fuseWorkArea(mygo.Point{X: to.X + to.Width/2, Y: to.Y + to.Height/2})
+	inset := to.X - work.X
+	if to.X <= from.X || inset <= 0 || inset > work.Width/4 || !fuseShelfOn(stack, work) || inset == a.store.Settings().FuseShelfInset {
+		return
+	}
+	diag.Push("融合: 记下台前调度左侧条外的起点：离工作区左缘 %d", inset)
+	a.patchSettings(func(s *store.Settings) { s.FuseShelfInset = inset })
+}
+
+// fuseShelfClear：进融合时这块屏上有台前调度左侧条，外框左缘让到上次被系统推到的位置（右缘不动、宽度收窄），
+// 省得摆好之后被推开再整体跟过去的那一跳。收窄后放不下融合就照旧摆，交给 fuseFrameNudge 跟。
+func (a *app) fuseShelfClear(stack []macos.StackWin, fr mygo.Rectangle) mygo.Rectangle {
+	inset := a.store.Settings().FuseShelfInset
+	work := fuseWorkArea(mygo.Point{X: fr.X + fr.Width/2, Y: fr.Y + fr.Height/2})
+	x, right := work.X+inset, fr.X+fr.Width
+	if inset <= 0 || fr.X >= x || right-x < fuseMinW || !fuseShelfOn(stack, work) {
+		return fr
+	}
+	diag.Push("融合: 台前调度左侧条开着，外框左缘从 %d 让到 %d", fr.X, x)
+	return mygo.Rectangle{X: x, Y: fr.Y, Width: right - x, Height: fr.Height}
+}
+
 func (a *app) fuseFrameNudge(f *fusion, stack []macos.StackWin, at map[uint32]int) bool {
 	i, on := at[f.frameID]
 	if f.frameID == 0 || !on || f.moving() || f.placing || f.aligning || fuseMouseDown() {
@@ -1491,6 +1524,7 @@ func (a *app) fuseFrameNudge(f *fusion, stack []macos.StackWin, at map[uint32]in
 	f.nudged = 0
 	to := mygo.Rectangle{X: int(math.Round(r.X)), Y: int(math.Round(r.Y)), Width: f.frame.Width, Height: f.frame.Height}
 	diag.Push("融合: 外框被系统从 %d,%d 挪到 %d,%d，整体跟过去", f.frame.X, f.frame.Y, to.X, to.Y)
+	a.fuseShelfLearn(stack, f.frame, to)
 	cur, from := f.cur, f.stage
 	var pair *fuseSplit
 	if f.split != nil {

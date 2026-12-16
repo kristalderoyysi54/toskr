@@ -179,6 +179,8 @@ type Settings struct {
 	FuseRestoreOnLaunch bool `json:"fuseRestoreOnLaunch,omitempty"`
 	// 台前调度开着时，进入融合不再替用户把收在左侧的成员拖进当前组（默认会拖）
 	FuseStageGroupOff bool `json:"fuseStageGroupOff,omitempty"`
+	// 台前调度左侧条有缩略图时，外框左缘离工作区左缘至少多少点：系统把外框推开过一次后记下（0 = 还没见过）
+	FuseShelfInset int `json:"fuseShelfInset,omitempty"`
 	// 第一次进融合的三步走查看过了（或跳过了）：只出现一次
 	FuseTourSeen bool `json:"fuseTourSeen,omitempty"`
 	// 目标行融合入口的新功能卡看过了（升级用户只出一次；新装用户看完首启导览即记为已看）

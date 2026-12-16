@@ -182,3 +182,43 @@ func TestFuseShotRects(t *testing.T) {
 		t.Fatalf("变窄应裁右边：图 %v 补色 %v", img, pad)
 	}
 }
+
+// 用户 2026-12-16 选项 1：外框被台前调度推开时记下左侧条外的起点；下次进融合、这块屏上还有左侧条，直接摆到条外
+// （右缘不动、宽度收窄），不再先摆好、被推开、再整体跟过去。没有左侧条时照旧居中。
+func TestFuseShelfInset(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t)
+	h.add(macos.Win{ID: 30, PID: 77, Frame: macos.Rect{X: 300, Y: 200, W: 800, H: 600}})
+	h.wins[30].shelf = &macos.Rect{X: 8, Y: 300, W: 120, H: 90} // 别的应用收在左侧条里
+	a.fuseEnterTarget()
+	f := a.fuse
+	fuseTicks(a, fuseSettleTicks)
+	before := f.frame
+	f.frameID = 900
+	h.add(macos.Win{ID: 900, PID: int32(a.sys.SelfPID()), Frame: fuseRectOf(f.frame)})
+	fuseTicks(a, fuseSettleTicks)
+	h.wins[900].win.Frame.X += 16
+	fuseTicks(a, 2)
+	want := before.X + 16 - fuseTestWork.X
+	if got := a.store.Settings().FuseShelfInset; got != want {
+		t.Fatalf("被推开后应记下左侧条外的起点 %d，记的是 %d", want, got)
+	}
+	a.fuseExit("测试")
+	fuseTicks(a, fuseSettleTicks)
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseSettleTicks)
+	f = a.fuse
+	if f.frame.X != fuseTestWork.X+want || f.frame.X+f.frame.Width != before.X+before.Width {
+		t.Fatalf("再进融合应直接摆在左侧条外、右缘不动：%v（上次 %v）", f.frame, before)
+	}
+	if h.wins[7].win.Frame != f.stage {
+		t.Fatal("窗口应摆在让开之后的舞台上", h.wins[7].win.Frame, f.stage)
+	}
+	a.fuseExit("测试")
+	fuseTicks(a, fuseSettleTicks)
+	h.wins[30].shelf = nil // 左侧条没了（台前调度关了 / 这块屏上没有收着的）
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseSettleTicks)
+	if a.fuse.frame != before {
+		t.Fatalf("没有左侧条时照旧居中：%v，应为 %v", a.fuse.frame, before)
+	}
+}
