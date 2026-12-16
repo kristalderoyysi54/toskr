@@ -21,6 +21,8 @@ type fakeOwnWin struct {
 	raised, focused, closed int
 	hidden, docked          int
 	undock                  *mygo.Rectangle
+	off                     bool // 窗口自己藏着（Hide 之后、再露出来之前）
+	lag                     bool // 窗口服务器还没登记它刚露出来（实机：刚 ShowInactive 的窗口列表里还是不在屏上）
 }
 
 func (w *fakeOwnWin) Bounds() mygo.Rectangle {
@@ -33,15 +35,19 @@ func (w *fakeOwnWin) SetBounds(r mygo.Rectangle) {
 }
 
 func (w *fakeOwnWin) front() {
-	w.h.wins[w.id].hidden = false
+	w.off = false
+	if !w.lag {
+		w.h.wins[w.id].hidden = false
+	}
 	w.h.order = append([]uint32{w.id}, slices.DeleteFunc(w.h.order, func(v uint32) bool { return v == w.id })...)
 }
 
-func (w *fakeOwnWin) Raise() { w.raised++; w.front() }
-func (w *fakeOwnWin) Focus() { w.focused++; w.front() }
-func (w *fakeOwnWin) Close() { w.closed++ }
-func (w *fakeOwnWin) Hide()  { w.hidden++; w.h.wins[w.id].hidden = true }
-func (w *fakeOwnWin) Dock()  { w.docked++ }
+func (w *fakeOwnWin) Raise()      { w.raised++; w.front() }
+func (w *fakeOwnWin) Focus()      { w.focused++; w.front() }
+func (w *fakeOwnWin) Close()      { w.closed++ }
+func (w *fakeOwnWin) Hide()       { w.hidden++; w.off = true; w.h.wins[w.id].hidden = true }
+func (w *fakeOwnWin) Shown() bool { return !w.off }
+func (w *fakeOwnWin) Dock()       { w.docked++ }
 func (w *fakeOwnWin) Undock(at mygo.Rectangle) {
 	w.undock = &at
 }
@@ -335,5 +341,34 @@ func TestFuseOwnGripView(t *testing.T) {
 	dt.Frame()
 	if _, ok := dt.Find("拖动换位置，拖到右侧侧脊暂存"); ok {
 		t.Fatal("没停在融合里时不该有把手")
+	}
+}
+
+// 实机 2026-12-16：详情窗刚露出来的那一下窗口服务器还没登记它（窗口列表里问到不在屏上）。摆并排不能因此判它
+// 「不在当前桌面」、弹提示、把笔记撤回成独立浮窗；之后窗口服务器登记好了也照常停着。
+func TestFuseOwnDockFreshWindow(t *testing.T) {
+	a, h := splitTestApp(t)
+	f := a.fuse
+	w := ownTestWin(a, h, 60)
+	h.wins[60].hidden = true // 窗口列表里还没有它
+	w.lag = true
+	p := &detailPane{st: &detailState{}}
+	got := -1
+	if !a.fuseDockOwn(w, 60, "刚打开的笔记", p, ownTestOrigin, func(ok bool) {
+		got = 0
+		if ok {
+			got = 1
+		}
+	}) {
+		t.Fatal("融合空闲时应停得进去")
+	}
+	s := a.fuseOwnSlot(p)
+	if got != 1 || w.undock != nil || s == nil || f.split.index(s) < 0 {
+		t.Fatalf("刚露出来的笔记窗应停进并排：结果=%d 撤回=%v 并排=%v", got, w.undock, f.split)
+	}
+	w.lag, h.wins[60].hidden = false, false // 下一轮事件循环窗口服务器就登记好了，早于第一次定时检查
+	fuseTicks(a, fuseSettleTicks)
+	if a.fuseOwnSlot(p) != s || f.split.index(s) < 0 || s.away || w.undock != nil {
+		t.Fatalf("窗口服务器登记好之后应照常停着：并排=%v 不在=%v 撤回=%v", f.split, s.away, w.undock)
 	}
 }

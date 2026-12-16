@@ -16,7 +16,8 @@ import (
 //
 // 别的应用的窗口靠辅助功能挪；对自己的进程发辅助功能请求要等主线程答复，界面线程上调会卡住。
 // 所以融合的宿主外面包一层 fuseOwnHost：自己的窗口改位置、置前直接调窗口（mygo 的窗口方法在别的线程调会转到主线程等结果），
-// 其余照旧。只问窗口服务器的（窗口列表、位置、归属、在不在屏上）自己的窗口也一样能答，不用分。
+// 其余照旧。位置、归属、在不在屏上也直接问窗口：笔记窗刚露出来的那一下，窗口服务器还没登记它，问到的是「不在屏上」
+// （实机 2026-12-16：打开笔记时摆并排判它不在当前桌面，笔记弹回独立浮窗）。窗口列表（前后顺序）仍问窗口服务器。
 //
 // 停进来的详情窗：普通层级、只在当前桌面、没有红绿灯（左上角是拖去暂存的把手）。不记进恢复清单和组合（Bundle 为空），
 // 不参与 ⌘0–9 的发送对象、新窗口提示、区域工具和取色；退出融合时关掉（内容已存）。
@@ -29,6 +30,7 @@ type fuseOwnWin interface {
 	Focus()                   // 摆到最前并取键盘：用户切到它、刚打开它
 	Close()                   // 关掉（内容随关窗保存）
 	Hide()                    // 藏起（暂存）
+	Shown() bool              // 显示着且在当前桌面上
 	Dock()                    // 停进融合的样子：普通层级、只在当前桌面、藏起窗口按钮
 	Undock(at mygo.Rectangle) // 回成独立窗口：置顶、所有桌面可见、露出窗口按钮，摆到 at
 }
@@ -44,16 +46,17 @@ const fuseOwnMinW = 380
 
 type fuseOwnHost struct {
 	fuseHost
+	self int32 // 本进程：自己的窗口都归它
 	mu   sync.Mutex
 	wins map[uint32]fuseOwnWin
 }
 
-// fuseWithOwn：给宿主包上自己窗口的那层（已经包过的原样返回）。
-func fuseWithOwn(h fuseHost) *fuseOwnHost {
+// fuseWithOwn：给宿主包上自己窗口的那层（已经包过的原样返回）。self 是本进程号。
+func fuseWithOwn(h fuseHost, self int32) *fuseOwnHost {
 	if o, ok := h.(*fuseOwnHost); ok {
 		return o
 	}
-	return &fuseOwnHost{fuseHost: h, wins: map[uint32]fuseOwnWin{}}
+	return &fuseOwnHost{fuseHost: h, self: self, wins: map[uint32]fuseOwnWin{}}
 }
 
 func (h *fuseOwnHost) own(id uint32) (fuseOwnWin, bool) {
@@ -67,6 +70,27 @@ func (h *fuseOwnHost) add(id uint32, w fuseOwnWin) {
 	h.mu.Lock()
 	h.wins[id] = w
 	h.mu.Unlock()
+}
+
+func (h *fuseOwnHost) Bounds(id uint32) (macos.Rect, bool) {
+	if w, ok := h.own(id); ok {
+		return fuseRectOf(w.Bounds()), true
+	}
+	return h.fuseHost.Bounds(id)
+}
+
+func (h *fuseOwnHost) Owner(id uint32) (int32, bool) {
+	if _, ok := h.own(id); ok {
+		return h.self, true
+	}
+	return h.fuseHost.Owner(id)
+}
+
+func (h *fuseOwnHost) OnScreen(id uint32) bool {
+	if w, ok := h.own(id); ok {
+		return w.Shown()
+	}
+	return h.fuseHost.OnScreen(id)
 }
 
 func (h *fuseOwnHost) Frame(id uint32) (macos.Rect, error) {
@@ -146,7 +170,10 @@ func (w fuseDetailWin) Focus() {
 	w.win.Focus()
 }
 func (w fuseDetailWin) Close() { w.a.onMain(w.win.Close) }
-func (w fuseDetailWin) Hide()  { w.win.Hide() }
+func (w fuseDetailWin) Shown() bool {
+	return w.win.IsVisible() && macos.WindowOnActiveSpace(w.win.NativeHandle())
+}
+func (w fuseDetailWin) Hide() { w.win.Hide() }
 
 // Dock：停进融合时的样子——普通层级（在外框下面，和别的应用的窗口一样从舞台的洞里露出来）、只在当前桌面、
 // 不要窗口按钮（缩小 / 全屏会让它离开舞台；关掉用 ⌘W 或左上角的 ✕）。pane.docked 一直留到回成独立窗口：

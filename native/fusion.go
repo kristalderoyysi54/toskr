@@ -126,6 +126,7 @@ type fusion struct {
 	groupWait int       // 进入后数到 fuseGroupWait 再看台前调度编组（fuseGroupTick）
 	groupDone bool      // 这个融合已经看过要不要编组
 	stageMgr  bool      // 见过台前调度左侧的缩略图：台前调度开着
+	nudged    int       // 外框窗口连着几拍不在 f.frame（被系统挪了，fuseFrameNudge）
 	armed     bool      // 展开后光标进过面板：之后移开才收回（快捷键唤出时光标可能不在面板上）
 	hoverN    int       // 光标连续几拍停在侧脊上
 	waitLeave bool      // 收回、投递或缩放松手时光标还在入口上，等离开再允许展开
@@ -606,7 +607,7 @@ func (a *app) fuseBegin(h fuseHost, s *fuseSlot, where mygo.Point, resume *fuseR
 	if !ok {
 		return
 	}
-	f := &fusion{host: fuseWithOwn(h), frame: fr, slots: []*fuseSlot{s}, cur: s, stage: fuseRectOf(stage), loose: true, askedAt: fuseNow(),
+	f := &fusion{host: fuseWithOwn(h, int32(a.sys.SelfPID())), frame: fr, slots: []*fuseSlot{s}, cur: s, stage: fuseRectOf(stage), loose: true, askedAt: fuseNow(),
 		tintWait: fuseSettleTicks, sysDark: fuseSysDark()}
 	f.see(placed)
 	if a.panel != nil {
@@ -1468,6 +1469,56 @@ func (a *app) fuseRecoverFrame(stack []macos.StackWin, at map[uint32]int) {
 	diag.Push("融合: 成员仍在，重建外框 %d → %d、底板 %d → %d", oldFrame, f.frameID, oldMat, f.matID)
 }
 
+// fuseFrameNudge：外框窗口被系统挪了位置（台前调度开着时把外框推离屏幕左侧缩略图那一条；实机 2026-12-16 右移 16 点）。
+// 舞台、侧脊、停靠窗口还按原来的位置摆：舞台左边露出一条缝（洞里透出桌面），侧脊右边多出一截外框。
+// 连着两拍都这样就整体跟过去（外框、侧脊、底板，当前窗口 / 并排的几扇平移到新舞台，同拖外框走 moveStage），
+// 不往回挪：挪回去系统还会再推，来回抢。当前窗口收在台前调度左侧时只挪外框，窗口回到台上时按新舞台归位。
+// 大小变了的不算（那是自己在改外框大小的途中）；外框在动、在摆、按着鼠标时不判断。
+func (a *app) fuseFrameNudge(f *fusion, stack []macos.StackWin, at map[uint32]int) {
+	i, on := at[f.frameID]
+	if f.frameID == 0 || !on || f.moving() || f.placing || f.aligning || fuseMouseDown() {
+		f.nudged = 0
+		return
+	}
+	r := stack[i].Frame
+	if math.Abs(r.W-float64(f.frame.Width)) > 1 || math.Abs(r.H-float64(f.frame.Height)) > 1 || fuseNear(r, fuseRectOf(f.frame)) {
+		f.nudged = 0
+		return
+	}
+	if f.nudged++; f.nudged < 2 {
+		return
+	}
+	f.nudged = 0
+	to := mygo.Rectangle{X: int(math.Round(r.X)), Y: int(math.Round(r.Y)), Width: f.frame.Width, Height: f.frame.Height}
+	diag.Push("融合: 外框被系统从 %d,%d 挪到 %d,%d，整体跟过去", f.frame.X, f.frame.Y, to.X, to.Y)
+	cur, from := f.cur, f.stage
+	var pair *fuseSplit
+	if f.split != nil {
+		pair = f.split.clone()
+	}
+	a.fuseMoveTo(to)
+	if cur.away {
+		return
+	}
+	stage := f.stage
+	f.placing = true
+	fuseAsync(func() { // 要等应用答复：不占界面线程
+		err := f.moveStage(cur, pair, from, stage, true)
+		a.onMain(func() {
+			f.placing = false
+			if a.fuse != f {
+				return
+			}
+			if err != nil {
+				diag.Push("融合: 外框被挪后窗口没跟到新舞台: %v", err)
+				f.strays = true
+			} else if pair != nil && f.split != nil && slices.Equal(f.split.slots, pair.slots) {
+				f.split.frames = pair.frames
+			}
+		})
+	})
+}
+
 // fuseTick：监督循环一拍（界面线程，约 0.1 秒）。只问窗口服务器与光标位置，不走辅助功能——应用卡住时不会拖住界面。
 func (a *app) fuseTick() {
 	if len(a.fuseOwed) > 0 && !a.fuseGiving && !a.quitting && !fuseNow().Before(a.fuseDeskCheck) {
@@ -1563,6 +1614,7 @@ func (a *app) fuseTick() {
 		return
 	}
 	f.frameLost = 0
+	a.fuseFrameNudge(f, stack, at)
 	// 外框出现后的第 2 拍才淡进来（fuseFrameView 按 f.age 画）。2026-12-12 实测：不这样做时 38 次进入里 6 次外框整个是空的，
 	// 之后没有东西变就一直空着；第 2、6 拍各补画一次同样的内容，52 次里仍 4 次；改成淡入后 60 次里 0 次。
 	// 原因是推断，没有追到底：窗口刚显示时画的头两帧没到屏上，而渲染只提交变了的地方——淡入的每一帧整个外框都在变

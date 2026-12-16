@@ -427,6 +427,17 @@ func ScreenLocked() bool {
 }
 
 // SetWindowButtonsHidden 藏起 / 露出窗口左上角的三个系统按钮（关闭、缩小、缩放）。详情窗停进融合时藏起，回成独立窗口时露出。主线程调用。
+// WindowOnActiveSpace：本进程的窗口是否在当前桌面上（不问窗口服务器的窗口列表：刚露出来的窗口那里还没登记）。
+func WindowOnActiveSpace(nsWindow uintptr) bool {
+	if nsWindow == 0 {
+		return false
+	}
+	load()
+	on := false
+	withPool(func() { on = objc.Send[bool](objc.ID(nsWindow), sel("isOnActiveSpace")) })
+	return on
+}
+
 func SetWindowButtonsHidden(nsWindow uintptr, hidden bool) {
 	if nsWindow == 0 {
 		return

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"slices"
 	"testing"
 
@@ -88,5 +89,49 @@ func TestFuseFrameRecoveryKeepsSplit(t *testing.T) {
 	fuseTicks(a, fuseSettleTicks)
 	if f.frameID == 900 || f.parked || f.split != pair || h.wins[7].win.Frame != before[0] || h.wins[8].win.Frame != before[1] {
 		t.Fatal("外框号被复用后应补建外框并保留并排布局")
+	}
+}
+
+// 实机 2026-12-16：台前调度开着时系统把外框窗口往右推了 16 点，舞台和侧脊还按原来的位置摆——舞台左边露出一条缝，
+// 侧脊右边多出一截外框。外框窗口被挪了（大小没变）就整体跟过去：舞台、并排的几扇一起挪，不往回推外框。
+func TestFuseFrameNudged(t *testing.T) {
+	a, h := splitTestApp(t)
+	f := a.fuse
+	l, r := f.slots[0], f.slots[1]
+	a.fusePlaceSplit(f, fuseSplitOf(l, r), l, nil)
+	fuseTicks(a, fuseSettleTicks)
+	if f.split == nil {
+		t.Fatal("没摆成并排")
+	}
+	f.frameID = 900
+	h.add(macos.Win{ID: 900, PID: int32(a.sys.SelfPID()), Frame: fuseRectOf(f.frame)})
+	fuseTicks(a, fuseSettleTicks)
+	before, stage := f.frame, f.stage
+	if f.frame != before {
+		t.Fatal("外框没被挪时不应动")
+	}
+
+	h.wins[900].win.Frame.W += 40 // 大小变了：自己改外框大小的途中，不算被挪
+	fuseTicks(a, fuseSettleTicks)
+	if f.frame != before {
+		t.Fatalf("外框大小对不上时不应跟：%v → %v", before, f.frame)
+	}
+	h.wins[900].win.Frame.W -= 40
+
+	h.wins[900].win.Frame.X += 16
+	fuseTicks(a, 1)
+	if f.frame != before {
+		t.Fatal("只差一拍时先等等（可能是自己刚挪外框、窗口服务器还没跟上）")
+	}
+	fuseTicks(a, fuseSettleTicks)
+	if f.frame.X != before.X+16 || f.frame.Y != before.Y || f.frame.Width != before.Width || f.stage.X != stage.X+16 {
+		t.Fatalf("外框被系统挪了应整体跟过去：外框 %v → %v 舞台 %v → %v", before, f.frame, stage, f.stage)
+	}
+	lf, rf := h.wins[l.ID].win.Frame, h.wins[r.ID].win.Frame
+	if f.split == nil || math.Abs(lf.X-f.stage.X) > 1 || math.Abs(rf.X+rf.W-(f.stage.X+f.stage.W)) > 1 {
+		t.Fatalf("并排的几扇应跟着舞台挪：舞台 %v 左 %v 右 %v 并排=%v", f.stage, lf, rf, f.split)
+	}
+	if h.wins[900].win.Frame.X != float64(before.X+16) {
+		t.Fatal("不应把外框往回推")
 	}
 }

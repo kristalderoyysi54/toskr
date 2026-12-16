@@ -352,6 +352,9 @@ func (a *app) fusePlaceSplit(f *fusion, p *fuseSplit, active *fuseSlot, then fun
 	for i, s := range p.slots {
 		frame, ok := f.host.Bounds(s.ID)
 		if !ok || !slices.Contains(f.slots, s) || s.away || !f.splitLive(s) || fuseFullDisplay(frame) {
+			pid, owned := f.host.Owner(s.ID)
+			diag.Push("融合: 并排摆不成，窗口 %d 位置=%v 在融合=%v 不在=%v 归属=%v/%d 在屏=%v 全屏=%v", s.ID, ok, slices.Contains(f.slots, s),
+				s.away, owned, pid, f.host.OnScreen(s.ID), ok && fuseFullDisplay(frame))
 			a.showHUD("warn", trAs("请选择当前桌面上的窗口", "Choose windows on this desktop"))
 			fail()
 			return
