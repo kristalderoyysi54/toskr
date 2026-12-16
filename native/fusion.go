@@ -868,7 +868,7 @@ func (a *app) fuseOrderFrame(stack []macos.StackWin, di int) {
 		in := r.X >= f.stage.X-1 && r.Y >= f.stage.Y-1 && r.X+r.W <= f.stage.X+f.stage.W+1 && r.Y+r.H <= f.stage.Y+f.stage.H+1
 		return !in && r.X < fr.X+fr.W && r.X+r.W > fr.X && r.Y < fr.Y+fr.H && r.Y+r.H > fr.Y
 	}
-	bottom := di // 底板垫在哪个窗口下面：当前窗口，并排时是几扇里最靠下的那扇
+	bottom := di              // 底板垫在哪个窗口下面：当前窗口，并排时是几扇里最靠下的那扇
 	fi, mi, low := -1, -1, -1 // 外框、底板、当前窗口之上最靠下的那个压边窗口，在 stack 里的位置
 	for i, w := range stack {
 		switch {

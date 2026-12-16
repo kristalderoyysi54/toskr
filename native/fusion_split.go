@@ -24,14 +24,14 @@ const (
 // 并排：舞台从左到右分成 2–5 扇。shares 是每扇占可用宽度（舞台宽减去缝）的比例，和为 1；frames 是应用实际接受的位置。
 // 加入、移走一扇后各扇等分；拖分隔线只改相邻两扇；换位时每扇带着自己的宽度走。Origin 仍是加入前的位置。
 type fuseSplit struct {
-	slots   []*fuseSlot  // 从左到右
-	frames  []macos.Rect // 与 slots 同序
-	shares  []float64    // 与 slots 同序
-	joined  []*fuseSlot  // 加入的先后，最早的在前：扇数满了、或舞台放不下再一扇时替换最早那扇（不随切换焦点或换位变化）
-	dragged *fuseSlot    // 用户按着拖走的那扇（按下时光标在它上面、大小没变）：只有它按「拖出外框 / 换位」处理
-	out     bool         // 拖着时光标此刻在外框外：外框描边提示「松开结束并排」（松手按最后一次按着时的状态算）
-	to      int          // 拖着时光标对着第几扇的位置：松开拖着那扇换到这里，其余按原顺序让开（fusion_split_swap.go）
-	live    bool         // 正按着拖：舞台上画各扇落点，松手就收起
+	slots   []*fuseSlot              // 从左到右
+	frames  []macos.Rect             // 与 slots 同序
+	shares  []float64                // 与 slots 同序
+	joined  []*fuseSlot              // 加入的先后，最早的在前：扇数满了、或舞台放不下再一扇时替换最早那扇（不随切换焦点或换位变化）
+	dragged *fuseSlot                // 用户按着拖走的那扇（按下时光标在它上面、大小没变）：只有它按「拖出外框 / 换位」处理
+	out     bool                     // 拖着时光标此刻在外框外：外框描边提示「松开结束并排」（松手按最后一次按着时的状态算）
+	to      int                      // 拖着时光标对着第几扇的位置：松开拖着那扇换到这里，其余按原顺序让开（fusion_split_swap.go）
+	live    bool                     // 正按着拖：舞台上画各扇落点，松手就收起
 	shots   map[*fuseSlot]*ui.Bitmap // 这次拖动开始时取的各扇截图（替身、松手过渡用）；nil = 还没取（每次拖动只取一次）
 	grab    ui.Point                 // 按住的位置在拖着那扇窗口里的偏移（替身缩小后这一点仍在光标下）
 	sway    float32                  // 替身此刻的摆角（度，顺时针为正），按横向速度算、弹簧回正

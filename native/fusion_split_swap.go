@@ -303,7 +303,7 @@ func (a *app) fuseSplitStandIn(c *ui.Context, k tokens, f *fusion) bool {
 	// 说明胶囊：舞台底部居中，内容换了交叉淡化
 	pill := float32(max(132, 30+13*len([]rune(label))))
 	ui.Box(c).Absolute().Left(stage.X+stage.W/2-pill/2).Top(stage.Y+stage.H-48).Size(pill, 30).Radius(15).
-		Background(ui.RGBA(28, 29, 33, 224)).Center().IgnoreInput(true).Key("standin-pill-"+label).Transition(fuseSwapTr(c)).Children(func() {
+		Background(ui.RGBA(28, 29, 33, 224)).Center().IgnoreInput(true).Key("standin-pill-" + label).Transition(fuseSwapTr(c)).Children(func() {
 		text(c, label, 12, 17, 600, ui.RGB(255, 255, 255)).SingleLine()
 	})
 	c.AnimationFrame()

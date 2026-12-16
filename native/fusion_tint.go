@@ -418,7 +418,7 @@ func fuseSplitRow(rows [][]fuseStop, frames []macos.Rect, stage macos.Rect) []fu
 		return fr.X + s + float64(at)*(fr.W-2*s)
 	}
 	most := max(2, (fuseStopsMax-4-2*(n-1))/n) // 两头 4 个归 fuseBandStops，每条缝两边各钉 1 个
-	thin := func(st []fuseStop) []fuseStop { // 停靠点太多：每扇各自等距重取（缝两边的硬切不能跟着抹成渐变）
+	thin := func(st []fuseStop) []fuseStop {   // 停靠点太多：每扇各自等距重取（缝两边的硬切不能跟着抹成渐变）
 		if len(st) <= most {
 			return st
 		}

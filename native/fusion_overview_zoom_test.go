@@ -1,10 +1,10 @@
 package main
 
 import (
-	"slices"
 	"image"
 	"image/color"
 	"image/draw"
+	"slices"
 	"testing"
 	"time"
 

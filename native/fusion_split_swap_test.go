@@ -1,8 +1,8 @@
 package main
 
 import (
-	"slices"
 	"image"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo"

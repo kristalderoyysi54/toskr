@@ -1,9 +1,9 @@
 package main
 
 import (
-	"slices"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 

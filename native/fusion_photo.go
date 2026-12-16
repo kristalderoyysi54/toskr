@@ -18,13 +18,13 @@ import (
 // 只在用户这一下操作时取图，不定时取（读屏标记不常亮）；没有录屏授权、减弱动态、窗口不在舞台上时照旧用同色底板。
 // 代价：换窗口每次取一张图，读屏标记亮一下；画面要等取图，晚 0.1–0.3 秒开始。
 type fusePhoto struct {
-	pics    []fusePhotoPic
-	split   *fuseSplit // 并排开场：这次并排摆好（或没摆成）后撤
-	stage   ui.Rect    // 并排开场时洞在外框视图里的位置（摆好后按窗口的屏幕位置换算回来）
-	placed  bool       // 并排两扇已摆好：图挪到位后撤
-	solid   bool       // 接着拖动替身出现（替身已铺好实色底）：底不再渐显，免得两层底交替时透出下面的窗口
-	shown   time.Time  // 第一帧画出的时刻、placed 后第一次画的时刻（按视图的时钟）
-	ready   time.Time
+	pics   []fusePhotoPic
+	split  *fuseSplit // 并排开场：这次并排摆好（或没摆成）后撤
+	stage  ui.Rect    // 并排开场时洞在外框视图里的位置（摆好后按窗口的屏幕位置换算回来）
+	placed bool       // 并排两扇已摆好：图挪到位后撤
+	solid  bool       // 接着拖动替身出现（替身已铺好实色底）：底不再渐显，免得两层底交替时透出下面的窗口
+	shown  time.Time  // 第一帧画出的时刻、placed 后第一次画的时刻（按视图的时钟）
+	ready  time.Time
 }
 
 type fusePhotoPic struct {
