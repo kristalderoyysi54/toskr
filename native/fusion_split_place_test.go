@@ -55,8 +55,9 @@ func TestFuseStartSplitFromOverviewNoBlock(t *testing.T) {
 		settled(tt, false)
 	}
 	click("窗口总览")
-	click("并排")
+	click("横排")
 	click("Cursor · 空闲 · ⌘1")
+	click("Claude · 空闲 · ⌘2")
 	q := queueFuseAsync(t)
 	onUI := 0
 	h.beforeSet = func() {
@@ -65,7 +66,7 @@ func TestFuseStartSplitFromOverviewNoBlock(t *testing.T) {
 		}
 	}
 	raises := len(h.calls)
-	if err := tt.Click("Claude · 空闲 · ⌘2"); err != nil {
+	if err := tt.Click("横排 2 个"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

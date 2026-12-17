@@ -97,7 +97,7 @@ func (a *app) fuseBuildRun(rule store.FusionRule, target *fuseSlot, draft *store
 		return first, err
 	}
 	if rule.Kind != fuseArea {
-		return nil, errors.New(trAs("请选择同一应用的监听规则", "Link rules in the same app"))
+		return nil, errors.New(trAs("请选择同一应用的规则", "Link rules in the same app"))
 	}
 	seq := &fuseSequence{steps: []*fuseRunState{first}}
 	first.flow = seq

@@ -43,7 +43,7 @@ func groupSummary(g store.PromptGroup, snippets []store.PromptSnippet) (int, str
 
 // ruleFold：卡片内细边折叠块（同 Tauri <details className="rounded-lg border px-3 py-2">）。
 func ruleFold(c *ui.Context, k tokens, s settingsTokens, key, title string, open *bool, body func()) {
-	ui.Column(c).Padding(8, 12).Radius(rr(8)).Border(1, s.rowBorder).Key(key).Children(func() {
+	ui.Column(c).Padding(8, 0).BorderWidth(1, 0, 0, 0).BorderColor(s.rowBorder).Key(key).Children(func() {
 		h := ui.Row(c).Gap(4).AlignItems(ui.Center).Role(ui.RoleButton).Label(title).Key(key + "-head")
 		col := k.muted
 		if h.Hovered() {
@@ -122,10 +122,9 @@ func (a *app) ruleOutputPreview(c *ui.Context, k tokens, s settingsTokens, mode 
 	modeLabel := tr(optLabel(outputModeOpts, mode))
 	ui.Column(c).Padding(12, 0, 0, 0).Gap(2).BorderWidth(1, 0, 0, 0).BorderColor(s.rowBorder).Key("rule-preview").Children(func() {
 		tightText(c, tr("输出预览"), 13, 18, 400, k.fg)
-		text(c, tr("用示例内容预览输出格式，不做隐私处理，也不会真实粘贴或回车。"), 11, 16, 400, k.muted).Wrap()
-		ui.Row(c).Wrap().Margin(8, 0, 0, 0).Padding(8).Gap(8).Radius(rr(8)).Border(1, s.rowBorder).AlignItems(ui.Stretch).Children(func() {
+		ui.Row(c).Wrap().Margin(8, 0, 0, 0).Gap(8).AlignItems(ui.Stretch).Children(func() {
 			ui.Column(c).Grow(1).Basis(160).Gap(4).Children(func() {
-				text(c, tr("测试内容（可编辑，最多 4000 字符）"), 10, 14, 500, k.muted).SingleLine()
+				text(c, tr("示例内容"), 10, 14, 500, k.muted).SingleLine()
 				box := ui.Column(c).Grow(1).Padding(6, 8).Radius(rr(8)).Background(s.input).Border(1, s.inputBorder)
 				box.Children(func() {
 					ui.TextAreaBase(c, &u.preview).FillWidth().Lines(5, 10).Font(fontMono).FontSize(10).FixedLineHeight(16).

@@ -428,6 +428,7 @@ func (a *app) clipCard(c *ui.Context, k tokens, n store.Note, layout string) {
 	checked := a.chosen.Has(n.ID)
 	box := ui.Row(c).Height(32).Padding(0, 8).Gap(8).Radius(rr(6)).AlignItems(ui.Center).Key(n.ID).Transition(a.rowTransition("clip", n.ID))
 	a.noteRowRect(c, n.ID, box)
+	box.AnimatePose(ui.Pose{Scale: pressScale(box.Pressed(), 0.985)}, tweenControl) // 按下微缩（同舒适行）
 	hovered := box.Hovered()
 	a.bandHover(n.ID, hovered)
 	// 行底：悬停 / 键盘焦点 / 侧边速览正显示这一行时浮现（hover:bg-black/5，暗色 white/6）
@@ -729,7 +730,7 @@ func (a *app) clipTile(c *ui.Context, k tokens, n store.Note, size float32, move
 	if hovered {
 		lift = -1
 	}
-	box.AnimatePose(ui.Pose{Y: lift}, tweenTw)
+	box.AnimatePose(ui.Pose{Y: lift, Scale: pressScale(box.Pressed(), 0.97)}, tweenTw)
 	box.ContextMenu(func(m *ui.Menu) {
 		if idx >= 0 {
 			a.selected = idx

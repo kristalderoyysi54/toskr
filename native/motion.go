@@ -181,6 +181,14 @@ func (a *app) rowTransition(scope, id string) ui.ElementTransition {
 	return t
 }
 
+// rowMove：rowTransition 去掉跨容器配对（Match）。用于切筛选 / 分段会整列换内容的列表（消息、秘文、账单、横栏瓷砖）：
+// 换筛选时整列按 swapTransition 滑入，卡片不能各自从旧筛选里的位置飞过来；同一列里的增删平移照常。
+func (a *app) rowMove(scope, id string) ui.ElementTransition {
+	t := a.rowTransition(scope, id)
+	t.Match = nil
+	return t
+}
+
 // springRowIn：新行等其余行让位走过一半（springSnappy 约 290ms 走完）再淡入。
 var springRowIn = ui.Animation{Spring: springSnappy.Spring, Delay: 110 * time.Millisecond}
 

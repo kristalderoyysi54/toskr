@@ -157,7 +157,7 @@ func (a *app) billsPage(c *ui.Context, k tokens) {
 	defer a.billAnalyticsSheet(c, k, cur, now)
 	if len(a.bills) == 0 {
 		ui.Column(c).Grow(1).Children(func() {
-			a.emptyState(c, k, "credit-card", tr("还没有订阅账单"), tr("记下订阅服务与信用卡还款日，\n到期前自动弹提醒，不再错过续费与还款。"))
+			a.emptyState(c, k, "credit-card", tr("还没有订阅账单"), tr("记下订阅和还款日，到期前提醒"))
 			ui.Row(c).Padding(0, 0, 16, 0).Justify(ui.Center).Children(func() {
 				if smallButton(c, k, "plus", tr("添加订阅")) {
 					a.openBillForm(nil)
@@ -291,7 +291,7 @@ func (a *app) billList(c *ui.Context, k tokens, cur string, now time.Time) {
 				if len(g.items) == 0 {
 					continue
 				}
-				ui.Column(c).Key("bseg-" + g.title).Children(func() {
+				ui.Column(c).Key("bseg-" + g.title).Transition(rowFollow).Children(func() { // 上面的分组增删行时整组跟着平移
 					sum := map[string]float64{}
 					for _, b := range g.items {
 						sum[billCur(b, cur)] += b.Amount
@@ -302,6 +302,7 @@ func (a *app) billList(c *ui.Context, k tokens, cur string, now time.Time) {
 					})
 					ui.Column(c).Gap(2).Children(func() {
 						for _, b := range g.items {
+							a.rowInView = true // 账单列表不做窗口化
 							a.billRow(c, k, b, cur, now, "list")
 						}
 					})
@@ -337,12 +338,13 @@ func (a *app) billList(c *ui.Context, k tokens, cur string, now time.Time) {
 			if len(g.items) == 0 {
 				continue
 			}
-			ui.Column(c).Key("bg-" + g.label).Children(func() {
+			ui.Column(c).Key("bg-" + g.label).Transition(rowFollow).Children(func() {
 				if headers {
 					text(c, g.label, 10, 14, 500, k.muted).Padding(4, 6, 2, 6)
 				}
 				ui.Column(c).Gap(2).Children(func() {
 					for _, b := range g.items {
+						a.rowInView = true
 						a.billRow(c, k, b, cur, now, "list")
 					}
 				})
@@ -361,7 +363,8 @@ func (a *app) billRow(c *ui.Context, k tokens, b store.Bill, cur string, now tim
 	}
 	inactive := b.Status != "active"
 	paid := store.CardPaidForCurrentCycle(b, now)
-	row := ui.Column(c).Padding(6).Radius(rr(10)).Key(scope + "-" + b.ID)
+	// 增删 / 换组时平移（模式 h）
+	row := ui.Column(c).Padding(6).Radius(rr(10)).Key(scope + "-" + b.ID).Transition(a.rowMove("bill-"+scope, b.ID))
 	if scope == "list" && len(billOccurrences(b, a.billDay, a.billDay.AddDate(0, 0, 1))) > 0 { // 周 / 月格选中的那天：描边并滚过去（C1）
 		row.Border(1.5, stok(c).primary.Alpha(0.55))
 		if a.billJump {

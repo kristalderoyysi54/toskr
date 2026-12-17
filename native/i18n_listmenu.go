@@ -24,7 +24,7 @@ func init() {
 		"归到「%s」": "File to “%s”", "%d 条有建议分组": "%d with a suggested group",
 		"收起收件箱": "Collapse Inbox", "展开收件箱": "Expand Inbox", "收件箱：还没归类的内容。把卡拖到这里放回收件箱": "Inbox: items not filed yet. Drop a card here to send it back",
 		"%d 条 · %s": "%d · %s", "归入": "File", "把这 %d 条归到「%s」（可撤销）": "File %d to “%s” (undoable)",
-		"减弱动态效果": "Reduce motion", "关闭滑动、缩放、弹簧等过渡，界面变化直接到位": "Turn off slide, zoom and spring transitions; changes apply instantly",
+		"减弱动态效果": "Reduce motion", 
 		"完成（⌘⏎）": "Done (⌘⏎)",
 		"⏎ 换行 · ⌘⏎ 完成": "⏎ new line · ⌘⏎ done", "复制说明": "Copy note", "批注 %d 说明": "Note %d",
 	} {

@@ -514,6 +514,10 @@ type app struct {
 	detailShrink   map[*mygo.Window]*shrinkRun // 正缩回卡片的详情窗
 	pfSheetAt      time.Time                   // 竖栏预检对话框这次出现的时刻（内容延后淡入）
 	searchFlipAt   time.Time
+	topFlipAt      time.Time // 顶部折叠条（展开区、横幅、回车确认条）上次增减的时刻（topFlipMark）
+	topWas         int
+	topBanners     int
+	aboutPrivacy   bool // 关于页「隐私与安全」展开
 	taskFlyAt      time.Time
 	kbFocus        bool // 当前焦点由键盘（方向键）移来：只有这时焦点行常显操作钮，鼠标点选的移走即隐藏
 }
@@ -1148,7 +1152,7 @@ func (a *app) sendT(notes []store.Note, tmpl string) {
 	}
 	if _, stale := a.resolution(); stale { // 同 Tauri profileOverrideNeedsConfirmation：换了目标，原临时方案确认前一律不发
 		a.outcomeBlocked("profile-needs-confirmation")
-		a.showHUD("warn", tr("发送不可用：原临时发送方案已暂停，请在目标条确认或恢复自动匹配"))
+		a.showHUD("warn", tr("没发出去：先在目标条选一个发送方案"))
 		return
 	}
 	raw := notes                // 化名前的副本：预检里逐项列出 / 还原词典替换
@@ -1221,6 +1225,7 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 	}
 	rehearsal := a.pfRehearsal
 	a.pfRehearsal = false
+	queued := a.draftTarget.outbox
 	if a.draftTargetChanged() {
 		return
 	}
@@ -1354,6 +1359,12 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 			}
 			a.settleBand(err != nil, d.Status == "sent" && !d.Unconfirmed, enter && err == nil, undo)
 			if d.Status == "sent" {
+				if queued != nil && !d.Unconfirmed && !rehearsal && a.fuse != nil {
+					t := &a.fuse.tools
+					if q := t.outboxFor(queued.slot); q != nil && slices.Equal(q.refs, queued.refs) {
+						t.dropOutbox(q)
+					}
+				}
 				a.afterDelivered(ids, rehearsal)
 				if !rehearsal {
 					a.tasksSent(ids)
@@ -1409,7 +1420,7 @@ func (a *app) finishDeliver(target macos.FrontApp, ids, texts []string, steps []
 	case d.Status == "unconfirmed":
 		a.showHUD("warn", fmt.Sprintf(tr("已尝试粘贴，请核对 %s 的输入框"), target.Name))
 	case check == core.CheckUnchanged:
-		a.showHUD("warn", tr("已粘贴，但目标输入框内容没有变化，请确认是否发送成功"))
+		a.showHUD("warn", tr("已粘贴，但输入框没变化，请看一眼"))
 	default:
 		msg := fmt.Sprintf(tr("已发送 %d 条到 %s"), len(ids), target.Name)
 		if !a.dropUsedSecrets(ids, "sent", msg) {

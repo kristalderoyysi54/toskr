@@ -142,7 +142,7 @@ func (a *app) fuseAnswerStart(c *ui.Context, k tokens, r *store.FusionRule) {
 	t := &a.fuse.tools
 	d := &t.answer
 	s := stok(c)
-	todayCard(c, k, "answer-start", func() {
+	fuseEditorCard(c, k, "answer-start", func() {
 		if idea := d.proposal; idea != nil {
 			text(c, idea.Keyword+"  ·  "+idea.Question, 12, 18, 550, k.fg)
 			label := trAs("替换匹配条件", "Replace condition")

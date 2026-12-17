@@ -85,7 +85,7 @@ func TestFuseMarkerToolbar(t *testing.T) {
 		} else {
 			q.box.X += 10
 		}
-		toolsClick(t, view, "使用范围")
+		toolsClick(t, view, "完成")
 		if f.open || f.tools.runs[r.rule.ID] != nil || f.cur.pausedRules[r.rule.ID].rule.Area.X <= r.rule.Area.X || !slices.Equal(base, f.inputRegions()) {
 			t.Fatal("调整后误启动或未收起")
 		}
@@ -96,7 +96,7 @@ func TestFuseMarkerToolbar(t *testing.T) {
 		}
 		hover()
 		toolsClick(t, view, "范围")
-		toolsClick(t, view, "取消框选")
+		toolsClick(t, view, "取消")
 		if f.open || f.tools.picking != nil {
 			t.Fatal("取消时展开了右栏")
 		}

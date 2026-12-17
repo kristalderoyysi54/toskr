@@ -163,14 +163,14 @@ func (a *app) sharedActions() []cmdItem {
 			add("fusion-add", tr("融合：加入当前应用的窗口"), "", a.fuseEnterTarget)
 		}
 		add("fusion-detach", tr("融合：移除当前窗口"), "", a.fuseDetachCur)
-		add("fusion-tint", tr("融合：重新取色"), "", a.fuseResample)
+		add("fusion-tint", tr("融合：刷新外框颜色"), "", a.fuseResample)
 		if a.fuse.focus != nil {
 			add("fusion-focus", tr("融合：退出焦点模式"), "", a.fuseFocusCommand)
 		} else {
-			add("fusion-focus", tr("融合：焦点模式（主窗口 + 缩略图侧栏）"), "", a.fuseFocusCommand)
+			add("fusion-focus", tr("融合：焦点模式"), "", a.fuseFocusCommand)
 		}
 	} else if a.target.PID != 0 && !a.fuseGiving {
-		add("fusion", tr("融合：摆进当前应用的窗口"), "", a.fuseEnterTarget)
+		add("fusion", tr("融合：加入当前应用的窗口"), "", a.fuseEnterTarget)
 	}
 	switch {
 	case a.fuse != nil: // 融合时侧脊点去别处就收回，没有保持展开

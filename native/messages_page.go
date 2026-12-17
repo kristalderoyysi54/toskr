@@ -172,7 +172,7 @@ func (a *app) messagesPage(c *ui.Context, k tokens) {
 			empty = fmt.Sprintf(tr("没有匹配「%s」的消息"), q)
 		}
 		a.strip(c, k, swapKey, &a.bar.msgs, len(view), -1, nil, "", empty, func(i int, h float32) {
-			ui.Scroll(c).Width(h * 16 / 17 * 1.25).FillHeight().Scrollbars(false).Key("msgtile-" + view[i].ID).Children(func() {
+			ui.Scroll(c).Width(h * 16 / 17 * 1.25).FillHeight().Scrollbars(false).Key("msgtile-" + view[i].ID).Transition(a.rowMove("strip-msg", view[i].ID)).Children(func() {
 				a.messageCard(c, k, view[i], view, reasonLabels(view[i], rules))
 			})
 		})
@@ -194,6 +194,7 @@ func (a *app) messagesPage(c *ui.Context, k tokens) {
 					return
 				}
 				for _, m := range view {
+					a.rowInView = true // 消息列表不做窗口化：卡片都在
 					a.messageCard(c, k, m, view, reasonLabels(m, rules))
 				}
 			})
@@ -296,12 +297,16 @@ func (a *app) messageCard(c *ui.Context, k tokens, m store.Message, view []store
 	conv := cmpOr(m.ConversationName, m.ConversationID)
 	checked := a.msgChosen[m.ID]
 	box := ui.Column(c).Padding(10, 12).Radius(12).Background(k.card).Key("msg-" + m.ID).Label(sender)
+	if !a.hbar() { // 处理 / 删除 / 撤销时其余卡片平移补位（模式 h）；横栏里由外层瓷砖带
+		box.Transition(a.rowMove("msgs", m.ID))
+	}
 	if a.msgScrollTo == m.ID { // ↑↓ 选中的消息滚进视口（只在换选那一帧）
 		box.ScrollIntoView()
 		a.msgScrollTo = ""
 	}
 	hovered := box.Hovered()
 	lifted(box, k, hovered || checked)
+	box.AnimatePose(ui.Pose{Scale: pressScale(box.Pressed(), 0.985)}, tweenControl)
 	if box.Clicked() {
 		a.msgClick(m.ID, box.ClickModifiers(), view)
 	}
@@ -579,9 +584,9 @@ func init() {
 		"生成 AI 回复草稿": "Draft AI reply", "AI 草稿生成中…": "Drafting…", "删除消息": "Delete message", "已删除这条消息": "Message deleted",
 		"这条消息已经关联任务": "This message already has a task", "已加入等待回复": "Added to awaiting reply", "已创建提醒": "Reminder created", "已转为任务": "Converted to task",
 		"回复草稿已生成；不会自动发送到IM": "Reply draft ready; it won't be sent automatically", "已捕获IM关注消息": "Captured a watched IM message",
-		"消息监听（实验）": "Message watch (experimental)", "只读监听 IM 群消息，在「内容 → 消息」里处理、转任务": "Read-only watch of IM group messages; handle them or turn them into tasks under Content → Messages",
+		"消息监听（实验）": "Message watch (experimental)", "只读，不标已读、不发消息": "Read-only; never marks as read or sends messages",
 		"消息监听": "Message watch", "监听目标": "Watch target", "接入方式（二选一）": "Connection (pick one)", "收哪些消息": "Which messages", "数据存储": "Storage",
-		"先选择要监听的 IM": "Pick the IM to watch first", "探测正在运行的应用，选中要监听的那个。": "Detect running apps and pick the one to watch.",
+		"先选择要监听的 IM": "Pick the IM to watch first",
 		"自动接入（实验功能）": "Auto connect (experimental)", "手动模式（备选）": "Manual mode (fallback)", "安装 DevTools 只读桥": "Install DevTools read-only bridge",
 		"未开启": "Off", "已自动接入": "Auto-connected", "正在接入…": "Connecting…", "手动桥已连接": "Manual bridge connected", "等待粘贴脚本": "Waiting for the script",
 		"添加规则": "Add rule", "新规则": "New rule", "保存规则": "Save rule",

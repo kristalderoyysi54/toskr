@@ -71,7 +71,7 @@ func TestFuseHookMenu(t *testing.T) {
 		tt.CloseMenu()
 		tt.Frame()
 	}
-	tip := func(label string) bool { // 悬停到提示出来，看里面有没有那句话
+	tip := func(label string) bool { // 悬停到提示出来：看得见的提示只有名字和状态，「右键显示任务状态」只给读屏（用户 2026-12-16）
 		t.Helper()
 		r, ok := tt.Find(label)
 		if !ok {
@@ -88,7 +88,11 @@ func TestFuseHookMenu(t *testing.T) {
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()
-		said := tt.HasText("未接入状态")
+		if tt.HasText("未接入状态") || tt.HasText("右键显示任务状态") {
+			t.Fatalf("悬停提示只留名字和状态：%v", tt.Texts())
+		}
+		info, _ := tt.Access(label)
+		said := strings.Contains(info.Description, "右键显示任务状态")
 		fuseCursor = func() mygo.Point { return mygo.Point{X: -5000, Y: -5000} }
 		tt.Move(-50, -50)
 		tt.Frame()
@@ -98,7 +102,7 @@ func TestFuseHookMenu(t *testing.T) {
 		return said
 	}
 	if !tip("Claude · 空闲") {
-		t.Fatalf("Claude 格的悬停提示应说明未接入：%v", tt.Texts())
+		t.Fatalf("Claude 格应向读屏说明右键能显示任务状态：%v", tt.Texts())
 	}
 	if tip("Ghostty · 空闲") {
 		t.Fatal("终端格只在菜单里给，不在提示里反复说")

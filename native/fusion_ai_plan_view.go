@@ -99,10 +99,10 @@ func (a *app) fuseFlowAssistant(c *ui.Context, k tokens, d *fuseMatchDraft) {
 	selected, first := -1, 0
 	pickTarget := false
 	ui.Scroll(c).Grow(1).Basis(0).FillWidth().Scrollbars(false).Key("ai-flow-review").Children(func() {
-		ui.Column(c).FillWidth().Padding(0, 11, 12, 11).Gap(8).Children(func() {
-			fuseEditorCard(c, k, r, "flow-prompt", func() {
+		fuseSections(c, k, ui.Column(c).FillWidth().Padding(0, 11, 12, 11)).Children(func() {
+			fuseEditorCard(c, k, "flow-prompt", func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-					fuseAreaHeading(c, k, "sparkles", trAs("描述整个流程", "Describe the flow"))
+					fuseAreaHeading(c, k, trAs("描述整个流程", "Describe the flow"))
 					if d.prompt == "" && linkButton(c, k, "flow-example", trAs("填入示例", "Example")) {
 						d.prompt = fuseFlowExample(*r)
 					}
@@ -138,13 +138,15 @@ func (a *app) fuseFlowAssistant(c *ui.Context, k tokens, d *fuseMatchDraft) {
 						a.fuseGenerateMatch()
 					}
 				}
+				if len(d.flow) == 0 {
+					fuseTip(c, k, trAs("生成后不会自动运行", "Nothing runs until you enable it"))
+				}
 			})
 			if len(d.flow) == 0 {
-				text(c, trAs("位置由你选择。生成草稿不会开启监听或执行动作。", "You choose locations. Generating a draft runs nothing."), 11, 16, 400, k.muted).Wrap()
 				return
 			}
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Padding(4, 2, 0, 2).Children(func() {
-				fuseAreaHeading(c, k, "list-ordered", trAs("流程预览", "Review flow"))
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Padding(0, 2).Children(func() {
+				fuseAreaHeading(c, k, trAs("流程预览", "Review flow"))
 				fuseTip(c, k, itoa(len(d.flow))+trAs(" 步 · 尚未执行", " steps · Not run"))
 			})
 			_, issues := a.fuseCheckSteps(d.flow)
@@ -155,7 +157,7 @@ func (a *app) fuseFlowAssistant(c *ui.Context, k tokens, d *fuseMatchDraft) {
 				if !blocked && state.ink == k.danger {
 					first, blocked = i, true
 				}
-				fuseEditorCard(c, k, r, "ai-step-"+itoa(i), func() {
+				fuseEditorCard(c, k, "ai-step-"+itoa(i), func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
 						fuseStepNode(c, k, i, len(d.flow), 22, state.ink)
 						title := fuseCondition(rule)

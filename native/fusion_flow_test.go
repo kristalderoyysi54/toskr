@@ -291,7 +291,7 @@ func TestFuseReceiptFlow(t *testing.T) {
 			if d.enters != 1 || !r.flow.stopped.Load() || r.pending == nil || (mode != "成功" && (!r.pending.failed || r.flow.index != 0)) {
 				t.Fatal(d.enters, r.flow, r.pending)
 			}
-			toolsClick(t, tt, "执行记录")
+			toolsMenu(t, tt, "执行记录")
 			if tt.HasText("128") || tt.HasText("构建成功") || tt.HasText("example.test") || !tt.HasText("发送文本") {
 				t.Fatal("记录内容不符", tt.Texts())
 			}
@@ -316,7 +316,7 @@ func TestFuseHistoryLimits(t *testing.T) {
 		t.Fatal("超过上限")
 	}
 	a.fuse.cur.Bundle = "other"
-	toolsClick(t, tt, "执行记录")
+	toolsMenu(t, tt, "执行记录")
 	if tt.HasText("已提醒") {
 		t.Fatal("跨应用展示了记录")
 	}

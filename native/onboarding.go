@@ -426,7 +426,7 @@ func (a *app) afterDelivered(ids []string, rehearsal bool) {
 		if len(ids) == 1 && o.RehearsalStatus == store.RehearsalActive && o.RehearsalNoteID != nil && *o.RehearsalNoteID == ids[0] && ok && isSafeRehearsalText(n.Text) {
 			a.transitionOnboarding(store.OnboardingEvent{Type: "deliverySent"})
 		} else {
-			a.showHUD("warn", tr("演练粘贴按键已执行，但演练会话已变化，未改写上手进度"))
+			a.showHUD("warn", tr("已粘贴；教程进度没有更新"))
 		}
 		return
 	}
@@ -919,7 +919,7 @@ func (a *app) learningSection(c *ui.Context, s settingsTokens, st store.Settings
 		}}
 	}
 	return setSection{title: tr("上手课程"), rows: []setRow{
-		{title: tr("基础：收集并粘贴"), hint: tr("收进一条内容，选好粘贴位置，检查后粘贴"), tip: meta, control: func() {
+		{title: tr("基础：收集并粘贴"), hint: tr("收进内容，选好位置，检查后粘贴"), tip: meta, control: func() {
 			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 				if complete {
 					doneChip(c, tok(c))
@@ -932,8 +932,8 @@ func (a *app) learningSection(c *ui.Context, s settingsTokens, st store.Settings
 			})
 		}},
 		lessonRow(lessonMerge, "进阶：合并发送", "勾选多张卡片，按 ⌘⏎ 合成一次粘贴", "3 步 · 使用示例卡片，结束时自动清理", o.MergeTutorialCompletedAtMs),
-		lessonRow(lessonPrivacy, "进阶：智能脱敏与还原", "发送时把名字换成占位符，收回 AI 回复时自动还原", "3 步 · 使用示例化名，结束时可保留或删除", o.RecoveryTutorialCompletedAtMs),
-		{title: tr("新手导览"), hint: tr("重看首次打开时的动画演示"), control: func() {
+		lessonRow(lessonPrivacy, "进阶：智能脱敏与还原", "发送时换掉名字，回复里自动还原", "3 步 · 使用示例化名，结束时可保留或删除", o.RecoveryTutorialCompletedAtMs),
+		{title: tr("新手导览"), control: func() {
 			if button(c, s, "重看导览") {
 				cur := a.store.Settings()
 				cur.WelcomeTourSeen = false
@@ -1013,7 +1013,6 @@ func init() { // 首启导览 / 安全发送演练 / 进阶课（onboarding.go�
 		"卡片 2":               "Card 2",
 		"发送并替换":              "Send & replace",
 		"发送时「%s」会换成 %s，邮箱会被隐私检查发现并替换。先点一下文档空白处，再发送。": "When sent, “%s” becomes %s, and the privacy check finds and replaces the email. Click an empty spot in a document first, then send.",
-		"发送时把名字换成占位符，收回 AI 回复时自动还原":                  "Replace names with placeholders when sending; restore them when capturing AI replies",
 		"发送示例":    "Send sample",
 		"发送这两张":   "Send both",
 		"发送这张示例卡": "Send the sample card",
@@ -1059,7 +1058,7 @@ func init() { // 首启导览 / 安全发送演练 / 进阶课（onboarding.go�
 		"按一下键盘，确认快捷键可用":                             "Press a key to confirm the shortcut works",
 		"收回并还原":                                     "Restore",
 		"收好后，Toskr 会自动进入下一步。":                       "Once captured, Toskr moves to the next step.",
-		"收进一条内容，选好粘贴位置，检查后粘贴":                       "Capture an item, choose where to paste, review, then paste",
+		"收进内容，选好位置，检查后粘贴":                           "Capture, pick where, review, paste",
 		"收进内容":                                      "Capture",
 		"放入两张示例卡片":                                  "Add two sample cards",
 		"放入示例卡片":                                    "Add samples",
@@ -1078,7 +1077,7 @@ func init() { // 首启导览 / 安全发送演练 / 进阶课（onboarding.go�
 		"演示：从浏览器和文档各收一段文字，勾选后一起发送给 AI，邮箱自动替换": "Demo: capture text from a browser and a document, select both, and send them to AI together with the email replaced",
 		"演练安全锁：只粘贴，不按回车":                      "Practice lock: paste only, no Return",
 		"演练示例已变化，请从捕获步骤重新开始":                  "The rehearsal sample changed; start again from the capture step",
-		"演练粘贴按键已执行，但演练会话已变化，未改写上手进度":          "Practice paste was sent, but the session changed; tutorial progress not updated",
+		"已粘贴；教程进度没有更新":                        "Pasted; tutorial progress not updated",
 		"点卡片左侧的圆圈，或选中后按 X。已勾选 %d / 2。":        "Click the circle on the left of each card, or select it and press X. %d / 2 selected.",
 		"用这段示例试着收进第一张卡片。":                     "Use this sample to capture your first card.",
 		"直接开始使用": "Start using Toskr",
@@ -1112,11 +1111,10 @@ func init() { // 首启导览 / 安全发送演练 / 进阶课（onboarding.go�
 		"选中文字，连按两次快捷键收成卡片": "Select text and double-tap the shortcut to capture it as a card",
 		"选择位置": "Choose target",
 		"邮箱、密钥等敏感信息发送前自动替换": "Emails, keys, and other sensitive data are replaced before sending",
-		"重新复制示例":       "Copy again",
-		"重新练习":         "Practice again",
-		"重看导览":         "Replay tour",
-		"重看首次打开时的动画演示": "Replay the first-launch animated tour",
-		"重置输入监控授权":     "Reset Input Monitoring",
+		"重新复制示例":   "Copy again",
+		"重新练习":     "Practice again",
+		"重看导览":     "Replay tour",
+		"重置输入监控授权": "Reset Input Monitoring",
 		"随时可在「设置 → 帮助与更新」继续学习": "Continue anytime in Settings → Help & updates",
 	} {
 		if _, ok := en[k]; !ok {

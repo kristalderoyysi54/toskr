@@ -141,7 +141,7 @@ func TestFuseGripSoloLast(t *testing.T) {
 }
 
 // 收回 / 放回的动画（用户 2026-12-16）：拖到侧脊松手，替身接着缩小飞进侧脊那一格；点暂存的那格放回，小图从侧脊长到舞台上它那一栏，
-// 真窗口摆好后淡掉；点「收纳到右侧」先取这一栏的图再飞。
+// 真窗口摆好后淡掉、再取一张新图；点「收纳到右侧」不等取图，拿这张图立即飞（没有图飞色块）。
 func TestFuseFlyStashUnstash(t *testing.T) {
 	a, _, p, note := flyTestApp(t)
 	f := a.fuse
@@ -156,7 +156,7 @@ func TestFuseFlyStashUnstash(t *testing.T) {
 	frameT := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
 	frameT.Advance(time.Second)
 	frameT.Frame()
-	if !f.stashHot || !slices.Contains(frameT.Texts(), "松开暂存到右侧") {
+	if !f.stashHot || !slices.Contains(frameT.Texts(), "松开暂存到右栏") {
 		t.Fatal("拖到侧脊上应提示暂存", f.stashHot, frameT.Texts())
 	}
 	down = false
@@ -182,11 +182,15 @@ func TestFuseFlyStashUnstash(t *testing.T) {
 		t.Fatal("飞进侧脊后应撤掉")
 	}
 
-	// 放回：小图从侧脊那一格长出来，摆好后淡掉
+	// 放回：小图从侧脊那一格长出来，摆好后淡掉；摆好后取一张新图，下次收回用
+	thumb := note.own.thumb
 	a.fuseUnstash(note)
 	fl = f.fly
-	if fl == nil || !fl.in || fl.bmp != note.own.thumb || fl.tabY <= 0 {
+	if fl == nil || !fl.in || fl.bmp != thumb || fl.tabY <= 0 {
 		t.Fatal("放回应从侧脊那一格飞出收回时留的小图", fl)
+	}
+	if back := a.fuseOwnSlot(p); back == nil || back.own.thumb == thumb || back.own.thumb == nil {
+		t.Fatal("摆好后应取一张新图")
 	}
 	fuseTicks(a, fuseSettleTicks)
 	if !fl.placed {
@@ -205,12 +209,47 @@ func TestFuseFlyStashUnstash(t *testing.T) {
 		t.Fatal("放回摆好、淡掉后应撤掉")
 	}
 
-	// 点「收纳到右侧」：先取这一栏的图，再收回、飞
+	// 点「收纳到右侧」：不等取图，拿放回后取的图立即飞
 	back := a.fuseOwnSlot(p)
-	back.own.thumb = nil
+	shot := back.own.thumb
+	grabbed := false
+	oldGrab := fusePhotoGrab
+	fusePhotoGrab = func(id uint32, pid int32, w, h float64) *image.NRGBA { grabbed = true; return oldGrab(id, pid, w, h) }
 	a.fuseStash(back)
-	if !slices.Contains(f.stash, back) || f.fly == nil || f.fly.bmp == nil || back.own.thumb == nil {
-		t.Fatal("点按收回也应取图、飞", f.stash, f.fly)
+	fusePhotoGrab = oldGrab
+	if !slices.Contains(f.stash, back) || f.fly == nil || shot == nil || f.fly.bmp != shot || grabbed {
+		t.Fatal("点按收回应立即飞上次取的图，不再取图", f.stash, f.fly, grabbed)
+	}
+	// 侧脊上那一格等图飞到了再露出来：飞着时那一格和侧脊底色一样，到了才画出图标和标题
+	spineT = ui.NewTester(a.panelView, fuseSpineW, f.frame.Height)
+	spineT.Frame()
+	spineT.Advance(time.Second)
+	spineT.Frame()
+	cell, ok := spineT.Find(back.Title)
+	if !ok {
+		t.Fatal("侧脊上应有这一格", spineT.Texts())
+	}
+	inked := func() int {
+		img, n := spineT.Image(), 0
+		bg := img.RGBAAt(int(cell.X)-2, int(cell.Y))
+		for y := int(cell.Y) - 18; y < int(cell.Y+cell.H); y++ {
+			for x := 4; x < fuseSpineW-4; x++ {
+				if p := img.RGBAAt(x, y); absInt(int(p.R)-int(bg.R))+absInt(int(p.G)-int(bg.G))+absInt(int(p.B)-int(bg.B)) > 40 {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	if n := inked(); n > 0 {
+		t.Fatal("图还在飞：侧脊那一格应先不露", n)
+	}
+	f.fly = nil
+	spineT.Frame()
+	spineT.Advance(time.Second)
+	spineT.Frame()
+	if inked() == 0 {
+		t.Fatal("图飞到了：那一格应弹出来")
 	}
 }
 
@@ -297,10 +336,10 @@ func TestFuseSpinePopOut(t *testing.T) {
 	f := a.fuse
 	spineT := ui.NewTester(a.panelView, fuseSpineW, f.frame.Height)
 	spineT.Frame()
-	if err := spineT.RightClick("周会纪要 · 在舞台上，点按收回侧脊"); err != nil {
+	if err := spineT.RightClick("周会纪要 · 在外框里"); err != nil {
 		t.Fatal(err)
 	}
-	if err := spineT.ChooseMenuItem("移出融合，变回独立窗口"); err != nil {
+	if err := spineT.ChooseMenuItem("移出融合"); err != nil {
 		t.Fatal(err)
 	}
 	spineT.Frame()
@@ -322,10 +361,10 @@ func TestFuseSpinePopOut(t *testing.T) {
 	a.fuseStash(back)
 	w.undock = nil
 	spineT.Frame()
-	if err := spineT.RightClick("周会纪要 · 暂存着，点按放回舞台"); err != nil {
+	if err := spineT.RightClick("周会纪要 · 已暂存"); err != nil {
 		t.Fatal(err)
 	}
-	if err := spineT.ChooseMenuItem("移出融合，变回独立窗口"); err != nil {
+	if err := spineT.ChooseMenuItem("移出融合"); err != nil {
 		t.Fatal(err)
 	}
 	spineT.Frame()

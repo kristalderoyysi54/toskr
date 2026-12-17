@@ -58,11 +58,15 @@ type fuseFocus struct {
 	due     map[*fuseSlot]time.Time // 要取图的窗口和最早什么时候取
 	states  map[*fuseSlot]fuseState // 上一拍看到的状态：变了就重取那一张
 	onStage map[*fuseSlot]bool      // 上一拍在舞台上：下了舞台就取它
+	cards   map[*fuseSlot]ui.Rect   // 上一帧各张缩略图在外框视图里的位置：点了从这里长到舞台（fusion_photo.go focusGrow）
 	busy    bool
 	allowed bool // 上一拍有没有录屏授权：撤权后不留旧图，再授权时全部重取
 
 	settle bool           // 刚开 / 刚换边，窗口还在摆：摆完核一次放不放得下（fuseFocusTick）
 	before mygo.Rectangle // 这次开 / 换边之前的外框：放不下时退回这里
+
+	hover bool // 指针停在侧栏上（fuseFocusTick 轮询）：这时侧栏顶上才出 ⇄、✕
+	keyIn bool // 上一帧键盘焦点在侧栏里（fuseFocusView）：同样出 ⇄、✕
 }
 
 func newFuseFocus(left bool) *fuseFocus {
@@ -155,13 +159,13 @@ func (a *app) fuseFocusSet(f *fusion, on, left bool, via string) bool {
 		room := f.frame.Width - fuseRailW - fuseGap - fuseSpineW - fusePad - inset
 		if room < fuseFocusMinStage {
 			diag.Push("融合: %s%s没有执行（外框宽 %d，放不下侧栏）", via, what, f.frame.Width)
-			a.showHUD("warn", trAs("外框太窄，放不下焦点侧栏", "Frame too narrow for the focus strip"))
+			a.showHUD("warn", trAs("外框太窄，请拉宽后再试", "Frame too narrow. Widen it and try again"))
 			return false
 		}
-		// 并排的每扇至少 fuseSplitPaneMin 宽（同再加一扇的规矩）
-		if n := f.split.count(); n > 1 && room < n*fuseSplitPaneMin+(n-1)*fuseSplitGap {
-			diag.Push("融合: %s%s没有执行（%d 扇并排，舞台只剩 %d）", via, what, n, room)
-			a.showHUD("warn", trAs("并排的窗口太多，放不下焦点侧栏", "Too many split windows for the focus strip"))
+		// 横排的每扇放得下（同再加一扇的规矩）
+		if n := f.split.count(); n > 1 && !fuseSplitFits(float64(room), f.split.slots) {
+			diag.Push("融合: %s%s没有执行（%d 扇横排，舞台只剩 %d）", via, what, n, room)
+			a.showHUD("warn", trAs("横排窗口太多，请先减少", "Too many windows side by side. Remove one first"))
 			return false
 		}
 		geo = &fuseFocusGeo{inset: inset, left: left, owner: f}
@@ -204,6 +208,7 @@ func (a *app) fuseFocusTick(f *fusion) {
 	if ff == nil {
 		return
 	}
+	f.focusHover()
 	if ff.settle && f.resize == nil {
 		ff.settle = false
 		if why := f.focusMisfit(ff.before); why != "" {
@@ -255,6 +260,21 @@ func (a *app) fuseFocusTick(f *fusion) {
 	a.fuseFocusGrab(f)
 }
 
+// focusHover：指针在不在侧栏上。按 fuseCursor 轮询，不靠界面的悬停：指针从侧栏进到舞台的洞里，外框收不到新一帧（同 fuseViewMenuTick）。
+// 在没有录屏授权、刚开还在摆的时候也照常看。变了才重画。
+func (f *fusion) focusHover() {
+	r := fuseFocusSlot(f.frame.Width, f.frame.Height)
+	pt := fuseCursor()
+	x, y := pt.X-f.frame.X, pt.Y-f.frame.Y
+	in := r.Width > 0 && x >= r.X && x < r.X+r.Width && y >= r.Y && y < r.Y+r.Height
+	if in != f.focus.hover {
+		f.focus.hover = in
+		if f.win != nil {
+			f.win.Invalidate()
+		}
+	}
+}
+
 // focusMisfit：开 / 换边摆完后放不下的原因（空 = 放得下）。外框比开之前变了（应用不肯变窄，外框按它的宽度重新围）
 // 且出了屏幕可用区域；或并排的哪扇伸出了变窄的舞台（应用不肯变窄、摆放失败）。
 func (f *fusion) focusMisfit(before mygo.Rectangle) string {
@@ -265,7 +285,7 @@ func (f *fusion) focusMisfit(before mygo.Rectangle) string {
 		right := f.stage.X + f.stage.W
 		for _, fr := range p.frames {
 			if fr.X < f.stage.X-1 || fr.X+fr.W > right+1 {
-				return "并排放不下"
+				return "横排放不下"
 			}
 		}
 	}
@@ -279,9 +299,9 @@ func (a *app) fuseFocusUndo(f *fusion, back mygo.Rectangle, why string) {
 	a.fuseMoveTo(f.frame)
 	f.previewRegion()
 	a.fuseReframe(f, &fuseResize{work: f.frameWork(), want: back}, "焦点模式退回（"+why+"）")
-	msg := trAs("这个窗口不能再窄，放不下焦点侧栏", "This window can't get narrower for the focus strip")
+	msg := trAs("外框太窄，请拉宽后再试", "Frame too narrow. Widen it and try again")
 	if f.split != nil {
-		msg = trAs("并排的窗口放不下焦点侧栏", "Split windows don't fit beside the focus strip")
+		msg = trAs("横排窗口太多，请先减少", "Too many windows side by side. Remove one first")
 	}
 	a.showHUD("warn", msg)
 	a.fuseRepaint()

@@ -47,7 +47,7 @@ func (a *app) fuseBind(id string) {
 	}
 	name := a.fuseBindShow(id)
 	diag.Push("融合: 绑定笔记分组 %s", id)
-	a.showHUD("ok", fmt.Sprintf(tr("已绑定「%s」，恢复这份融合时面板切到它"), name))
+	a.showHUD("ok", fmt.Sprintf(tr("已绑定「%s」"), name))
 }
 
 // fuseBindShow：面板切到笔记页、只看分组 id，返回分组名。分组已经删了就不动（返回空）。

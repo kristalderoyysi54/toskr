@@ -336,7 +336,6 @@ func (a *app) fuseSendBark(r *fuseRunState, e *fuseEvent, body string) {
 		b.ctx, b.cancel = context.WithCancel(context.Background())
 	}
 	ctx, id, title := b.ctx, a.bark.id, "Toskr · "+r.source.App
-	e.bark.text = trAs("Bark 推送中…", "Sending to Bark…")
 	fuseAsync(func() {
 		status := sendBark(ctx, id, title, body)
 		a.onMain(func() {

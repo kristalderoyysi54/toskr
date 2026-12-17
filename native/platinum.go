@@ -128,6 +128,8 @@ func (a *app) platinumPanel(c *ui.Context, k tokens) {
 			// 内容井（6,46 起，368 宽）：#ddd 底、上下黑边、内侧斜面
 			ui.Column(c).Grow(1).Margin(-1, 6, 0, 6).Padding(7, 7, 7, 7).Background(ptG300).Border(1, ptBlack).
 				InsetShadow(1, 0, 0, 0, ptWhite).InsetShadow(-1, -1, 0, 0, ptG600).Children(func() {
+				a.topFlipMark(c) // 展开区、横幅展开收起时，下面的专注胶囊与内容井同一节奏平移（同默认布局，见 topPush）
+				a.topBannersBegin()
 				a.ptTargetBar(c, k)
 				if st := a.permState(); st == "ax" || st == "stuck" {
 					ui.Column(c).Margin(6, -12, -8, -12).Children(func() { a.permissionBanner(c, k) })
@@ -135,14 +137,15 @@ func (a *app) platinumPanel(c *ui.Context, k tokens) {
 				if a.store.Conflict() || a.adoptErr != "" {
 					ui.Column(c).Margin(6, -12, -8, -12).Children(func() { a.conflictBanner(c, k) })
 				}
+				a.topFlipMark(c)
 				if a.searchOpen {
 					ui.Box(c).Height(6)
 					a.searchRow(c, k)
 				}
 				if a.focus != nil { // 专注胶囊（同默认布局，放在内容井上方）
-					ui.Column(c).Margin(6, -12, -6, -12).Children(func() { a.focusCapsule(c, k) })
+					ui.Column(c).Margin(6, -12, -6, -12).Key("pt-focus").Transition(a.topPush(c, false)).Children(func() { a.focusCapsule(c, k) })
 				}
-				well := ui.Column(c).Grow(1).Margin(6, 0, 0, 0)
+				well := ui.Column(c).Grow(1).Margin(6, 0, 0, 0).Key("pt-well").Transition(a.topPush(c, true))
 				ptWell(well).Children(func() { a.ptPage(c, k) })
 			})
 			if a.page == pageNotes && a.noteSub == 0 {

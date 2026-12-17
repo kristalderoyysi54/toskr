@@ -150,7 +150,7 @@ func (a *app) fuseWebEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 		t.feedback, t.webIssue = "", ""
 	}
 	a.fuseTargetEditor(c, k, r)
-	hint := trAs("只在选定网址点击同一位置的同名控件。", "Only clicks the selected control on this site.")
+	hint := ""
 	if action == 1 {
 		hint = trAs("仅对已聚焦的目标按回车，可能提交已有内容。", "Return can submit the current field contents.")
 	}
@@ -160,7 +160,9 @@ func (a *app) fuseWebEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 	if r.Web.Role == macos.FusionAddressBar {
 		hint = []string{trAs("聚焦原窗口的地址栏，不会跳转。", "Focus the address bar without navigating."), trAs("仅在已聚焦且地址未被编辑时按回车。", "Return only if the original address is focused and unchanged."), trAs("仅打开填写的完整 HTTP(S) 网址。手动编辑过的地址不会被覆盖。", "Open a fixed HTTP(S) URL. Edited addresses are preserved.")}[action]
 	}
-	fuseTip(c, k, hint)
+	if hint != "" {
+		fuseTip(c, k, hint)
+	}
 }
 
 func (a *app) fuseTargetEditor(c *ui.Context, k tokens, r *store.FusionRule) {

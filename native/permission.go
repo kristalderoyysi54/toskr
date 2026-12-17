@@ -130,7 +130,7 @@ func (a *app) permissionBanner(c *ui.Context, k tokens) {
 		body = tr("「输入监控」授权对当前版本未生效。点「重置授权」后在设置里重新勾选 Toskr，再重启。")
 	}
 	ui.Column(c).Margin(0, 12, 8, 12).Padding(12).Gap(6).Radius(12).Background(tone.Alpha(0.1)).Border(1, tone.Alpha(0.3)).
-		Label(title).Key("perm-banner").Children(func() {
+		Label(title).Key("perm-banner").Transition(a.topFold(c, topPerm)).Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			licon(c, icon, 14, tone)
 			text(c, title, 12, 17, 500, tone)
@@ -178,7 +178,7 @@ func (a *app) conflictBanner(c *ui.Context, k tokens) {
 	if a.store.Newer() { // 数据由更新版本写入：没有可点的出路，只有更新应用
 		tone, title := k.danger, tr("数据只读：由更新版本的 Toskr 写入")
 		ui.Column(c).Margin(0, 12, 8, 12).Padding(12).Gap(6).Radius(12).Background(tone.Alpha(0.1)).Border(1, tone.Alpha(0.3)).
-			Label(title).Key("newer-banner").Children(func() {
+			Label(title).Key("newer-banner").Transition(a.topFold(c, topNewer)).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				licon(c, "triangle-alert", 14, tone)
 				text(c, title, 12, 17, 500, tone)
@@ -191,7 +191,7 @@ func (a *app) conflictBanner(c *ui.Context, k tokens) {
 		s := stok(c)
 		tone, title := k.amberText, tr("数据只读：自定义数据目录没接上")
 		ui.Column(c).Margin(0, 12, 8, 12).Padding(12).Gap(6).Radius(12).Background(tone.Alpha(0.1)).Border(1, tone.Alpha(0.3)).
-			Label(title).Key("dirmissing-banner").Children(func() {
+			Label(title).Key("dirmissing-banner").Transition(a.topFold(c, topDirMissing)).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				licon(c, "triangle-alert", 14, tone)
 				text(c, title, 12, 17, 500, tone)
@@ -215,7 +215,7 @@ func (a *app) conflictBanner(c *ui.Context, k tokens) {
 	tone := k.danger
 	title := tr("数据只读：检测到数据文件被外部修改")
 	ui.Column(c).Margin(0, 12, 8, 12).Padding(12).Gap(6).Radius(12).Background(tone.Alpha(0.1)).Border(1, tone.Alpha(0.3)).
-		Label(title).Key("conflict-banner").Children(func() {
+		Label(title).Key("conflict-banner").Transition(a.topFold(c, topConflict)).Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			licon(c, "triangle-alert", 14, tone)
 			text(c, title, 12, 17, 500, tone)
@@ -247,16 +247,16 @@ func (a *app) reloadAfterConflict(saveCopy bool) {
 	}
 	diag.Push("冲突：已重新加载磁盘版本")
 	if saveCopy {
-		a.showHUD("ok", tr("当前内存已另存为恢复副本，并已重新加载磁盘版本"))
+		a.showHUD("ok", tr("已重新加载，没保存的改动另存了一份"))
 	} else {
-		a.showHUD("ok", tr("已重新加载磁盘版本"))
+		a.showHUD("ok", tr("已重新加载"))
 	}
 }
 
 // storeConflict：外部修改 → 只读（横幅由面板按 store.Conflict() 画），记日志 + 提醒一次。
 func (a *app) storeConflict() {
 	diag.Push("数据文件被外部修改，停止自动覆盖，进入只读")
-	a.onMain(func() { a.showHUD("warn", tr("检测到数据文件被外部修改，已停止自动覆盖")) })
+	a.onMain(func() { a.showHUD("warn", tr("数据在别处被改过，已暂停保存")) })
 }
 
 // storeError：后台落盘失败 / 只读期间修改被拒。
@@ -273,7 +273,7 @@ func (a *app) storeError(err error) {
 	case errors.Is(err, store.ErrReadOnly):
 		diag.Push("只读期间修改被拒")
 		a.onMain(func() {
-			a.showHUD("warn", tr("数据只读，修改未保存：请先在面板顶部重新加载磁盘版本"))
+			a.showHUD("warn", tr("没保存：先在面板顶部重新加载"))
 		})
 	default:
 		diag.Push("落盘失败: %v", err)

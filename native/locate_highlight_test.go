@@ -39,7 +39,7 @@ func TestLocateMessage(t *testing.T) {
 		}
 	}
 	wait()
-	if activated != 42 || gotPid != 42 || gotName != "项目群" || a.hudText != "某 IM会话列表里没找到该群（列表可能处于搜索或过滤状态）" {
+	if activated != 42 || gotPid != 42 || gotName != "项目群" || a.hudText != "某 IM的会话列表里没找到这个群，先清掉搜索再试" {
 		t.Fatalf("%d %d %q %q", activated, gotPid, gotName, a.hudText)
 	}
 	res = macos.LocateNoList

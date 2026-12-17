@@ -8,15 +8,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/diag"
-	"github.com/toskr/native/internal/macos"
 )
 
 // 截图过渡（用户 2026-12-15「12 处全做」第 12 条）：真窗口要等应用答复才到位，不能一帧一帧挪，先拿图在洞上过渡。
-//   - 换窗口：取新窗口的图，在洞上从透明渐显、盖住旧窗口，再把真窗口叫到最上面；它到了，盖板和图一起撤（图和真窗口一样，看不出换）。
-//   - 拖左栏图标开始并排：松手后接着画拖动时已取的两张图（铺一层实色底），从落点块挪到并排的位置，两扇摆好再淡掉。
+//   - 拖左栏图标开始并排、并排里换位：松手后接着画拖动时已取的图（铺一层实色底），从落点块挪到并排的位置，摆好再淡掉。
+//   - 换窗口原先也取新窗口的图渐显，用户 2026-12-16 选了「换窗口快一倍」：等取图要 0.25 秒，改回只盖同色底板（fusion.go fuseSwitch）。
 //
-// 只在用户这一下操作时取图，不定时取（读屏标记不常亮）；没有录屏授权、减弱动态、窗口不在舞台上时照旧用同色底板。
-// 代价：换窗口每次取一张图，读屏标记亮一下；画面要等取图，晚 0.1–0.3 秒开始。
+// 只在用户这一下操作时取图，不定时取（读屏标记不常亮）；没有录屏授权、减弱动态时不过渡。
 type fusePhoto struct {
 	pics   []fusePhotoPic
 	split  *fuseSplit // 并排开场：这次并排摆好（或没摆成）后撤
@@ -44,27 +42,54 @@ var (
 )
 
 const (
-	fusePhotoWait = 250 * time.Millisecond // 取图最多等这么久，过了改用同色底板
-	fusePhotoGap  = 400 * time.Millisecond // 两次取图至少隔这么久：按住 ⌘数字 连切时不每下都取（读屏标记会常亮）
-	fusePhotoLead = 150 * time.Millisecond // 新窗口的图渐显盖满旧窗口用的时间，之后才把真窗口叫上来
+	fusePhotoWait = 250 * time.Millisecond // 取图最多等这么久，过了不用图
 	fusePhotoHold = 260 * time.Millisecond // 并排摆好后图再挪这么久到位，之后淡掉露出真窗口
 	fusePhotoMax  = 3 * time.Second        // 并排迟迟没回话也撤掉，不一直盖着
 )
 
-// photoFor：换到 s 要不要取图过渡（界面线程）。取的话记下时刻，挡住紧接着的下一次。
-func (f *fusion) photoFor(s *fuseSlot) bool {
-	if !fusePhotoLive(f) || reduceMotionPref || !fuseCanCapture() || s.away || f.overview != nil || fuseNow().Sub(f.photoAt) < fusePhotoGap {
+// uncover：撤掉洞里的盖板，焦点模式长到舞台的那张图跟着撤（并排开场的图另有时机）。
+func (f *fusion) uncover() {
+	f.cover, f.veilAt = false, time.Time{}
+	if f.photo != nil && f.photo.split == nil {
+		f.photo = nil
+	}
+}
+
+// fuseFocusGrow：焦点模式点侧栏的缩略图，那张图从卡片长到舞台用的时间；长到位再叫真窗口上来，它到了图淡掉
+// （用户 2026-12-16 选「点缩略图从卡片长到舞台」）。不另取图，用侧栏里现成的那张。
+var fuseFocusGrow = tw(240, easeStandard)
+
+// focusGrow：换到 s 时要不要从侧栏卡片长过去（界面线程）。没有缩略图、并排着、减弱动态时不长，照旧盖底板。
+func (f *fusion) focusGrow(s *fuseSlot) *fusePhoto {
+	ff := f.focus
+	if ff == nil || f.split != nil || s.away || !fusePhotoLive(f) || reduceMotionPref {
+		return nil
+	}
+	bmp, from := ff.thumbs[s], ff.cards[s]
+	if bmp == nil || from.W <= 0 || from.H <= 0 {
+		return nil
+	}
+	hole := fuseStage(f.frame.Width, f.frame.Height)
+	to := ui.Rect{X: float32(hole.X), Y: float32(hole.Y), W: float32(hole.Width), H: float32(hole.Height)}
+	return &fusePhoto{pics: []fusePhotoPic{{slot: s, bmp: bmp, from: from, to: to}}}
+}
+
+// fuseVeilHold：几扇窗要一起换位置大小（结束并排、恢复一页、等分）：先盖上外框的颜色，摆好再撤（fuseVeilDrop），
+// 和并排开场对称，看不到一扇先变宽盖住另一扇（用户 2026-12-16 选「结束并排加过渡」）。无头测试、减弱动态、盖着截图时不盖。
+func (a *app) fuseVeilHold(f *fusion) bool {
+	if !fusePhotoLive(f) || reduceMotionPref || f.photo != nil {
 		return false
 	}
-	f.photoAt = fuseNow()
+	f.cover, f.veilAt = true, fuseNow()
+	a.fuseRepaint()
 	return true
 }
 
-// uncover：撤掉换窗口的盖板，跟着它的截图一起撤（并排开场的图另有时机）。
-func (f *fusion) uncover() {
-	f.cover = false
-	if f.photo != nil && f.photo.split == nil {
-		f.photo = nil
+// fuseVeilDrop：摆好了（或没摆成），撤 fuseVeilHold 盖上的盖板。别的事已经撤过、换成了换窗口的盖板时不动。
+func (a *app) fuseVeilDrop(f *fusion) {
+	if a.fuse == f && f.cover && !f.veilAt.IsZero() {
+		f.uncover()
+		a.fuseRepaint()
 	}
 }
 
@@ -79,33 +104,6 @@ func fusePhotoTake(id uint32, pid int32, w, h float64) *image.RGBA {
 	case <-time.After(fusePhotoWait):
 		return nil
 	}
-}
-
-// fusePhotoSwitch：换窗口时取新窗口的图盖上洞（后台调）。取不到、窗口不在舞台上返回 false，由调用方改用同色底板。
-func (a *app) fusePhotoSwitch(f *fusion, s *fuseSlot, h fuseHost, stage macos.Rect, current func() bool) bool {
-	id, pid := s.ID, s.PID
-	if r, ok := h.Bounds(id); !ok || !fuseNear(r, stage) {
-		return false // 在别的桌面、全屏、还没摆到舞台上：图和它到了之后的样子对不上
-	}
-	start := time.Now()
-	img := fusePhotoTake(id, pid, stage.W, stage.H)
-	if img == nil || !current() {
-		return false
-	}
-	took := time.Since(start).Milliseconds()
-	a.onMain(func() {
-		if a.fuse != f || !current() || f.want != s {
-			return
-		}
-		hole := fuseStage(f.frame.Width, f.frame.Height)
-		r := ui.Rect{X: float32(hole.X), Y: float32(hole.Y), W: float32(hole.Width), H: float32(hole.Height)}
-		f.photo = &fusePhoto{pics: []fusePhotoPic{{slot: s, bmp: ui.NewBitmap(img), from: r, to: r}}}
-		f.cover = true
-		a.fuseRepaint()
-		diag.Push("融合: 换窗口截图过渡，窗口 %d 取图 %dms %d×%dpx", id, took, img.Rect.Dx(), img.Rect.Dy())
-	})
-	fuseSleep(fusePhotoLead)
-	return true
 }
 
 // fusePhotoSplit：拖左栏图标开始并排、松手后的过渡（界面线程）。用拖动时已取的图，没有图的那扇只铺底色。
@@ -166,7 +164,7 @@ func (a *app) fusePhotoPlaced(f *fusion, ph *fusePhoto) {
 func (a *app) fusePhotoView(c *ui.Context, k tokens, f *fusion) {
 	ph := f.photo
 	if ph != nil && ph.split == nil && !f.cover {
-		f.photo, ph = nil, nil // 盖板撤了（新窗口到了 / 等不到了）：图一起撤
+		f.photo, ph = nil, nil // 盖板撤了（新窗口到了 / 等不到了）：长到舞台的图一起撤
 	}
 	if ph != nil && ph.split != nil {
 		now := c.Now()
@@ -177,7 +175,7 @@ func (a *app) fusePhotoView(c *ui.Context, k tokens, f *fusion) {
 		case ph.shown.IsZero():
 			c.AnimationFrame()
 		case !ph.ready.IsZero() && now.Sub(ph.ready) >= fusePhotoHold, now.Sub(ph.shown) >= fusePhotoMax:
-			diag.Push("融合: 并排截图过渡撤掉，用时 %dms", now.Sub(ph.shown).Milliseconds())
+			diag.Push("融合: 横排截图过渡撤掉，用时 %dms", now.Sub(ph.shown).Milliseconds())
 			f.photo, ph = nil, nil
 		default:
 			c.AnimationFrame()
@@ -191,7 +189,7 @@ func (a *app) fusePhotoView(c *ui.Context, k tokens, f *fusion) {
 		}
 		hole := fuseStage(int(w), int(h))
 		stage := ui.Rect{X: float32(hole.X), Y: float32(hole.Y), W: float32(hole.Width), H: float32(hole.Height)}
-		if ph.split != nil { // 两张图挪动时露出来的地方不能看到原来的窗口：铺一层实色
+		if ph.split != nil { // 并排的图挪动时露出来的地方不能看到原来的窗口：铺一层实色
 			tr := fuseOpacityTr(c)
 			if ph.solid {
 				tr.Enter = nil
@@ -199,13 +197,17 @@ func (a *app) fusePhotoView(c *ui.Context, k tokens, f *fusion) {
 			ui.Box(c).Absolute().Left(stage.X).Top(stage.Y).Size(stage.W, stage.H).Radius(fuseHoleRadius).
 				Background(ui.RGB(k.window.R, k.window.G, k.window.B)).Key("photo-plate").Transition(tr)
 		}
+		move := springSnappy
+		if ph.split == nil {
+			move = fuseFocusGrow
+		}
 		first := ph.shown.IsZero()
 		if first {
 			ph.shown = c.Now()
 		}
 		for i := range ph.pics {
 			pic := ph.pics[i]
-			el := ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Key("photo-" + itoa(int(pic.slot.ID))).Transition(fusePhotoTr(c, ph.split == nil))
+			el := ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Key("photo-" + itoa(int(pic.slot.ID))).Transition(fusePhotoTr(c))
 			at := func(key string, from, to float32) float32 {
 				if first || reduceMotion(c) {
 					el.Jump(key, from)
@@ -215,20 +217,25 @@ func (a *app) fusePhotoView(c *ui.Context, k tokens, f *fusion) {
 					}
 					return from
 				}
-				return el.AnimateTo(key, to, springSnappy)
+				return el.AnimateTo(key, to, move)
 			}
 			r := ui.Rect{X: at("x", pic.from.X, pic.to.X), Y: at("y", pic.from.Y, pic.to.Y), W: at("w", pic.from.W, pic.to.W), H: at("h", pic.from.H, pic.to.H)}
 			bg := ui.RGB(k.card.R, k.card.G, k.card.B)
-			el.Draw(func(p *ui.Painter, _ ui.Rect) {
-				p.Clip(stage, fuseHoleRadius, func() {
-					p.Clip(r, 10, func() {
-						if pic.bmp == nil {
-							p.Fill(r, bg, 10)
-							return
-						}
-						fusePaintShot(p, pic.bmp, r, fuseShotFill(pic.slot, k))
-					})
+			paint := func(p *ui.Painter) {
+				p.Clip(r, 10, func() {
+					if pic.bmp == nil {
+						p.Fill(r, bg, 10)
+						return
+					}
+					fusePaintShot(p, pic.bmp, r, fuseShotFill(pic.slot, k))
 				})
+			}
+			el.Draw(func(p *ui.Painter, _ ui.Rect) {
+				if ph.split == nil { // 从侧栏卡片长出来：起点在洞外
+					paint(p)
+					return
+				}
+				p.Clip(stage, fuseHoleRadius, func() { paint(p) })
 			})
 		}
 	})
@@ -273,16 +280,12 @@ func fuseShotFill(s *fuseSlot, k tokens) ui.Color {
 	return c
 }
 
-// fusePhotoTr：换窗口的图从透明渐显（盖住旧窗口），并排的图直接接着落点块出现；撤时都淡出。
-func fusePhotoTr(c *ui.Context, fadeIn bool) ui.ElementTransition {
+// fusePhotoTr：并排的图直接接着落点块出现，撤时淡出。
+func fusePhotoTr(c *ui.Context) ui.ElementTransition {
 	if reduceMotion(c) {
 		return ui.ElementTransition{Duration: -1}
 	}
-	t := ui.ElementTransition{Animation: &springSnappy, Shadows: true, Exit: &ui.Motion{Opacity: 0}, ExitDuration: 160 * time.Millisecond}
-	if fadeIn {
-		t.Enter = &ui.Motion{Opacity: 0}
-	}
-	return t
+	return ui.ElementTransition{Animation: &springSnappy, Shadows: true, Exit: &ui.Motion{Opacity: 0}, ExitDuration: 160 * time.Millisecond}
 }
 
 // fuseSplitHintBoxes：拖动时各块落点框在外框视图里的位置（同 fuseSplitDragHint：按并排的位置分开，四周内缩）。

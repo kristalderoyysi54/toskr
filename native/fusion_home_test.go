@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/toskr/native/internal/macos"
 )
 
@@ -23,7 +24,7 @@ func TestFuseHomePriority(t *testing.T) {
 			t.Errorf("%s 应在 %s 上方，实际 %v、%v", first, last, x, y)
 		}
 	}
-	above("区域提醒", "绑定笔记文件夹")
+	above("框选区域", "绑定笔记文件夹")
 	if !a.fuseSetFolder(f.cur.Bundle, a.store.AddSection("Codex")) {
 		t.Fatal("准备文件夹失败")
 	}
@@ -107,5 +108,97 @@ func TestFuseHomeEnglish(t *testing.T) {
 	toolsClick(t, tt, "Mark as read")
 	if r.pending != nil {
 		t.Fatal("英文窄栏无法标记已读")
+	}
+}
+
+// 空状态只剩一句用途和一个全宽主按钮：没有外层卡片、图标徽章和「规则保存在本机…」那句小字。
+func TestFuseHomeEmptyState(t *testing.T) {
+	a, tt, _ := fuseToolsFixture(t)
+	tt.SetSize(327, 490)
+	tt.Frame()
+	for _, gone := range []string{"规则保存在本机", "区域提醒", "指定关键词或画面变化"} {
+		if tt.HasText(gone) {
+			t.Fatal("空状态不应再有", gone, tt.Texts())
+		}
+	}
+	line, ok := tt.Find("窗口里出现指定内容时提醒你")
+	button, found := tt.Find("框选区域")
+	if !ok || !found || button.W < 290 || button.Y < line.Y+line.H {
+		t.Fatal("一句话在上，下面是全宽主按钮", line, button)
+	}
+	// 终端里「终端直连」是主按钮下面的文字链接，不是第二个同款按钮。
+	a.fuse.cur.Bundle, a.fuse.cur.App = fuseAlma, "Alma"
+	tt.Frame()
+	link, linked := tt.Find("终端直连")
+	if !linked || link.Y < button.Y+button.H || link.W > button.W/2 {
+		t.Fatal("终端直连应是主按钮下方的文字链接", link, button)
+	}
+	flowShot(t, tt, "home-empty-terminal")
+}
+
+// 规则行：状态只剩行首的小圆点；暂停、编辑平时不画，指针停在行上或键盘焦点进到行里时才出现。
+func TestFuseRuleRowStatusDot(t *testing.T) {
+	a, tt, _ := fuseToolsFixture(t)
+	tt.SetSize(327, 490)
+	tt.UseScreenReader()
+	r := fuseActivate(t, a, actionArea(), nil)
+	r.primed = true
+	tt.Move(5, 480)
+	settled(tt, false)
+	dot, ok := tt.Find("正在监听")
+	if !ok || dot.W > 10 || dot.H > 10 {
+		t.Fatal("状态应是行首的小圆点，不是胶囊", dot, tt.Texts())
+	}
+	edit, found := tt.Find("编辑规则")
+	if !found {
+		t.Fatal(tt.Texts())
+	}
+	ink := func() int {
+		img := tt.Image()
+		s := img.Bounds().Dx() / 327
+		bg := img.RGBAAt(int(edit.X)*s+1, int(edit.Y)*s+1)
+		n := 0
+		for y := int(edit.Y) * s; y < int(edit.Y+edit.H)*s; y++ {
+			for x := int(edit.X) * s; x < int(edit.X+edit.W)*s; x++ {
+				p := img.RGBAAt(x, y)
+				d := int(p.R) - int(bg.R)
+				if d < 0 {
+					d = -d
+				}
+				if d > 40 {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	if ink() != 0 {
+		t.Fatal("指针不在行上时不应画出操作")
+	}
+	tt.Move(dot.X+80, dot.Y+dot.H/2)
+	settled(tt, false)
+	if ink() == 0 {
+		t.Fatal("指针停在行上时应出现操作")
+	}
+	tt.Move(5, 480)
+	settled(tt, false)
+	for range 40 {
+		if tt.Focused("编辑规则") {
+			break
+		}
+		tt.Key(0, ui.KeyTab)
+		tt.Frame()
+	}
+	settled(tt, false)
+	if !tt.Focused("编辑规则") || ink() == 0 {
+		t.Fatal("键盘焦点进到行里时操作应出现", tt.Focused("编辑规则"))
+	}
+	toolsClick(t, tt, "暂停")
+	if a.fuse.tools.runs[r.rule.ID] != nil {
+		t.Fatal("悬停出现的暂停应能点")
+	}
+	tt.Frame()
+	if paused, ok := tt.Find("已暂停"); !ok || paused.W > 10 {
+		t.Fatal("暂停后状态点应换成已暂停", paused)
 	}
 }

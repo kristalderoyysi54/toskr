@@ -1,7 +1,9 @@
 package main
 
 import (
+	"math"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -63,6 +65,33 @@ func (f *fusion) parkedOf(s *fuseSlot) *fuseSplit {
 	return nil
 }
 
+// 单独看时当前窗口仍归原页。先置前再收页，否则 fuseSwitch 会立刻恢复整页。
+func (a *app) fuseSolo(f *fusion, p *fuseSplit, s *fuseSlot) {
+	if a.fuse != f || f.split != p || !p.has(s) || s.away || !f.splitLive(s) ||
+		f.resize != nil || f.aligning || f.placing || f.moving() || f.shot || f.overview != nil || a.fuseDropBusy() {
+		return
+	}
+	a.fuseEndSplit()
+	a.fuseSwitch(s)
+	f.shelvePage(p, s)
+	a.fuseRepaint()
+	a.showHUD("info", trAs("点左栏叠放图标返回横排", "Click the stacked icon to restore the split"))
+}
+
+func fuseShareLabel(shares []float64) string {
+	parts := make([]string, len(shares))
+	left := 100
+	for i, share := range shares {
+		n := int(math.Round(share * 100))
+		if i == len(shares)-1 {
+			n = left
+		}
+		left -= n
+		parts[i] = itoa(n) + "%"
+	}
+	return strings.Join(parts, " · ")
+}
+
 // railItems：左栏各格，按 f.slots 的顺序；一页的几扇合成一格，放在其中最靠前那扇的位置，格里按并排的左右顺序。
 func (f *fusion) railItems() []fuseRailItem {
 	var out []fuseRailItem
@@ -85,7 +114,8 @@ func (f *fusion) railItems() []fuseRailItem {
 				members = append(members, x)
 			}
 		}
-		if slices.ContainsFunc(members, func(x *fuseSlot) bool { return x.own == nil }) { // 只有笔记的一页也只在侧脊
+		// 只有笔记的一页通常只在侧脊，单独看时保留返回横排的入口。
+		if p != f.split && p.has(f.cur) || slices.ContainsFunc(members, func(x *fuseSlot) bool { return x.own == nil }) {
 			out = append(out, fuseRailItem{slots: members, page: p, at: s})
 		}
 	}
@@ -101,7 +131,7 @@ func (f *fusion) shelvePage(p *fuseSplit, last *fuseSlot) {
 	p.dragged, p.live, p.shots = nil, false, nil
 	f.pages = append(f.pages, p)
 	f.prunePages()
-	diag.Push("融合: 并排 %v 收成一页（共 %d 页）", fuseSplitIDs(p), len(f.pages))
+	diag.Push("融合: 横排 %v 收成一页（共 %d 页）", fuseSplitIDs(p), len(f.pages))
 }
 
 // prunePages：收起的页里去掉已经离开融合、已经在当前并排里的窗口，不到两扇的页散掉。
@@ -126,8 +156,7 @@ func (f *fusion) prunePages() {
 // 用户点的左栏那一格恢复不成就留着这一页，可以再点。页里有暂时离开（最小化、在别的桌面）的窗口时先把它拿出来。
 func (a *app) fuseOpenPage(pg *fuseSplit, active *fuseSlot, raised bool) {
 	f := a.fuse
-	i := slices.Index(f.pages, pg)
-	if i < 0 || !pg.has(active) {
+	if !slices.Contains(f.pages, pg) || !pg.has(active) {
 		return
 	}
 	for _, s := range slices.Clone(pg.slots) {
@@ -137,7 +166,7 @@ func (a *app) fuseOpenPage(pg *fuseSplit, active *fuseSlot, raised bool) {
 	}
 	single := func(why string) { // 不再成页：按一个窗口换过去
 		f.pages = slices.DeleteFunc(f.pages, func(p *fuseSplit) bool { return p == pg })
-		diag.Push("融合: 收起的并排 %v 散了（%s）", fuseSplitIDs(pg), why)
+		diag.Push("融合: 收起的横排 %v 散了（%s）", fuseSplitIDs(pg), why)
 		if raised {
 			a.fuseSetCur(active, "到了最上面")
 		} else {
@@ -148,26 +177,26 @@ func (a *app) fuseOpenPage(pg *fuseSplit, active *fuseSlot, raised bool) {
 		single("只剩一扇或它不在当前桌面")
 		return
 	}
-	f.pages = slices.Delete(f.pages, i, i+1)
+	// 摆好以后由 prunePages 去掉旧页。等待窗口答复时退出或定时保存，仍能记住这页。
 	np := &fuseSplit{slots: slices.Clone(pg.slots), shares: slices.Clone(pg.shares), joined: slices.Clone(pg.joined)}
-	diag.Push("融合: 恢复一页并排 %v", fuseSplitIDs(np))
+	diag.Push("融合: 恢复一页横排 %v", fuseSplitIDs(np))
+	a.fuseVeilHold(f)
 	a.fusePlaceSplit(f, np, active, func(ok bool) {
 		if a.fuse != f {
 			return
 		}
+		a.fuseVeilDrop(f)
 		switch {
 		case ok && active.own != nil:
 			active.own.win.Focus()
 		case ok:
 		case raised && f.cur != active:
-			*pg = *pg.without(active)
-			if len(pg.slots) >= 2 {
-				f.pages = append(f.pages, pg)
+			if pg.has(active) {
+				*pg = *pg.without(active)
+				f.prunePages()
 			}
 			a.fuseSetCur(active, "到了最上面")
-		case !slices.Contains(f.pages, pg):
-			f.pages = append(f.pages, pg)
-			f.prunePages()
+		default:
 			a.fuseRepaint()
 		}
 	})
@@ -196,7 +225,7 @@ func (a *app) fuseUnpage(pg *fuseSplit) {
 		return
 	}
 	f.pages = slices.DeleteFunc(f.pages, func(p *fuseSplit) bool { return p == pg })
-	diag.Push("融合: 拆开收起的并排 %v", fuseSplitIDs(pg))
+	diag.Push("融合: 拆开收起的横排 %v", fuseSplitIDs(pg))
 	a.fuseRepaint()
 }
 
@@ -228,20 +257,27 @@ func (a *app) fuseRailPage(c *ui.Context, ground ui.Color, f *fusion, it fuseRai
 		}
 	}
 	active := it.page == f.split
-	tip := trAs("并排 · ", "Split · ") + joinNames(names)
-	urgent, who := f.fuseUrgent(it.slots)
-	desc := tip
-	if who != nil {
-		desc += " · " + names[slices.Index(it.slots, who)] + " " + tr(fuseStateNames[urgent])
+	solo := !active && it.page.has(f.cur)
+	tip := trAs("横排 · ", "Split · ") + joinNames(names)
+	if solo {
+		tip = trAs("返回横排 · ", "Restore split · ") + fuseShareLabel(it.page.shares) + " · " + joinNames(names)
 	}
-	desc += "  ·  " + tr(it.at.fuseGroup()) + "  ⌘" + itoa(index+1)
+	urgent, who := f.fuseUrgent(it.slots)
+	hint := tip // 悬停只说是哪几扇、谁要处理（同单个窗口那格）；分类、⌘N、怎么操作留给读屏
+	if who != nil {
+		hint += " · " + names[slices.Index(it.slots, who)] + " " + tr(fuseStateNames[urgent])
+	}
+	desc := hint + "  ·  " + tr(it.at.fuseGroup())
+	if fuseHasNumber(index) {
+		desc += "  ⌘" + itoa(index+1)
+	}
 	if !active {
 		desc += "  ·  " + trAs("点按恢复这一页", "Click to restore this page")
 	}
 	cell := ui.Box(c).Size(fuseRailCell, fuseRailCell).Radius(rr(9)).Center().Key("fuse-page-" + it.key()).Role(ui.RoleButton).Label(tip).Description(desc)
 	ui.TooltipBase(c, cell, func(t ui.Element) {
 		t.AttachTo(cell, ui.AnchorEnd, ui.AnchorStart).MarginStart(10)
-		fuseRailTip(c, t, tok(c), desc)
+		fuseRailTip(c, t, tok(c), hint)
 	})
 	bg := ui.Transparent
 	if !active && cell.Hovered() {
@@ -274,11 +310,15 @@ func (a *app) fuseRailPage(c *ui.Context, ground ui.Color, f *fusion, it fuseRai
 			}
 		})
 		a.fuseStateMark(c, urgent, ground, ink) // 几扇里最要紧的那个状态，同单个窗口那格的右上角
-		numbers := f.showNumbers && f.railSort.active == "" && f.resize == nil
-		if extra := len(it.slots) - len(shown); extra > 0 && !numbers { // 左下角：斜着叠的几扇空出来的那一角，不压住在用的那扇；按住 ⌘ 出编号时让给编号
+		numbers := f.showNumbers && f.railSort.active == "" && f.resize == nil && fuseHasNumber(index)
+		if extra := len(it.slots) - len(shown); (extra > 0 || solo) && !numbers { // 左下角：斜着叠的几扇空出来的那一角，不压住在用的那扇；按住 ⌘ 出编号时让给编号
 			ui.Box(c).Absolute().Left(-1).Bottom(-1).Size(15, 15).Radius(rr(5)).Center().Background(ink.fg).Border(1, ground).PassThrough().
 				Key("more").Transition(fusePopTr(c)).Children(func() {
-				text(c, "+"+itoa(extra), 8, 11, 700, fuseInkOn(ink.fg).fg).SingleLine()
+				if solo {
+					licon(c, "undo-2", 11, fuseInkOn(ink.fg).fg).PassThrough()
+				} else {
+					text(c, "+"+itoa(extra), 8, 11, 700, fuseInkOn(ink.fg).fg).SingleLine()
+				}
 			})
 		}
 		if numbers { // 同单个窗口那格的编号

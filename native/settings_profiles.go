@@ -63,7 +63,7 @@ func profileSummary(p store.TargetProfile) string {
 
 func (a *app) profileSection(c *ui.Context, k tokens, s settingsTokens) []setRow {
 	_, ps, def := a.store.Settings().ProfileConfig()
-	rows := []setRow{{title: tr("默认方案"), hint: tr("未单独指定的应用使用它；粘贴后动作与隐私策略始终按最稳妥执行"), control: func() {
+	rows := []setRow{{title: tr("默认方案"), hint: tr("没单独设置的应用都用它"), control: func() {
 		i := max(0, slices.IndexFunc(ps, func(p store.TargetProfile) bool { return p.ID == def }))
 		ui.PopoverMenuButton(c, profileName(ps[i]), func(m *ui.Menu) {
 			for _, p := range ps {
@@ -97,7 +97,7 @@ func (a *app) profileSection(c *ui.Context, k tokens, s settingsTokens) []setRow
 		}
 		rows = append(rows, row)
 	}
-	rows = append(rows, setRow{title: tr("新建发送方案"), hint: tr("从预设开始，之后可逐项调整"), control: func() {
+	rows = append(rows, setRow{title: tr("新建发送方案"), hint: tr("从预设开始"), control: func() {
 		ui.PopoverMenuButton(c, tr("新建"), func(m *ui.Menu) {
 			for _, pre := range profilePresets {
 				if m.Item(tr(pre.Name)).Chosen() {

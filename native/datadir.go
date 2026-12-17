@@ -284,7 +284,7 @@ func (a *app) runAutoBackup(manual bool, now time.Time) {
 func (a *app) autoBackupRows(c *ui.Context, k tokens, s settingsTokens) []setRow {
 	st := a.store.Settings()
 	on := !st.AutoBackupOff
-	rows := []setRow{{title: tr("定期自动备份"), hint: tr("每天加密备份一次（含图片），只能在本机恢复；换电脑请用「导出备份」"), control: func() {
+	rows := []setRow{{title: tr("定期自动备份"), hint: tr("每天一次，只能在本机恢复"), control: func() {
 		if toggle(c, s, &on) {
 			cur := a.store.Settings()
 			cur.AutoBackupOff = !on
@@ -325,7 +325,7 @@ func (a *app) autoBackupRows(c *ui.Context, k tokens, s settingsTokens) []setRow
 				}
 			})
 		}},
-		setRow{title: tr("保留份数"), hint: tr("更早的自动备份会被删除，其他文件不受影响"), control: func() {
+		setRow{title: tr("保留份数"), control: func() {
 			opts := make([][2]string, len(store.AutoBackupKeepOptions))
 			for i, n := range store.AutoBackupKeepOptions {
 				opts[i] = [2]string{itoa(n), trn("%d 份", n)}

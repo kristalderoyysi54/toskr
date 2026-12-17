@@ -23,10 +23,10 @@ func (a *app) fuseDraftText(text string) (safe, reason string) {
 	safe = a.aliasNotes([]store.Note{{Text: text}})[0].Text
 	rules := a.scanRules()
 	if !rules.Off && !core.ScanComplete(safe) {
-		return "", tr("内容过长，无法完成隐私检查")
+		return "", trAs("内容过长", "Content too long")
 	}
 	if len(core.Scan(safe, rules)) != 0 {
-		return "", tr("含敏感内容，请在完整面板预检")
+		return "", trAs("含敏感内容，请在面板里发送", "Contains sensitive content. Send it from the panel.")
 	}
 	return safe, ""
 }

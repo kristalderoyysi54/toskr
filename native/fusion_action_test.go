@@ -86,8 +86,7 @@ func TestFuseActionEditor(t *testing.T) {
 	if u.edit.ID != "" || u.edit.Pattern != "" || u.edit.Action != "" || u.edit.Area != first.rule.Area || !slices.Equal(u.edit.Exclude, first.rule.Exclude) || u.sample == nil || u.picking != nil {
 		t.Fatal(u.edit)
 	}
-	toolsClick(t, tt, "套用规则")
-	choose(first.rule.Pattern)
+	toolsMenu(t, tt, "套用规则", first.rule.Pattern)
 	if u.edit.ID != "" || u.edit.Action != fuseCopy || u.edit.Param != "\\1" || u.edit.Pattern != first.rule.Pattern {
 		t.Fatal(u.edit)
 	}
@@ -158,7 +157,7 @@ func TestFuseActionEditor(t *testing.T) {
 	if updated == nil || updated.rule.Note != "" || len(updated.rule.Rows) != 0 || updated.rule.Digest != "" || updated.rule.Action != "" {
 		t.Fatal("切换动作后仍有笔记授权")
 	}
-	toolsClick(t, tt, "新建区域提醒")
+	toolsClick(t, tt, "新建规则")
 	if u.picking == nil || u.edit.Kind != fuseArea {
 		t.Fatal("新建区域提醒未直接进入框选")
 	}
@@ -172,8 +171,8 @@ func TestFuseActionBatch(t *testing.T) {
 	area := macos.FusionArea{Limit: macos.Rect(r.rule.Area), Lines: []string{"构建成功 #126"}}
 	accept := func() { a.fuseAcceptScan(newFuseScan(r), &area, "", &fuseActionBatch{}) }
 	accept()
-	if sys.writes != 0 || r.pending != nil {
-		t.Fatal("首屏触发")
+	if sys.writes != 0 || r.pending == nil || !r.pending.noted {
+		t.Fatal("首屏已有的命中只提醒，不执行动作", r.pending)
 	}
 	area.Lines = append(area.Lines, "构建成功 #127", "构建成功 #128", "已结束")
 	accept()

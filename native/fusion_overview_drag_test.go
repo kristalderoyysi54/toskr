@@ -51,7 +51,7 @@ func TestFuseOverviewDragReplace(t *testing.T) {
 	a.fuseToggleOverview(f)
 	tt := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
 	settled(tt, true)
-	dragRailTo(t, tt, "Alma · 空闲 · ⌘3", 175, 170)
+	dragRailTo(t, tt, "Alma · 空闲 · ⌘2", 175, 170)
 	if !tt.HasText("松开替换 Claude") || tt.HasText("松开放在左侧") {
 		t.Fatal("应按原并排组合提示替换", tt.Texts())
 	}
@@ -233,8 +233,8 @@ func TestFuseOverviewDragUnavailable(t *testing.T) {
 	fuseTicks(a, fuseSettleTicks)
 	a.fuseToggleOverview(f)
 	// 并排里右侧那扇拖到右侧：提示「放回」，松手不动
-	check("Claude · 空闲 · ⌘2")
-	if err := tt.Click("Claude · 空闲 · ⌘2"); err != nil {
+	check("Claude · 空闲 · ⌘1")
+	if err := tt.Click("Claude · 空闲 · ⌘1"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -290,7 +290,7 @@ func TestFuseOverviewDragSwapSplit(t *testing.T) {
 	settled(tt, false)
 	dragRailTo(t, tt, "Cursor · 空闲 · ⌘1", 920, 300)
 	settleHint(tt)
-	if !tt.HasText("松开结束并排") {
+	if !tt.HasText("松开结束横排") {
 		t.Fatal("拖出外框应提示结束并排", tt.Texts())
 	}
 	// 改大小、置前要等应用答复：都在后台做，界面线程上不碰真窗口

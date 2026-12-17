@@ -98,21 +98,14 @@ func (a *app) fuseScopeControls(c *ui.Context, k tokens, r store.FusionRule, run
 		return
 	}
 	if draft != nil && r.Kind == fuseArea {
-		fuseEditorCard(c, k, draft, "watch-area", func() {
+		fuseEditorCard(c, k, "watch-area", func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
-				fuseAreaHeading(c, k, "focus", trAs("监听范围", "Watch area"))
+				fuseAreaHeading(c, k, trAs("监听范围", "Watch area"))
 				if scoped && f.tools.sample == nil && fuseAreaLink(c, k, "inspect-region", "eye", trAs("查看内容", "Preview text")) {
 					f.tools.startSample(f.cur)
 					a.fuseToolsRepaint()
 				}
-				ocr := trAs("本地 OCR 设置", "Local OCR settings")
-				b := tipOf(c, ui.Row(c).Key("local-ocr-settings").Height(24).Padding(0, 4).AlignItems(ui.Center).Gap(3).Radius(rr(6)).Role(ui.RoleButton).Label(ocr), ocr)
-				col := hoverLink(b, k)
-				b.Children(func() {
-					licon(c, "settings-2", 13, col)
-					text(c, "OCR", 11, 16, 500, col).SingleLine()
-				})
-				if b.Clicked() {
+				if a.iconButton(c, k, "settings-2", 24, 14, trAs("文字识别设置", "Text recognition settings")) {
 					a.setJump = "融合"
 					a.openSettings()
 				}
@@ -125,17 +118,24 @@ func (a *app) fuseScopeControls(c *ui.Context, k tokens, r store.FusionRule, run
 		})
 		return
 	}
-	a.fuseScopeRow(c, k, r, run)
-	if draft != nil && scoped {
-		a.fuseSampleView(c, k, *draft)
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			tipOf(c, text(c, trAs("请排除输入框，避免重复触发", "Exclude inputs to avoid repeats"), 11, 16, 400, k.muted).Grow(1).Basis(0).SingleLine(), trAs("读不到文字时使用本机 OCR，需屏幕录制权限。", "Local OCR requires Screen Recording access."))
-			if linkButton(c, k, "local-ocr-settings", trAs("本地 OCR 设置", "Local OCR settings")) {
-				a.setJump = "融合"
-				a.openSettings()
-			}
-		})
+	if draft == nil {
+		a.fuseScopeRow(c, k, r, run)
+		return
 	}
+	fuseEditorCard(c, k, "watch-area", func() {
+		ui.Row(c).FillWidth().Children(func() { fuseAreaHeading(c, k, trAs("监听范围", "Watch area")) })
+		a.fuseScopeRow(c, k, r, run)
+		if scoped {
+			a.fuseSampleView(c, k, *draft)
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+				text(c, trAs("请排除输入框，避免重复触发", "Exclude inputs to avoid repeats"), 11, 16, 400, k.muted).Grow(1).Basis(0).SingleLine()
+				if linkButton(c, k, "local-ocr-settings", trAs("文字识别设置", "Text recognition settings")) {
+					a.setJump = "融合"
+					a.openSettings()
+				}
+			})
+		}
+	})
 }
 
 func fuseScopeThumb(c *ui.Context, k tokens, r store.FusionRule, editingArea bool) {
@@ -187,9 +187,7 @@ func (a *app) fuseScopeRow(c *ui.Context, k tokens, r store.FusionRule, run *fus
 			label = trAs("选择监听区域", "Select an area")
 		}
 		if editingArea && scoped {
-			info := ui.Column(c).Grow(1).Basis(0).Gap(1)
-			tipOf(c, info, trAs("请排除输入框，避免重复触发。使用本机 OCR 需屏幕录制权限。", "Exclude inputs to avoid repeats. Local OCR requires Screen Recording access."))
-			info.Children(func() {
+			ui.Column(c).Grow(1).Basis(0).Gap(1).Children(func() {
 				text(c, label, 12, 17, 550, k.fg).SingleLine()
 				hint := trAs("请避开输入框", "Avoid input fields")
 				if r.Follow {
@@ -510,17 +508,14 @@ func (a *app) fusePickView(c *ui.Context, k tokens, f *fusion, q *fuseRegionPick
 			}
 			text(c, label, 12, 17, 500, k.fg)
 		} else {
-			if w >= 445 {
-				label := areaSize(q.box)
-				if q.anchor != nil {
-					label = trAs("跟随面板", "Follow panel")
-				}
+			if w >= 445 && (q.anchor != nil || q.cutting) {
+				label := trAs("跟随面板", "Follow panel")
 				if q.cutting {
 					label = trAs("在框内拖动", "Drag inside")
 				}
 				text(c, label, 11, 16, 500, k.muted)
 			}
-			apply := trAs("使用范围", "Use area")
+			apply := trAs("完成", "Done")
 			if q.herdr {
 				apply = trAs("识别标识", "Read ID")
 			}
@@ -539,7 +534,7 @@ func (a *app) fusePickView(c *ui.Context, k tokens, f *fusion, q *fuseRegionPick
 				q.cuts = q.cuts[:len(q.cuts)-1]
 			}
 		}
-		back = linkButton(c, k, "cancel-scope", trAs("取消框选", "Cancel")) || back
+		back = linkButton(c, k, "cancel-scope", tr("取消")) || back
 	})
 	if back || use {
 		fuseAsync(func() {

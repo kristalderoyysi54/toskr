@@ -26,6 +26,31 @@ func (s fuseRuleState) badge(c *ui.Context) {
 	})
 }
 
+// dot：规则行行首的状态点（绿 = 在监听，灰 = 暂停，琥珀 = 要处理）。状态名做读屏标签，悬停看全文。
+func (s fuseRuleState) dot(c *ui.Context, r *fuseRunState) {
+	tip := s.label
+	if s.detail != "" {
+		tip += " · " + s.detail
+	}
+	draw := func() ui.Element {
+		return ui.Box(c).Size(7, 7).Shrink(0).Radius(4).Background(s.ink).Role(ui.RoleImage).Label(s.label)
+	}
+	if r == nil {
+		tipOf(c, draw(), tip)
+		return
+	}
+	label := trAs("查看最近判断", "View recent checks")
+	b := ui.Box(c).Size(18, 20).Shrink(0).Center().Key("decisions-" + r.rule.ID).Role(ui.RoleButton).Label(label).Focusable()
+	tipOf(c, b, tip+" · "+label)
+	if b.Hovered() || r.showDecisions {
+		b.Radius(rr(6)).Background(s.ink.Alpha(.12))
+	}
+	b.Children(func() { draw() })
+	if b.Clicked() {
+		r.showDecisions = !r.showDecisions
+	}
+}
+
 func (f *fusion) ruleState(k tokens, r *fuseRunState) fuseRuleState {
 	if r == nil {
 		return fuseRuleState{tr("已暂停"), "", k.muted}
@@ -61,37 +86,24 @@ func (f *fusion) ruleState(k tokens, r *fuseRunState) fuseRuleState {
 		return fuseRuleState{trAs("需处理", "Check"), r.issue, k.amberText}
 	}
 	if !r.primed {
-		return fuseRuleState{trAs("正在连接", "Connecting"), tr("正在连接，仅检查启用后的新内容"), k.amberText}
+		return fuseRuleState{trAs("正在连接", "Connecting"), trAs("只检查之后的新内容", "Checks new content only"), k.amberText}
 	}
-	if r.pending != nil && !r.pending.failed && (r.rule.Action == fuseReply || r.rule.Action == fuseText) {
-		return fuseRuleState{trAs("待确认", "Review"), "", k.amberText}
-	}
-	return fuseRuleState{trAs("正在监听", "Listening"), f.scanDetail(r), fuseBlue(k)}
-}
-
-func (f *fusion) scanDetail(r *fuseRunState) string {
-	method := trAs("辅助功能", "Accessibility")
-	if directTerminal(r.rule) {
-		if herdrStream(r.rule) && !r.poll {
-			return trAs("Herdr · 实时输出流", "Herdr · Live stream")
+	if p := r.pending; p != nil {
+		if p.failed {
+			return fuseRuleState{trAs("失败", "Failed"), p.result, k.danger}
 		}
-		if r.rule.TerminalEvent != "" && r.rule.TerminalEvent != termQuiet {
-			return trAs("窗格状态轮询", "Pane status polling")
+		if p.outcome != "" {
+			col := k.ok
+			if p.noted || p.duplicate {
+				col = k.amberText
+			}
+			return fuseRuleState{p.outcome, p.result, col}
 		}
-		return trAs("窗格快照", "Pane snapshot")
+		if r.rule.Action == fuseReply || r.rule.Action == fuseText {
+			return fuseRuleState{trAs("待确认", "Review"), "", k.amberText}
+		}
 	}
-	if r.rule.Change {
-		method = trAs("画面变化", "Visual change")
-	} else if r.ocr {
-		method = r.ocrName()
-	}
-	method += " · " + f.tools.interval().String()
-	if r.screen.Unchanged {
-		method += trAs(" · 画面未变，跳过识别", " · Unchanged, recognition skipped")
-	} else {
-		method += trAs(" · 自适应采样", " · Adaptive sampling")
-	}
-	return method
+	return fuseRuleState{trAs("正在监听", "Listening"), "", k.ok}
 }
 
 // 同一列内的节点上下各画半段线，首尾只连接相邻步骤。
@@ -150,7 +162,7 @@ func (a *app) fuseLiveFlows(c *ui.Context, k tokens, saved []store.FusionRule) {
 		q := first.flow
 		todayCard(c, k, "flow-live-"+rule.ID, func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-				fuseAreaHeading(c, k, "list-ordered", trAs("执行进度", "Progress")+"  "+itoa(q.index+1)+" / "+itoa(len(q.steps)))
+				fuseAreaHeading(c, k, trAs("执行进度", "Progress")+"  "+itoa(q.index+1)+" / "+itoa(len(q.steps)))
 				a.fuseRuleControl(c, k, first.rule, first)
 			})
 			ui.Column(c).FillWidth().Children(func() {

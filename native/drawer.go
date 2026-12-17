@@ -61,9 +61,26 @@ func (a *app) deliverySummary(d store.Delivery) (string, []store.Note) {
 	return s, src
 }
 
+// recentAnchorSeen：目标条展开区里「最近发送」那一行在 [上一帧, 本帧] 是否建了。抽屉打开的那一帧，
+// 上一帧有这一行就从它长出来（与 popAnchor 配对），没有（从命令面板、卡片菜单打开）就从下方升起。
+// recentFromRow 记下这次打开选的是哪种，开着期间配对身份一直挂着（中途撤掉会打断长出来的过程）。
+var (
+	recentAnchorSeen [2]bool
+	recentFromRow    bool
+)
+
 func (a *app) recentDrawer(c *ui.Context, k tokens) {
+	fromRow := recentAnchorSeen[0]
+	recentAnchorSeen = [2]bool{recentAnchorSeen[1], false}
 	if !a.drawerOpen {
+		delete(popOpenAt, "recent-drawer")
 		return
+	}
+	at, opened := popOpenAt["recent-drawer"]
+	if !opened {
+		at = c.Now()
+		popOpenAt["recent-drawer"] = at
+		recentFromRow = fromRow
 	}
 	now := a.now()
 	all := a.store.Deliveries()
@@ -93,52 +110,67 @@ func (a *app) recentDrawer(c *ui.Context, k tokens) {
 		}
 	}
 	// 遮罩：点空白处关闭
-	dim := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(k.window.Alpha(0.55)).Key("drawer-dim")
+	// 遮罩与面板 ZIndex 1：退场的副本画在同层兄弟之下，不抬高就会在页面内容底下淡出（只剩没被盖住的字）
+	dim := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(k.window.Alpha(0.55)).Key("drawer-dim").ZIndex(1).
+		Transition(ui.ElementTransition{Duration: 160 * time.Millisecond, Ease: easeStandard, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
 	if dim.Clicked() {
 		a.drawerOpen = false
 	}
-	sheet := ui.Column(c).Absolute().Top(8).Bottom(8).Left(8).Right(8).Padding(12).Radius(16).Key("recent-drawer").Label(tr("最近发送"))
+	sheet := ui.Column(c).Absolute().Top(8).Bottom(8).Left(8).Right(8).Padding(12).Radius(16).Key("recent-drawer").ZIndex(1).Label(tr("最近发送"))
+	move := ui.ElementTransition{Animation: &springSnappy, Exit: &ui.Motion{Y: 12, Scale: 0.97}}
+	if recentFromRow {
+		move.Match = layoutID{"pop-recent-drawer"}
+	} else {
+		move.Enter = &ui.Motion{Y: 12, Scale: 0.97}
+	}
+	sheet.Transition(move)
 	floatSurface(sheet, k).Children(func() {
-		ui.Row(c).Padding(0, 0, 8, 0).Gap(4).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.inputBorder.Alpha(0.7)).Children(func() {
-			text(c, tr("最近发送"), 13, 18, 600, k.fg).Grow(1)
-			if len(all) > 0 && a.iconButton(c, k, "trash-2", 24, 14, tr("清除记录")) {
-				prev := all
-				a.store.ClearDeliveries()
-				a.showHUDUndo("ok", tr("已清除发送记录"), func() { a.store.RestoreDeliveries(prev) })
-			}
-			if a.iconButton(c, k, "x", 24, 14, tr("关闭最近发送")) {
-				a.drawerOpen = false
-			}
-		})
-		if len(all) == 0 {
-			ui.Column(c).Grow(1).Justify(ui.Center).AlignItems(ui.Center).Gap(4).Children(func() {
-				licon(c, "clock-3", 20, k.muted.Alpha(0.5))
-				text(c, tr("暂无发送记录"), 13, 18, 400, k.muted)
-				text(c, tr("勾选卡片后 ⌘⏎ 发送，这里会出现你和 AI 的一问一答"), 11, 16, 400, k.muted)
-			})
-			return
+		body := ui.Column(c).Grow(1)
+		if v := staggerIn(c, at, 0, 300*time.Millisecond); v < 1 {
+			body.Opacity(v) // 框长开过半再显内容，不在半路的小框里重排给人看
 		}
-		ui.Scroll(c).Grow(1).Margin(8, 0, 0, 0).Scrollbars(false).Children(func() {
-			ui.Column(c).Gap(6).Children(func() {
-				for _, sec := range []struct {
-					label string
-					list  []store.Delivery
-					hint  bool
-				}{{tr("需处理"), attention, false}, {tr("等待回复"), waiting, true}, {tr("已完成"), settled, false}} {
-					if len(sec.list) == 0 {
-						continue
-					}
-					ui.Row(c).Padding(6, 2, 0, 2).Gap(8).AlignItems(ui.Center).Children(func() {
-						text(c, sec.label, 10, 14, 500, k.muted)
-						ui.Box(c).Height(1).Grow(1).Background(k.inputBorder.Alpha(0.6))
-						if sec.hint {
-							text(c, tr("在 AI 应用双击 ⇧ Shift 划选回复"), 10, 14, 400, k.muted)
-						}
-					})
-					for _, d := range sec.list {
-						a.deliveryRow(c, k, d, notes, now, reply)
-					}
+		body.Children(func() {
+			ui.Row(c).Padding(0, 0, 8, 0).Gap(4).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(k.inputBorder.Alpha(0.7)).Children(func() {
+				text(c, tr("最近发送"), 13, 18, 600, k.fg).Grow(1)
+				if len(all) > 0 && a.iconButton(c, k, "trash-2", 24, 14, tr("清除记录")) {
+					prev := all
+					a.store.ClearDeliveries()
+					a.showHUDUndo("ok", tr("已清除发送记录"), func() { a.store.RestoreDeliveries(prev) })
 				}
+				if a.iconButton(c, k, "x", 24, 14, tr("关闭最近发送")) {
+					a.drawerOpen = false
+				}
+			})
+			if len(all) == 0 {
+				ui.Column(c).Grow(1).Justify(ui.Center).AlignItems(ui.Center).Gap(4).Children(func() {
+					licon(c, "clock-3", 20, k.muted.Alpha(0.5))
+					text(c, tr("暂无发送记录"), 13, 18, 400, k.muted)
+					text(c, tr("勾选卡片后 ⌘⏎ 发送，这里会出现你和 AI 的一问一答"), 11, 16, 400, k.muted)
+				})
+				return
+			}
+			ui.Scroll(c).Grow(1).Margin(8, 0, 0, 0).Scrollbars(false).Children(func() {
+				ui.Column(c).Gap(6).Children(func() {
+					for _, sec := range []struct {
+						label string
+						list  []store.Delivery
+						hint  bool
+					}{{tr("需处理"), attention, false}, {tr("等待回复"), waiting, true}, {tr("已完成"), settled, false}} {
+						if len(sec.list) == 0 {
+							continue
+						}
+						ui.Row(c).Padding(6, 2, 0, 2).Gap(8).AlignItems(ui.Center).Children(func() {
+							text(c, sec.label, 10, 14, 500, k.muted)
+							ui.Box(c).Height(1).Grow(1).Background(k.inputBorder.Alpha(0.6))
+							if sec.hint {
+								text(c, tr("在 AI 应用双击 ⇧ Shift 划选回复"), 10, 14, 400, k.muted)
+							}
+						})
+						for _, d := range sec.list {
+							a.deliveryRow(c, k, d, notes, now, reply)
+						}
+					}
+				})
 			})
 		})
 	})
@@ -169,6 +201,7 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 			})
 		})
 		sb := tipOf(c, ui.Box(c).Margin(4, 0, 0, 0).Padding(2, 4).Radius(rr(6)), tr("查看发送内容")).Role(ui.RoleButton).Label(tr("查看发送内容"))
+		sb.AnimatePose(ui.Pose{Scale: pressScale(len(src) > 0 && sb.Pressed(), 0.985)}, tweenControl)
 		if len(src) > 0 && sb.Hovered() {
 			sb.Background(k.hoverBg)
 		}
@@ -191,6 +224,7 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 			cands := store.ResultCandidates(d, notes)
 			if a.cmpSnaps[d.ID] != nil {
 				cl := tipOf(c, ui.Row(c).Gap(3).AlignItems(ui.Center).Key("cmp-"+d.ID).Role(ui.RoleButton).Label(tr("对比")), tr("查看这次发送的原文与实际发送内容对比"))
+				cl.AnimatePose(ui.Pose{Scale: pressScale(cl.Pressed(), 0.94)}, tweenControl)
 				fg := k.muted
 				if cl.Hovered() {
 					fg = k.fg
@@ -231,7 +265,7 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 				if footLink(c, k, tr("重新准备"), "re-"+d.ID) {
 					a.drawerOpen = false
 					a.outRetry = true // 统计里的「重试次数」（同 Tauri retry-prepared）
-					a.showHUD("info", tr("已按当前来源重新准备，请在预检中确认后发送"))
+					a.showHUD("info", tr("已重新准备，确认后再发送"))
 					a.forceCheck = true // 同 Tauri：重新准备一律进预检确认，不直接粘贴
 					a.send(src)
 					a.outRetry = false
@@ -240,6 +274,7 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 			ui.Spacer(c)
 			more := tipOf(c, ui.Row(c).Gap(2).AlignItems(ui.Center).Key("more-"+d.ID), tr("更多信息")).Role(ui.RoleButton).Label(tr("更多信息"))
 			open := a.drawerMore[d.ID]
+			more.AnimatePose(ui.Pose{Scale: pressScale(more.Pressed(), 0.94)}, tweenControl)
 			mc := k.muted
 			if more.Hovered() {
 				mc = k.fg
@@ -297,6 +332,7 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 
 func footLink(c *ui.Context, k tokens, label, key string) bool {
 	b := ui.Row(c).Key("fl-" + key).Role(ui.RoleButton).Label(label)
+	b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), 0.94)}, tweenControl)
 	fg := k.muted
 	if b.Hovered() {
 		fg = k.fg

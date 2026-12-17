@@ -157,7 +157,7 @@ func todayBills(bills []store.Bill, now time.Time) []store.Bill {
 
 // calendarSettings：更多功能 → 苹果日历（只读）：开关、授权状态、显示的日历。
 func (a *app) calendarSettings(c *ui.Context, k tokens, s settingsTokens, st store.Settings) []setRow {
-	rows := []setRow{{title: tr("显示苹果日历日程"), hint: tr("在「今天」时间轴里显示；只读，不会改动日历里的日程。点日程可在「日历」App 中打开。"), control: func() {
+	rows := []setRow{{title: tr("显示苹果日历日程"), hint: tr("只读，不会改动日历"), control: func() {
 		on := st.CalendarOn
 		if toggle(c, s, &on) {
 			a.setCalendarEnabled(on)
@@ -188,7 +188,7 @@ func (a *app) calendarSettings(c *ui.Context, k tokens, s settingsTokens, st sto
 	if len(a.calendars) == 0 {
 		return rows
 	}
-	return append(rows, setRow{title: tr("显示的日历"), hint: tr("点一下切换显示"), below: func() {
+	return append(rows, setRow{title: tr("显示的日历"), below: func() {
 		ui.Row(c).Wrap().Gap(6).Children(func() {
 			for _, cal := range a.calendars {
 				shown := !slices.Contains(st.CalendarHidden, cal.ID)

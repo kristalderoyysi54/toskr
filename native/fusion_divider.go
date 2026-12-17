@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"strings"
 
@@ -27,19 +28,24 @@ func (f *fusion) dividerRects() []mygo.Rectangle {
 func (f *fusion) dividerRect() mygo.Rectangle { return f.dividerRects()[0] }
 
 func (a *app) fuseDividerView(c *ui.Context, f *fusion) {
+	p := f.split
 	for i, r := range f.dividerRects() {
-		a.fuseDividerAt(c, f, i, r)
+		if s := a.fuseDividerAt(c, f, i, r); s != nil {
+			fuseAsync(func() { a.onMain(func() { a.fuseSolo(f, p, s) }) })
+			return
+		}
 	}
 }
 
-func (a *app) fuseDividerAt(c *ui.Context, f *fusion, i int, r mygo.Rectangle) {
+func (a *app) fuseDividerAt(c *ui.Context, f *fusion, i int, r mygo.Rectangle) *fuseSlot {
 	active := f.resize != nil && f.resize.edge == fuseDivider && f.resize.div == i
 	key := "fusion-divider"
 	if i > 0 {
 		key += "-" + itoa(i)
 	}
 	b := ui.Box(c).Absolute().Left(float32(r.X)).Top(float32(r.Y)).Size(float32(r.Width), float32(r.Height)).
-		Key(key).Label(trAs("调整并排窗口宽度，双击等分", "Resize split windows. Double-click to even out")).Cursor(ui.CursorResizeEW).Center()
+		Key(key).Label(trAs("调整横排窗口宽度，双击等分", "Resize split windows. Double-click to even out")).
+		Description(trAs("右键单独看一扇", "Right-click to view one window alone")).Cursor(ui.CursorResizeEW).Center()
 	ink := fuseInkOn(a.fuseTintOf(tok(c))).fg
 	line, grip := ink.Alpha(.14), ink.Alpha(.52)
 	if active || f.resize == nil && b.Hovered() {
@@ -53,6 +59,19 @@ func (a *app) fuseDividerAt(c *ui.Context, f *fusion, i int, r mygo.Rectangle) {
 		fadeColor(ui.Box(c).Absolute().Top(0).Bottom(0).Left(2.5).Width(1).PassThrough(), "line", line, tweenControl)
 		fadeColor(ui.Box(c).Size(3, 36).Radius(1.5).PassThrough(), "grip", grip, tweenControl)
 	})
+	var solo *fuseSlot
+	b.ContextMenu(func(m *ui.Menu) {
+		for j, s := range f.split.slots {
+			name := s.App
+			if s.own != nil {
+				name = s.Title
+			}
+			if m.Item(trAs("单独看 ", "View alone · ") + name).ID("solo-" + itoa(int(s.ID))).
+				Subtitle(fmt.Sprintf(trAs("从左数第 %d 扇", "Pane %d from the left"), j+1)).Chosen() {
+				solo = s
+			}
+		}
+	})
 	a.fuseDividerInput(b, f, i)
 	if active {
 		label := fuseSplitPercents(f.split, f.stage.W)
@@ -62,6 +81,7 @@ func (a *app) fuseDividerAt(c *ui.Context, f *fusion, i int, r mygo.Rectangle) {
 			text(c, label, 12, 16, 600, ui.RGB(255, 255, 255)).FontFeatures("tnum").SingleLine()
 		})
 	}
+	return solo
 }
 
 // fuseSplitPercents：拖分隔线时的比例胶囊——各扇占可用宽度的百分比（两扇「58%  ·  42%」，多扇省掉百分号）。
@@ -104,7 +124,9 @@ func (a *app) fuseSplitEqualize(f *fusion) bool {
 	}
 	np := p.clone()
 	np.shares = even
+	a.fuseVeilHold(f)
 	a.fusePlaceSplit(f, np, f.cur, func(ok bool) {
+		a.fuseVeilDrop(f)
 		if ok {
 			a.fuseSnapshot()
 		}

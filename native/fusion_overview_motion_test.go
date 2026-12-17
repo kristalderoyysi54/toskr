@@ -85,7 +85,7 @@ func TestFuseOverviewKeyboardFocus(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyTab)
 	tt.Frame()
-	if !tt.Focused("并排") {
+	if !tt.Focused("横排") {
 		t.Fatal("标题后应能用 Tab 到达首个控件")
 	}
 	tt.Key(0, ui.KeyEscape)

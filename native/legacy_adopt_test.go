@@ -35,7 +35,7 @@ func TestIdentityFlavors(t *testing.T) {
 	}
 	setLanguage("en", nil)
 	defer setLanguage("zh", nil)
-	if got := tr("在 iPhone 的「Toskr Native」列表里查看和勾选"); strings.Contains(got, "Native") || !strings.Contains(got, "“Toskr”") {
+	if got := tr("列表名「Toskr Native」"); strings.Contains(got, "Native") || !strings.Contains(got, "“Toskr”") {
 		t.Fatalf("英文文案 %q", got)
 	}
 }
@@ -312,6 +312,7 @@ func TestAdoptFailureIsVisible(t *testing.T) {
 		}
 	}
 	_ = os.WriteFile(filepath.Join(dir, "toskr-data.json"), []byte(legacyDoc(t)), 0o600)
+	unfold(tt) // 横幅沿纵向展开（topFold），等它展开完再点
 	mustClick(t, tt, "重试")
 	tt.Frame()
 	if a.adoptErr != "" || tt.HasText("旧版的数据还没显示出来") || !tt.HasText("旧版的一条笔记") {

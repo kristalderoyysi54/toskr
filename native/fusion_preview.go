@@ -211,7 +211,7 @@ func (a *app) fuseChoosePreview(f *fusion, p *fusePreview, row fusePreviewRow) {
 	}
 	for i, s := range f.slots {
 		if s.ID == row.ID && s.PID == pid {
-			a.fuseNumber(i)
+			a.fuseChooseSlot(i, false)
 			return
 		}
 	}
@@ -238,7 +238,7 @@ func (a *app) fuseChoosePreview(f *fusion, p *fusePreview, row fusePreviewRow) {
 	f.tools.removeWindow(old)
 	f.slots[idx] = next
 	f.askedAt = fuseNow()
-	a.fuseNumber(idx)
+	a.fuseChooseSlot(idx, false)
 	a.fuseSnapshot()
 	diag.Push("融合: 预览换窗 %d → %d，位置 %d", old.ID, next.ID, idx+1)
 	if old.away || !h.OnScreen(old.ID) {
@@ -265,7 +265,7 @@ func (a *app) fusePreviewView(c *ui.Context, k tokens, f *fusion) {
 				text(c, itoa(len(p.rows))+trAs(" 个窗口", " windows"), 11, 15, 500, k.muted)
 				ui.Box(c).Grow(1)
 				if !p.capture {
-					text(c, trAs("无录屏权限 · 按标题选择", "Titles only · recording off"), 10, 14, 400, k.muted).SingleLine()
+					text(c, trAs("未开启屏幕录制", "Screen Recording off"), 10, 14, 400, k.muted).SingleLine()
 				}
 			})
 			ui.Scroll(c).Grow(1).Basis(0).FillWidth().Scrollbars(false).Children(func() {

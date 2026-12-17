@@ -43,7 +43,7 @@ func disclosure(c *ui.Context, k tokens, key, value string, open bool) bool {
 func (a *app) firewallRows(c *ui.Context, k tokens, s settingsTokens, st store.Settings) []setRow {
 	f := &a.fw
 	on := !st.FirewallOff
-	hint := tr("检查文字和图片，发现敏感内容时先让你确认")
+	hint := tr("发现敏感内容时先让你确认")
 	if !on {
 		hint = tr("已关闭：发送前不检查；可逆化名不受影响")
 	}

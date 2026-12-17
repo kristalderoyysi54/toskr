@@ -332,7 +332,7 @@ func (a *app) setRemindersEnabled(on bool) {
 
 // remindersSettings：更多功能 → 苹果提醒事项。
 func (a *app) remindersSettings(c *ui.Context, k tokens, s settingsTokens, st store.Settings) []setRow {
-	rows := []setRow{{title: tr("同步任务到提醒事项"), hint: tr("在 iPhone 的「Toskr Native」列表里查看和勾选"), control: func() {
+	rows := []setRow{{title: tr("同步任务到提醒事项"), hint: tr("在 iPhone 的提醒事项里查看和勾选"), tip: tr("列表名「Toskr Native」"), control: func() {
 		on := st.RemindersOn
 		if toggle(c, s, &on) {
 			a.setRemindersEnabled(on)
@@ -349,7 +349,7 @@ func (a *app) remindersSettings(c *ui.Context, k tokens, s settingsTokens, st st
 		})
 	}
 	if v := a.rem.statusStr; v != "" && v != "granted" {
-		return append(rows, setRow{title: tr("未获得提醒事项访问权限"), hint: tr("在「系统设置 → 隐私与安全性 → 提醒事项」里允许 Toskr Native 完整访问"), control: func() {
+		return append(rows, setRow{title: tr("未获得提醒事项访问权限"), hint: tr("在系统设置里允许完整访问"), tip: tr("系统设置 → 隐私与安全性 → 提醒事项"), control: func() {
 			if v == "notDetermined" {
 				if button(c, s, "授权") {
 					a.setRemindersEnabled(true)
@@ -421,7 +421,7 @@ func (a *app) remindersSettings(c *ui.Context, k tokens, s settingsTokens, st st
 				}
 			})
 		}},
-		setRow{title: tr("在提醒事项里响铃"), hint: tr("到点 iPhone 也响；Mac 上会响两次"), control: func() {
+		setRow{title: tr("在提醒事项里响铃"), hint: tr("Mac 上会响两次"), control: func() {
 			on := st.RemindersAlarm
 			if toggle(c, s, &on) {
 				cur := a.store.Settings()
@@ -429,7 +429,7 @@ func (a *app) remindersSettings(c *ui.Context, k tokens, s settingsTokens, st st
 				_ = a.store.SetSettings(cur)
 			}
 		}},
-		setRow{title: tr("同步规则"), hint: tr("两边都改以 Toskr 为准，可在提示里撤销"), control: func() {
+		setRow{title: tr("同步规则"), hint: tr("两边都改时以 Toskr 为准"), control: func() {
 			label, icon := tr("查看"), "chevron-right"
 			if a.remRulesOpen {
 				label, icon = tr("收起"), "chevron-down"
@@ -474,15 +474,15 @@ func (a *app) remRulesBelow(c *ui.Context, k tokens) func() {
 
 func init() { // 设置 → 苹果提醒事项
 	for k, v := range map[string]string{
-		"同步任务到提醒事项": "Sync tasks to Reminders", "在 iPhone 的「Toskr Native」列表里查看和勾选": "View and check them off in the “Toskr Native” list on iPhone",
-		"未获得提醒事项访问权限": "No access to Reminders", "在「系统设置 → 隐私与安全性 → 提醒事项」里允许 Toskr Native 完整访问": "Allow Toskr Native full access in System Settings → Privacy & Security → Reminders",
-		"打开设置": "Open Settings", "同步": "Sync", "立即同步": "Sync now", "重试": "Retry", "同步失败：": "Sync failed: ", "提醒事项同步失败：": "Reminders sync failed: ",
+		"同步任务到提醒事项":   "Sync tasks to Reminders",
+		"未获得提醒事项访问权限": "No access to Reminders",
+		"打开设置":        "Open Settings", "同步": "Sync", "立即同步": "Sync now", "重试": "Retry", "同步失败：": "Sync failed: ", "提醒事项同步失败：": "Reminders sync failed: ",
 		"任务变化后几秒内推送": "Changes are pushed within seconds", "上次同步 %s": "Last synced %s",
 		" · 推送 %d · 回来 %d": " · %d pushed · %d pulled", " · 冲突 %d": " · %d {conflict|conflicts}", " · 失败 %d": " · %d failed", " · 最近失败 %s %s": " · last failure %s %s",
 		"本次启动以来 %d 轮 · 推送：新建 %d 更新 %d 删除 %d · 回来：完成 %d 导入 %d 标题 %d 备注 %d 到期 %d · 冲突 %d 失败 %d": "Since launch: %d {round|rounds} · pushed: %d new, %d updated, %d deleted · pulled: %d completed, %d imported, %d {title|titles}, %d {note|notes}, %d {due date|due dates} · %d {conflict|conflicts}, %d failed",
 		"导入到分组": "Import into", "iPhone 上新建的提醒放进这个分组": "Reminders created on iPhone go into this group", "收集箱": "Inbox",
-		"在提醒事项里响铃": "Alert in Reminders", "到点 iPhone 也响；Mac 上会响两次": "iPhone alerts too; the Mac alerts twice",
-		"同步规则": "Sync rules", "两边都改以 Toskr 为准，可在提示里撤销": "If both sides change, Toskr wins; undo from the notice", "查看": "View", "收起": "Hide",
+		"在提醒事项里响铃": "Alert in Reminders", "Mac 上会响两次": "Your Mac will alert twice",
+		"同步规则": "Sync rules", "两边都改时以 Toskr 为准": "When both sides change, Toskr wins", "查看": "View", "收起": "Hide",
 		"完成": "Done", "新建": "New", "修改": "Edits", "冲突": "Conflict", "删除": "Deleted", "不推送": "Not pushed",
 		"在 iPhone 勾完成，Toskr 跟着完成":              "Checking it off on iPhone completes it in Toskr",
 		"在「Toskr Native」列表里新建的提醒导入为任务":         "Reminders created in the “Toskr Native” list become tasks",

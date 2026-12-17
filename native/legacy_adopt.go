@@ -115,7 +115,7 @@ func (a *app) adoptBanner(c *ui.Context, k tokens) {
 	s := stok(c)
 	title := tr("旧版的数据还没显示出来")
 	ui.Column(c).Margin(0, 12, 8, 12).Padding(12).Gap(6).Radius(12).Background(k.amberBar.Alpha(0.1)).Border(1, k.amberBar.Alpha(0.35)).
-		Label(title).Key("adopt-banner").Children(func() {
+		Label(title).Key("adopt-banner").Transition(a.topFold(c, topAdopt)).Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			licon(c, "triangle-alert", 14, k.amberText)
 			text(c, title, 12, 17, 500, k.amberText)

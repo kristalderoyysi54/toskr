@@ -31,6 +31,7 @@ func TestConflictBannerReloads(t *testing.T) {
 	if !tt.HasText("数据只读：检测到数据文件被外部修改") {
 		t.Fatalf("应出现只读横幅 %v", tt.Texts())
 	}
+	unfold(tt) // 横幅沿纵向展开（topFold），等它展开完再点
 	if err := tt.Click("另存恢复副本后重新加载"); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +62,7 @@ func TestReadOnlyEditWarns(t *testing.T) {
 	_, _, _ = a.store.Add(store.Note{Section: store.SectionInbox, Text: "二"})
 	_ = a.store.Flush()
 	_, _, _ = a.store.Add(store.Note{Section: store.SectionInbox, Text: "三"})
-	if a.hudKind != "warn" || a.hudText != "数据只读，修改未保存：请先在面板顶部重新加载磁盘版本" {
+	if a.hudKind != "warn" || a.hudText != "没保存：先在面板顶部重新加载" {
 		t.Fatalf("%s %q", a.hudKind, a.hudText)
 	}
 }

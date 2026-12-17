@@ -13,7 +13,7 @@ import (
 func (a *app) fuseActionName(r store.FusionRule) string {
 	if r.Bark {
 		if r.Action == "" {
-			return trAs("Bark 手机推送", "Bark push")
+			return trAs("手机推送（Bark）", "Phone push (Bark)")
 		}
 		return a.fuseLocalActionName(r) + " · Bark"
 	}
@@ -109,17 +109,9 @@ func (a *app) fuseChooseAction(r *store.FusionRule, id string) {
 
 func (a *app) fuseActionEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 	t := &a.fuse.tools
-	fuseEditorCard(c, k, r, "match-action", func() {
+	fuseEditorCard(c, k, "match-action", func() {
 		ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Children(func() {
-			title := trAs("命中后执行", "On match")
-			if r.Kind == fuseArea {
-				fuseAreaHeading(c, k, "play", title)
-			} else {
-				text(c, title, 12, 18, 550, k.fg).Grow(1)
-			}
-			if !r.Change && r.TerminalEvent == "" {
-				tipOf(c, licon(c, "info", 14, k.muted), trAs("同一批内容有多处匹配时，只处理最近一条。", "Only the last match in each batch is used."))
-			}
+			fuseAreaHeading(c, k, trAs("命中后执行", "On match"))
 			if r.TerminalEvent != "" && r.Action == "" {
 				return
 			}
@@ -172,9 +164,7 @@ func (a *app) fuseActionEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 			}
 			b.Grow(1).Basis(0).Radius(rr(8)).Center().Key("on-match-" + id).Role(ui.RoleButton).Label(title)
 			col := k.muted
-			if r.Kind == fuseArea {
-				b.Background(k.track)
-			}
+			b.Background(k.track) // 平铺的编辑页上没有卡片底，动作格自己带底色
 			if active {
 				col = fuseBlue(k)
 				b.Background(col.Alpha(.1)).Border(1, col.Alpha(.40))
@@ -262,11 +252,8 @@ func (a *app) fuseActionEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 		case fuseWebClick, fuseWebEnter, fuseWebSend:
 			a.fuseWebEditor(c, k, r)
 		case "":
-			if !r.Bark && !t.bark.open {
-				fuseTip(c, k, trAs("当前仅提醒，匹配内容显示在右栏。", "Alert only · Matches appear in the sidebar."))
-			}
 		case fuseHighlight:
-			fuseTip(c, k, trAs("在原位置标出匹配词，OCR 标出所在行。", "Mark the match in place, or its line for OCR."))
+			fuseTip(c, k, trAs("在原位置标出匹配内容", "Mark the match in place"))
 		case fuseReplace, fuseReplaceWrite:
 			if fuseCanWrite(*r) {
 				dest := 0
@@ -292,7 +279,7 @@ func (a *app) fuseActionEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 		case fuseReveal:
 			fuseTip(c, k, trAs("自动展开融合工具，显示最新匹配。", "Open Fusion tools to show the latest match."))
 		case fuseCopy:
-			fuseTip(c, k, trAs("替换剪贴板。同批多条规则只复制首条。", "Replaces clipboard once per batch, in list order."))
+			fuseTip(c, k, trAs("会替换剪贴板", "Replaces the clipboard"))
 		case fuseSave:
 			formSelect(c, k, "save-match", a.fuseActionName(*r), 0, func(m *ui.Menu) {
 				for _, g := range a.store.Sections() {
@@ -391,16 +378,15 @@ func (a *app) fuseActionEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 		a.fuseNotePicker(c, k, r)
 	}
 	if r.Kind == fuseArea {
-		todayCard(c, k, "web-followup", func() {
-			if fuseWebAction(r.Action) {
+		if fuseWebAction(r.Action) {
+			fuseEditorCard(c, k, "web-followup", func() {
 				if len(t.plan) == 0 || len(t.plan) == 1 && t.plan[0].ai == nil {
 					t.fuseWaitEditor(c, k)
 				}
 				a.fuseResultEditor(c, k, r)
-				ui.Box(c).FillWidth().Height(1).Background(k.inputBorder).Margin(4, 0)
-			}
-			a.fuseSequenceEditor(c, k, r)
-		})
+			})
+		}
+		a.fuseSequenceEditor(c, k, r)
 	}
 }
 
@@ -583,47 +569,48 @@ func (a *app) fuseAddAreaRule(rule store.FusionRule) {
 	a.fuseToolsRepaint()
 }
 
-func (a *app) fusePresetMenu(c *ui.Context, k tokens, r *store.FusionRule) {
-	rules := a.store.Settings().FusionRules
-	same := func(x store.FusionRule) bool {
-		return x.Kind == fuseArea && x.Bundle == r.Bundle && (x.TerminalEvent == "" || directTerminal(*r)) && (!directTerminal(*r) || !fuseMouse(x.Action) && x.Action != fuseHighlight && !(x.Bundle == fuseAlma && fuseWrites(x.Action)))
-	}
-	if !slices.ContainsFunc(rules, same) {
-		return
-	}
-	formSelect(c, k, "use-preset", trAs("套用规则", "Reuse"), 83, func(m *ui.Menu) {
-		for _, x := range rules {
-			if same(x) && m.Item(clipRunes(fuseCondition(x), 32)).ID("apply-"+x.ID).Subtitle(a.fuseActionName(x)).Chosen() {
-				if a.fuse == nil || a.fuse.tools.edit != r {
-					return
-				}
-				r.Pattern, r.Regex, r.Action, r.Param = x.Pattern, x.Regex, x.Action, x.Param
-				r.Web, r.Change, r.AfterKey = x.Web, x.Change, x.AfterKey
-				r.TerminalEvent, r.QuietSeconds = x.TerminalEvent, x.QuietSeconds
-				if fuseMouse(x.Action) || r.Bundle == fuseOtty {
-					r.Web = store.FusionWebTarget{}
-					a.fuseReuseOttyPane(r)
-				}
-				t := &a.fuse.tools
-				t.example, t.trial, t.trialOpen = "", fuseMatch{}, false
-				if i := t.planIndex(); i >= 0 {
-					t.plan[i].sample, t.plan[i].result, t.plan[i].unchanged = "", "", false
-				}
-				r.Bark, r.BarkText, r.BarkOptions = x.Bark, x.BarkText, x.BarkOptions
-				a.fuse.tools.bark.resetForm()
-				t.notePick = nil
-				r.WaitSeconds, *a.fuse.tools.waitInput() = x.WaitSeconds, ""
-				r.Confirm, r.Success, r.Failure, r.ResultArea = x.Confirm, x.Success, x.Failure, x.ResultArea
-				a.fuse.tools.checking, a.fuse.tools.webIssue = nil, ""
-				if a.fuse.tools.sample != nil {
-					a.fuse.tools.startSample(a.fuse.cur)
-				}
-				r.Section, r.Note, r.Rows, r.Digest = x.Section, x.Note, slices.Clone(x.Rows), x.Digest
-				r.NoteIDs = slices.Clone(x.NoteIDs)
-				a.fuse.tools.feedback = ""
-				a.fuse.tools.query = ""
-				a.fuse.tools.answer.source = 1
+// fusePreset：已存规则 x 能否套用到新建草稿 r（同一应用；直连终端时去掉它做不了的动作）。
+func fusePreset(x, r store.FusionRule) bool {
+	return x.Kind == fuseArea && x.Bundle == r.Bundle && (x.TerminalEvent == "" || directTerminal(r)) && (!directTerminal(r) || !fuseMouse(x.Action) && x.Action != fuseHighlight && !(x.Bundle == fuseAlma && fuseWrites(x.Action)))
+}
+
+func (a *app) fuseHasPresets(r store.FusionRule) bool {
+	return slices.ContainsFunc(a.store.Settings().FusionRules, func(x store.FusionRule) bool { return fusePreset(x, r) })
+}
+
+// fusePresetMenu：页头 ⋯ 里「套用规则」的子菜单。
+func (a *app) fusePresetMenu(m *ui.Menu, r *store.FusionRule) {
+	for _, x := range a.store.Settings().FusionRules {
+		if fusePreset(x, *r) && m.Item(clipRunes(fuseCondition(x), 32)).ID("apply-"+x.ID).Subtitle(a.fuseActionName(x)).Chosen() {
+			if a.fuse == nil || a.fuse.tools.edit != r {
+				return
 			}
+			r.Pattern, r.Regex, r.Action, r.Param = x.Pattern, x.Regex, x.Action, x.Param
+			r.Web, r.Change, r.AfterKey = x.Web, x.Change, x.AfterKey
+			r.TerminalEvent, r.QuietSeconds = x.TerminalEvent, x.QuietSeconds
+			if fuseMouse(x.Action) || r.Bundle == fuseOtty {
+				r.Web = store.FusionWebTarget{}
+				a.fuseReuseOttyPane(r)
+			}
+			t := &a.fuse.tools
+			t.example, t.trial, t.trialOpen = "", fuseMatch{}, false
+			if i := t.planIndex(); i >= 0 {
+				t.plan[i].sample, t.plan[i].result, t.plan[i].unchanged = "", "", false
+			}
+			r.Bark, r.BarkText, r.BarkOptions = x.Bark, x.BarkText, x.BarkOptions
+			a.fuse.tools.bark.resetForm()
+			t.notePick = nil
+			r.WaitSeconds, *a.fuse.tools.waitInput() = x.WaitSeconds, ""
+			r.Confirm, r.Success, r.Failure, r.ResultArea = x.Confirm, x.Success, x.Failure, x.ResultArea
+			a.fuse.tools.checking, a.fuse.tools.webIssue = nil, ""
+			if a.fuse.tools.sample != nil {
+				a.fuse.tools.startSample(a.fuse.cur)
+			}
+			r.Section, r.Note, r.Rows, r.Digest = x.Section, x.Note, slices.Clone(x.Rows), x.Digest
+			r.NoteIDs = slices.Clone(x.NoteIDs)
+			a.fuse.tools.feedback = ""
+			a.fuse.tools.query = ""
+			a.fuse.tools.answer.source = 1
 		}
-	})
+	}
 }

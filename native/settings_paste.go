@@ -38,7 +38,7 @@ type pasteUI struct {
 }
 
 var formatDesc = map[string]string{
-	"plain":          "保持内容自然排版并保留 Markdown 标记。",
+	"plain":          "",
 	"strip-markdown": "发送时去除 Markdown 标记；智能预检会先展示结果。",
 	"code":           "用代码围栏包裹文本，适合开发工具与终端记录。",
 }
@@ -139,7 +139,7 @@ func (a *app) pasteRuleSections(c *ui.Context, k tokens, s settingsTokens, st st
 		adv = append(adv, a.profileSection(c, k, s)...)
 	}
 	return []setSection{
-		{title: tr("管理应用粘贴规则"), intro: tr("设置内容怎样粘贴、粘贴后是否回车；每个应用可以单独设置。"),
+		{title: tr("管理应用粘贴规则"),
 			body: func() { a.pasteRuleInspector(c, k, s, st) }},
 		a.currentTargetSection(c, k, s),
 		{rows: adv},
@@ -357,7 +357,7 @@ func (a *app) pasteRuleCard(c *ui.Context, k tokens, s settingsTokens, st store.
 			})
 		})
 		// 影响范围：所用方案、共享它的应用、改动会影响谁
-		info := ui.Column(c).Padding(10).Gap(6).Radius(rr(8)).Background(k.track.Alpha(0.6)).Key("rule-scope")
+		info := ui.Column(c).Gap(6).Key("rule-scope")
 		if narrow && u.reveal {
 			info.ScrollIntoView()
 		}
@@ -398,7 +398,7 @@ func (a *app) pasteRuleCard(c *ui.Context, k tokens, s settingsTokens, st store.
 			var scope string
 			switch {
 			case sel == "":
-				scope = tr("默认规则固定为不自动回车、敏感内容逐项处理；绑定此方案的应用会一起更新格式和面板。")
+				scope = ""
 			case u.shared && owners[0].ID == def:
 				scope = tr("修改会同时影响上方全部应用，以及未单独设置应用的默认格式和面板。")
 			case u.shared:
@@ -408,7 +408,9 @@ func (a *app) pasteRuleCard(c *ui.Context, k tokens, s settingsTokens, st store.
 			default:
 				scope = tr("修改时为当前应用建立独立规则，其他应用保持原设置。")
 			}
-			text(c, scope, 11, 16, 400, k.muted).Wrap()
+			if scope != "" {
+				text(c, scope, 11, 16, 400, k.muted).Wrap()
+			}
 		})
 		if conflict {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
@@ -421,7 +423,7 @@ func (a *app) pasteRuleCard(c *ui.Context, k tokens, s settingsTokens, st store.
 				a.applyRule(sel, fn)
 			}
 		}
-		privacy := tr("逐项明确选择替换或保留原文，不会自动全部替换。")
+		privacy := ""
 		switch {
 		case st.FirewallOff:
 			privacy = tr("全局隐私检查已关闭，这项规则暂不生效；开启后使用所选策略。")
@@ -432,7 +434,7 @@ func (a *app) pasteRuleCard(c *ui.Context, k tokens, s settingsTokens, st store.
 		}
 		enter := tr(enterDesc[p.EnterPolicy])
 		if fallback {
-			enter = tr("默认规则始终只粘贴，不自动回车。")
+			enter = ""
 		}
 		fields := ui.Column(c)
 		if conflict {
@@ -447,7 +449,9 @@ func (a *app) pasteRuleCard(c *ui.Context, k tokens, s settingsTokens, st store.
 				row.Children(func() {
 					ui.Column(c).Grow(1).Basis(setLabelMinW).Gap(2).Children(func() {
 						tightText(c, label, 13, 18, 400, k.fg)
-						text(c, desc, 11, 16, 400, k.muted).Wrap()
+						if desc != "" {
+							text(c, desc, 11, 16, 400, k.muted).Wrap()
+						}
 					})
 					ctl()
 				})
@@ -467,7 +471,7 @@ func (a *app) pasteRuleCard(c *ui.Context, k tokens, s settingsTokens, st store.
 					edit(func(x *store.TargetProfile) { x.PrivacyPolicy = v })
 				})
 			})
-			field(3, tr("完成后面板"), tr("粘贴成功后收起或保持打开；钉住时始终打开。"), func() {
+			field(3, tr("完成后面板"), tr("钉住时始终打开"), func() {
 				i := 0
 				if p.KeepPanel {
 					i = 1
@@ -498,13 +502,13 @@ func (a *app) pasteRuleCard(c *ui.Context, k tokens, s settingsTokens, st store.
 
 // privacySections：「隐私保护」子页（同 Tauri FirewallSettings + AliasEntitySettings），两张无标题卡片。
 func (a *app) privacySections(c *ui.Context, k tokens, s settingsTokens, st store.Settings) []setSection {
-	alias := setSection{rows: a.aliasRows(c, k, s, st)}
+	alias := setSection{rows: a.aliasRows(c, k, s, st), key: "privacy-alias"}
 	if !st.AliasOff {
-		alias.footer = tr("词典加密保存在本机；导出的完整备份中为明文。删除条目后，它的占位符编号不再复用。")
+		alias.footer = tr("导出的完整备份里，词典是明文")
 	}
 	return []setSection{
-		{intro: tr("发送前在本机检查敏感内容，原始卡片不会被改写。"), rows: a.firewallRows(c, k, s, st),
-			footer: tr("本机规则可能漏检，发送前仍可在预检中核对最终内容。")},
+		{rows: a.firewallRows(c, k, s, st), key: "privacy-firewall",
+			footer: tr("规则可能漏检，发送前可再核对")},
 		alias,
 	}
 }

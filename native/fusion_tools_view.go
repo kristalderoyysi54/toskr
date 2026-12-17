@@ -65,11 +65,14 @@ func fuseCheckLine(c *ui.Context, k tokens, key, label string, on bool) bool {
 func (a *app) fuseToolsView(c *ui.Context, k tokens) {
 	f := a.fuse
 	t := &f.tools
-	s := stok(c)
-	back := t.examples || t.edit != nil || t.creating || t.showHistory
+	back := t.examples || t.edit != nil || t.creating || t.showHistory || t.groupTrial != nil
 	var closeTools, full bool
+	// 页头只有一行：首页是当前窗口（应用名加粗、标题灰色缩写），子页是返回和页名；其余入口都收进 ⋯。
 	ui.Row(c).Height(42).Padding(0, 11).Gap(6).AlignItems(ui.Center).Children(func() {
-		if back {
+		if !back {
+			a.fusePanelHeading(text(c, f.cur.App, 13, 18, 600, k.fg).SingleLine())
+			text(c, clipRunes(f.cur.Title, 42), 11, 16, 400, k.muted).Grow(1).Basis(0).SingleLine()
+		} else {
 			backLabel := tr("返回融合工具")
 			if t.binding != nil && !t.binding.fromHome || t.simulation != nil || t.matchDraft != nil && !t.matchDraft.fromHome || t.examples && t.edit != nil {
 				backLabel = trAs("返回编辑", "Back to editor")
@@ -78,61 +81,28 @@ func (a *app) fuseToolsView(c *ui.Context, k tokens) {
 				backLabel = trAs("返回终端列表", "Back to terminals")
 			}
 			closeTools = a.iconButton(c, k, "chevron-left", 23, 14, backLabel)
-		} else {
-			licon(c, "blend", 17, s.primary)
+			label := tr("新建规则")
+			if d := t.matchDraft; d != nil {
+				label = []string{trAs("简单匹配", "Simple match"), trAs("AI 写条件", "AI condition"), trAs("提取变量", "Extract value"), trAs("AI 生成", "AI generator")}[d.mode]
+			} else if t.binding != nil {
+				label = trAs("绑定终端", "Bind terminal")
+			} else if t.examples {
+				label = trAs("示例", "Examples")
+			} else if t.groupTrial != nil {
+				label = trAs("一起试跑", "Test together")
+			} else if t.simulation != nil {
+				label = trAs("流程试跑", "Test flow")
+			} else if t.edit != nil {
+				label = fuseKindName(t.edit.Kind)
+			} else if t.showHistory {
+				label = trAs("执行记录", "History")
+			}
+			a.fusePanelHeading(text(c, label, 13, 18, 600, k.fg).Grow(1).SingleLine())
 		}
-		label := tr("当前融合")
-		if d := t.matchDraft; d != nil {
-			label = []string{trAs("简单匹配", "Simple match"), trAs("AI 写条件", "AI condition"), trAs("提取变量", "Extract value"), trAs("AI 生成", "AI generator")}[d.mode]
-		} else if t.binding != nil {
-			label = trAs("绑定终端", "Bind terminal")
-		} else if t.examples {
-			label = trAs("规则实例", "Rule examples")
-		} else if t.simulation != nil {
-			label = trAs("流程试跑", "Test flow")
-		} else if t.edit != nil {
-			label = fuseKindName(t.edit.Kind)
-		} else if t.showHistory {
-			label = trAs("执行记录", "History")
-		} else if t.creating {
-			label = tr("新建规则")
-		}
-		a.fusePanelHeading(text(c, label, 13, 18, 600, k.fg).Grow(1).SingleLine())
-		full = actionButton(c, k, s, "arrow-up-right", trAs("打开 Toskr", "Open Toskr"), back, false)
+		full = a.fuseToolsMenu(c, k, back)
 		if a.iconButton(c, k, "chevrons-right", 22, 14, tr("收起")) {
 			back = false
 			closeTools = true
-		}
-	})
-	ui.Row(c).Padding(0, 14, 10, 14).Gap(6).AlignItems(ui.Center).Children(func() {
-		if img := a.appIcon(f.cur.Bundle); img != nil {
-			ui.Image(c, img).Size(16, 16)
-		}
-		text(c, f.cur.App, 12, 17, 550, k.fg).SingleLine()
-		text(c, clipRunes(f.cur.Title, 42), 11, 16, 400, k.muted).Grow(1).Basis(0).SingleLine()
-		if t.examples || t.binding != nil || t.matchDraft != nil {
-			return
-		}
-		if !t.showHistory && t.deleting == nil && t.simulation == nil && t.checking == nil && (t.edit == nil || t.edit.Kind == fuseArea) && !slices.Contains(a.store.Settings().ExcludedApps, f.cur.Bundle) {
-			if t.webIssue == "" && fuseAreaLink(c, k, "ai-flow", "sparkles", trAs("AI 生成", "AI generator")) {
-				fromHome := t.edit == nil
-				if fromHome {
-					a.fuseRuleEdit(store.FusionRule{Kind: fuseArea})
-				}
-				t.startMatch(&fuseMatchDraft{mode: matchFlow, prompt: t.flowPrompt, notes: slices.Clone(t.flowNotes), fromHome: fromHome})
-				return
-			}
-			if fuseAreaLink(c, k, "examples", "file-text", trAs("实例", "Examples")) {
-				t.newFolder = nil
-				t.examples = true
-			}
-		}
-		if r := t.edit; t.simulation == nil && r != nil && r.Kind == fuseArea && r.ID == "" {
-			a.fusePresetMenu(c, k, r)
-		}
-		if !back && linkButton(c, k, "flow-history", trAs("执行记录", "History")) {
-			t.newFolder = nil
-			t.showHistory = true
 		}
 	})
 	if full {
@@ -228,6 +198,9 @@ func (a *app) fuseToolsView(c *ui.Context, k tokens) {
 	}
 	var issues []string
 	page := "overview"
+	if t.groupTrial != nil {
+		page = "group-trial"
+	}
 	if t.showHistory {
 		page = "history"
 	}
@@ -244,7 +217,7 @@ func (a *app) fuseToolsView(c *ui.Context, k tokens) {
 	switch {
 	case t.edit != nil:
 		depth = 2 + t.planIndex()
-	case t.creating || t.showHistory:
+	case t.creating || t.showHistory || t.groupTrial != nil:
 		depth = 1
 	}
 	var dir float32 // 同一层换页（换了当前应用）只交叉淡化
@@ -257,14 +230,16 @@ func (a *app) fuseToolsView(c *ui.Context, k tokens) {
 	t.pageDepth = depth
 	ui.Scroll(c).Grow(1).Basis(0).FillWidth().Scrollbars(false).Key("fusion-" + page + "-" + f.cur.Bundle).
 		Transition(fusePageTr(c, dir)).Children(func() {
-		gap := float32(10)
+		col := ui.Column(c).FillWidth().Padding(0, 11, 14, 11).Gap(10)
 		if t.edit != nil {
-			gap = 6
-			if _, h := c.Size(); t.edit.Kind == fuseArea && h >= 560 {
-				gap = 10
-			}
+			fuseSections(c, k, col)
 		}
-		ui.Column(c).FillWidth().Padding(0, 11, 14, 11).Gap(gap).Children(func() {
+		col.Children(func() {
+			if !back {
+				for i, q := range slices.Clone(t.outbox) {
+					a.fuseOutboxView(c, k, q, i)
+				}
+			}
 			if slices.Contains(a.store.Settings().ExcludedApps, f.cur.Bundle) {
 				fuseTip(c, k, tr("此应用已排除捕获，无法启用规则。"))
 				return
@@ -283,6 +258,10 @@ func (a *app) fuseToolsView(c *ui.Context, k tokens) {
 				a.fuseEditor(c, k, t.edit)
 				return
 			}
+			if t.groupTrial != nil {
+				a.fuseGroupTrialView(c, k, t.groupTrial)
+				return
+			}
 			if t.showHistory {
 				a.fuseHistoryView(c, k)
 				return
@@ -291,6 +270,7 @@ func (a *app) fuseToolsView(c *ui.Context, k tokens) {
 				a.fuseStartRules(c, k)
 				return
 			}
+			a.fuseResumeView(c, k, f.cur)
 			rules := a.store.Settings().FusionRules
 			// 先处理失败和需要确认的内容。同级沿用存储顺序，不改变规则执行顺序。
 			first := true
@@ -315,14 +295,70 @@ func (a *app) fuseToolsView(c *ui.Context, k tokens) {
 			}
 		})
 	})
-	if r := t.edit; t.simulation == nil && r != nil && (r.Kind == fuseArea || r.Kind == fuseTerm) {
-		ui.Column(c).FillWidth().Padding(7, 11, 10, 11).Children(func() {
+	// 保存 / 启用固定在面板底部，不随编辑页滚走（所有规则类型同区域提醒，用户 2026-12-17 选「其余规则编辑器也平铺」）
+	if r := t.edit; t.simulation == nil && r != nil {
+		ui.Column(c).FillWidth().Padding(7, 11, 10, 11).Gap(8).Children(func() {
 			if t.flowPrompt != "" && t.deleting == nil && a.fuseFlowCorrection(c, k, issues) {
 				return
+			}
+			if r.Kind == fuseAnswer && r.Area.W > 0 {
+				fuseTip(c, k, trAs("只匹配框内的新问句，确认后填入勾选行。", "Check new questions in the area. Confirm to fill selected lines."))
+			} else if r.Kind == fuseAnswer {
+				fuseTip(c, k, trAs("匹配新问句或选文，确认后填入。", "Review before filling a reply."))
+			} else if r.Kind != fuseTerm && r.Kind != fuseArea && t.feedback != "" {
+				text(c, t.feedback, 11, 17, 500, k.amberText)
 			}
 			a.fuseRuleFooter(c, k, r)
 		})
 	}
+}
+
+// fuseToolsMenu：页头的 ⋯，首页和子页同一个。挂着菜单，所以常驻、不随悬停显隐。返回是否选了「打开 Toskr」。
+func (a *app) fuseToolsMenu(c *ui.Context, k tokens, back bool) bool {
+	f := a.fuse
+	t := &f.tools
+	open := false
+	more := ghostIconButton(c, k, "tools-more", "ellipsis", tr("更多操作"), 22, 14, false, true)
+	more.PopoverMenuButton(func(m *ui.Menu) {
+		items := false
+		if !t.examples && t.binding == nil && t.matchDraft == nil {
+			if !t.showHistory && t.groupTrial == nil && t.deleting == nil && t.simulation == nil && t.checking == nil && (t.edit == nil || t.edit.Kind == fuseArea) && !slices.Contains(a.store.Settings().ExcludedApps, f.cur.Bundle) {
+				if m.Item(trAs("AI 生成规则", "Generate with AI")).ID("tools-ai").Disabled(t.webIssue != "").Chosen() {
+					fromHome := t.edit == nil
+					if fromHome {
+						a.fuseRuleEdit(store.FusionRule{Kind: fuseArea})
+					}
+					t.startMatch(&fuseMatchDraft{mode: matchFlow, prompt: t.flowPrompt, notes: slices.Clone(t.flowNotes), fromHome: fromHome})
+					a.fuseToolsRepaint()
+				}
+				if m.Item(trAs("示例", "Examples")).ID("tools-examples").Chosen() {
+					t.newFolder = nil
+					t.examples = true
+					a.fuseToolsRepaint()
+				}
+				items = true
+			}
+			if r := t.edit; t.simulation == nil && r != nil && r.Kind == fuseArea && r.ID == "" && a.fuseHasPresets(*r) {
+				m.Submenu(trAs("套用规则", "Reuse"), func(m *ui.Menu) { a.fusePresetMenu(m, r) })
+				items = true
+			}
+			if !back {
+				if m.Item(trAs("执行记录", "History")).ID("tools-history").Chosen() {
+					t.newFolder = nil
+					t.showHistory = true
+					a.fuseToolsRepaint()
+				}
+				items = true
+			}
+		}
+		if items {
+			m.Separator()
+		}
+		if m.Item(trAs("打开 Toskr", "Open Toskr")).ID("tools-open").Chosen() {
+			open = true
+		}
+	}, ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+	return open
 }
 
 func (a *app) fuseStartArea() {
@@ -330,20 +366,17 @@ func (a *app) fuseStartArea() {
 	a.fuseStartPick(*a.fuse.tools.edit, nil)
 }
 
+// 没有规则时只说用途、给一个开始的按钮；终端直连这类次入口是按钮下的文字链接。
 func (a *app) fuseStartRules(c *ui.Context, k tokens) {
-	todayCard(c, k, "start", func() {
-		ui.Column(c).FillWidth().Gap(10).Padding(4, 2).Children(func() {
-			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-				fuseAreaHeading(c, k, "scan-text", fuseKindName(fuseArea))
-			})
-			text(c, trAs("指定关键词或画面变化，触发提醒或自动操作。", "Get an alert or run an action when text matches or the view changes."), 12, 18, 400, k.muted).Wrap()
-			if fuseConfirm(c, k, trAs("框选监听区域", "Select an area")) {
-				a.fuseStartArea()
-			}
-			a.terminalLink(c, k)
-		})
+	ui.Column(c).FillWidth().Gap(8).Padding(10, 2).Key("start").Children(func() {
+		text(c, trAs("窗口里出现指定内容时提醒你", "Get alerted when something appears in this window"), 13, 18, 600, k.fg).Wrap()
+		if fuseConfirm(c, k, trAs("框选区域", "Select an area")) {
+			a.fuseStartArea()
+		}
+		if terminalApp(a.fuse.cur.Bundle) {
+			ui.Row(c).FillWidth().Justify(ui.Center).Children(func() { a.terminalLink(c, k) })
+		}
 	})
-	fuseTip(c, k, tr("规则保存在本机。移除窗口或退出融合后停止监听，下次需手动启用。"))
 }
 
 func (a *app) fuseRuleCard(c *ui.Context, k tokens, rule store.FusionRule) {
@@ -351,27 +384,6 @@ func (a *app) fuseRuleCard(c *ui.Context, k tokens, rule store.FusionRule) {
 	t := &f.tools
 	r := t.runs[rule.ID]
 	todayCard(c, k, "rule-"+rule.ID, func() {
-		ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-			col := k.muted
-			if r != nil {
-				col = k.ok
-				if !r.primed || r.issue != "" {
-					col = k.amberText
-				}
-			}
-			ui.Box(c).Size(7, 7).Radius(4).Background(col)
-			text(c, a.fuseAreaPrefix(rule)+fuseKindName(rule.Kind), 13, 18, 600, k.fg).Grow(1).SingleLine()
-			if rule.Kind == fuseTerm && rule.Bundle == fuseAlma {
-				if linkButton(c, k, "convert-area-"+rule.ID, trAs("改为区域提醒", "Use area")) {
-					a.fuseRuleEdit(rule)
-				}
-			} else if a.iconButton(c, k, "pencil", 25, 14, tr("编辑规则")) {
-				a.fuseRuleEdit(rule)
-			}
-			if rule.Kind != fuseTerm || r != nil {
-				a.fuseRuleControl(c, k, rule, r)
-			}
-		})
 		info := fuseCondition(rule)
 		switch rule.Kind {
 		case fuseTerm:
@@ -393,7 +405,33 @@ func (a *app) fuseRuleCard(c *ui.Context, k tokens, rule store.FusionRule) {
 		if rule.Kind == fuseTerm {
 			info = clipRunes(info, 38) + "  →  " + a.fuseActionName(rule)
 		}
-		text(c, clipRunes(info, 85), 12, 17, 400, k.fg)
+		// 同区域提醒的规则行（用户 2026-12-17）：状态只用行首的点，编辑、启停在指针停在这一行或键盘焦点进来时才出现。
+		head := ui.Column(c).FillWidth().Gap(4).Key("rule-head-" + rule.ID)
+		show := head.Hovered() || head.FocusWithin()
+		head.Children(func() {
+			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
+				f.ruleState(k, r).dot(c, r)
+				text(c, a.fuseAreaPrefix(rule)+fuseKindName(rule.Kind), 13, 18, 600, k.fg).Grow(1).SingleLine()
+				ops := ui.Row(c).AlignItems(ui.Center).Gap(2).Key("rule-ops-" + rule.ID)
+				if !show {
+					ops.Opacity(0)
+				}
+				ops.Children(func() {
+					if rule.Kind == fuseTerm && rule.Bundle == fuseAlma {
+						if fuseRuleLink(c, k, "convert-area-"+rule.ID, trAs("改为区域提醒", "Use area")) {
+							a.fuseRuleEdit(rule)
+						}
+					} else if a.iconButtonElement(c, k, "pencil", 24, 14, tr("编辑规则")).Focusable().Clicked() {
+						a.fuseRuleEdit(rule)
+					}
+					if rule.Kind != fuseTerm || r != nil {
+						a.fuseRuleControl(c, k, rule, r)
+					}
+				})
+			})
+			text(c, clipRunes(info, 85), 12, 17, 400, k.fg)
+		})
+		r.decisionView(c, k)
 		if canScope(rule.Kind) && (r == nil || r.source == f.cur) {
 			a.fuseScopeControls(c, k, rule, r)
 		}
@@ -408,18 +446,14 @@ func (a *app) fuseRuleCard(c *ui.Context, k tokens, rule store.FusionRule) {
 		switch {
 		case r.issue != "":
 			text(c, r.issue, 11, 16, 500, k.amberText)
+		case !r.primed && r.initial && rule.Kind == fuseArea && !rule.Change && rule.TerminalEvent == "" && !directTerminal(rule):
+			fuseTip(c, k, trAs("正在读取，已在画面上的命中会提醒一次", "Reading… Matches on screen alert once"))
 		case !r.primed:
-			fuseTip(c, k, tr("正在连接，仅检查启用后的新内容"))
+			fuseTip(c, k, trAs("只检查之后的新内容", "Checks new content only"))
 		case rule.Kind == fuseTerm:
-			if r.poll {
-				fuseTip(c, k, trAs("兼容模式 · 快速滚动可能漏报", "Compatibility mode · Fast output may be missed")+" · "+t.interval().String())
-			} else {
-				fuseTip(c, k, trAs("实时监听 · 不执行命令", "Live · No commands"))
-			}
 		case rule.Kind == fuseCarry && r.pending != nil:
 			fuseTip(c, k, tr("已准备好选文，切换后可确认带入"))
 		case rule.Area.W > 0:
-			fuseTip(c, k, f.scanDetail(r))
 		case rule.Kind == fuseAnswer:
 			fuseTip(c, k, tr("检查新问题和选文。读不到时可手动粘贴。"))
 		default:
@@ -454,7 +488,7 @@ func (r *fuseRunState) needsConfirmation() bool {
 	case fuseTerm:
 		return false
 	case fuseArea:
-		return !r.pending.failed && (r.rule.Action == fuseReply || r.rule.Action == fuseText)
+		return !r.pending.failed && !r.pending.noted && (r.rule.Action == fuseReply || r.rule.Action == fuseText)
 	default:
 		return true
 	}
@@ -510,7 +544,7 @@ func (a *app) fuseSuggestionView(c *ui.Context, k tokens, r *fuseRunState, first
 		if r.pending == nil {
 			return
 		}
-		if r.event != nil {
+		if r.event != nil && !p.noted {
 			r.event.bark.view(c, k)
 		}
 		if !confirm {
@@ -522,6 +556,8 @@ func (a *app) fuseSuggestionView(c *ui.Context, k tokens, r *fuseRunState, first
 					col := k.muted
 					if p.failed {
 						col = k.danger
+					} else if p.noted || p.duplicate {
+						licon(c, "info", 14, k.amberText)
 					} else if r.waitingResult() || r.flow != nil && r.flow.busy {
 						licon(c, "clock", 14, k.amberText)
 					} else {
@@ -637,7 +673,6 @@ func (a *app) fuseSuggestionView(c *ui.Context, k tokens, r *fuseRunState, first
 							}
 							r.pending = nil
 						}
-						a.showHUD("ok", msg)
 					} else {
 						a.showHUD("warn", msg)
 					}
@@ -645,8 +680,11 @@ func (a *app) fuseSuggestionView(c *ui.Context, k tokens, r *fuseRunState, first
 				})
 			}
 			if button(c, stok(c), tr("仅复制")) {
-				core.WriteOwn(a.sys, []macos.Item{{macos.TypeString: []byte(safe)}})
-				a.showHUD("ok", tr("已复制，未发送"))
+				if !a.deliverBusy && core.TryWriteOwn(a.sys, []macos.Item{{macos.TypeString: []byte(safe)}}) {
+					a.showHUD("ok", tr("已复制，未发送"))
+				} else {
+					a.showHUD("warn", trAs("未能复制，请检查剪贴板", "Clipboard unavailable. Copy failed."))
+				}
 			}
 		})
 	})
@@ -666,7 +704,7 @@ func (a *app) fuseEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 		a.fuseAnswerStart(c, k, r)
 	}
 	if r.Kind == fuseTerm || r.Kind == fuseAnswer || r.Kind == fuseArea {
-		fuseEditorCard(c, k, r, "condition", func() {
+		fuseEditorCard(c, k, "condition", func() {
 			textMode := r.Kind == fuseArea && !r.Change && r.TerminalEvent == ""
 			menu := directTerminal(*r) || fuseBrowser(r.Bundle)
 			simple, method := "", ""
@@ -724,11 +762,7 @@ func (a *app) fuseEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 				}
 			}
 			ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
-				if r.Kind == fuseArea {
-					fuseAreaHeading(c, k, "list-filter", tr("匹配条件"))
-				} else {
-					text(c, tr("匹配条件"), 12, 18, 550, k.fg).Grow(1)
-				}
+				fuseAreaHeading(c, k, tr("匹配条件"))
 				if !textMode {
 					selector()
 					return
@@ -746,7 +780,7 @@ func (a *app) fuseEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 			}
 			if r.Change {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-					text(c, trAs("变化后两帧一致才触发，避开光标和动画", "Wait for two stable frames. Avoid cursors and animation."), 11, 16, 400, k.muted).Grow(1).Basis(0).Wrap()
+					ui.Box(c).Grow(1)
 					if fuseAreaLink(c, k, "test-change", "flask-conical", tr("试跑")) {
 						t.feedback = a.fuseTrialAction(*r, nil, "")
 					}
@@ -849,27 +883,21 @@ func (a *app) fuseEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 		a.fuseActionEditor(c, k, r)
 	case fuseAnswer:
 		a.fuseNotePicker(c, k, r)
-		if r.Area.W > 0 {
-			fuseTip(c, k, trAs("只匹配框内的新问句，确认后填入勾选行。", "Check new questions in the area. Confirm to fill selected lines."))
-		} else {
-			fuseTip(c, k, trAs("匹配新问句或选文，确认后填入。", "Review before filling a reply."))
-		}
 	case fuseMemory:
-		todayCard(c, k, "where", func() {
-			formField(c, k, tr("确认后存入笔记分组"), func() {
-				formSelect(c, k, "pick-section", a.sectionName(r.Section), 0, func(m *ui.Menu) {
-					for _, g := range a.store.Sections() {
-						if g.ID != store.SectionClipboard && m.Item(sectionName(g)).Chosen() {
-							r.Section = g.ID
-						}
+		fuseEditorCard(c, k, "where", func() {
+			ui.Row(c).FillWidth().Children(func() { fuseAreaHeading(c, k, tr("确认后存入笔记分组")) })
+			formSelect(c, k, "pick-section", a.sectionName(r.Section), 0, func(m *ui.Menu) {
+				for _, g := range a.store.Sections() {
+					if g.ID != store.SectionClipboard && m.Item(sectionName(g)).Chosen() {
+						r.Section = g.ID
 					}
-				})
+				}
 			})
-			fuseTip(c, k, tr("选中自己的话，例如「以后发版只增加修订号」。本机会识别约定词，确认后新增笔记，不覆盖旧内容。"))
+			fuseTip(c, k, trAs("选中你的约定，例如「以后发版只加修订号」", "Select your convention, such as “Only bump the patch version”"))
 		})
 	case fuseCarry:
-		todayCard(c, k, "where", func() {
-			text(c, tr("切换到哪个窗口时提示"), 12, 18, 550, k.fg)
+		fuseEditorCard(c, k, "where", func() {
+			ui.Row(c).FillWidth().Children(func() { fuseAreaHeading(c, k, tr("切换到哪个窗口时提示")) })
 			choices := 0
 			for _, s := range f.slots {
 				if s.Bundle == f.cur.Bundle || !isFuseAI(s.Bundle) {
@@ -886,21 +914,22 @@ func (a *app) fuseEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 			if r.Area.W > 0 {
 				fuseTip(c, k, trAs("只从框内识别新增的进度行，切换后再确认。", "Check this area for new progress. Review after switching."))
 			} else {
-				fuseTip(c, k, trAs("从当前窗口的新内容中识别「已完成、待处理、下一步」。也可自己选中进度，切换后再确认。", "Look for new progress lines in this window, or select a summary. Review it after switching."))
+				fuseTip(c, k, trAs("切到另一个 AI 时带上进度", "Bring progress along when you switch AI"))
 			}
 		})
-	}
-	if r.Kind != fuseTerm && r.Kind != fuseAnswer && r.Kind != fuseArea && t.feedback != "" {
-		text(c, t.feedback, 11, 17, 500, k.amberText)
-	}
-	if r.Kind != fuseTerm && r.Kind != fuseArea {
-		a.fuseRuleFooter(c, k, r)
 	}
 }
 
 func (a *app) fuseRuleFooter(c *ui.Context, k tokens, r *store.FusionRule) {
 	f := a.fuse
 	t := &f.tools
+	if t.reviewDraft {
+		fuseTip(c, k, trAs("已恢复草稿，请核对范围和动作。", "Review the areas and actions in this draft."))
+		if fuseConfirm(c, k, trAs("已核对，继续设置", "Reviewed, continue")) {
+			t.reviewDraft = false
+		}
+		return
+	}
 	if t.deleting != nil {
 		a.fuseDeleteConfirm(c, k)
 		return
@@ -924,7 +953,7 @@ func (a *app) fuseSaveControls(c *ui.Context, k tokens, r *store.FusionRule) {
 		return
 	}
 	if r.Kind == fuseArea && r.Area.W == 0 && !directTerminal(*r) {
-		if fuseConfirm(c, k, trAs("框选监听区域", "Select an area")) {
+		if fuseConfirm(c, k, trAs("框选区域", "Select an area")) {
 			a.fuseStartPick(*r, nil)
 		}
 		return
@@ -1031,10 +1060,6 @@ func (a *app) fuseSaveControls(c *ui.Context, k tokens, r *store.FusionRule) {
 					}
 				}
 				a.showHUD("warn", err.Error())
-			} else if saveOnly {
-				a.showHUD("ok", trAs("流程已保存，尚未监听", "Flow saved without enabling"))
-			} else {
-				a.showHUD("ok", trAs("已从第一步开始监听", "Listening from step one"))
 			}
 			return
 		}
@@ -1053,7 +1078,6 @@ func (a *app) fuseSaveControls(c *ui.Context, k tokens, r *store.FusionRule) {
 			a.fuseKeepPaused(run)
 			t.clearEditor()
 			a.fuseToolsRepaint()
-			a.showHUD("ok", trAs("已保存，尚未监听", "Saved without enabling"))
 			return
 		}
 		if err = a.fuseSaveRun(run, draft); err != nil {
@@ -1064,7 +1088,6 @@ func (a *app) fuseSaveControls(c *ui.Context, k tokens, r *store.FusionRule) {
 			}
 			return
 		}
-		a.showHUD("ok", tr("规则已保存，正在连接"))
 	}
 	if r.Kind != fuseTerm && r.Kind != fuseArea && r.ID != "" && wideButton(c, stok(c), "trash-2", tr("删除规则")) {
 		a.fuseAskDelete()
@@ -1137,8 +1160,11 @@ func (a *app) fuseNoteChoices(c *ui.Context, k tokens, r *store.FusionRule) stri
 
 func (a *app) fuseNotePicker(c *ui.Context, k tokens, r *store.FusionRule) {
 	t := &a.fuse.tools
-	todayCard(c, k, "source", func() {
+	fuseEditorCard(c, k, "source", func() {
 		d := &t.answer
+		if r.Kind == fuseAnswer {
+			ui.Row(c).FillWidth().Children(func() { fuseAreaHeading(c, k, trAs("补全内容", "Replies")) })
+		}
 		if r.Kind == fuseAnswer && segmented(c, k, &d.source, "新建笔记", "已有笔记") {
 			r.Note, r.Rows, r.Digest = "", nil, ""
 			t.query = ""

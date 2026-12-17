@@ -122,6 +122,9 @@ func TestFuseBatchLaunchMissing(t *testing.T) {
 	if !slices.Equal(attempts, []string{"com.example.missing", "com.example.ghostty"}) || a.fuse == nil || !slices.Equal(fuseIDs(a.fuse), []uint32{7, 8}) || a.fuse.cur.ID != 7 || !fuseInside(a.fuse.frame, fuseTestWork) {
 		t.Fatalf("部分恢复或异屏回退失败 %v", attempts)
 	}
+	if !strings.Contains(a.hudText, "1 个窗口不可用") {
+		t.Fatalf("部分恢复要说有几个没加进来：%q", a.hudText)
+	}
 	a.fuseTick()
 	if len(a.lastSet.Members) != 3 || a.lastSet.Members[1].App != "Missing" {
 		t.Fatal("部分成功不能覆盖暂缺成员")
@@ -147,9 +150,10 @@ func TestFuseBatchAmbiguityAndCancel(t *testing.T) {
 	if n := len(a.batch.selected); n != 1 {
 		t.Fatalf("只能勾选一个，得到 %d", n)
 	}
+	a.hudText = ""
 	mustClick(t, tt, "恢复 · 1 个窗口")
-	if a.fuse == nil || a.fuse.cur.ID != 7 {
-		t.Fatal("应恢复选定的窗口")
+	if a.fuse == nil || a.fuse.cur.ID != 7 || a.hudText != "" {
+		t.Fatalf("应恢复选定的窗口，全都恢复了不弹气泡：%q", a.hudText)
 	}
 	var later func()
 	prev := fuseAsync

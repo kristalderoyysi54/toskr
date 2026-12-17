@@ -10,8 +10,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/core"
-	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/linkmeta"
+	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -356,7 +356,8 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 			slot, _ := c.MeasureText(0, ui.Span{Text: trn("已选 %d 字", max(cnt, 1000)), Font: fontSans, Size: 10})
 			text(c, trn("已选 %d 字", cnt), 10, 14, 400, k.muted).FontFeatures("tnum").Padding(0, 6).MinWidth(slot + 14).Key("sb-count")
 			btn := func(icon, label string, disabled bool) bool {
-				b := tipOf(c, ui.Row(c).Height(24).Padding(0, 6).Gap(4).Radius(rr(6)).AlignItems(ui.Center).Key("sb-" + icon).Role(ui.RoleButton).Label(label), label)
+				b := tipOf(c, ui.Row(c).Height(24).Padding(0, 6).Gap(4).Radius(rr(6)).AlignItems(ui.Center).Key("sb-"+icon).Role(ui.RoleButton).Label(label), label)
+				b.AnimatePose(ui.Pose{Scale: pressScale(!disabled && b.Pressed(), 0.94)}, tweenControl)
 				col := k.muted
 				switch {
 				case disabled:
@@ -388,7 +389,8 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 			}
 			sep := func() { ui.Box(c).Size(1, 16).Margin(0, 2).Background(k.fg.Alpha(0.1)) }
 			toggle := func(icon, label string, on, disabled bool) bool {
-				b := tipOf(c, ui.Box(c).Size(24, 24).Radius(rr(6)).Center().Key("sb-" + icon).Role(ui.RoleButton).Label(label), label)
+				b := tipOf(c, ui.Box(c).Size(24, 24).Radius(rr(6)).Center().Key("sb-"+icon).Role(ui.RoleButton).Label(label), label)
+				b.AnimatePose(ui.Pose{Scale: pressScale(!disabled && b.Pressed(), 0.94)}, tweenControl)
 				col := k.muted
 				switch {
 				case disabled:
@@ -435,6 +437,7 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 			sep()
 			cur := blockFormatAt(src, lo, hi)
 			fm := ui.Row(c).Height(24).Padding(0, 6).Gap(2).Radius(rr(6)).AlignItems(ui.Center).Key("sb-format").Role(ui.RoleButton).Label(tr("段落格式"))
+			fm.AnimatePose(ui.Pose{Scale: pressScale(fm.Pressed(), 0.94)}, tweenControl)
 			if fm.Hovered() {
 				fm.Background(k.track)
 			}
@@ -462,6 +465,7 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 			}
 			sep()
 			ops := tipOf(c, ui.Row(c).Height(24).Padding(0, 6).Radius(rr(6)).AlignItems(ui.Center).Key("sb-ops").Role(ui.RoleButton).Label(tr("处理选中内容")), tr("处理选中内容"))
+			ops.AnimatePose(ui.Pose{Scale: pressScale(ops.Pressed(), 0.94)}, tweenControl)
 			if ops.Hovered() {
 				ops.Background(k.track)
 			}
@@ -559,6 +563,7 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 							for _, cat := range core.AliasPresetCategories {
 								on := d.aliasCat == cat.Code
 								ch := ui.Row(c).Height(20).Padding(0, 6).Radius(rr(6)).AlignItems(ui.Center).Key("sb-cat-" + cat.Code).Role(ui.RoleButton).Label(tr(cat.Label)).Selected(on)
+								ch.AnimatePose(ui.Pose{Scale: pressScale(ch.Pressed(), 0.95)}, tweenControl)
 								col, w := k.muted, 400
 								switch {
 								case on:
@@ -625,7 +630,7 @@ func init() { // 划词工具条新增文案的英文（已有的键不覆盖）
 		"无法加入词典：%s":            "Couldn't add to dictionary: %s",
 		"无法加入词典：类别无效":          "Couldn't add to dictionary: invalid category",
 		"已加入化名词典：%s → %s":      "Added to alias dictionary: %s → %s",
-		"已加入词典（%s）；可逆化名总开关当前关闭": "Added (%s); reversible aliasing is currently off",
+		"已加入词典（%s）；化名还没打开":     "Added (%s); aliasing is off",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

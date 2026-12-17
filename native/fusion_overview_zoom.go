@@ -177,6 +177,8 @@ func (v *fuseOverview) tileAlpha(i int) float32 {
 // 与滚动区同级，移动时才提到其他卡片上方。
 type fuseOverviewPreview struct {
 	slot              *fuseSlot
+	number            int // 左栏页号，0 表示没有快捷键
+	shared            bool
 	box, icon, button ui.Element
 	alpha             float32
 }
@@ -250,6 +252,9 @@ func (a *app) fuseOverviewImageView(c *ui.Context, k tokens, f *fusion, item fus
 		// 部分滚出列表的预览只在离开卡片时解开顶部裁剪。
 		clip := stage
 		clip.Y += 52 * (1 - t)
+		if v.plan != nil && v.selecting {
+			clip.H -= (52 + fuseArrangeHeight) * (1 - t)
+		}
 		p.Clip(clip, 0, func() {
 			if moving {
 				bg := k.card

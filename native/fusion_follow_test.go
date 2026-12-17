@@ -59,8 +59,8 @@ func TestFuseFollow(t *testing.T) {
 		tt.Frame()
 	}
 	tick()
-	if !r.primed || r.pending != nil {
-		t.Fatal("首屏必须静默")
+	if !r.primed || r.pending == nil || !r.pending.noted {
+		t.Fatal("首屏已有的命中应提醒一次")
 	}
 	line = "FAIL 之前隐藏"
 	box = macos.Rect{X: .5, Y: .25, W: .5, H: .5}
@@ -80,8 +80,8 @@ func TestFuseFollow(t *testing.T) {
 	toolsClick(t, tt, "启用")
 	r = f.tools.runs[r.rule.ID]
 	tick()
-	if r.anchor != panel || r.pending != nil {
-		t.Fatal("恢复没有保留面板")
+	if r.anchor != panel || r.pending == nil || !r.pending.noted {
+		t.Fatal("恢复没有保留面板，或没提醒已在画面上的命中")
 	}
 	line = "FAIL 新输出"
 	tick()

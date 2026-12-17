@@ -230,11 +230,11 @@ var secretTTLModes = []string{"once", "", "normal"}
 func secretTTLHint(mode string) string {
 	switch mode {
 	case "once":
-		return tr("经 Toskr 发送或复制一次就删，没用过的 10 分钟后删；置顶的不删")
+		return tr("用过一次或满 10 分钟就删，置顶的不删")
 	case "normal":
 		return tr("与其他剪贴一样按保留时长清理")
 	}
-	return tr("新复制的 API Key、令牌等 10 分钟后删除，置顶的不删")
+	return tr("10 分钟后删除，置顶的不删")
 }
 
 func init() {
@@ -247,9 +247,9 @@ func init() {
 		"用一次就删":                   "Delete after use",
 		"10 分钟后删":                 "After 10 min",
 		"按保留时长":                   "Normal retention",
-		"经 Toskr 发送或复制一次就删，没用过的 10 分钟后删；置顶的不删": "Gone once sent or copied from Toskr, else after 10 min; pinned stay",
-		"与其他剪贴一样按保留时长清理":                       "Cleaned up like other clips",
-		"新复制的 API Key、令牌等 10 分钟后删除，置顶的不删":      "New API keys and tokens are deleted after 10 min; pinned stay",
+		"用过一次或满 10 分钟就删，置顶的不删":    "Deleted after one use or 10 min; pinned ones stay",
+		"与其他剪贴一样按保留时长清理":          "Cleaned up like other clips",
+		"10 分钟后删除，置顶的不删":          "Deleted after 10 min; pinned ones stay",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

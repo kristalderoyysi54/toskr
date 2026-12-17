@@ -69,10 +69,10 @@ func TestFuseOttySteps(t *testing.T) {
 		return nil
 	}
 	tt.SetSize(320, 690)
-	toolsClick(t, tt, "实例")
+	toolsMenu(t, tt, "示例")
 	flowShot(t, tt, "examples-otty")
 	toolsClick(t, tt, "npm init · 连续回答两次")
-	if len(u.plan) != 2 || u.edit.Area.W != 0 || !tt.HasText("框选监听区域") {
+	if len(u.plan) != 2 || u.edit.Area.W != 0 || !tt.HasText("框选区域") {
 		t.Fatal(tt.Texts())
 	}
 	a.fuseApplyArea(&fuseRegionPick{draft: u.edit, frame: f.markBounds(), box: shot.Rect{X: 10, Y: 60, W: 310, H: 200}}, 400, 450)

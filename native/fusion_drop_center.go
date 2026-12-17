@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -100,13 +101,46 @@ type fuseDropGuide struct {
 	win        *mygo.Window
 	box        mygo.Rectangle
 	introUntil time.Time
+	fading     *atomic.Bool // 正在淡入：收起时让它停下，从当前的不透明度接着淡出
 }
 
+// 提示框出现、收起各淡 120ms，不再瞬现瞬消（用户 2026-12-16 选「拖入提示框淡入淡出」）。减弱动态时照旧直接出现、直接关。
+const fuseGuideFade = 120 * time.Millisecond
+
 func (g *fuseDropGuide) close() {
-	if g.win != nil {
-		g.win.Close()
+	if w := g.win; w != nil {
+		if g.fading != nil {
+			g.fading.Store(true)
+		}
+		if reduceMotionPref || !w.IsVisible() {
+			w.Close()
+		} else {
+			fuseFadeWin(w, w.Opacity(), 0, nil, w.Close)
+		}
 	}
 	*g = fuseDropGuide{}
+}
+
+// fuseFadeWin：窗口不透明度从 from 渐到 to，到了之后 then。在后台走（SetOpacity、Close 自己回主线程）；stop 置位就停。
+func fuseFadeWin(w *mygo.Window, from, to float64, stop *atomic.Bool, then func()) {
+	w.SetOpacity(from)
+	go func() {
+		start := time.Now()
+		for {
+			time.Sleep(16 * time.Millisecond)
+			if stop != nil && stop.Load() {
+				return
+			}
+			p := min(float32(time.Since(start))/float32(fuseGuideFade), 1)
+			w.SetOpacity(from + (to-from)*float64(easeStandard(p)))
+			if p >= 1 {
+				if then != nil {
+					then()
+				}
+				return
+			}
+		}
+	}()
 }
 
 func (a *app) fuseGuideBounds(f *fusion) mygo.Rectangle {
@@ -170,7 +204,14 @@ func (g *fuseDropGuide) show(title string, box mygo.Rectangle, view func(*ui.Con
 		g.win.SetBounds(box)
 	}
 	if first {
+		if reduceMotionPref {
+			g.win.ShowInactive()
+			return
+		}
+		g.fading = new(atomic.Bool)
+		g.win.SetOpacity(0)
 		g.win.ShowInactive()
+		fuseFadeWin(g.win, 0, 1, g.fading, nil)
 	}
 }
 

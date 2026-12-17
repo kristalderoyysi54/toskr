@@ -65,6 +65,9 @@ func (a *app) chosenTasks() []store.Task {
 }
 
 // taskBulkBar：速记框位置的批量条——已选数 → 改到期 / 移到（菜单）· 完成 · 删除 · 清空。
+// taskBarSwap：任务页多选时批量条与速记框占同一位置，一个淡出、一个淡入（120ms）。
+var taskBarSwap = ui.ElementTransition{Animation: &tweenMenu, Enter: &ui.Motion{}, Exit: &ui.Motion{}}
+
 func (a *app) taskBulkBar(c *ui.Context, k tokens) {
 	s := stok(c)
 	sel := a.chosenTasks()
@@ -73,7 +76,7 @@ func (a *app) taskBulkBar(c *ui.Context, k tokens) {
 		return
 	}
 	bar := ui.Row(c).Height(36).Margin(0, 12).Padding(0, 6, 0, 10).Gap(2).Radius(rr(14)).Background(s.primary.Alpha(0.1)).Border(1, s.primary.Alpha(0.35)).
-		AlignItems(ui.Center).Key("task-bulk")
+		AlignItems(ui.Center).Key("task-bulk").Transition(taskBarSwap)
 	bar.Children(func() {
 		text(c, fmt.Sprintf(tr("已选 %d 个"), len(sel)), 12, 17, 600, s.primary).Grow(1).SingleLine()
 		menuLink := func(key, label string, build func(m *ui.Menu)) {

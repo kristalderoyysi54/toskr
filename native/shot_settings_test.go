@@ -47,7 +47,7 @@ func TestScreenshotEnableAndHideSelf(t *testing.T) {
 	a.setScreenshotEnabled(true)
 	a.setPage = 4 // 更多功能
 	st.Frame()
-	if !st.HasText("区域截图") || !st.HasText("菜单栏图标或快捷键截图；需要「屏幕录制」权限") {
+	if !st.HasText("区域截图") || !st.HasText("需要「屏幕录制」权限") {
 		t.Fatalf("更多功能应有区域截图开关 %v", st.Texts())
 	}
 	// 按页名跳转

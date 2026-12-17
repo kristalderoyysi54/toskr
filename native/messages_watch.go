@@ -144,7 +144,7 @@ func (a *app) setIMManual(on bool) {
 		return
 	}
 	a.im.mode = "http"
-	a.showHUD("ok", tr("本地接收端已开启；请复制并手动粘贴脚本"))
+	a.showHUD("ok", tr("已开启接收，复制脚本后手动粘贴"))
 }
 
 func (a *app) copyIMScript() {
@@ -153,7 +153,7 @@ func (a *app) copyIMScript() {
 		return
 	}
 	mygo.Clipboard.WriteText(imwatch.Script(st.Endpoint, "http", st.StartedAtMs, imRules(a.store.Settings().MessageRules)))
-	a.showHUD("ok", tr("只读桥脚本已复制；请在 IM 软件 DevTools 的 Console 里手动粘贴执行"))
+	a.showHUD("ok", tr("脚本已复制，到 IM 开发者工具的 Console 里粘贴运行"))
 }
 
 func (a *app) setIMAuto(on bool) {
@@ -177,7 +177,7 @@ func (a *app) setIMAuto(on bool) {
 		return
 	}
 	prof, rules, b := *p, imRules(a.store.Settings().MessageRules), a.imBridge()
-	a.showHUD("ok", tr("正在以调试模式重启 IM 软件并自动注入…约 10 秒内完成"))
+	a.showHUD("ok", tr("正在重启 IM 软件接入监听，约 10 秒"))
 	go func() {
 		cancel, cmd, err := imStartAuto(b, prof, rules, func(err error) {
 			a.panelUpdate(func() { a.im.lastErr = err.Error(); a.redrawSettings() })
@@ -351,7 +351,6 @@ func (a *app) messageWatchSections(c *ui.Context, k tokens, s settingsTokens, st
 			a.settingsWin.Update(func() { a.im.ticking = false })
 		})
 	}
-	intro := setRow{title: tr("实验功能"), hint: tr("只读监听 IM 群消息，不主动打开会话，也不调用已读或发送接口。")}
 	var target []setRow
 	if p := st.IMProfile; p != nil {
 		target = []setRow{{title: fmt.Sprintf(tr("当前目标：%s"), p.AppName), hint: p.BundleID, control: func() {
@@ -360,7 +359,7 @@ func (a *app) messageWatchSections(c *ui.Context, k tokens, s settingsTokens, st
 			}
 		}}}
 	} else {
-		target = []setRow{{title: tr("先选择要监听的 IM"), hint: tr("探测正在运行的应用，选中要监听的那个。"), control: func() {
+		target = []setRow{{title: tr("先选择要监听的 IM"), control: func() {
 			label := "探测正在运行的应用"
 			if a.im.detecting {
 				label = "探测中…"
@@ -389,13 +388,13 @@ func (a *app) messageWatchSections(c *ui.Context, k tokens, s settingsTokens, st
 			})
 		}}}
 	}
-	out := []setSection{{title: tr("监听目标"), rows: append([]setRow{intro}, target...)}}
+	out := []setSection{{title: tr("监听目标"), rows: target}}
 	if st.IMProfile != nil {
 		out = append(out, setSection{title: tr("接入方式（二选一）"), rows: a.imTransportRows(c, k, s)})
 	}
 	out = append(out, setSection{title: tr("收哪些消息"), rows: a.imRuleRows(c, k, s, st)})
 	ledger := []setRow{
-		{title: tr("原始消息账本"), hint: tr("原始消息完整保存在本机账本（仅当前用户可读），「内容 → 消息」显示整理后的结果。账本不包含在完整备份中，需要长期保留请单独备份。"), control: func() {
+		{title: tr("原始消息账本"), hint: tr("不在完整备份里，要长期保留请单独备份"), control: func() {
 			if button(c, s, "复制账本路径") {
 				mygo.Clipboard.WriteText(a.imBridge().LedgerPath())
 				a.showHUD("ok", tr("原始消息账本路径已复制"))
@@ -407,11 +406,11 @@ func (a *app) messageWatchSections(c *ui.Context, k tokens, s settingsTokens, st
 
 func (a *app) imTransportRows(c *ui.Context, k tokens, s settingsTokens) []setRow {
 	mode := a.im.mode
-	autoHint := tr("会重启所选 IM，请先保存工作；关闭后自动恢复，失败时需手动处理")
+	autoHint := tr("会重启 IM，请先保存工作")
 	if mode == "http" {
 		autoHint = tr("手动模式运行中；先关闭手动监听再切换")
 	}
-	manualHint := tr("不重启 IM；开启后复制脚本，粘贴到 IM 开发者工具的 Console 执行")
+	manualHint := tr("不重启 IM，要手动粘贴一段脚本")
 	if mode == "cdp" {
 		manualHint = tr("自动接入运行中；先关闭自动接入再切换")
 	}
@@ -422,7 +421,7 @@ func (a *app) imTransportRows(c *ui.Context, k tokens, s settingsTokens) []setRo
 		}
 	}}}
 	if mode != "http" {
-		rows = append(rows, setRow{title: tr("调试端口风险"), hint: tr("自动接入期间 IM 会开放一个仅限本机、无需认证的调试端口，本机其他程序理论上可借此读取会话；关闭后会检查调试进程已退出。")})
+		rows = append(rows, setRow{title: tr("调试端口风险"), hint: tr("开着时，本机其他程序有可能读到 IM 会话")})
 	}
 	rows = append(rows, setRow{title: tr("手动模式（备选）"), hint: manualHint, control: func() {
 		on := mode == "http"
@@ -431,7 +430,7 @@ func (a *app) imTransportRows(c *ui.Context, k tokens, s settingsTokens) []setRo
 		}
 	}})
 	if mode == "http" {
-		rows = append(rows, setRow{title: tr("安装 DevTools 只读桥"), hint: tr("IM 刷新或重启后需重新执行；打开开发者工具可能把当前会话标为已读"), control: func() {
+		rows = append(rows, setRow{title: tr("安装 DevTools 只读桥"), hint: tr("IM 重启后要再做一次"), tip: tr("打开开发者工具可能把当前会话标为已读"), control: func() {
 			if button(c, s, "复制脚本") {
 				a.copyIMScript()
 			}
@@ -475,7 +474,7 @@ func (a *app) imTransportRows(c *ui.Context, k tokens, s settingsTokens) []setRo
 }
 
 func (a *app) imRuleRows(c *ui.Context, k tokens, s settingsTokens, st store.Settings) []setRow {
-	rows := []setRow{{title: tr("始终收下 @我 和特别关注"), hint: tr("@我 和特别关注的消息始终会收进「内容 → 消息」；下面的规则用来额外盯住特定的群、人或关键词，任一规则命中即收。")}}
+	rows := []setRow{{title: tr("始终收下 @我 和特别关注")}}
 	for _, r := range st.MessageRules {
 		rows = append(rows, setRow{title: r.Name, hint: fmt.Sprintf(tr("收下 %s 的消息"), ruleSummary(r.GroupTerms, r.SenderTerms, r.Keywords)), control: func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
@@ -506,7 +505,7 @@ func (a *app) imRuleRows(c *ui.Context, k tokens, s settingsTokens, st store.Set
 	} else {
 		f := &a.im.form
 		preview := ruleSummary(splitTerms(f[1]), splitTerms(f[2]), splitTerms(f[3]))
-		hint := tr("至少填一栏。同一栏内多个值任一匹配即可；填了多栏则需同时满足。")
+		hint := tr("同一栏任一匹配，多栏要同时满足")
 		if preview != "" {
 			hint = fmt.Sprintf(tr("将收下 %s 的消息"), preview)
 		}

@@ -235,10 +235,10 @@ func (a *app) settingsView(c *ui.Context) {
 					}},
 				}},
 				{title: tr("语言与显示"), rows: []setRow{
-					{title: tr("语言"), hint: tr("跟随系统时，中文系统显示中文，其余显示英文"), control: func() {
+					{title: tr("语言"), control: func() {
 						changed = segmented(c, k, &a.setLang, "跟随系统", "简体中文", "English") || changed
 					}},
-					{title: tr("卡片密度"), hint: tr("紧凑模式单行显示，一屏看到更多"), control: func() {
+					{title: tr("卡片密度"), control: func() {
 						i := 0
 						if st.CardDensity == "compact" {
 							i = 1
@@ -250,13 +250,13 @@ func (a *app) settingsView(c *ui.Context) {
 							a.invalidateAll()
 						}
 					}},
-					{title: tr("界面缩放"), hint: tr("面板、详情窗和设置窗整体放大；面板和设置窗内 ⌘+ / ⌘− 切换，⌘0 复位"), control: func() {
+					{title: tr("界面缩放"), hint: tr("⌘+ / ⌘− 调整，⌘0 复位"), control: func() {
 						i := max(0, slices.Index(store.ZoomLevels, int(st.Zoom()*100+0.5)))
 						if segmented(c, k, &i, "90%", "100%", "110%", "125%") {
 							a.setZoom(store.ZoomLevels[i])
 						}
 					}},
-					{title: tr("列表字号"), hint: tr("笔记卡片、紧凑行和剪贴页行的正文，在界面缩放之上再调"), control: func() {
+					{title: tr("列表字号"), control: func() {
 						fs := int(st.ListScale()*12 + 0.5)
 						v := float64(fs)
 						if sliderValue(c, k, &v, 11, 16, 1, itoa(fs)+"px") {
@@ -269,7 +269,7 @@ func (a *app) settingsView(c *ui.Context) {
 							a.invalidateAll()
 						}
 					}},
-					{title: tr("详情窗字号"), hint: tr("在界面缩放之上再调；详情窗内 ⌘+ / ⌘− 调整，⌘0 复位"), control: func() {
+					{title: tr("详情窗字号"), control: func() {
 						v := float64(st.DetailFontSize)
 						if sliderValue(c, k, &v, 10, 24, 1, itoa(st.DetailFontSize)+"px") {
 							cur := a.store.Settings()
@@ -282,7 +282,7 @@ func (a *app) settingsView(c *ui.Context) {
 					}},
 				}},
 				{title: tr("窗口与提示"), rows: []setRow{
-					{title: tr("开机启动"), hint: tr("登录后在后台待命"), control: func() {
+					{title: tr("开机启动"), control: func() {
 						if toggle(c, s, &a.openAtLogin) && a.panel != nil {
 							if err := mygo.App.SetOpenAtLogin(a.openAtLogin); err != nil {
 								a.openAtLogin = !a.openAtLogin
@@ -290,33 +290,33 @@ func (a *app) settingsView(c *ui.Context) {
 							}
 						}
 					}},
-					{title: tr("面板置顶"), hint: tr("面板保持在其他窗口之上"), control: setToggle(!st.PanelNotOnTop, func(s *store.Settings, v bool) {
+					{title: tr("面板置顶"), control: setToggle(!st.PanelNotOnTop, func(s *store.Settings, v bool) {
 						s.PanelNotOnTop = !v
 						if a.panel != nil && a.fuse == nil { // 融合时侧脊必须在最上层，退出融合后按这个设置恢复
 							a.panel.SetAlwaysOnTop(v)
 						}
 					})},
-					{title: tr("失焦自动隐藏"), hint: tr("切到其他应用时收起面板，钉住时除外"), control: setToggle(!st.KeepOnBlur, func(s *store.Settings, v bool) { s.KeepOnBlur = !v })},
-					{title: tr("隐身模式"), hint: tr("不弹「已捕获」气泡，适合投屏；失败提醒仍会显示"), control: setToggle(st.Stealth, func(s *store.Settings, v bool) { s.Stealth = v })},
-					{title: tr("音效"), hint: tr("捕获成功时轻响一声，隐身模式下静音"), control: setToggle(!st.SoundOff, func(s *store.Settings, v bool) { s.SoundOff = !v })},
+					{title: tr("失焦自动隐藏"), hint: tr("钉住时除外"), control: setToggle(!st.KeepOnBlur, func(s *store.Settings, v bool) { s.KeepOnBlur = !v })},
+					{title: tr("隐身模式"), hint: tr("不弹捕获气泡，失败仍提醒"), control: setToggle(st.Stealth, func(s *store.Settings, v bool) { s.Stealth = v })},
+					{title: tr("音效"), control: setToggle(!st.SoundOff, func(s *store.Settings, v bool) { s.SoundOff = !v })},
 				}},
 				// Tauri 放在折叠的「更多外观与行为」里；整窗不透明的主题（styleTheme.Opaque）原生模糊停用，不展示
 				{title: tr("外观细节"), advanced: true, rows: []setRow{
-					{title: tr("毛玻璃背景"), hint: tr("macOS 26 起为系统液态玻璃，更早系统回退为模糊材质"), hidden: themeFor(st.ColorScheme).Opaque(), control: func() {
+					{title: tr("毛玻璃背景"), hidden: themeFor(st.ColorScheme).Opaque(), control: func() {
 						changed = segmented(c, k, &a.setGlass, glassLabels[0], glassLabels[1], trAs(glassLabels[2], "Off")) || changed
 					}},
-					{title: tr("窗口整体不透明度"), hint: tr("连毛玻璃层一起变透，能看穿下层窗口"), control: a.pctSlider(c, k, st.WindowAlpha(), 30, 100, 5, func(s *store.Settings, v float64) { s.WindowOpacity = v })},
-					{title: tr("内容底色浓度"), hint: tr("面板底色的浓淡，毛玻璃关闭时最直观"), hidden: themeFor(st.ColorScheme).Opaque(),
+					{title: tr("窗口整体不透明度"), hint: tr("调低能看穿下层窗口"), control: a.pctSlider(c, k, st.WindowAlpha(), 30, 100, 5, func(s *store.Settings, v float64) { s.WindowOpacity = v })},
+					{title: tr("内容底色浓度"), hidden: themeFor(st.ColorScheme).Opaque(),
 						control: a.pctSlider(c, k, st.PanelAlpha(), 25, 100, 1, func(s *store.Settings, v float64) { s.PanelOpacity = v })},
-					{title: tr("卡片彩色通栏"), hint: tr("卡片顶部按分组颜色着色；关闭则统一中性灰"), hidden: themeFor(st.ColorScheme).Opaque(),
+					{title: tr("卡片彩色通栏"), hint: tr("卡片顶部按分组颜色着色"), hidden: themeFor(st.ColorScheme).Opaque(),
 						control: setToggle(!st.CardTintOff, func(s *store.Settings, v bool) { s.CardTintOff = !v })},
-					{title: tr("卡片底色不透明度"), hint: tr("调低可透出毛玻璃背景"), hidden: themeFor(st.ColorScheme).Opaque(),
+					{title: tr("卡片底色不透明度"), hidden: themeFor(st.ColorScheme).Opaque(),
 						control: a.pctSlider(c, k, st.CardAlpha(), 30, 100, 5, func(s *store.Settings, v float64) { s.CardOpacity = v })},
-					{title: tr("菜单栏显示下一个到期"), hint: tr("图标旁显示今天下一个任务的到期时间；图标本身会标出暂停、隐身、逾期与权限状态"),
+					{title: tr("菜单栏显示下一个到期"), hint: tr("图标旁显示下一个任务的到期时间"), tip: tr("图标本身会标出暂停、隐身、逾期与权限状态"),
 						control: setToggle(st.TrayNextDue, func(s *store.Settings, v bool) { s.TrayNextDue = v })},
 				}},
 				{title: tr("提示与动效"), advanced: true, rows: []setRow{
-					{title: tr("提示显示时长"), hint: tr("右上角气泡停留多久；失败提醒至少 4 秒"), control: func() {
+					{title: tr("提示显示时长"), hint: tr("失败提醒至少 4 秒"), control: func() {
 						v := st.HUDDuration().Seconds()
 						if sliderValue(c, k, &v, 2, 10, 1, fmt.Sprintf(tr("%d 秒"), int(v))) {
 							cur := a.store.Settings()
@@ -324,20 +324,20 @@ func (a *app) settingsView(c *ui.Context) {
 							_ = a.store.SetSettings(cur)
 						}
 					}},
-					{title: tr("减弱动态效果"), hint: tr("关闭滑动、缩放、弹簧等过渡，界面变化直接到位"), control: func() {
+					{title: tr("减弱动态效果"), control: func() {
 						on := st.ReduceMotion
 						if toggle(c, s, &on) {
 							a.patchSettings(func(x *store.Settings) { x.ReduceMotion = on })
 							a.invalidateAll()
 						}
 					}},
-					{title: tr("详情窗能力提示"), hint: tr("内容较短时，在正文下方列出划词、选词、多投、化名的入口"),
+					{title: tr("详情窗能力提示"), hint: tr("短内容下方列出常用操作"), tip: tr("划词、选词、多投、化名"),
 						control: setToggle(!st.DetailTipsOff, func(s *store.Settings, v bool) { s.DetailTipsOff = !v })},
 				}},
 			},
 			{
 				{title: tr("伴随停靠"), rows: []setRow{
-					{title: tr("与窗口的间隙"), hint: tr("面板贴在应用窗口旁时留出的距离"), control: func() {
+					{title: tr("与窗口的间隙"), control: func() {
 						v := float64(st.Gap())
 						if sliderValue(c, k, &v, 0, 40, 1, fmt.Sprintf("%dpx", int(v))) {
 							cur := a.store.Settings()
@@ -346,29 +346,29 @@ func (a *app) settingsView(c *ui.Context) {
 							_ = a.store.SetSettings(cur)
 						}
 					}},
-					{title: tr("伴随的应用"), hint: tr("这些应用在前台时面板自动停靠；加入当前应用前，需先在该应用中呼出过面板。"), below: func() {
+					{title: tr("伴随的应用"), hint: tr("这些应用在前台时，面板自动停靠"), tip: tr("加入当前应用前，要先在那个应用里唤出过面板"), below: func() {
 						changed = a.appListEditor(c, k, s, "companion-apps", &a.setCompan, tr("加入当前应用")) || changed
 					}},
 				}},
 			},
 			{ // 融合布局轨道上的精确状态：把钩子接进 Claude Code / Codex 的配置（agent_hooks.go）
-				{title: tr("应用状态"), intro: tr("接入后，左栏显示运行中、等你确认和已完成。未接入的应用只显示 Dock 新提醒。"),
-					rows: a.agentHookRows(c, s)},
-				a.barkSection(c, k, s),
-				a.localOCRSection(c, k, s),
+				{title: tr("应用状态"), intro: tr("接入后，左栏图标显示任务状态"), footer: tr("不记录对话内容"),
+					rows: a.agentHookRows(c, k, s)},
+				// 规则用到的两样：命中后推到手机、框选区域的文字识别
+				{title: tr("规则"), rows: []setRow{a.barkRow(c, k, s), a.localOCRRow(c, k, s)}},
 				a.localOCRFiles(c, k, s),
 				{title: trAs("启动", "At launch"), rows: []setRow{
-					{title: tr("启动时恢复上次融合"), hint: tr("打开 Toskr 时自动恢复，没开着的应用会被打开"), icon: "rotate-ccw",
+					{title: tr("启动时恢复上次融合"), hint: tr("未运行的应用会被打开"), icon: "rotate-ccw",
 						control: setToggle(st.FuseRestoreOnLaunch, func(s *store.Settings, v bool) { s.FuseRestoreOnLaunch = v })},
 				}},
 				{title: trAs("台前调度", "Stage Manager"), rows: []setRow{
-					{title: trAs("进入融合时自动编组", "Group on entering"), hint: trAs("成员不在当前组时，替你把左侧缩略图拖到台上，鼠标会动一下", "Drags members' thumbnails to the stage for you. The pointer moves briefly"), icon: "layers",
+					{title: trAs("进入融合时自动加入当前组", "Add to this set on entering"), hint: trAs("鼠标会自动移动片刻", "The pointer moves briefly"), icon: "layers",
 						control: setToggle(!st.FuseStageGroupOff, func(s *store.Settings, v bool) { s.FuseStageGroupOff = !v })},
 				}},
 			},
 			{ // 低频定制，不占「通用」首屏；卡片右键菜单底部的「自定义此菜单…」直接跳到这里
 				{title: tr("卡片右键菜单"), rows: []setRow{
-					{title: tr("各区显隐与顺序"), hint: tr("「一级菜单」两区直接显示在右键菜单里，「整理」「转换与导出」各是一个二级菜单；各项只能在本区内开关和排序。剪贴卡的「移入笔记分组」显示在一级。合并、回复关联与删除始终显示。"),
+					{title: tr("各区显隐与顺序"), hint: tr("合并、回复关联与删除始终显示"),
 						below: func() { a.menuSettings(c, k, s) }},
 				}},
 			},
@@ -376,22 +376,23 @@ func (a *app) settingsView(c *ui.Context) {
 		// 快捷键页只放按键录制（用户 2026-12-01）：划词捕获、截图、排除名单搬到「捕获」页；双击触发键留一行只读入口
 		{label: "快捷键", icon: "keyboard", sections: [][]setSection{{
 			{title: tr("全局快捷键"), rows: []setRow{
-				{title: tr("开关面板"), hint: tr("点击后按下新组合即可录制；Esc 取消，⌫ 清除"), control: func() { a.hotkeyField(c, k, hotkeySlots[0]) }},
-				{title: tr("截图"), hint: tr("截图选项在「捕获 › 截图」"), hidden: st.ScreenshotOff, control: func() { a.hotkeyField(c, k, hotkeySlots[1]) }},
-				{title: tr("新建笔记"), hint: tr("在任意应用里唤出面板并聚焦输入区"), control: func() { a.hotkeyField(c, k, hotkeySlots[2]) }},
-				{title: tr("双击触发键"), hint: tr("划词捕获的触发方式，在「捕获 › 划词捕获」修改"), control: func() {
+				{title: tr("开关面板"), hint: tr("点一下再按新组合，⌫ 清除"), control: func() { a.hotkeyField(c, k, hotkeySlots[0]) }},
+				{title: tr("截图"), hidden: st.ScreenshotOff, control: func() { a.hotkeyField(c, k, hotkeySlots[1]) }},
+				{title: tr("新建笔记"), control: func() { a.hotkeyField(c, k, hotkeySlots[2]) }},
+				{title: tr("双击触发键"), hint: tr("在「捕获 › 划词捕获」里改"), control: func() {
 					if disclosure(c, k, "jump-trigger", fmt.Sprintf(tr("%s 连按两次"), modifierLabels[a.setModifier]), false) {
 						a.setJump = "划词捕获"
 					}
 				}},
 			}},
+			// 分组标题已是「融合」，行上不再写说明；没有说明的行把「融合：…」放进 tip，搜「融合」仍能搜到（tip 只在有说明时显示）
 			{title: tr("融合"), rows: []setRow{
-				{title: tr("进入 / 退出"), hint: tr("没开时打开默认组合或上次融合，都没有就打开选窗"), control: func() { a.hotkeyField(c, k, hotkeySlots[5]) }},
-				{title: tr("加入前台窗口"), hint: tr("把按键时所在应用的窗口摆进来"), control: func() { a.hotkeyField(c, k, hotkeySlots[6]) }},
-				{title: tr("移除当前窗口"), hint: tr("只在融合开着时生效，窗口放回原位"), control: func() { a.hotkeyField(c, k, hotkeySlots[7]) }},
-				{title: tr("下一个应用"), hint: tr("只在融合开着时生效；生效期间停靠的应用收不到这个组合键"), control: func() { a.hotkeyField(c, k, hotkeySlots[3]) }},
-				{title: tr("上一个应用"), hint: tr("按左栏上的顺序换，到头绕回去"), control: func() { a.hotkeyField(c, k, hotkeySlots[4]) }},
-				{title: trAs("最大化 / 还原", "Maximize / restore"), hint: tr("只在融合开着时生效；铺满外框所在的屏幕，再按回到原来的大小"), control: func() { a.hotkeyField(c, k, hotkeySlots[8]) }},
+				{title: tr("进入 / 退出"), tip: tr(hotkeySlots[5].label), control: func() { a.hotkeyField(c, k, hotkeySlots[5]) }},
+				{title: tr("加入前台窗口"), tip: tr(hotkeySlots[6].label), control: func() { a.hotkeyField(c, k, hotkeySlots[6]) }},
+				{title: tr("移除当前窗口"), tip: tr(hotkeySlots[7].label), control: func() { a.hotkeyField(c, k, hotkeySlots[7]) }},
+				{title: tr("下一个应用"), hint: tr("融合开着时占用此组合键"), control: func() { a.hotkeyField(c, k, hotkeySlots[3]) }},
+				{title: tr("上一个应用"), tip: tr(hotkeySlots[4].label), control: func() { a.hotkeyField(c, k, hotkeySlots[4]) }},
+				{title: trAs("最大化 / 还原", "Maximize / restore"), tip: tr(hotkeySlots[8].label), control: func() { a.hotkeyField(c, k, hotkeySlots[8]) }},
 			}},
 			{title: tr("面板内快捷键"), rows: []setRow{
 				{title: tr("面板内快捷键"), hint: trn("%d 项 · 面板里长按 ⌥ 也能速查", len(panelShortcuts)), control: func() {
@@ -421,10 +422,10 @@ func (a *app) settingsView(c *ui.Context) {
 		{label: "捕获", icon: "scan-text", subs: captureSubs(st), sections: append([][]setSection{
 			{
 				{title: tr("双击捕获"), rows: []setRow{
-					{title: tr("双击修饰键"), hint: tr("选中文字后连按两次即捕获；无选中时开关面板"), control: func() {
+					{title: tr("双击修饰键"), control: func() {
 						changed = segmented(c, k, &a.setModifier, modifierLabels...) || changed
 					}},
-					{title: tr("双击行为"), hint: tr("「只划词」时没有选中文字的双击不做任何事"), control: func() {
+					{title: tr("双击行为"), control: func() {
 						i := 0
 						if st.DoubleTapCaptureOnly {
 							i = 1
@@ -435,7 +436,7 @@ func (a *app) settingsView(c *ui.Context) {
 							_ = a.store.SetSettings(cur)
 						}
 					}},
-					{title: tr("捕获存入"), hint: tr("划词捕获的内容进入这个分组"), control: func() {
+					{title: tr("捕获存入"), control: func() {
 						name := tr("收件箱")
 						for _, sec := range a.noteSections() {
 							if sec.ID == st.CaptureSection {
@@ -458,21 +459,21 @@ func (a *app) settingsView(c *ui.Context) {
 					}},
 				}},
 				{title: tr("捕获排除"), rows: []setRow{
-					{title: tr("在这些应用中不读取选区"), hint: tr("双击只开关面板，不读取任何内容，适合密码管理器等敏感应用"), below: func() {
+					{title: tr("在这些应用中不读取选区"), hint: tr("双击只开关面板"), below: func() {
 						changed = a.appListEditor(c, k, s, "excluded-apps", &a.setExcluded, tr("加入当前应用")) || changed
 					}},
 				}},
 				{title: tr("双击判定"), advanced: true, rows: []setRow{
-					{title: tr("两击最大间隔"), hint: tr("两次按键间隔超过此值不算双击"), control: func() {
+					{title: tr("两击最大间隔"), control: func() {
 						changed = sliderValue(c, k, &a.setGap, 150, 1000, 50, itoa(int(a.setGap))+"ms") || changed
 					}},
 				}},
 				{title: tr("收件箱归类规则"), advanced: true, rows: a.fileRuleRows(c, s, st),
-					footer: tr("同一应用的同类内容归到同一分组满 3 次，会自动记成规则；收件箱里按规则给出的建议显示为实线。")},
+					footer: tr("归类满 3 次后自动记成规则")},
 			},
 			{
 				{title: tr("剪贴板历史"), rows: []setRow{
-					{title: tr("记录剪贴板历史"), hint: tr("复制的文字、链接与图片自动进入「剪贴」页"), control: func() {
+					{title: tr("记录剪贴板历史"), control: func() {
 						changed = toggle(c, s, &a.setClip) || changed
 					}},
 					{title: tr("暂停收集"), hint: a.clipPauseHint(st), hidden: !st.ClipboardWatch, control: func() {
@@ -494,7 +495,7 @@ func (a *app) settingsView(c *ui.Context) {
 							}
 						})
 					}},
-					{title: tr("保留时长"), hint: tr("超期记录自动清理，置顶和已收下的除外"), control: func() {
+					{title: tr("保留时长"), hint: tr("置顶和已收下的不清理"), control: func() {
 						if sliderValue(c, k, &retainIdx, 0, float64(len(retentionSteps)-1), 1, retain) {
 							a.setRetain, changed = float64(retentionSteps[int(retainIdx)]), true
 						}
@@ -505,23 +506,23 @@ func (a *app) settingsView(c *ui.Context) {
 							a.setSecretTTL(secretTTLModes[i])
 						}
 					}},
-					{title: tr("删除历史"), hint: tr("清空未固定的记录，可在主面板撤销"), control: func() {
+					{title: tr("删除历史"), hint: tr("只清未固定的，可撤销"), control: func() {
 						if button(c, s, "清除…") {
 							a.confirmClearClipboard()
 						}
 					}},
 				}},
 				{title: tr("忽略的应用"), rows: []setRow{
-					{title: tr("不保存这些应用的复制"), hint: tr("与「划词捕获」的「捕获排除」分开设置"), below: func() {
+					{title: tr("不保存这些应用的复制"), below: func() {
 						changed = a.appListEditor(c, k, s, "clip-excluded-apps", &a.setClipExcluded, tr("加入当前应用")) || changed
 					}},
 				}},
 				{title: tr("收集规则"), advanced: true, rows: []setRow{
-					{title: tr("连续复制两次自动置顶"), hint: tr("10 秒内复制两次同一内容，自动固定 ★"), hidden: !st.ClipboardWatch,
+					{title: tr("连续复制两次自动置顶"), hint: tr("10 秒内同一内容"), hidden: !st.ClipboardWatch,
 						control: setToggle(!st.ClipDoubleCopyOff, func(s *store.Settings, v bool) { s.ClipDoubleCopyOff = !v })},
-					{title: tr("忽略密码管理器与隐藏内容"), hint: tr("1Password 等标记为隐藏的复制不进入历史"), hidden: !st.ClipboardWatch,
+					{title: tr("忽略密码管理器与隐藏内容"), hidden: !st.ClipboardWatch,
 						control: setToggle(!st.ClipKeepConcealed, func(s *store.Settings, v bool) { s.ClipKeepConcealed = !v })},
-					{title: tr("忽略瞬时内容"), hint: tr("应用标记为临时、自动生成的复制不进入历史"), hidden: !st.ClipboardWatch,
+					{title: tr("忽略瞬时内容"), hint: tr("应用标为临时的复制"), hidden: !st.ClipboardWatch,
 						control: setToggle(!st.ClipKeepTransient, func(s *store.Settings, v bool) { s.ClipKeepTransient = !v })},
 				}},
 			},
@@ -530,10 +531,10 @@ func (a *app) settingsView(c *ui.Context) {
 				return nil
 			}
 			return [][]setSection{{
-				{title: tr("截图"), intro: tr("截图快捷键在「快捷键」页。"), rows: []setRow{
-					{title: tr("截图时隐藏 Toskr"), hint: tr("开启后截图画面里不出现 Toskr 的面板、钉图等窗口；默认关闭，截到的就是屏幕上看到的样子"),
+				{title: tr("截图"), rows: []setRow{
+					{title: tr("截图时隐藏 Toskr"), hint: tr("截图里不出现 Toskr 的面板和钉图"),
 						control: setToggle(st.ShotHideSelf, func(s *store.Settings, v bool) { s.ShotHideSelf = v })},
-					{title: tr("截图线条颜色"), hint: tr("十字线、选框和手柄的颜色"), control: func() { a.crosshairControl(c, k) }},
+					{title: tr("截图线条颜色"), control: func() { a.crosshairControl(c, k) }},
 					{title: tr("本机翻译"), hint: a.localTranslateHint(), control: func() { a.localTranslateButton(c, s) }},
 				}},
 			}}
@@ -549,8 +550,8 @@ func (a *app) settingsView(c *ui.Context) {
 			{{title: tr("AI 智能"), rows: a.aiSettingsRows(c, k, s, st, &changed)}},
 			{
 				{title: tr("提醒"), rows: []setRow{
-					{title: tr("任务到期与账单提醒"), hint: tr("到点提醒；账单走系统通知"), control: setToggle(st.DueReminders, func(s *store.Settings, v bool) { s.DueReminders = v })},
-					{title: tr("任务提醒方式"), hint: tr("系统通知在锁屏、面板关闭时也能看到，首次使用时 macOS 会请求通知权限。气泡里可直接完成或稍后提醒。"), control: func() {
+					{title: tr("任务到期与账单提醒"), hint: tr("账单走系统通知"), control: setToggle(st.DueReminders, func(s *store.Settings, v bool) { s.DueReminders = v })},
+					{title: tr("任务提醒方式"), hint: tr("系统通知在锁屏时也能看到"), control: func() {
 						sel := max(0, slices.Index([]string{"hud", "system", "both"}, cmpOr(st.ReminderVia, "hud")))
 						if segmented(c, k, &sel, tr("气泡"), tr("系统通知"), tr("两者")) {
 							cur := a.store.Settings()
@@ -558,7 +559,7 @@ func (a *app) settingsView(c *ui.Context) {
 							_ = a.store.SetSettings(cur)
 						}
 					}},
-					{title: tr("账单默认提醒"), hint: tr("新建账单时默认勾选这些提醒；不影响已有账单"), hidden: !st.SubscriptionsEnabled, control: func() {
+					{title: tr("账单默认提醒"), hint: tr("不影响已有账单"), hidden: !st.SubscriptionsEnabled, control: func() {
 						cur := st.BillDefaultRemind()
 						ui.Row(c).Wrap().Gap(6).Children(func() {
 							for _, o := range []struct {
@@ -593,7 +594,7 @@ func (a *app) settingsView(c *ui.Context) {
 							}
 						})
 					}},
-					{title: tr("货币符号"), hint: tr("账单金额前缀"), control: func() {
+					{title: tr("货币符号"), control: func() {
 						cur := st.Currency
 						if textField(c, k, s, &cur, 64, "¥", false) {
 							ns := a.store.Settings()
@@ -632,14 +633,13 @@ func (a *app) settingsView(c *ui.Context) {
 
 func (a *app) dataSections(c *ui.Context, k tokens, s settingsTokens) []setSection {
 	backup := append(a.dataDirRows(c, k, s), []setRow{
-		{title: tr("加密"), hint: tr("AES-256 加密，密钥存于钥匙串"), tip: tr("AES-256-GCM（TSK1 信封），密钥存于钥匙串；图片按内容哈希加密存放")},
-		{title: tr("导出备份"), hint: tr(".toskr-backup，加密"), control: func() {
+		{title: tr("导出备份"), hint: tr("换电脑时用"), tip: tr("备份文件是加密的"), control: func() {
 			if button(c, s, "导出…") {
 				a.exportBackup(c)
 			}
 		}},
 		a.legacyMigrationRow(c, k, s),
-		{title: tr("从备份导入"), hint: tr("合并或整份恢复，导入前自动写恢复点"), tip: tr("预检后选「合并」（本机同 ID 记录优先）或「整份恢复」（用备份替换全部数据，设置保留）；都会先写恢复点。也可选 Tauri 旧 JSON 备份或迁移保险档（pre-encrypt-*.bak），只能合并"), control: func() {
+		{title: tr("从备份导入"), hint: tr("合并，或整份恢复"), tip: tr("合并：两边都有的保留本机的。整份恢复：用备份替换全部数据，设置保留。导入前会先存一个恢复点。"), control: func() {
 			if button(c, s, "选择文件…") {
 				a.inspectBackup(c)
 			}
@@ -656,7 +656,7 @@ func (a *app) dataSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 		switch {
 		case snap:
 			legacy = true // 同样只能合并
-			when = tr("Tauri 迁移保险档（合并：同一笔记取较新一侧，分组名称以保险档为准）")
+			when = tr("旧版迁移备份，只能合并")
 		case legacy:
 			when = tr("旧 JSON 备份（只能合并，本机已有的条目跳过）")
 		default:
@@ -718,7 +718,7 @@ func (a *app) dataSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 	return []setSection{
 		{title: tr("备份与导入"), rows: backup},
 		{title: tr("定期自动备份"), rows: a.autoBackupRows(c, k, s)},
-		{title: fmt.Sprintf(tr("恢复点（启动 / 导入 / 恢复前自动生成，保留 %d 份）"), store.RecoveryKeep), rows: points},
+		{title: tr("恢复点"), rows: points},
 		{title: tr("维护"), rows: []setRow{{title: tr("数据健康检查"), hint: health, control: func() {
 			if button(c, s, "检查") {
 				h := a.store.CheckHealth()
@@ -846,7 +846,7 @@ func (a *app) secretSections(c *ui.Context, k tokens, s settingsTokens, st store
 			})
 		}})
 	}
-	keys = append(keys, setRow{title: tr("添加共享密钥"), hint: tr("与对方约定相同的暗号（中文、字符皆可），备注写清给谁、何时设置"), below: func() {
+	keys = append(keys, setRow{title: tr("添加共享密钥"), hint: tr("和对方用同一个暗号"), below: func() {
 		ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
 			textField(c, k, s, &a.newKeyLabel, 120, tr("给谁 / 场景"), false)
 			textField(c, k, s, &a.newKeyPass, 200, trAs("共享密钥", "Shared key"), true)
@@ -886,17 +886,16 @@ func (a *app) secretSections(c *ui.Context, k tokens, s settingsTokens, st store
 	return []setSection{
 		{title: tr("共享密钥"), rows: keys},
 		{title: tr("收发"), rows: []setRow{
-			{title: tr("默认密文格式"), hint: tr("中文文本 / 代码（随机语言）/ 日志记录 / 英文引用；接收端自动识别"), control: func() {
+			{title: tr("默认密文格式"), hint: tr("对方自动识别"), control: func() {
 				if segmented(c, k, &style, styleLabels...) {
 					save(func(x *store.Settings) { x.SecretCipherStyle = string(secretcodec.StyleOptions[style].Value) })
 				}
 			}},
-			{title: tr("显现时长"), hint: tr("点击解密后自动回遮罩；面板隐藏或失焦时立即回遮罩"), control: func() {
+			{title: tr("显现时长"), hint: tr("到时自动遮回"), control: func() {
 				if sliderValue(c, k, &reveal, 0, 60, 1, revealLabel) {
 					save(func(x *store.Settings) { x.SecretRevealMs = int(reveal) * 1000 })
 				}
 			}},
-			{title: tr("安全边界"), hint: tr("防 IM / 网络 / 肩窥：密文用 AES-GCM，密钥经 PBKDF2 派生；不防本机取证（密钥随本地加密数据保存）")},
 		}},
 	}
 }
@@ -1023,7 +1022,7 @@ func (a *app) clipPauseHint(st store.Settings) string {
 	if a.now().Before(st.ClipPauseUntil) {
 		return fmt.Sprintf(tr("已暂停，%s 恢复"), clockText(st.ClipPauseUntil, "15:04"))
 	}
-	return tr("临时停止，到点自动恢复")
+	return tr("到点自动恢复")
 }
 
 // pctSlider：0–1 的比例设置用百分比滑块编辑；改卡片不透明度后重新应用外观。
@@ -1042,9 +1041,9 @@ func (a *app) pctSlider(c *ui.Context, k tokens, cur float64, lo, hi, step float
 
 func shotHint(st store.Settings) string {
 	if st.ScreenshotOff {
-		return tr("截取屏幕任意区域，可标注、钉在屏幕上、长截屏、识别文字")
+		return tr("截图后可标注、钉住、识别文字")
 	}
-	return tr("菜单栏图标或快捷键截图；需要「屏幕录制」权限")
+	return tr("需要「屏幕录制」权限")
 }
 
 var secretKeyAsk = func(title, msg string) bool { // 测试替换；Dialog.Message 阻塞，调用方在后台 goroutine
@@ -1100,7 +1099,7 @@ func (a *app) pasteStepRows(c *ui.Context, k tokens, s settingsTokens, st store.
 		row := setRow{title: tr(app.name)}
 		if app.bundle == "" {
 			ms, fallback = st.PasteStepMs, "自动"
-			row.hint = tr("多图默认间隔 0.6 秒，手动选择后按所选间隔粘贴")
+			row.hint = tr("多图默认间隔 0.6 秒")
 			row.tip = tr("文字与每张图分别粘贴，段与段之间等待这段时间让目标应用接收上一段。图片在目标里顺序错乱或缺图时，换成更慢的一档。")
 		}
 		row.control = func() {
@@ -1129,7 +1128,7 @@ func (a *app) pasteStepRows(c *ui.Context, k tokens, s settingsTokens, st store.
 
 // mergeReleaseRow：迭代期才有的「并入正式版」（merge_release.go）。
 func (a *app) mergeReleaseRow(c *ui.Context, s settingsTokens) setRow {
-	return setRow{title: tr("并入正式版"), hint: tr("把这里新增的内容补进正式版 Toskr，可反复执行"), control: func() {
+	return setRow{title: tr("并入正式版"), hint: tr("把新增内容补进正式版，可反复执行"), control: func() {
 		if button(c, s, "并入…") {
 			a.mergeToRelease()
 		}
@@ -1153,52 +1152,54 @@ func agentHookStates() map[string]int {
 	return agentStateCache.v
 }
 
-// agentShort：路径里的主目录缩成 ~。
-func agentShort(p string) string {
-	if home := agentHome(); home != "" && strings.HasPrefix(p, home) {
-		return "~" + p[len(home):]
-	}
-	return p
-}
-
-// agentHookRows：设置 › 窗口与外观 › 融合布局 的几行——每个工具一行，标题后是接入情况，右边一个按钮。
-func (a *app) agentHookRows(c *ui.Context, s settingsTokens) []setRow {
+// agentHookRows：设置 › 窗口与外观 › 融合 的几行——每个工具一行，接入情况在右侧：
+// 没装是灰胶囊，没接是「接入」，接过的旧版是「更新」，已接入是绿胶囊 + 文字链「移除」。
+func (a *app) agentHookRows(c *ui.Context, k tokens, s settingsTokens) []setRow {
 	states := agentHookStates()
 	rows := make([]setRow, 0, len(agentKinds))
 	for i := range agentKinds {
-		k := &agentKinds[i]
-		st := states[k.id]
-		row := setRow{title: k.name, icon: "bot", tip: fmt.Sprintf(tr("改的是 %s；改之前留一份 .toskr-backup，只增删 Toskr 自己的那几组"), agentShort(k.file()))}
-		action := ""
-		switch st {
-		case agentAbsent:
-			row.badge, row.hint = tr("未安装"), fmt.Sprintf(tr("没找到 %s"), agentShort(k.probe()))
-		case agentOff:
-			row.badge, row.hint, action = tr("未接入"), tr("只记事件名和会话号，不记对话内容"), "接入"
-		case agentStale:
-			row.badge, row.hint, action = tr("需更新"), tr("接过的钩子和这一版不一样"), "更新"
-		case agentOn:
-			row.badge, row.hint, action = tr("已接入"), tr("只记事件名和会话号，不记对话内容"), "移除"
-			if k.note != "" {
-				row.hint = tr(k.note)
+		ak := &agentKinds[i]
+		st := states[ak.id]
+		row := setRow{title: ak.name, icon: "bot"}
+		if st == agentOff || st == agentOn {
+			switch ak.id {
+			case "claude":
+				row.hint = trAs("悬停图标查看任务和时长", "Hover the icon for tasks and runtime")
+			case "codex":
+				row.hint = trAs("接入后在 Codex 运行 /hooks 确认", "After connecting, run /hooks in Codex to confirm")
 			}
 		}
-		if k.id == "claude" && (st == agentOff || st == agentOn) {
-			row.hint = trAs("悬停查看任务和时长，面板收起时从本机会话匹配任务", "Hover for tasks and runtime. Uses local session records when the task panel is hidden.")
-		}
-		if k.id == "codex" && (st == agentOff || st == agentOn) {
-			row.hint = trAs("桌面版只读核对任务状态，钩子需在 /hooks 审核", "Checks desktop task status read-only. Review hooks in /hooks.")
-		}
-		if action != "" {
-			row.control = func() {
-				if button(c, s, action) {
-					a.agentHookToggle(k, action != "移除")
+		row.control = func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				switch st {
+				case agentAbsent:
+					mutedPill(c, k, tr("未安装"))
+				case agentOff:
+					if button(c, s, "接入") {
+						a.agentHookToggle(ak, true)
+					}
+				case agentStale:
+					if button(c, s, "更新") {
+						a.agentHookToggle(ak, true)
+					}
+				case agentOn:
+					grantedPill(c, k, tr("已接入"))
+					if linkButton(c, k, "agent-remove-"+ak.id, tr("移除")) {
+						a.agentHookToggle(ak, false)
+					}
 				}
-			}
+			})
 		}
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// mutedPill：中性状态胶囊（如「未安装」），与 grantedPill 同尺寸，不带状态色。
+func mutedPill(c *ui.Context, k tokens, label string) {
+	ui.Row(c).Height(24).Padding(0, 8).Radius(12).Background(k.track).AlignItems(ui.Center).Children(func() {
+		text(c, label, 11, 16, 500, k.muted).SingleLine()
+	})
 }
 
 // agentHookToggle：用户点了接入 / 更新 / 移除。

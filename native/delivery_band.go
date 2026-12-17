@@ -109,8 +109,10 @@ func (a *app) bandLift(id string, compact bool) float32 {
 	return 24
 }
 
-func bandTone(c *ui.Context, phase string) ui.Color {
-	dark := c.Theme().Dark
+func bandTone(c *ui.Context, phase string) ui.Color { return bandToneFor(phase, c.Theme().Dark) }
+
+// bandToneFor：同 bandTone，深浅由调用方定（融合侧脊的底色跟着窗口走，不跟主题）。
+func bandToneFor(phase string, dark bool) ui.Color {
 	switch { // token-exception: 同 Tauri --info / --success / --warning（明暗两值）
 	case phase == "sent":
 		return oklch(0.696, 0.17, 162.48, 1)

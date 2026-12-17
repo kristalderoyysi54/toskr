@@ -44,8 +44,13 @@ type fuseOwn struct {
 	tabY  float32    // 侧脊上它那一格的中线离侧脊上沿多远（侧脊画格子时记下）：收回 / 放回飞到 / 飞出的地方
 }
 
-// fuseOwnMinW：详情窗的最小宽（建窗时的 MinWidth）。比这窄时操作坞放不下，摆的时候当它是应用的最小宽度
-const fuseOwnMinW = 380
+// 详情窗的最小尺寸：独立窗口 detailMinW × detailMinH（建窗时）；停进融合时最窄 fuseOwnMinW（Dock 时改），
+// 横排 5 扇笔记放得进 MacBook 的舞台（约 1576pt，用户 2026-12-16）——坞上的次操作收进「⋯」，发送钮缩成「发送」。
+// 摆的时候当它是应用的最小宽度
+const (
+	detailMinW, detailMinH = 380, 300
+	fuseOwnMinW            = 300
+)
 
 type fuseOwnHost struct {
 	fuseHost
@@ -146,9 +151,51 @@ func (h *fuseOwnHost) Absence(id uint32) macos.Absence {
 
 func (h *fuseOwnHost) Tint(id uint32, fr macos.Rect) (fuseTints, bool) {
 	if _, ok := h.own(id); ok {
-		return fuseTints{}, false // 自己的窗口不取色：外框按 Toskr 的浅 / 深色
+		return fuseTints{}, false // 自己的窗口不取色：颜色是它自己画的（fuseOwnRim）
 	}
 	return h.fuseHost.Tint(id, fr)
+}
+
+// fuseOwnRim：笔记窗四边的颜色，停在融合里时外框照着画（fuseSlotTints）。窗口是自己画的，颜色直接算、不截屏
+// （截屏会让菜单栏亮紫点）：顶部晕光 glow（没有时透明）从上沿起 glowH 内线性淡到 0，叠在不透明的底色 bg 上
+// （停着时不用毛玻璃，detailView）。上沿整条是晕光最浓处（主色）；左右两边按取样段（两端各让开 fuseTintSkip，
+// 同截屏取色）给停靠点——晕光线性淡出，按渐变插值两三个点就准；下沿是底色。h、glowH 是窗口坐标的 pt。
+func fuseOwnRim(bg, glow ui.Color, h, glowH float32) fuseTints {
+	if glow.A == 0 || glowH <= 0 {
+		return fuseTints{key: bg}
+	}
+	at := func(y float32) ui.Color {
+		if y >= glowH {
+			return bg
+		}
+		return glow.Alpha(1 - y/glowH).Over(bg)
+	}
+	skip := min(float32(fuseTintSkip), h/2)
+	side := []fuseStop{{0, at(skip)}}
+	if span := h - 2*skip; glowH > skip && glowH < h-skip {
+		side = append(side, fuseStop{(glowH - skip) / span, bg})
+	}
+	side = append(side, fuseStop{1, at(h - skip)})
+	t := fuseTints{key: at(0)}
+	t.edge[fuseEdgeLeft], t.edge[fuseEdgeRight], t.edge[fuseEdgeBottom] = side, side, []fuseStop{{0, at(h)}}
+	return t
+}
+
+// noteRim：记下详情窗这一帧的底色和顶部晕光（没有时透明），每帧调一次。变了而它停在融合里时，外框跟着重画
+// （分组换色、换深浅色、换主题都走这里，不用另排取色）。
+func (a *app) noteRim(c *ui.Context, bg, glow ui.Color) {
+	z := c.Zoom()
+	_, h := c.Size()
+	t := fuseOwnRim(bg, glow, h*z, detailGlowH*z)
+	if d := a.detail; d.rim.key.A == 0 || !t.near(d.rim, 1) {
+		d.rim = t
+		p := a.curPane
+		a.onMain(func() { // 别在这扇窗的帧里去碰别的窗口
+			if a.fuse != nil && a.fuseOwnSlot(p) != nil {
+				a.fuseRepaint()
+			}
+		})
+	}
 }
 
 func (h *fuseOwnHost) Forget(id uint32) {
@@ -185,6 +232,7 @@ func (w fuseDetailWin) Hide() { w.win.Hide() }
 // 融合先关掉时窗口的关闭回调仍要知道它是停着的（不缩回卡片、不把舞台那一栏的大小记成详情窗尺寸）。
 func (w fuseDetailWin) Dock() {
 	w.pane.docked = true
+	w.win.SetMinimumSize(fuseOwnMinW, detailMinH)
 	w.win.SetAlwaysOnTop(false)
 	w.win.SetVisibleOnAllWorkspaces(false)
 	macos.SetWindowButtonsHidden(w.win.NativeHandle(), true)
@@ -195,6 +243,7 @@ func (w fuseDetailWin) Undock(at mygo.Rectangle) {
 	w.pane.docked = false
 	w.a.onMain(func() {
 		w.win.SetMovable(true)
+		w.win.SetMinimumSize(detailMinW, detailMinH)
 		w.win.SetAlwaysOnTop(true)
 		w.win.SetVisibleOnAllWorkspaces(true)
 		macos.SetWindowButtonsHidden(w.win.NativeHandle(), theme().SquareWindows())
@@ -232,7 +281,7 @@ func (a *app) fuseOwnBlock() string {
 	case f.placing || f.aligning || f.resize != nil || f.moving() || f.shot || a.fuseDropBusy():
 		return trAs("融合正在调整窗口", "Fusion is busy")
 	case f.split.count() >= fuseSplitMax+1:
-		return fmt.Sprintf(trAs("舞台最多并排 %d 扇", "At most %d windows side by side"), fuseSplitMax)
+		return fmt.Sprintf(trAs("最多横排 %d 个窗口", "At most %d windows side by side"), fuseSplitMax)
 	}
 	return ""
 }
@@ -241,7 +290,7 @@ func (a *app) fuseOwnBlock() string {
 // 看不出笔记去了哪）。why 为空时说不出具体原因。
 func (a *app) fuseOwnMiss(why, result string) {
 	if why == "" {
-		why = trAs("窗口暂时无法并排", "Could not arrange windows")
+		why = trAs("窗口暂时无法横排", "Could not arrange windows")
 	}
 	diag.Push("融合: 笔记没停进来（%s）", why)
 	a.showHUD("info", why+result)
@@ -258,7 +307,7 @@ func (f *fusion) ownPlan(s *fuseSlot) (np *fuseSplit, gone *fuseSlot) {
 	switch p := f.split; {
 	case p == nil:
 		return fuseSplitOf(f.cur, s), nil
-	case len(p.slots) < fuseSplitMax && fuseSplitFits(f.stage.W, len(p.slots)+1):
+	case fuseSplitFits(f.stage.W, append(slices.Clone(p.slots), s)):
 		at := len(p.slots)
 		if i := p.index(f.cur); i >= 0 {
 			at = i + 1
@@ -313,7 +362,7 @@ func (a *app) fuseDockOwn(w fuseOwnWin, id uint32, title string, pane *detailPan
 	f.slots = slices.Insert(f.slots, slices.Index(f.slots, f.cur)+1, s)
 	f.fuseGroupSlots()
 	f.askedAt = fuseNow()
-	diag.Push("融合: 停进笔记窗 %d（%d 扇并排%s）", id, len(np.slots), map[bool]string{true: "，替换最早那扇", false: ""}[gone != nil])
+	diag.Push("融合: 停进笔记窗 %d（%d 扇横排%s）", id, len(np.slots), map[bool]string{true: "，替换最早那扇", false: ""}[gone != nil])
 	a.fusePlaceSplitAs(f, np, s, true, func(ok bool, why string) {
 		if !ok {
 			a.fuseDetach(s, "笔记没停进融合", false)

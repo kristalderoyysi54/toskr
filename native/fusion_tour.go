@@ -37,7 +37,7 @@ const (
 	tourSteps
 )
 
-var fuseTourTitles = [tourSteps]string{"左栏切换窗口", "拖动：并排或移除", "右栏：Toskr 与监听", "退出：窗口回原位"}
+var fuseTourTitles = [tourSteps]string{"左栏切换窗口", "拖动：横排或移除", "右栏：Toskr 与监听", "退出：窗口回原位"}
 
 func init() { // 介绍卡里用到、图标表里没有的 lucide 图标
 	lucide["mouse-pointer-click"] = `<path d="M14 4.1 12 6"/><path d="m5.1 8-2.9-.8"/><path d="m6 12-1.9 2"/><path d="M7.2 2.2 8 5.1"/><path d="M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"/>`
@@ -200,10 +200,10 @@ func (a *app) fuseTourTiles(f *fusion, step int) []vstep {
 		if len(f.slots) < 2 {
 			first = vi("plus", "加窗口")
 		}
-		return []vstep{first, vi("columns-2", "放上并排"), vi("arrow-up-right", "拖出移除")}
+		return []vstep{first, vi("columns-2", "放上横排"), vi("arrow-up-right", "拖出移除")}
 	case tourSpine:
-		// 标签与右栏按钮同一套说法（英文「融合」在右栏叫 Tools）：先翻好，flowTiles 里的 tr 原样返回
-		mid := vi("blend", trAs("融合", "Tools"))
+		// 标签与右栏按钮同一套说法：先翻好，flowTiles 里的 tr 原样返回
+		mid := vi("blend", trAs("工具", "Tools"))
 		if watching, _ := a.fuseToolsBadge(); watching {
 			mid = vi("focus", trAs("监听", "Live"))
 		}

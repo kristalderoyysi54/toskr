@@ -295,12 +295,16 @@ func (a *app) deliverTerminal(runs []*fuseRunState, view terminalSnapshot, err e
 		}
 		if err != nil {
 			r.issue, r.primed, r.paneLost = tr(err.Error()), false, err == errHerdrChanged
+			r.noteDecision(decisionUnreadable)
 			if r.flow != nil {
 				t.stopFlow(r.flow, r.issue)
 			}
 			continue
 		}
-		changed = a.acceptTerminal(r, view, &batch) || changed
+		p, event := r.pending, r.event
+		updated := a.acceptTerminal(r, view, &batch)
+		r.observed(p, event, updated, false)
+		changed = updated || changed
 	}
 	return changed
 }

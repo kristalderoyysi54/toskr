@@ -49,8 +49,8 @@ func TestFuseStaticOCR(t *testing.T) {
 	}
 	tick()
 	tick()
-	if !r.screen.Unchanged || scans != 1 || reads != 2 || r.pending != nil || len(r.prior) != 1 {
-		t.Fatal("静止跳过或首屏基线错误", scans, reads)
+	if !r.screen.Unchanged || scans != 1 || reads != 2 || r.pending == nil || !r.pending.noted || r.pending.hits != 1 || len(r.prior) != 1 {
+		t.Fatal("静止跳过、首屏基线或启用提醒错误", scans, reads)
 	}
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
@@ -68,9 +68,10 @@ func TestFuseStaticOCR(t *testing.T) {
 	other := fuseActivate(t, a, rule, nil)
 	tick()
 	tick()
-	if scans != 3 || reads != 6 || !other.screen.Unchanged || other.pending != nil || r.pending.hits != 1 {
-		t.Fatal("新规则应共用一次识别，并静默建立基线", scans, reads)
+	if scans != 3 || reads != 6 || !other.screen.Unchanged || other.pending == nil || !other.pending.noted || r.pending.hits != 1 {
+		t.Fatal("新规则应共用一次识别，已在画面上的命中提醒一次", scans, reads)
 	}
+	other.pending = nil
 	a.fuseRuleEdit(rule)
 	toolsClick(t, tt, "查看内容")
 	tick()

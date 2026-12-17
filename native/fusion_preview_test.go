@@ -80,7 +80,7 @@ func TestFusePreviewSelect(t *testing.T) {
 	*now = now.Add(220 * time.Millisecond)
 	a.fuseTick()
 	settled(tt, false)
-	if !tt.HasText("无录屏权限 · 按标题选择") || f.cur != old || h.wins[8].win.Frame != w.Frame {
+	if !tt.HasText("未开启屏幕录制") || f.cur != old || h.wins[8].win.Frame != w.Frame {
 		t.Fatalf("悬停只预览 %v", tt.Texts())
 	}
 	r, ok = tt.Find("设计评审 · 换入此位置")
@@ -194,4 +194,28 @@ func TestFusePreviewLeave(t *testing.T) {
 	if f.preview != nil || f.cur.ID != 7 {
 		t.Fatal("过时枚举不应重开")
 	}
+}
+
+func TestFusePreviewAfterPage(t *testing.T) {
+	a, h := splitTestApp(t)
+	fuseAddWin(a, h, 9, 44, "Alma", fuseWinC)
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseSettleTicks)
+	f := a.fuse
+	after := f.slots[2]
+	a.fuseStartSplit(f, f.slots[0], f.slots[1])
+	fuseTicks(a, fuseSettleTicks)
+	choose := func(w macos.Win) {
+		f.preview = &fusePreview{slot: after}
+		a.fuseChoosePreview(f, f.preview, fusePreviewRow{Win: w})
+		fuseTicks(a, fuseSettleTicks)
+		if f.cur.ID != w.ID {
+			t.Fatal("预览必须指向选中的窗口", f.cur.ID, w.ID)
+		}
+	}
+	w := h.wins[9].win
+	choose(w)
+	w.ID, w.Title, w.Frame = 10, "另一窗口", fuseWinB
+	h.add(w)
+	choose(w)
 }

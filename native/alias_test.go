@@ -23,7 +23,7 @@ func TestAliasDictionaryFlow(t *testing.T) {
 	}
 	_ = set.Click("+ 添加") // 添加表单点开才出现
 	set.Frame()
-	if !set.HasText("暂无词典条目。添加后，发送内容里出现的原文会自动换成占位符。") {
+	if !set.HasText("还没有词条") {
 		t.Fatal(set.Texts())
 	}
 	a.aliasUI.input = "张三"

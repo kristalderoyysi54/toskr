@@ -715,7 +715,7 @@ func (a *app) focusCapsule(c *ui.Context, k tokens) {
 	left := a.focusLeft()
 	total := max(1, f.endsAt.Sub(f.started).Minutes())
 	pct := float32(min(1, max(0, 1-float64(left)/total)))
-	box := ui.Row(c).Margin(0, 12, 6, 12).Padding(7, 8, 7, 8).Gap(9).Radius(12).Background(k.card).AlignItems(ui.Center).Key("focus-capsule").Label(tr("专注"))
+	box := ui.Row(c).Margin(0, 12, 6, 12).Padding(7, 8, 7, 8).Gap(9).Radius(12).Background(k.card).AlignItems(ui.Center).Key("focus-capsule").Transition(a.topPush(c, false)).Label(tr("专注"))
 	elevated(box, k, false)
 	box.Children(func() {
 		ui.Box(c).Size(30, 30).Radius(15).Border(1.5, k.fg.Alpha(0.14)).Center().Shrink(0).Children(func() {

@@ -286,7 +286,7 @@ func TestFuseStageRailSplitHint(t *testing.T) {
 	dragRailTo(t, tt, label, 200, 180) // 左侧条被盖住：拖不了，说明
 	tt.Release(200, 180)
 	tt.Frame()
-	if grouped || !strings.Contains(a.hudText, "挡住") {
+	if grouped || !strings.Contains(a.hudText, "拖到中央") {
 		t.Fatalf("缩略图被盖住时不拖并说明：拖了=%v 气泡 %q", grouped, a.hudText)
 	}
 	h.order = append([]uint32{7}, slices.DeleteFunc(h.order, func(id uint32) bool { return id == 7 })...) // 左侧条露出来
@@ -412,8 +412,8 @@ func TestFuseStageGroupEntry(t *testing.T) {
 		t.Fatalf("应从缩略图上部拖到舞台中央（避开左下角那排应用图标）：%v，想要 %v", drags, want)
 	}
 	fuseTicks(a, 2)
-	if f.slots[0].away || f.cur.ID != 8 || !strings.Contains(a.hudText, "编进当前组") {
-		t.Fatalf("编进来后当前窗口不变并提示：away=%v cur=%d 气泡 %q", f.slots[0].away, f.cur.ID, a.hudText)
+	if f.slots[0].away || f.cur.ID != 8 || a.hudText != "" {
+		t.Fatalf("编进来后当前窗口不变，成功不弹气泡：away=%v cur=%d 气泡 %q", f.slots[0].away, f.cur.ID, a.hudText)
 	}
 	h.wins[7].shelf = &thumb
 	fuseTicks(a, fuseGroupWait+2)
@@ -424,7 +424,7 @@ func TestFuseStageGroupEntry(t *testing.T) {
 
 // 台前调度不认合成的拖动：停下、说明，不再接着动用户的鼠标；用户一直在动鼠标时不拖。
 func TestFuseStageGroupDeclined(t *testing.T) {
-	for _, tc := range []string{"没收下", "鼠标在动"} {
+	for _, tc := range []string{"没收下", "鼠标在动"} { // 没收下：请用户自己拖；鼠标在动：说没加入
 		t.Run(tc, func(t *testing.T) {
 			a, _, _ := fuseGroupTwo(t)
 			n := 0
@@ -434,9 +434,9 @@ func TestFuseStageGroupDeclined(t *testing.T) {
 			}
 			a.hudText = ""
 			a.fuseStageGroup(a.fuse, "测试", a.fuse.fuseUngrouped(), nil)
-			want, hud := 1, "没收下"
+			want, hud := 1, "请把左侧缩略图拖到中央"
 			if tc == "鼠标在动" {
-				want, hud = 0, "先不编组"
+				want, hud = 0, "未加入当前组"
 			}
 			if n != want || !strings.Contains(a.hudText, hud) || fuseGrouping.Load() {
 				t.Fatalf("拖了 %d 次，气泡 %q", n, a.hudText)
@@ -450,13 +450,33 @@ func TestFuseStageRailUngrouped(t *testing.T) {
 	a, _, _ := fuseGroupTwo(t)
 	tt := ui.NewTester(tourView(a), 900, 560)
 	tourShot(t, tt, "fuse-rail-ungrouped")
-	found := false
+	label := ""
 	for _, s := range tt.Texts() {
-		found = found || strings.HasPrefix(s, "Cursor") && strings.Contains(s, "不在当前组")
+		if strings.HasPrefix(s, "Cursor") && strings.Contains(s, "不在当前组") {
+			label = s
+		}
 	}
-	if !found {
+	if label == "" {
 		t.Fatalf("左栏应标出不在当前组：%v", tt.Texts())
 	}
+	// 悬停提示只有「名字 · 状态」，不在当前组时多一句「右键加入」；分类、⌘N、拖动说明都不写（用户 2026-12-16）
+	r, _ := tt.Find(label)
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if !slices.Contains(tt.Texts(), "Cursor · 不在当前组 · 右键加入") {
+		t.Fatalf("悬停应提示「Cursor · 不在当前组 · 右键加入」：%v", tt.Texts())
+	}
+	for _, s := range tt.Texts() {
+		if strings.Contains(s, "拖到台上") || strings.Contains(s, "编进") || s != label && strings.Contains(s, "⌘") {
+			t.Fatalf("悬停提示不写拖动说明、⌘N：%q", s)
+		}
+	}
+	if info, _ := tt.Access(label); !strings.Contains(info.Description, "⌘1") || !strings.Contains(info.Description, "右键加入当前组") {
+		t.Fatalf("读屏仍带 ⌘N 和右键能做的事：%q", info.Description)
+	}
+	tourShot(t, tt, "fuse-rail-ungrouped-tip")
 }
 
 // 进入后从总览点了一个收在左侧的窗口：台前调度换组要一会儿，等新的当前窗口上台再看要不要编组，
@@ -534,7 +554,7 @@ func TestFuseStageGroupSkips(t *testing.T) {
 	}
 }
 
-// 替用户拖时，舞台中间偏上的提示框写着在编哪个应用和进度，拖完收起；编进来与否仍走气泡
+// 替用户拖时，舞台中间偏上的提示框写着在编哪个应用和进度、请勿移动鼠标，拖完收起；编进来了不弹气泡
 // （用户 2026-12-15：「先别动鼠标」要在中间一个明显的框里）。浅深色各渲染一张。
 func TestFuseStageGroupGuide(t *testing.T) {
 	a, h, _ := fuseGroupTwo(t)
@@ -545,8 +565,8 @@ func TestFuseStageGroupGuide(t *testing.T) {
 	if len(steps) != 1 || steps[0].at != 1 || steps[0].of != 1 || steps[0].app != "Cursor" {
 		t.Fatalf("拖的时候提示框应写应用名和进度：%+v", steps)
 	}
-	if fuseGroupUI.shown || !strings.Contains(a.hudText, "编进当前组") {
-		t.Fatalf("拖完提示框收起、结果走气泡：shown=%v 气泡 %q", fuseGroupUI.shown, a.hudText)
+	if fuseGroupUI.shown || a.hudText != "" {
+		t.Fatalf("拖完提示框收起、编进来了不弹气泡：shown=%v 气泡 %q", fuseGroupUI.shown, a.hudText)
 	}
 	stage := mygo.Rectangle{X: 100, Y: 50, Width: 1500, Height: 1100}
 	if b := fuseGroupBox(stage); b.Width != 340+2*fuseGroupMargin || b.X+b.Width/2 != stage.X+stage.Width/2 || b.Y+b.Height >= stage.Y+stage.Height/2 {
@@ -559,9 +579,9 @@ func TestFuseStageGroupGuide(t *testing.T) {
 			tt := ui.NewTester(a.fuseGroupView, 340+2*fuseGroupMargin, 132+2*fuseGroupMargin)
 			tt.SetDark(dark)
 			tt.Frame()
-			want := []string{"正在编进台前调度当前组", "3 个窗口"}
+			want := []string{"正在加入当前组", "请勿移动鼠标", "3 个窗口"}
 			if st.at > 0 {
-				want = []string{"正在编进台前调度当前组", "Codex", "2 / 3"}
+				want = []string{"正在加入当前组", "请勿移动鼠标", "Codex", "2 / 3"}
 			}
 			for _, w := range want {
 				if _, ok := tt.Find(w); !ok {
@@ -580,7 +600,7 @@ func TestFuseStageGroupGuide(t *testing.T) {
 func TestFuseStageGroupSettingRow(t *testing.T) {
 	agentTestHome(t)
 	a, _, _, _ := fuseTestApp(t)
-	const row = "进入融合时自动编组"
+	const row = "进入融合时自动加入当前组"
 	for _, dark := range []bool{false, true} {
 		a.setJump = "融合"
 		set := ui.NewTester(a.settingsView, 1040, 2400) // 这一节在页底：窗口加高到能看到它
@@ -659,7 +679,7 @@ func TestFuseStageGroupSwapped(t *testing.T) {
 	got := []uint32{0}
 	a.hudText = ""
 	a.fuseStageGroup(f, "测试", f.fuseUngrouped(), func(ok []uint32, _ bool) { got = ok })
-	if n != 1 || len(got) != 0 || !strings.Contains(a.hudText, "换走了当前组") || f.want != f.cur || f.cur.ID != 8 {
+	if n != 1 || len(got) != 0 || !strings.Contains(a.hudText, "拖到中央") || f.want != f.cur || f.cur.ID != 8 {
 		t.Fatalf("应停下、不算编进、换回当前窗口：拖 %d 次 编进 %v 气泡 %q want=%v", n, got, a.hudText, f.want)
 	}
 }

@@ -32,9 +32,9 @@ func init() {
 		"逐条整理": "Triage", "一条一条看，按数字键归类": "Go one by one; file with number keys", "归到 ": "File to ",
 		"收件箱整理完了": "Inbox is clear", "第 %d / %d 条": "%d of %d", "归类": "File", "按建议": "Suggested",
 		"跳过": "Skip", "空格": "Space", "结束整理": "End triage", "结束": "Done",
-		"收件箱归类规则": "Inbox filing rules",
-		"同一应用的同类内容归到同一分组满 3 次，会自动记成规则；收件箱里按规则给出的建议显示为实线。": "After you file the same kind of item from one app to the same group 3 times, it becomes a rule. Rule-based suggestions in the Inbox have a solid outline.",
-		"超期记录自动清理，置顶和已收下的除外":                              "Older items are removed automatically, except pinned and kept ones",
+		"收件箱归类规则":        "Inbox filing rules",
+		"归类满 3 次后自动记成规则": "After 3 matching moves it becomes a rule",
+		"置顶和已收下的不清理":     "Pinned and kept items are never cleared",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

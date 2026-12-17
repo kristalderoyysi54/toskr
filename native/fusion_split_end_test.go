@@ -38,7 +38,7 @@ func TestFuseEndSplitFromOverviewNoBlock(t *testing.T) {
 			onUI++
 		}
 	}
-	if err := tt.Click("结束并排"); err != nil {
+	if err := tt.Click("结束横排"); err != nil {
 		t.Fatal(err, tt.Texts())
 	}
 	tt.Frame()

@@ -58,6 +58,7 @@ type setRow struct {
 	tip         string // 说明的悬停全文（说明只留一行，细节放这里）
 	control     func()
 	below       func()
+	foldBelow   bool   // below 是点开才出现的：出现时向下展开、收起时折回（foldTransition）
 	hidden      bool   // 条件行（如固定浅色方案下的「主题」）
 	icon        string // 有值时按 Tauri FeatureRow 画：左侧 32 图标格 + 加粗标题（功能开关、系统权限）
 	badge       string // 标题后的小标签（如「实验」）
@@ -89,7 +90,13 @@ func (r setRow) matches(q string) bool {
 // setTitleBarH 是设置窗自绘顶栏的高度（系统标题栏已隐藏，红绿灯在 12,13）。
 const setTitleBarH = 40
 
+// settingsPagesSeen：测试用的观察点，每帧拿到本帧构建的全部设置页（copy_rules_test 按它检查设置行文案）。
+var settingsPagesSeen func([]setPage)
+
 func (a *app) settingsShell(c *ui.Context, pages []setPage) {
+	if settingsPagesSeen != nil {
+		settingsPagesSeen(pages)
+	}
 	k, s := tok(c), stok(c)
 	if c.Vibrancy() {
 		c.Root().Background(ui.Transparent) // 侧栏透出系统侧栏材质；内容区仍是不透明底，与 Tauri 一致
@@ -128,6 +135,7 @@ func (a *app) settingsShell(c *ui.Context, pages []setPage) {
 				for i, p := range pages {
 					sel := a.setPage == i && a.setQuery == ""
 					b := ui.Row(c).Height(33).Padding(8, 10).Gap(8).Radius(rr(10)).AlignItems(ui.Center).Key("nav-" + p.label)
+					b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), 0.97)}, tweenControl)
 					w, col := 400, k.muted
 					if sel {
 						w, col = 500, k.fg
@@ -374,6 +382,9 @@ func settingsSection(c *ui.Context, k tokens, s settingsTokens, sec setSection) 
 					})
 					if r.below != nil {
 						below := ui.Column(c).Margin(8, 0, 0, 0).Gap(6)
+						if r.foldBelow { // 过渡挂在这层：它是这次新出现的最外层，进场 / 退场只对它生效
+							below.Transition(foldTransition)
+						}
 						if r.icon != "" { // 与标题左缘对齐（图标格 32 + 间距 12）
 							below.Margin(6, 0, 0, 44)
 						}

@@ -90,16 +90,20 @@ func TestLocalOCRSettings(t *testing.T) {
 				save(t, filepath.Join(dir, "ocr-"+n+"-"+map[bool]string{true: "dark", false: "light"}[dark]+".png"), set.Image())
 			}
 		}
-		if !set.HasText("PP-OCRv6 Small") || !set.HasText("置信度阈值") {
+		if _, ok := set.Find("离线文字识别"); !ok || !set.HasText("图片只在本机处理") {
 			t.Fatal(set.Texts())
+		}
+		for _, gone := range []string{"PP-OCRv6", "Core ML", "Apple Vision", "置信度阈值", "0.95"} { // 不讲实现，阈值行不上界面
+			if set.HasText(gone) {
+				t.Fatalf("设置页不应出现 %q：%v", gone, set.Texts())
+			}
 		}
 		if !set.HasText("移除模型") {
 			toolsClick(t, set, "高级")
 		}
 		set.Scroll(530, 680, 0, 240) // 展开高级后，滚到融合设置底部的模型管理
 		saveSet("enabled")
-		toolsClick(t, set, "0.95")
-		if m.Threshold != 95 || m.config().Threshold != .95 {
+		if !a.saveLocalOCR(fusionOCRPrefs{Enabled: true, Threshold: 95}) || m.Threshold != 95 || m.config().Threshold != .95 { // 界面不出，存的值照旧生效
 			t.Fatal("阈值未生效")
 		}
 		toolsClick(t, set, "移除模型")
@@ -115,9 +119,16 @@ func TestLocalOCRSettings(t *testing.T) {
 		if _, err := os.Stat(keep); err != nil {
 			t.Fatal("不应移除其他文件", err)
 		}
+		set.Frame()
+		if _, ok := set.Find("下载 · 11 MB"); !ok || set.HasText("模型文件夹") {
+			t.Fatalf("没装模型时只给下载按钮，高级里不留空行：%v", set.Texts())
+		}
 		m.percent = 45
 		m.cancel = func() {}
 		saveSet("progress")
+		if !set.HasText("45%") || !set.HasText("取消") {
+			t.Fatalf("下载中应在行右显示进度和取消：%v", set.Texts())
+		}
 		m.cancel = nil
 		m.Threshold = 80
 	}
@@ -157,9 +168,10 @@ func TestLocalOCRSwitch(t *testing.T) {
 		a.fuseToolsTick(macos.FrontApp{PID: f.cur.PID, BundleID: f.cur.Bundle})
 	}
 	tick()
-	if r.screen.Paddle || r.pending != nil {
-		t.Fatal("首屏未静默")
+	if r.screen.Paddle || r.pending == nil || !r.pending.noted {
+		t.Fatal("首屏已有的命中应提醒一次")
 	}
+	r.pending = nil
 	a.localOCR = fusionOCRModel{dir: t.TempDir(), reader: &macos.PPReader{}, installed: true}
 	expectNew = true
 	a.saveLocalOCR(fusionOCRPrefs{true, 80})

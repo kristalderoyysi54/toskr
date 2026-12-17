@@ -44,6 +44,7 @@ func TestSendProfilesQuickSwitchAndPolicies(t *testing.T) {
 			t.Fatalf("缺 %q：%v", s, tt.Texts())
 		}
 	}
+	unfold(tt) // 展开区沿纵向展开，等它展开完再点
 	if err := tt.Click("本次发送方案：终端（安全），点击查看与切换"); err != nil {
 		t.Fatal(err)
 	}

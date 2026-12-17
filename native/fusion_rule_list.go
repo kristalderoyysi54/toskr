@@ -40,11 +40,11 @@ func (a *app) fuseSavedRules(c *ui.Context, k tokens, saved []store.FusionRule) 
 	groups := f.ruleGroups(saved)
 	if len(groups) > 0 {
 		ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Children(func() {
-			text(c, tr("监听规则"), 13, 18, 600, k.fg).SingleLine()
-			tipOf(c, licon(c, "info", 13, k.muted), tr("规则保存在本机。移除窗口或退出融合后停止监听，下次需手动启用。"))
+			text(c, trAs("规则", "Rules"), 13, 18, 600, k.fg).SingleLine()
+			tipOf(c, licon(c, "info", 13, k.muted), trAs("退出融合后停止监听，下次需手动启用", "Stops when you exit Fusion. Turn rules on again next time."))
 			ui.Box(c).Grow(1)
 			a.terminalLink(c, k)
-			if fuseAreaLink(c, k, "new-area", "plus", trAs("新建区域提醒", "New area trigger")) {
+			if fuseAreaLink(c, k, "new-area", "plus", trAs("新建规则", "New rule")) {
 				a.fuseStartArea()
 			}
 		})
@@ -91,25 +91,39 @@ func (a *app) fuseSavedRules(c *ui.Context, k tokens, saved []store.FusionRule) 
 				if directTerminal(first) {
 					label = trAs("同窗加规则", "Add to pane")
 				}
-				if i >= 0 && (first.Area.W > 0 || directTerminal(first)) && fuseAreaLink(c, k, "add-area-"+first.ID, "plus", label) {
-					a.fuseAddAreaRule(group[i])
-				}
+				ui.Column(c).AlignItems(ui.End).Children(func() {
+					if len(group) > 1 && fuseAreaLink(c, k, "trial-area-"+first.ID, "play", trAs("一起试跑", "Test together")) {
+						f.tools.groupTrial = &fuseGroupTrial{rules: slices.Clone(group)}
+						a.fuseToolsRepaint()
+					}
+					if i >= 0 && (first.Area.W > 0 || directTerminal(first)) && fuseAreaLink(c, k, "add-area-"+first.ID, "plus", label) {
+						a.fuseAddAreaRule(group[i])
+					}
+				})
 			})
 		})
 	}
 	return len(groups)
 }
 
+// fuseRuleLink：规则的启停操作，文字链接样式，能用 Tab 走到（规则行里它只在悬停或键盘焦点进来时出现）。
+func fuseRuleLink(c *ui.Context, k tokens, key, label string) bool {
+	b := ui.Row(c).Padding(2, 6).Radius(rr(6)).Key(key).Role(ui.RoleButton).Label(label).Focusable()
+	col := hoverLink(b, k)
+	b.Children(func() { text(c, label, 11, 16, 500, col).SingleLine() })
+	return b.Clicked()
+}
+
 func (a *app) fuseRuleControl(c *ui.Context, k tokens, rule store.FusionRule, r *fuseRunState) {
 	switch {
 	case r == nil:
-		if button(c, stok(c), tr("启用")) {
+		if fuseRuleLink(c, k, "resume-"+rule.ID, tr("启用")) {
 			a.fuseResumeRule(rule)
 		}
 	case r.source != a.fuse.cur:
 		return
 	case r.flow != nil && r.flow.stopped.Load():
-		if r.flow.steps[0] == r && button(c, stok(c), trAs("再运行", "Run again")) {
+		if r.flow.steps[0] == r && fuseRuleLink(c, k, "rerun-"+rule.ID, trAs("再运行", "Run again")) {
 			a.fuseResumeRule(rule)
 		}
 	default:
@@ -117,7 +131,7 @@ func (a *app) fuseRuleControl(c *ui.Context, k tokens, rule store.FusionRule, r 
 		if r.panelLost {
 			label = trAs("停止", "Stop")
 		}
-		if linkButton(c, k, "pause-"+rule.ID, label) {
+		if fuseRuleLink(c, k, "pause-"+rule.ID, label) {
 			a.fusePauseRule(r)
 		}
 	}
@@ -127,53 +141,70 @@ func (a *app) fuseAreaRuleRow(c *ui.Context, k tokens, rule store.FusionRule) {
 	f := a.fuse
 	r := f.tools.runs[rule.ID]
 	state := f.ruleState(k, r)
+	linked := r != nil && r.source == f.cur && r.flow != nil && len(r.flow.steps) > 1
+	issue := ""
+	if r != nil && r.source == f.cur && !linked {
+		issue = r.issue
+	}
 	if r == nil && fuseWebAction(rule.Action) && rule.Web.Role == fuseWebPoint {
 		state = fuseRuleState{trAs("待核对", "Verify"), trAs("启用前请核对网页控件", "Verify the target before enabling"), k.amberText}
+		issue = state.detail
 	}
-	linked := r != nil && r.source == f.cur && r.flow != nil && len(r.flow.steps) > 1
-	ui.Column(c).Key("rule-" + rule.ID).FillWidth().Gap(1).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
+	// 状态只用行首的点表示；暂停、调整、编辑在指针停在这一行或键盘焦点进来时才出现。
+	row := ui.Column(c).Key("rule-" + rule.ID).FillWidth().Gap(1)
+	show := row.Hovered() || row.FocusWithin()
+	row.Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+			state.dot(c, r)
+			// 编号和外框上监听框的「1 · 正在监听」对应，留作灰字。
 			if n := a.fuseAreaNumber(rule); n != "" {
-				number := ui.Box(c).Height(18).Padding(0, 4).Radius(rr(5)).Background(k.track).Center()
-				tipOf(c, number, trAs("监听框编号 ", "Marker ")+n)
-				number.Children(func() { text(c, "#"+n, 11, 14, 600, k.muted).SingleLine() })
+				tipOf(c, text(c, "#"+n, 11, 16, 500, k.muted).SingleLine(), trAs("监听框编号 ", "Marker ")+n)
 			}
 			if rule.Regex && !rule.Change {
 				tipOf(c, text(c, ".*", 12, 16, 600, fuseBlue(k)), tr("正则表达式"))
 			}
 			label := fuseCondition(rule)
 			tipOf(c, text(c, label, 13, 18, 600, k.fg).SingleLine().Grow(1).Basis(0), label)
-			state.badge(c)
-			if !linked {
-				a.fuseRuleControl(c, k, rule, r)
+			ops := ui.Row(c).AlignItems(ui.Center).Gap(2).Key("rule-ops-" + rule.ID)
+			if !show {
+				ops.Opacity(0)
 			}
+			ops.Children(func() {
+				if r != nil && r.source == f.cur && r.flow == nil && !directTerminal(rule) {
+					title := trAs("调整范围", "Adjust area")
+					if r.panelLost {
+						title = trAs("重新吸附", "Reselect")
+					}
+					if a.iconButtonElement(c, k, "focus", 24, 14, title).Focusable().Clicked() {
+						a.fuseStartPick(rule, r)
+					}
+				}
+				if !linked {
+					a.fuseRuleControl(c, k, rule, r)
+				}
+				if a.iconButtonElement(c, k, "pencil", 24, 14, tr("编辑规则")).Focusable().Clicked() {
+					if linked {
+						a.fuseEditRunStep(r)
+					} else {
+						a.fuseRuleEdit(rule)
+					}
+				}
+			})
 		})
-		ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(5).Padding(0, 0, 0, 13).Children(func() {
 			licon(c, "arrow-right", 13, k.muted)
 			name := a.fuseActionName(rule)
 			tipOf(c, text(c, name, 12, 16, 450, k.muted).Grow(1).Basis(0).SingleLine(), name)
-			if r != nil && r.source == f.cur && r.flow == nil && !directTerminal(rule) {
-				title := trAs("调整范围", "Adjust area")
-				if r.panelLost {
-					title = trAs("重新吸附", "Reselect")
-				}
-				if a.iconButton(c, k, "focus", 24, 14, title) {
-					a.fuseStartPick(rule, r)
-				}
-			}
-			if a.iconButton(c, k, "pencil", 24, 14, tr("编辑规则")) {
-				if linked {
-					a.fuseEditRunStep(r)
-				} else {
-					a.fuseRuleEdit(rule)
-				}
+			if r != nil && r.source == f.cur && r.pending != nil && (r.pending.outcome != "" || r.pending.failed) {
+				state.badge(c)
 			}
 		})
+		r.decisionView(c, k)
 		if !linked && rule.Next != "" {
 			fuseTip(c, k, a.fuseNextLabel(rule))
 		}
-		if r != nil && r.source == f.cur && r.issue != "" && !linked {
-			text(c, r.issue, 11, 16, 500, k.amberText).Wrap()
+		if issue != "" {
+			text(c, issue, 11, 16, 500, k.amberText).Wrap()
 		}
 	})
 }

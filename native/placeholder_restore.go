@@ -85,7 +85,7 @@ func (a *app) restoreReplyPlaceholders(n store.Note) {
 	}
 	m := a.redactionMap(n.Provenance.DeliveryID)
 	if m == nil {
-		a.showHUD("info", tr("这次发送的占位符映射已不在本次运行中，无法恢复"))
+		a.showHUD("info", tr("这次的替换记录已清空，无法还原"))
 		return
 	}
 	out, cnt := restorePlaceholders(m, n.Text)

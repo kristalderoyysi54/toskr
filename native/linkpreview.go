@@ -63,7 +63,7 @@ func (a *app) fetchLink(n store.Note, manual bool) {
 		if err != nil {
 			diag.Push("链接预览失败 %s：%v", linkmeta.Origin(n.URL), err)
 			if manual {
-				a.onMain(func() { a.showHUD("info", tr("未获取预览（取消、网络失败或地址受限）")) })
+				a.onMain(func() { a.showHUD("info", tr("没取到预览")) })
 			}
 			return
 		}

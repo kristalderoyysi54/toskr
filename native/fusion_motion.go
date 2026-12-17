@@ -39,10 +39,10 @@ func (s fusePanelSlide) duration(open bool) time.Duration {
 		return 150 * time.Millisecond
 	case s.keyboard:
 		return 180 * time.Millisecond
-	case open:
-		return 300 * time.Millisecond
+	case open: // 用户 2026-12-16 选「高频动效缩短」：原 300 / 240
+		return 220 * time.Millisecond
 	default:
-		return 240 * time.Millisecond
+		return 200 * time.Millisecond
 	}
 }
 
@@ -59,7 +59,7 @@ func (s fusePanelSlide) sample(to mygo.Rectangle, open bool, t float64) fusePane
 		out, in = in, out
 	}
 	*out *= max(0, 1-p/0.3)
-	arrive := max(0, 2*p-1)
+	arrive := max(0, (p-.35)/.65) // 侧脊三成时淡完，内容紧接着显，不等过半
 	if *in > 0 {
 		arrive = p
 	}

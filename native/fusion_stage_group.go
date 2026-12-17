@@ -141,7 +141,7 @@ type fuseGroupStep struct {
 }
 
 // 替用户拖缩略图时舞台中间的提示框（用户 2026-12-15：「先别动鼠标」要在中间一个明显的框里，不是角落的气泡）。
-// 用拖入提示那种不接鼠标、不激活的浮层；只说过程，编进来与否仍走气泡。界面线程用。
+// 用拖入提示那种不接鼠标、不激活的浮层；只说过程。没编进来走气泡，编进来了不弹（左栏角标消失就是结果）。界面线程用。
 var fuseGroupUI struct {
 	guide fuseDropGuide
 	step  fuseGroupStep
@@ -185,14 +185,10 @@ func (a *app) fuseGroupView(c *ui.Context) {
 	accent := fuseDropColor(k, false, false)
 	bg := k.card
 	bg.A = 255
-	sub := trAs("先别动鼠标，光标会自己移动", "Hold the pointer still. It moves by itself")
-	if st.at == 0 {
-		sub = trAs("先别动鼠标，停手后开始", "Hold the pointer still to start")
-	}
-	ui.Box(c).Fill().Padding(fuseGroupMargin).Children(func() { a.fuseGroupCard(c, k, st, accent, bg, sub) })
+	ui.Box(c).Fill().Padding(fuseGroupMargin).Children(func() { a.fuseGroupCard(c, k, st, accent, bg) })
 }
 
-func (a *app) fuseGroupCard(c *ui.Context, k tokens, st fuseGroupStep, accent, bg ui.Color, sub string) {
+func (a *app) fuseGroupCard(c *ui.Context, k tokens, st fuseGroupStep, accent, bg ui.Color) {
 	ui.Column(c).Fill().Padding(16, 18).Gap(12).Radius(rr(16)).Background(bg).Border(1, k.floatBorder).
 		Shadow(0, 8, 22, -5, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).Children(func() {
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
@@ -200,8 +196,8 @@ func (a *app) fuseGroupCard(c *ui.Context, k tokens, st fuseGroupStep, accent, b
 				licon(c, "layers", 20, accent)
 			})
 			ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
-				text(c, trAs("正在编进台前调度当前组", "Adding to the Stage Manager set"), 15, 20, 600, k.fg).SingleLine()
-				text(c, sub, 12, 16, 400, k.muted).SingleLine()
+				text(c, trAs("正在加入当前组", "Adding to this set"), 15, 20, 600, k.fg).SingleLine()
+				text(c, trAs("请勿移动鼠标", "Don't move the pointer"), 12, 16, 400, k.muted).SingleLine() // 光标正被替用户移动：这句要留
 			})
 		})
 		ui.Column(c).FillWidth().Gap(7).Children(func() {
@@ -297,17 +293,12 @@ func (a *app) fuseStageGroup(f *fusion, why string, list []*fuseSlot, done func(
 			if a.fuse == f && (swapped || len(ok) > 0 && !cur.away) {
 				a.fuseSwitch(cur) // 台前调度会把拖上台的应用置前、或换走当前组：换回原来的当前窗口
 			}
+			// 编进来了不弹气泡（左栏角标消失就是结果）；没编完的说怎么办
 			switch {
-			case swapped:
-				a.showHUD("info", trAs("台前调度换走了当前组，已换回。请手动把缩略图拖到中央", "Stage Manager swapped the set. Switched back. Drag the thumbnail to the center"))
 			case busy:
-				a.showHUD("info", trAs("鼠标一直在动，先不编组", "Pointer kept moving. Skipped grouping"))
-			case covered && len(ok) == 0:
-				a.showHUD("info", trAs("左侧缩略图被挡住，请把它拖到中央", "The thumbnail is covered. Drag it to the center"))
-			case failed:
-				a.showHUD("info", trAs("台前调度没收下，请把左侧缩略图拖到中央", "Stage Manager declined. Drag the thumbnail to the center"))
-			case len(ok) > 0:
-				a.showHUD("ok", trn("已把 %d 个窗口编进当前组", len(ok)))
+				a.showHUD("info", trAs("鼠标在动，未加入当前组", "Pointer moved. Not added to this set"))
+			case swapped || covered || failed:
+				a.showHUD("info", trAs("请把左侧缩略图拖到中央", "Drag the thumbnail on the left to the center"))
 			}
 			if done != nil {
 				done(ok, !swapped && !busy && !covered && !failed)

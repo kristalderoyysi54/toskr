@@ -72,7 +72,7 @@ func TestStaleProfileBlocksSend(t *testing.T) {
 	a.selectTempProfile("safe")
 	a.target = macos.FrontApp{PID: 43, Name: "Notes", BundleID: "com.apple.Notes"}
 	a.send(a.store.Notes())
-	if len(a.pending) != 0 || a.hudKind != "warn" || !strings.Contains(a.hudText, "原临时发送方案已暂停") {
+	if len(a.pending) != 0 || a.hudKind != "warn" || !strings.Contains(a.hudText, "先在目标条选一个发送方案") {
 		t.Fatalf("应拦下 %s %q", a.hudKind, a.hudText)
 	}
 	a.chosen.Add(a.store.Notes()[0].ID)

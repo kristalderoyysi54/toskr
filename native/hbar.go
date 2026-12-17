@@ -161,6 +161,7 @@ func (a *app) barPill(c *ui.Context, k tokens, id, label, color string, on bool)
 func (a *app) barPillEl(c *ui.Context, k tokens, id, label, color string, on bool) ui.Element {
 	b := ui.Row(c).Height(22).Padding(0, 10).Gap(6).Radius(11).AlignItems(ui.Center).Border(1, ui.Transparent).
 		Role(ui.RoleButton).Label(label).Key("bpill-" + id)
+	b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), 0.95)}, tweenControl)
 	fg, w := k.muted, 400
 	switch {
 	case on:
@@ -233,6 +234,7 @@ func (a *app) strip(c *ui.Context, k tokens, key string, st *ui.ScrollState, n i
 					continue
 				}
 				flush(i)
+				a.rowInView = x+w > st.X && x < st.X+b.W // 只给看得见的瓷砖做进出场（tile 里的 rowTransition 读它）
 				tile(i, h)
 			}
 			flush(n)
@@ -254,14 +256,17 @@ func (a *app) barView(c *ui.Context, k tokens, shell ui.Element) {
 		if a.searchOpen {
 			a.searchRow(c, k)
 		}
+		a.topFlipMark(c)
+		a.topBannersBegin()
 		a.targetBar(c, k)
 		a.permissionBanner(c, k)
 		a.conflictBanner(c, k)
+		a.topFlipMark(c)
 		if len(a.pending) > 0 { // 横栏高度有限：预检区限高可滚，卡串至少留一行
 			ui.Scroll(c).MaxHeight(200).Scrollbars(false).Margin(0, 12, 6, 12).Children(func() { a.preflightBar(c) })
 		}
 		if len(a.enterAsk) > 0 {
-			ui.Column(c).Margin(0, 12, 6, 12).Children(func() { a.enterAskBar(c) })
+			ui.Column(c).Margin(0, 12, 6, 12).Key("enter-ask-wrap").Transition(a.topFold(c, 0)).Children(func() { a.enterAskBar(c) })
 		}
 		a.pageSlide(c, func(p int) { a.barPageBody(c, k, p) })
 		if a.page == pageNotes && a.noteSub == 0 && a.bar.draftOpen { // 横栏：输入区默认收起，「添加笔记」唤出
@@ -387,12 +392,13 @@ func (a *app) stripNoteTile(c *ui.Context, k tokens, n store.Note, h float32, cl
 	}
 	focused := idx >= 0 && idx == a.selected && a.focusList
 	checked := a.chosen.Has(n.ID)
-	box := ui.Column(c).Width(h * 16 / 17).FillHeight().Radius(rr(10)).Clip().Key(n.ID)
+	box := ui.Column(c).Width(h * 16 / 17).FillHeight().Radius(rr(10)).Clip().Key(n.ID).Transition(a.rowMove("strip-note", n.ID)) // 增删时其余瓷砖横移补位
 	cardFill(box, k)
 	k.th.Card(box, checked)
 	hovered := box.Hovered()
 	a.bandHover(n.ID, hovered)
 	lifted(box, k, hovered || checked || focused)
+	box.AnimatePose(ui.Pose{Scale: pressScale(box.Pressed(), 0.98)}, tweenControl)
 	box.ContextMenu(func(m *ui.Menu) {
 		if idx >= 0 {
 			a.selected = idx
@@ -496,7 +502,7 @@ func (a *app) taskTile(c *ui.Context, k tokens, t store.Task, h float32) {
 	if open {
 		w = 384
 	}
-	card := ui.Column(c).Width(w).FillHeight().Padding(6, 8).Gap(6).Radius(rr(10)).Clip().Key("ttile-" + t.ID)
+	card := ui.Column(c).Width(w).FillHeight().Padding(6, 8).Gap(6).Radius(rr(10)).Clip().Key("ttile-" + t.ID).Transition(a.rowMove("strip-task", t.ID))
 	if t.Spark && !done {
 		card.Background(k.sparkRow)
 	} else {

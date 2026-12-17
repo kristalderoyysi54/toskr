@@ -81,6 +81,7 @@ func (a *app) inboxPiles(open []store.Note) []inboxPile {
 func pillChip(c *ui.Context, k tokens, key, icon, label, tip string, primary bool) bool {
 	p := stok(c).primary
 	b := tipOf(c, ui.Row(c).Height(18).Gap(3).Padding(0, 7).Radius(999).AlignItems(ui.Center).Shrink(0).Key(key).Role(ui.RoleButton).Label(label), tip)
+	b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), 0.95)}, tweenControl)
 	bg, fg := k.track, k.fg
 	if primary {
 		bg, fg = p.Alpha(0.12), p

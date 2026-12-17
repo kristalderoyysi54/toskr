@@ -41,7 +41,7 @@ func (a *app) fuseAcceptResult(r *fuseRunState, s fuseScan, area macos.FusionAre
 		if !v.waiting {
 			return false
 		}
-		a.fuseFinishResult(r, batch, true, s.issue+trAs("，已停止，未重试", " · stopped without retry"))
+		a.fuseFinishResult(r, batch, true, s.issue+trAs("，已停止", " · Stopped"))
 		return true
 	}
 	if s.screen.Unchanged {
@@ -55,7 +55,7 @@ func (a *app) fuseAcceptResult(r *fuseRunState, s fuseScan, area macos.FusionAre
 		return false
 	}
 	if failed {
-		a.fuseFinishResult(r, batch, true, trAs("网页提示失败，已停止，未重试", "Page reported failure. No retry."))
+		a.fuseFinishResult(r, batch, true, trAs("网页提示失败，已停止", "Page reported failure. Stopped."))
 	} else {
 		a.fuseFinishResult(r, batch, false, trAs("已确认网页成功提示", "Success message confirmed"))
 	}
@@ -128,7 +128,7 @@ func (a *app) fuseResultEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 		}
 		if validFuseWait(r.WaitSeconds) {
 			sec := itoa(int(fuseStepWait(*r) / time.Second))
-			fuseTip(c, k, trAs("只认新提示，失败优先。等待 "+sec+" 秒，不重试。", "Failure wins. Wait "+sec+"s for a new result. No retry."))
+			fuseTip(c, k, trAs("最多等 "+sec+" 秒，等不到就停止", "Waits up to "+sec+"s, then stops"))
 		}
 	})
 }

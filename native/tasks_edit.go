@@ -131,8 +131,12 @@ func (a *app) updateChecklist(id string, fn func(ck []store.ChecklistItem) []sto
 	}
 }
 
+// taskEditFold：任务行的编辑区沿纵向展开 / 收起，用与卡片高度、下面各行平移相同的弹簧，三者同步。
+var taskEditFold = ui.ElementTransition{Animation: &springSnappy, Colors: true,
+	Enter: &ui.Motion{Collapse: true}, Exit: &ui.Motion{Collapse: true}}
+
 func (a *app) taskEditor(c *ui.Context, k tokens, t store.Task) {
-	ui.Column(c).Margin(4, 0, 2, 32).Gap(6).Key("task-edit-" + t.ID).Children(func() {
+	ui.Column(c).Margin(4, 0, 2, 32).Gap(6).Shrink(0).Key("task-edit-" + t.ID).Transition(taskEditFold).Children(func() {
 		ui.TextAreaBase(c, &a.taskNote).Lines(1, 8).Font(fontSans).FontSize(12).TextColor(k.muted).Placeholder(tr("备注")).Label(tr("备注")).
 			OnTextKey(func(key ui.TextKey) bool {
 				if key.Key == ui.KeyEscape {

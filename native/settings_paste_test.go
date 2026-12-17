@@ -16,7 +16,7 @@ func TestPasteRulesInspector(t *testing.T) {
 	a.openSettingsAt(setPagePaste, 0)
 	set := ui.NewTester(a.settingsView, 1040, 2000)
 	set.Frame()
-	for _, s := range []string{"粘贴规则", "隐私保护", "提示词模板", "默认规则", "未绑定应用使用这套默认规则", "默认规则始终只粘贴，不自动回车。", "选择应用…"} {
+	for _, s := range []string{"粘贴规则", "隐私保护", "提示词模板", "默认规则", "未绑定应用使用这套默认规则", "从不按回车", "选择应用…"} {
 		if !set.HasText(s) {
 			t.Fatalf("缺 %q：%v", s, set.Texts())
 		}
@@ -62,7 +62,7 @@ func TestPrivacyProtectionPage(t *testing.T) {
 	a.openSettingsAt(setPagePaste, 1)
 	set := ui.NewTester(a.settingsView, 1040, 2000)
 	set.Frame()
-	for _, s := range []string{"发送前在本机检查敏感内容，原始卡片不会被改写。", "发送前隐私检查", "按粘贴规则", "本机规则可能漏检，发送前仍可在预检中核对最终内容。", "可逆化名", "0 条", "+ 添加", "捕获回复时自动还原", "试一试替换效果"} {
+	for _, s := range []string{"发送前隐私检查", "按粘贴规则", "规则可能漏检，发送前可再核对", "可逆化名", "0 条", "+ 添加", "捕获回复时自动还原", "试一试替换效果"} {
 		if !set.HasText(s) {
 			t.Fatalf("缺 %q：%v", s, set.Texts())
 		}
@@ -87,7 +87,7 @@ func TestPrivacyProtectionPage(t *testing.T) {
 	a.patchSettings(func(x *store.Settings) { x.AliasOff = true })
 	a.setSub = 1
 	set.Frame()
-	if set.HasText("捕获回复时自动还原") || set.HasText("词典加密保存在本机；导出的完整备份中为明文。删除条目后，它的占位符编号不再复用。") {
+	if set.HasText("捕获回复时自动还原") || set.HasText("导出的完整备份里，词典是明文") {
 		t.Fatal("化名关闭时只留总开关")
 	}
 }
@@ -98,7 +98,7 @@ func TestPasteRuleExtras(t *testing.T) {
 	a.openSettingsAt(setPagePaste, 0)
 	set := ui.NewTester(a.settingsView, 1040, 2400)
 	set.Frame()
-	for _, s := range []string{"模板排序", "输出预览", "测试内容（可编辑，最多 4000 字符）", "格式预览 · 原文", "当前目标与规则检查"} {
+	for _, s := range []string{"模板排序", "输出预览", "示例内容", "格式预览 · 原文", "当前目标与规则检查"} {
 		if !set.HasText(s) {
 			t.Fatalf("缺 %q：%v", s, set.Texts())
 		}

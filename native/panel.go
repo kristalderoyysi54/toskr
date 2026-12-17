@@ -156,18 +156,21 @@ func (a *app) panelView(c *ui.Context) {
 			a.searchRow(c, k)
 		}
 		// 搜索行展开 / 收起时，下面的内容整体平移让位（搜索框从 🔍 所在的右上角长出，见 searchRow）。
-		// 只在开关搜索后的一小段时间里平移：别的顶部条（专注胶囊、横幅）出现时照旧直接让位——
+		// 只在开关搜索、或顶部折叠条有增减后的一小段时间里平移（topPush）：专注胶囊这类直接出现的条不跟着平移——
 		// 平移中的页面区会暂时压在新出现的条上，挡住它的点击
 		if a.searchOpen != a.searchWas {
 			a.searchWas, a.searchFlipAt = a.searchOpen, c.Now()
 		}
 		ui.Column(c).Key("panel-top").Transition(a.searchPush(c, false)).Children(func() {
+			a.topFlipMark(c)
+			a.topBannersBegin()
 			a.targetBar(c, k)
 			a.permissionBanner(c, k)
 			a.conflictBanner(c, k)
+			a.topFlipMark(c)
 			a.tabs(c, k)
 			if len(a.enterAsk) > 0 {
-				ui.Column(c).Margin(0, 12, 6, 12).Children(func() { a.enterAskBar(c) })
+				ui.Column(c).Margin(0, 12, 6, 12).Key("enter-ask-wrap").Transition(a.topFold(c, 0)).Children(func() { a.enterAskBar(c) })
 			}
 			a.focusCapsule(c, k)
 		})
@@ -275,9 +278,57 @@ func (a *app) pageSlide(c *ui.Context, build func(p int)) {
 // （过渡记录要逐帧存在，变化那一帧才有起点可补间）。
 func (a *app) searchPush(c *ui.Context, resize bool) ui.ElementTransition {
 	if c.Now().Sub(a.searchFlipAt) > 400*time.Millisecond {
-		return ui.ElementTransition{Colors: true}
+		return a.topPush(c, resize)
 	}
 	return ui.ElementTransition{Animation: &springSnappy, Position: true, Size: resize}
+}
+
+// 顶部的折叠条：目标条展开区、横幅、回车确认条。它们展开 / 收起时只改自己的框，下面的元素要各自平移才跟得上；
+// topFlip 在它们有增减时记下时刻，之后 400ms 里 topPush / topFold 给下面的页签、页面区、其后的条加上与折叠
+// 同一节奏（200ms ease-standard）的平移，不先跳到终点再等条长出来，也不在半路压住刚出现的条。
+const (
+	topLens = 1 << iota
+	topEnterAsk
+	topPerm
+	topNewer
+	topDirMissing
+	topConflict
+	topAdopt
+)
+
+// topFlipMark：在建顶部条之前调一次（展开区、回车确认条的开关已知，横幅按上一帧），建完横幅后再调一次（按本帧）。
+func (a *app) topFlipMark(c *ui.Context) {
+	bits := a.topBanners
+	if a.lensOpen {
+		bits |= topLens
+	}
+	if len(a.enterAsk) > 0 {
+		bits |= topEnterAsk
+	}
+	if bits != a.topWas {
+		a.topWas, a.topFlipAt = bits, c.Now()
+	}
+}
+
+// topBannersBegin：横幅开建前清零，各横幅经 topFold 报到。
+func (a *app) topBannersBegin() { a.topBanners = 0 }
+
+// topPush：顶部条刚有增减时，下面的元素按折叠的节奏平移（size：同时改高，页面区底边贴住提示行）。
+func (a *app) topPush(c *ui.Context, size bool) ui.ElementTransition {
+	if c.Now().Sub(a.topFlipAt) > 400*time.Millisecond {
+		return ui.ElementTransition{Colors: true}
+	}
+	return ui.ElementTransition{Duration: foldTransition.Duration, Ease: foldTransition.Ease, Position: true, Size: size}
+}
+
+// topFold：顶部折叠条自己的过渡：沿纵向展开 / 收起；上面的条有增减时也跟着平移。bit 是横幅的报到位（其余传 0）。
+func (a *app) topFold(c *ui.Context, bit int) ui.ElementTransition {
+	a.topBanners |= bit
+	t := foldTransition
+	if c.Now().Sub(a.topFlipAt) <= 400*time.Millisecond {
+		t.Position = true
+	}
+	return t
 }
 
 func pageKey(p int) string { return "page-" + itoa(p) }

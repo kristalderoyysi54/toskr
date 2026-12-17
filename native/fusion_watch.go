@@ -33,6 +33,7 @@ func (w *herdrWatch) line(s string, partial bool) {
 		if r.rule.TerminalEvent == termQuiet {
 			continue
 		}
+		h.activity = h.activity || s != ""
 		if !h.partial && s != "" && fuseHasMatch(r.re, s) {
 			h.last = s
 			h.count++
@@ -174,8 +175,12 @@ func (a *app) fuseWatchTick() {
 				if r.quietHit(h.activity) {
 					h.last, h.count = fuseCondition(r.rule), 1
 				}
-				h.activity = false
 			}
+			if h.count == 0 && h.activity && w.err == nil {
+				r.noteDecision(decisionMiss)
+				update = update || r.showDecisions
+			}
+			h.activity = false
 			if h.count > 0 {
 				if matched == nil {
 					matched = make(map[*fuseRunState]herdrHits)
@@ -188,6 +193,7 @@ func (a *app) fuseWatchTick() {
 				r.primed = false
 				r.poll = w.err == errHerdrLegacy
 				if !r.poll {
+					r.noteDecision(decisionUnreadable)
 					r.issue = tr(w.err.Error())
 					r.paneLost = w.err == errHerdrChanged
 					r.retry = fuseNow().Add(1500 * time.Millisecond)

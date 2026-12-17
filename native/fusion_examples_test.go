@@ -75,11 +75,11 @@ func TestFuseExampleAreaEditor(t *testing.T) {
 	f := a.fuse
 	f.cur.App, f.cur.Bundle, f.cur.Title = "Alma", fuseAlma, "Herdr · 本地开发"
 	tt.SetSize(320, 640)
-	toolsClick(t, tt, "实例")
+	toolsMenu(t, tt, "示例")
 	flowShot(t, tt, "examples-alma")
 	toolsClick(t, tt, "开发服务 · 复制本地地址")
 	u := &f.tools
-	if u.examples || u.edit == nil || u.edit.Kind != fuseArea || u.example == "" || u.edit.Action != fuseCopy || !tt.HasText("框选监听区域") {
+	if u.examples || u.edit == nil || u.edit.Kind != fuseArea || u.example == "" || u.edit.Action != fuseCopy || !tt.HasText("框选区域") {
 		t.Fatal(tt.Texts())
 	}
 	r := actionArea()
@@ -89,7 +89,7 @@ func TestFuseExampleAreaEditor(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.fuseRuleEdit(saved)
-	toolsClick(t, tt, "实例")
+	toolsMenu(t, tt, "示例")
 	toolsClick(t, tt, "构建出错 · 展开右栏")
 	if !u.examples || u.edit.Pattern != r.Pattern {
 		t.Fatal("草稿被覆盖")
@@ -108,7 +108,7 @@ func TestFuseExampleAreaEditor(t *testing.T) {
 		t.Fatal("不能从旧规则启动窗格选择")
 	}
 	toolsClick(t, tt, "改为区域提醒")
-	if u.edit.ID != legacy.ID || u.edit.Pattern != "FAIL" || u.edit.Kind != fuseArea || u.edit.Pane != "" || !tt.HasText("框选监听区域") {
+	if u.edit.ID != legacy.ID || u.edit.Pattern != "FAIL" || u.edit.Kind != fuseArea || u.edit.Pane != "" || !tt.HasText("框选区域") {
 		t.Fatal("旧 Alma 规则未转成待框选草稿", tt.Texts())
 	}
 	toolsClick(t, tt, "删除规则")

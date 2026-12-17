@@ -74,8 +74,8 @@ func TestFuseTour(t *testing.T) {
 	tt := ui.NewTester(tourView(a), w, h)
 	settled(tt, false)
 	cell := f.slots[0].App + " · " + tr(fuseStateNames[f.stateOf(f.slots[0])])
-	titles := []string{"左栏切换窗口", "拖动：并排或移除", "右栏：Toskr 与监听", "退出：窗口回原位"}
-	tiles := [][]string{{"点图标", "直达", "总览"}, {"加窗口", "放上并排", "拖出移除"}, {"Toskr", "融合", "收件"}, {"退出", "回原位", "可撤销"}}
+	titles := []string{"左栏切换窗口", "拖动：横排或移除", "右栏：Toskr 与监听", "退出：窗口回原位"}
+	tiles := [][]string{{"点图标", "直达", "总览"}, {"加窗口", "放上横排", "拖出移除"}, {"Toskr", "融合", "收件"}, {"退出", "回原位", "可撤销"}}
 	var cardAt mygo.Rectangle
 	for i, title := range titles {
 		tourShot(t, tt, "fuse-tour-"+itoa(i+1))
@@ -175,7 +175,7 @@ func TestFuseTourKeys(t *testing.T) {
 	step(1)
 	tt.Key(ui.Cmd, ui.Key0)
 	tt.Frame()
-	if f.overview == nil || tt.HasText("拖动：并排或移除") {
+	if f.overview == nil || tt.HasText("拖动：横排或移除") {
 		t.Fatal("⌘0 应照常打开总览，介绍先藏起来")
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -184,7 +184,7 @@ func TestFuseTourKeys(t *testing.T) {
 		t.Fatalf("Esc 先收起总览，介绍还在原来那一步：总览=%v 介绍=%+v", f.overview != nil, f.tour)
 	}
 	settled(tt, false)
-	if !tt.HasText("拖动：并排或移除") {
+	if !tt.HasText("拖动：横排或移除") {
 		t.Fatalf("总览收起后介绍接着出：%v", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)

@@ -60,7 +60,7 @@ func TestFeatureSwitchesAndPermissions(t *testing.T) {
 	a.setJump = "更多功能"
 	set.Frame()
 	set.Frame()
-	for _, s := range []string{"功能开关", "AI 智能", "到期提醒", "日历与提醒事项", "开启后，主面板会出现对应入口。", "消息监听", "实验", "秘文", "订阅", "苹果日历与提醒事项"} {
+	for _, s := range []string{"功能开关", "AI 智能", "到期提醒", "日历与提醒事项", "消息监听", "实验", "秘文", "订阅", "苹果日历与提醒事项"} {
 		if !set.HasText(s) {
 			t.Fatalf("缺 %q：%v", s, set.Texts())
 		}

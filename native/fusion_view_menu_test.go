@@ -56,7 +56,7 @@ func TestFuseViewMenu(t *testing.T) {
 	if tt.HasText("焦点") {
 		t.Fatal("没悬停时不显示分段条")
 	}
-	if _, ok := tt.Find("焦点模式：主窗口 + 其余缩略图"); ok {
+	if _, ok := tt.Find("焦点模式"); ok {
 		t.Fatal("左栏不再单独放焦点按钮")
 	}
 
@@ -69,7 +69,7 @@ func TestFuseViewMenu(t *testing.T) {
 	if f.preview != nil {
 		t.Fatal("分段条开着时不出左栏窗口预览")
 	}
-	if err := tt.Click("焦点模式：主窗口 + 其余缩略图"); err != nil {
+	if err := tt.Click("焦点模式"); err != nil {
 		t.Fatal(err, tt.Texts())
 	}
 	settled(tt, false)

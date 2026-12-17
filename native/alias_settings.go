@@ -28,7 +28,7 @@ type aliasUI struct {
 func (a *app) aliasRows(c *ui.Context, k tokens, s settingsTokens, st store.Settings) []setRow {
 	u := &a.aliasUI
 	rows := []setRow{
-		{title: tr("可逆化名"), icon: "venetian-mask", hint: tr("发送时把词典里的名称换成占位符（张三 → [USER_01]），收到回复后在本机还原"), control: func() {
+		{title: tr("可逆化名"), icon: "venetian-mask", hint: tr("发送时换掉名字，回复里自动还原"), tip: tr("例如 张三 → [USER_01]"), control: func() {
 			v := !st.AliasOff
 			if toggle(c, s, &v) {
 				a.patchSettings(func(x *store.Settings) { x.AliasOff = !v })
@@ -137,7 +137,7 @@ func (a *app) aliasDictionary(c *ui.Context, k tokens, s settingsTokens, st stor
 			a.aliasCategoryForm(c, k, s, st, &act)
 		}
 		if len(st.AliasEntities) == 0 {
-			text(c, tr("暂无词典条目。添加后，发送内容里出现的原文会自动换成占位符。"), 11, 16, 400, k.muted).Wrap()
+			text(c, tr("还没有词条"), 11, 16, 400, k.muted).Wrap()
 		}
 		for _, e := range st.AliasEntities {
 			ui.Row(c).Gap(8).Padding(2, 4, 2, 8).Radius(rr(6)).Background(k.track).AlignItems(ui.Center).Key("alias-" + e.ID).Label(tr("化名词典条目")).Children(func() {

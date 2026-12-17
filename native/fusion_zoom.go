@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -37,7 +38,53 @@ func (a *app) fuseReframe(f *fusion, r *fuseResize, how string) bool {
 	f.hoverN, f.awayAt = 0, time.Time{}
 	a.fdrag = fuseDrag{}
 	diag.Push("融合: %s", how)
-	a.fuseResizeApply(f, r)
+	if !a.fuseFrameLead(f, r) {
+		a.fuseResizeApply(f, r)
+	}
+	return true
+}
+
+// fuseFrameLeadFor：最大化 / 铺到屏幕时外框先长到目标用的时间。
+const fuseFrameLeadFor = 220 * time.Millisecond
+
+// fuseFrameLead：外框先动（用户 2026-12-16 选「最大化 / 铺屏 / 开焦点：外框先动」）。原来要等应用答复（最长 1.5 秒）外框才一下跳过去，
+// 点了像没反应。现在洞里先盖上外框的颜色、外框当场长到目标，长到了才请应用改大小，窗口在盖板下面落进去，改完盖板淡掉；
+// 应用不肯改（fuseResizeApply 报错）时外框退回原样。外框不变的（开 / 关焦点只是舞台让出侧栏）只盖盖板。
+// 无头测试、减弱动态时不做，返回 false 由调用方直接改。界面线程。
+func (a *app) fuseFrameLead(f *fusion, r *fuseResize) bool {
+	if !a.fuseVeilHold(f) {
+		return false
+	}
+	from, to := f.frame, r.want
+	r.busy = true // 长的期间不接新的改大小
+	start := fuseNow()
+	steps := int(fuseFrameLeadFor / (16 * time.Millisecond))
+	if from == to {
+		steps = 0
+	}
+	fuseAsync(func() {
+		if steps == 0 {
+			fuseSleep(fuseVeilLead) // 盖板先盖上
+		}
+		for i := 1; i <= steps; i++ {
+			fuseSleep(16 * time.Millisecond)
+			e := float64(easeStandard(float32(i) / float32(steps)))
+			at := func(x, y int) int { return x + int(math.Round(float64(y-x)*e)) }
+			fr := mygo.Rectangle{X: at(from.X, to.X), Y: at(from.Y, to.Y), Width: at(from.Width, to.Width), Height: at(from.Height, to.Height)}
+			a.onMain(func() {
+				if a.fuse == f && f.resize == r {
+					a.fuseMoveTo(fr)
+				}
+			})
+		}
+		a.onMain(func() {
+			if a.fuse != f || f.resize != r {
+				return
+			}
+			diag.Push("融合: 外框先长到目标 %dms，再请窗口改大小", fuseNow().Sub(start).Milliseconds())
+			a.fuseResizeApply(f, r)
+		})
+	})
 	return true
 }
 

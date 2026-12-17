@@ -281,11 +281,11 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 	}
 	divider(10)
 	// 新建入口在面板里：没有规则时首页就是新建，有规则时列表标题旁有「新建区域提醒」。
-	icon, label, tip := "blend", trAs("融合", "Tools"), trAs("当前窗口的融合工具", "Fusion tools for this window")
+	icon, label, tip := "blend", trAs("工具", "Tools"), trAs("当前窗口的融合工具", "Fusion tools for this window")
 	if watching {
-		icon, label, tip = "focus", trAs("监听", "Live"), trAs("正在监听，查看融合规则", "Monitoring · View rules")
+		icon, label, tip = "focus", trAs("监听", "Live"), trAs("查看规则", "View rules")
 		if away {
-			icon, label, tip = "circle-pause", trAs("暂停", "Paused"), trAs("前台是 ", "Paused while ")+awayName+trAs("，规则暂停", " is in front")
+			icon, label, tip = "circle-pause", trAs("暂停", "Paused"), trAs("监听已暂停", "Monitoring paused")
 		}
 	}
 	if pending > 0 {

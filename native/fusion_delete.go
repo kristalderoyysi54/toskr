@@ -73,7 +73,7 @@ func (a *app) fuseAskDelete() {
 	t.feedback = ""
 	t.deleting = fuseDeleteScope(a.store.Settings().FusionRules, t.editID, t.edit.ID)
 	if t.deleting == nil {
-		a.showHUD("warn", trAs("策略已变化，请重新打开后确认", "Flow changed. Reopen it to confirm."))
+		a.showHUD("warn", trAs("规则已变化，请重新打开后确认", "Flow changed. Reopen it to confirm."))
 	}
 }
 
@@ -87,7 +87,7 @@ func (a *app) fuseDeleteRule(id string) error {
 	} else {
 		current := fuseDeleteScope(st.FusionRules, t.editID, id)
 		if current == nil || d.owned == 0 || current.owned != d.owned || current.index != d.index || !reflect.DeepEqual(current.steps, d.steps) {
-			return errors.New(trAs("策略已变化，请重新打开后确认", "Flow changed. Reopen it to confirm."))
+			return errors.New(trAs("规则已变化，请重新打开后确认", "Flow changed. Reopen it to confirm."))
 		}
 		if d.scope == 1 {
 			remove[id] = true
@@ -132,7 +132,7 @@ func (a *app) fuseDeleteRule(id string) error {
 
 func (d *fuseDeletion) summary() (string, string) {
 	if len(d.steps) == 0 {
-		return trAs("请从策略首步删除", "Open the first step"), trAs("多个策略共用此步骤，请返回列表选择对应的首步。", "This step is shared. Return to the list and open the first step of the flow to delete.")
+		return trAs("请从规则的第一步删除", "Open the first step"), trAs("多条规则共用此步骤，请返回列表选择对应的第一步。", "This step is shared. Return to the list and open the first step of the flow to delete.")
 	}
 	if len(d.steps) == 1 {
 		return tr("删除这条规则？原笔记将保留。"), ""
@@ -169,9 +169,9 @@ func (a *app) fuseDeleteConfirm(c *ui.Context, k tokens) {
 				licon(c, "trash-2", 14, k.danger)
 				if d.owned > 1 && d.index >= 0 {
 					text(c, trAs("删除范围", "Delete"), 12, 18, 600, k.fg).Grow(1).SingleLine()
-					segmented(c, k, &d.scope, trAs("整条策略", "Entire flow"), trAs("仅此步骤", "This step"))
+					segmented(c, k, &d.scope, trAs("整条规则", "Entire flow"), trAs("仅此步骤", "This step"))
 				} else {
-					text(c, trAs("删除整条策略？", "Delete entire flow?"), 12, 18, 600, k.fg)
+					text(c, trAs("删除整条规则？", "Delete entire flow?"), 12, 18, 600, k.fg)
 				}
 			})
 		}

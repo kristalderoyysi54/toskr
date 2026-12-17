@@ -167,7 +167,7 @@ func (a *app) saveLocalOCR(p fusionOCRPrefs) bool {
 	path := filepath.Join(m.dir, "settings.json")
 	data, _ := json.Marshal(p)
 	if os.WriteFile(path+".tmp", data, 0600) != nil || os.Rename(path+".tmp", path) != nil {
-		a.showHUD("warn", trAs("本地 OCR 设置保存失败", "Couldn't save local OCR settings"))
+		a.showHUD("warn", trAs("文字识别设置保存失败", "Couldn't save text recognition settings"))
 		return false
 	}
 	m.fusionOCRPrefs = p
@@ -248,7 +248,7 @@ func (a *app) loadLocalOCR(download bool) {
 					}
 				}
 				if installed && err != errPPData {
-					m.problem = trAs("Core ML 加载失败，已使用 Apple Vision", "Core ML unavailable. Using Apple Vision.")
+					m.problem = trAs("识别模型不可用，已改用系统识别", "Recognition model unavailable. Using system recognition.")
 				}
 				diag.Push("融合 OCR: %s", m.problem)
 				a.showHUD("warn", m.problem)
@@ -263,7 +263,7 @@ func (a *app) loadLocalOCR(download bool) {
 			p := m.fusionOCRPrefs
 			p.Enabled = true
 			if a.saveLocalOCR(p) {
-				a.showHUD("ok", trAs("已启用 PP-OCRv6 Small", "PP-OCRv6 Small enabled"))
+				a.showHUD("ok", trAs("已启用离线文字识别", "Offline text recognition on"))
 			}
 		})
 	}()

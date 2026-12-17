@@ -27,8 +27,8 @@ func TestFuseHighlightLocation(t *testing.T) {
 		}
 	}
 	tick()
-	if r.pending != nil {
-		t.Fatal("首屏不应高亮")
+	if r.pending == nil || !r.pending.noted || r.event != nil || r.pending.result != "启用时已在画面上，未执行动作" {
+		t.Fatal("首屏已有的命中只提醒，不高亮", r.pending)
 	}
 	line := strings.Repeat("长消息", 95) + "构建成功 #2"
 	area.Lines = append(area.Lines, line)

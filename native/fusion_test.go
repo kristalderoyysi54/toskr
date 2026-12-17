@@ -55,6 +55,9 @@ func fuseTestApp(t *testing.T, texts ...string) (*app, *ui.Tester, *fakeFuseHost
 	fuseMouseDown = func() bool { return false }                                       // 不看真鼠标
 	fuseSysDark = func() bool { return false }
 	fuseCanCapture = func() bool { return false } // 不看这台机器给没给测试进程授权
+	oAllow := fuseAllowCapture
+	fuseAllowCapture = func() {} // 不弹系统授权框、不开系统设置
+	t.Cleanup(func() { fuseAllowCapture = oAllow })
 	fuseZLog = nil
 	fuseSetZ = func(_ *fusion, z int) { fuseZLog = append(fuseZLog, z) }
 	fuseSys, fuseRestorePath, fuseAsync = h, func() string { return path }, func(f func()) { f() }
@@ -98,11 +101,11 @@ func TestFuseEnterExit(t *testing.T) {
 			listedAtFirstSet = len(loadFuseRestore(fuseRestorePath()))
 		}
 	}
-	if !cmdHas(a, "融合：摆进当前应用的窗口") || cmdHas(a, "退出融合") {
-		t.Fatalf("没开融合时命令应是「摆进」：%v", cmdLabels(a.commandItems("融合")))
+	if cmdLabel(a, "fusion") != "融合：加入当前应用的窗口" || cmdHas(a, "退出融合") {
+		t.Fatalf("没开融合时命令应是「加入」：%v", cmdLabels(a.commandItems("融合")))
 	}
 	for _, it := range a.commandItems("融合") { // 从命令面板进入：走的就是用户按回车时跑的那个函数
-		if it.label == "融合：摆进当前应用的窗口" {
+		if it.label == "融合：加入当前应用的窗口" {
 			it.run()
 		}
 	}
@@ -123,7 +126,7 @@ func TestFuseEnterExit(t *testing.T) {
 	if f.open {
 		t.Fatal("进入后面板应是收起的侧脊")
 	}
-	if !cmdHas(a, "退出融合") || cmdHas(a, "融合：摆进当前应用的窗口") {
+	if cmdLabel(a, "fusion") != "退出融合" {
 		t.Fatalf("融合开着时命令应是「退出」：%v", cmdLabels(a.commandItems("融合")))
 	}
 	a.fuseEnterTarget() // 已经开着：再进不重复
@@ -148,6 +151,16 @@ func TestFuseEnterExit(t *testing.T) {
 	if after := a.store.Settings(); !reflect.DeepEqual(before, after) {
 		t.Fatalf("进出融合不应改动任何设置（面板宽高、位置都在里面）\n前 %+v\n后 %+v", before, after)
 	}
+}
+
+// cmdLabel：命令面板里某个 id 的命令此刻叫什么（没有时空）。没开融合时进入、开着时加窗口用的是同一句话，按 id 才分得开。
+func cmdLabel(a *app, id string) string {
+	for _, it := range a.commandItems("融合") {
+		if it.id == id {
+			return it.label
+		}
+	}
+	return ""
 }
 
 func cmdHas(a *app, label string) bool {

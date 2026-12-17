@@ -12,12 +12,12 @@ func TestFuseDrawerMotion(t *testing.T) {
 	closed := mygo.Rectangle{X: 334, Width: fuseSpineW, Height: 560}
 	open := mygo.Rectangle{Width: 334 + fuseSpineW, Height: 560}
 	start := fusePanelSlide{active: true, frame: closed, opacity: 1}
-	if start.duration(true) != 300*time.Millisecond || start.duration(false) != 240*time.Millisecond {
+	if start.duration(true) != 220*time.Millisecond || start.duration(false) != 200*time.Millisecond {
 		t.Fatal("桌面端抽屉的展开或收起时长改变")
 	}
 	for _, p := range []float64{0, .15, .30, .5, .74, .95, 1} {
 		got := start.sample(open, true, p)
-		if p >= .30 && got.opacity != 0 || p <= .5 && got.content != 0 {
+		if p >= .30 && got.opacity != 0 || p <= .35 && got.content != 0 {
 			t.Fatalf("开合文字不应重叠，进度 %g，%+v", p, got)
 		}
 		if back := got.sample(closed, false, 0); back != got {
@@ -28,7 +28,7 @@ func TestFuseDrawerMotion(t *testing.T) {
 		}
 	}
 	start.keyboard = true
-	if start.duration(true) >= 300*time.Millisecond || start.duration(false) >= 240*time.Millisecond {
+	if start.duration(true) >= 220*time.Millisecond || start.duration(false) >= 200*time.Millisecond {
 		t.Fatal("键盘开合应缩短时长")
 	}
 	start.reduced = true
@@ -72,8 +72,8 @@ func TestFuseDrawerFocusAndInterrupt(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !f.open || !tt.Focused("当前融合") {
-		t.Fatal("工具页打开后应聚焦工具标题")
+	if !f.open || f.cur.App == "" || !tt.Focused(f.cur.App) {
+		t.Fatal("工具页打开后应聚焦工具标题（当前窗口名）")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
@@ -125,7 +125,7 @@ func TestFuseDrawerAnimationFrames(t *testing.T) {
 	if f.slide.frame != spine || tt.Image().RGBAAt(100, 280).A != 0 {
 		t.Fatal("首帧不应提前显示整块底板")
 	}
-	tt.Advance(100 * time.Millisecond)
+	tt.Advance(70 * time.Millisecond)
 	if f.slide.frame.Width <= spine.Width || f.slide.frame.Width >= full.Width || f.slide.content > 0 || f.slide.opacity > 0 {
 		t.Fatalf("中途应只有移动的不透明底板，%+v", f.slide)
 	}

@@ -17,9 +17,9 @@ func (a *app) almaPaneList(c *ui.Context, k tokens, b *terminalBinding) {
 		a.loadAlmaPanes(b)
 	}
 	ui.Column(c).FillWidth().Padding(0, 11, 8, 11).Children(func() {
-		fuseEditorCard(c, k, t.edit, "alma-source", func() {
+		fuseEditorCard(c, k, "alma-source", func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
-				fuseAreaHeading(c, k, "text-cursor-input", trAs("选择 Alma 终端", "Select an Alma terminal"))
+				fuseAreaHeading(c, k, trAs("选择 Alma 终端", "Select an Alma terminal"))
 				if !b.busy && fuseAreaLink(c, k, "refresh-alma", "refresh-cw", trAs("刷新", "Refresh")) {
 					a.loadAlmaPanes(b)
 				}
@@ -32,7 +32,6 @@ func (a *app) almaPaneList(c *ui.Context, k tokens, b *terminalBinding) {
 			case len(b.panes) == 0:
 				text(c, trAs("还没有可选的终端。在 Alma 打开本机终端后刷新。", "Open a local terminal in Alma and refresh."), 12, 18, 450, k.muted).Wrap()
 			default:
-				fuseTip(c, k, trAs("点选后预览末尾 3 行，确认后才会绑定。", "Select to preview 3 lines, then confirm to bind."))
 				if len(b.panes) > 1 || b.query != "" {
 					ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
 						ui.Column(c).Grow(1).Basis(0).Children(func() {

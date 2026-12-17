@@ -160,7 +160,7 @@ func (a *app) loadAlmaPanes(b *terminalBinding) {
 			}
 			b.panes = panes
 			if err != nil {
-				b.issue = trAs("暂时连不上 Alma。打开本机终端后刷新，或直接框选画面。", "Open a local Alma terminal and refresh, or select a screen area.")
+				b.issue = trAs("连不上 Alma，请打开终端后刷新", "Can’t reach Alma. Open a terminal and refresh.")
 			}
 			a.fuseToolsRepaint()
 		})

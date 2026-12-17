@@ -39,7 +39,7 @@ func (a *app) openProvenanceSource(n store.Note) {
 	src, total := a.provenanceSources(n)
 	switch {
 	case len(src) == 0:
-		a.showHUD("info", tr("这次发送的来源卡片已不在库里"))
+		a.showHUD("info", tr("原卡片已不在了"))
 	case len(src) == 1 && total == 1:
 		a.openDetail(src[0])
 	default:

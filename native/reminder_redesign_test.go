@@ -464,6 +464,7 @@ func TestRDBillsPage(t *testing.T) {
 	if err := tt.Click("填本期金额"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(time.Second) // 行高变了，下面的账单行平移补位，等它停稳再点
 	tt.Frame()
 	a.periodAmount = "2999.5"
 	if err := tt.Click("保存"); err != nil {

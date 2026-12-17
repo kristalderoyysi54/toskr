@@ -249,20 +249,18 @@ func fuseMissingStep(r *store.FusionRule) string {
 func (a *app) fusePlanView(c *ui.Context, k tokens, issues []string) {
 	t := &a.fuse.tools
 	_, height := c.Size()
-	pad, rowH := float32(9), float32(34)
+	rowH := float32(34)
 	if height < 560 {
-		pad, rowH = 6, 26
+		rowH = 26
 	}
 	// 草稿重排、增删后不套用原顺序的进度。
 	first := t.runs[t.plan[0].rule.ID]
 	live := first != nil && first.source == a.fuse.cur && first.flow != nil && slices.EqualFunc(t.plan, first.flow.steps, func(step fusePlanStep, run *fuseRunState) bool {
 		return reflect.DeepEqual(*step.rule, run.rule)
 	})
-	ui.Column(c).FillWidth().Key("flow-order").Padding(pad, 10).Radius(rr(12)).Background(k.card).Children(func() {
+	ui.Column(c).FillWidth().Key("flow-order").Padding(0, 2).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
-			licon(c, "list-ordered", 15, fuseBlue(k))
-			text(c, trAs("执行顺序", "Steps"), 12, 17, 600, k.fg).Grow(1)
-			fuseTip(c, k, trAs("点击编辑 · 拖动排序", "Click to edit · Drag to sort"))
+			fuseAreaHeading(c, k, trAs("执行顺序", "Steps"))
 			if fuseAreaLink(c, k, "simulate-flow", "flask-conical", trAs("整条试跑", "Test flow")) {
 				if t.planLocked() {
 					a.showHUD("info", trAs("请先完成操作目标核对", "Finish verifying the target first"))
@@ -390,10 +388,9 @@ func (a *app) fuseSequenceEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 			choices = append(choices, x)
 		}
 	}
-	ui.Column(c).FillWidth().Gap(5).Key("next-rule").Children(func() {
+	ui.Column(c).FillWidth().Padding(0, 2).Gap(5).Key("next-rule").Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-			licon(c, "link-2", 14, fuseBlue(k))
-			text(c, trAs("执行成功后", "After success"), 12, 17, 550, k.fg).Grow(1)
+			fuseAreaHeading(c, k, trAs("执行成功后", "After success"))
 			if linkButton(c, k, "flow-new", trAs("＋ 新建下一步", "+ Add step")) && !t.planLocked() {
 				a.fusePlanAdd()
 			}
@@ -418,9 +415,6 @@ func (a *app) fuseSequenceEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 					}
 				}
 			})
-		}
-		if len(t.plan) > 1 {
-			fuseTip(c, k, trAs("从第 1 步开始，只响应新匹配，超时即停。", "Only new matches count. A timeout ends the flow."))
 		}
 	})
 }

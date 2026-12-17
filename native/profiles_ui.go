@@ -196,7 +196,7 @@ func (a *app) targetLens(c *ui.Context, hover, muted ui.Color, body func()) {
 // lensDetail：展开区「方案 [名称 ▾] 自动匹配 / 临时指定」+ 失效原因 / 暂停的临时方案确认。
 func (a *app) lensDetail(c *ui.Context, k tokens) {
 	r, stale := a.resolution()
-	box := ui.Column(c).Margin(4, 0, 0, 0).Padding(6, 8).Radius(rr(10)).Background(k.track.Alpha(0.6)).Gap(4).Key("lens-detail")
+	box := ui.Column(c).Margin(4, 0, 0, 0).Padding(6, 8).Radius(rr(10)).Background(k.track.Alpha(0.6)).Gap(4).Key("lens-detail").Transition(foldTransition)
 	k.th.LensDetail(box)
 	box.Children(func() {
 		defer func() { // 最后一行（在规则台账之后）：最近发送记录，原来是目标条上的时钟钮
@@ -204,6 +204,10 @@ func (a *app) lensDetail(c *ui.Context, k tokens) {
 			label := tr("最近发送记录")
 			b := ui.Row(c).Key("lens-recent").Height(24).Margin(0, -4).Padding(0, 4).Gap(5).Radius(rr(6)).AlignItems(ui.Center).
 				Role(ui.RoleButton).Label(label)
+			recentAnchorSeen[1] = true
+			if !a.drawerOpen {
+				popAnchor(c, b, "recent-drawer")
+			}
 			fg := k.muted
 			if b.Hovered() {
 				fg = k.fg
@@ -247,8 +251,8 @@ func (a *app) lensDetail(c *ui.Context, k tokens) {
 			if btn.Clicked() {
 				a.quickOpen = !a.quickOpen
 			}
-			ui.PopoverBase(c, btn, &a.quickOpen, func(p ui.Element) {
-				floatSurface(p.Width(300).Padding(8).Radius(12), k).Key("quick-switch").Label(fmt.Sprintf(tr("发送到 %s，快速切换发送方案"), a.target.Name)).
+			popoverOf(c, btn, "quick-switch", &a.quickOpen, func() {
+				ui.Column(c).Width(284).Key("quick-switch").Label(fmt.Sprintf(tr("发送到 %s，快速切换发送方案"), a.target.Name)).
 					Children(func() { a.quickSwitch(c, k) })
 			})
 			src := tr("自动匹配")

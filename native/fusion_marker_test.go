@@ -69,7 +69,7 @@ func TestFuseMarkerScope(t *testing.T) {
 	if q := f.tools.picking.box; q.W != 410 || q.H != 65 || q.X != 110 {
 		t.Fatalf("调整未生效 %+v", q)
 	}
-	toolsClick(t, frame, "使用范围")
+	toolsClick(t, frame, "完成")
 	run = f.tools.runs[run.rule.ID]
 	if f.tools.picking != nil || !slices.Equal(before, f.inputRegions()) || run.rule.Area.W == 0 || run.pending != nil || run.primed || !f.open || !f.tools.visible {
 		t.Fatal("确认后没有恢复穿透、重置基线或返回右栏")
@@ -78,7 +78,7 @@ func TestFuseMarkerScope(t *testing.T) {
 	toolsClick(t, tt, "调整范围")
 	frame.Frame()
 	drag(650, 120, 780, 240)
-	toolsClick(t, frame, "取消框选")
+	toolsClick(t, frame, "取消")
 	if old != f.tools.runs[run.rule.ID].rule.Area {
 		t.Fatal("取消改变了范围")
 	}
@@ -257,7 +257,7 @@ func TestFuseMarkerShots(t *testing.T) {
 		r.content = box
 		toolsClick(t, tt, "调整范围")
 		saveShot(frame, "01-pick")
-		toolsClick(t, frame, "取消框选")
+		toolsClick(t, frame, "取消")
 		a.fuseSetOpen(false)
 		saveShot(frame, "02-live")
 		a.fuseConsider(r, "需要支持哪些 Mac 架构？")

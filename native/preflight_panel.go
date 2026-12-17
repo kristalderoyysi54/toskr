@@ -140,7 +140,7 @@ func (a *app) pfAddFindingAlias(src, category string) {
 		return
 	}
 	if a.pf.edited {
-		a.showHUD("info", tr("词条已保存；本次正文已手工编辑，可点「重新检测」应用替换"))
+		a.showHUD("info", tr("词条已保存；正文改过，点「重新检测」生效"))
 		return
 	}
 	a.pfReapply()

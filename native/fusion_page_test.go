@@ -22,7 +22,7 @@ func TestFuseSplitPage(t *testing.T) {
 	fuseTicks(a, fuseSettleTicks)
 	tt := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
 	settled(tt, false)
-	if _, ok := tt.Find("并排 · Cursor、Claude"); !ok {
+	if _, ok := tt.Find("横排 · Cursor、Claude"); !ok {
 		t.Fatal("并排在左栏上应合成一格", tt.Texts())
 	}
 	if _, ok := tt.Find("Cursor · 空闲"); ok {
@@ -40,13 +40,13 @@ func TestFuseSplitPage(t *testing.T) {
 		t.Fatal("切走时并排应收成一页", f.split, f.pages)
 	}
 	settled(tt, false)
-	if _, ok := tt.Find("并排 · Cursor、Claude"); !ok {
+	if _, ok := tt.Find("横排 · Cursor、Claude"); !ok {
 		t.Fatal("收起的页仍应在左栏", tt.Texts())
 	}
 	tourShot(t, tt, "fuse-page-parked")
 
 	// 点那一格：按原比例恢复，Claude 在前
-	if err := tt.Click("并排 · Cursor、Claude"); err != nil {
+	if err := tt.Click("横排 · Cursor、Claude"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -93,10 +93,10 @@ func TestFuseSplitPage(t *testing.T) {
 
 	// 收起的页右键「拆开并排」
 	settled(tt, false)
-	if err := tt.RightClick("并排 · Claude、Cursor"); err != nil {
+	if err := tt.RightClick("横排 · Claude、Cursor"); err != nil {
 		t.Fatal(err, tt.Texts())
 	}
-	if err := tt.ChooseMenuItem("拆开并排"); err != nil {
+	if err := tt.ChooseMenuItem("拆开横排"); err != nil {
 		t.Fatal(err, tt.Menu())
 	}
 	tt.Frame()
@@ -176,7 +176,7 @@ func TestFuseSplitPageNote(t *testing.T) {
 	}
 	tt := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
 	settled(tt, false)
-	if _, ok := tt.Find("并排 · Cursor、周会纪要"); !ok {
+	if _, ok := tt.Find("横排 · Cursor、周会纪要"); !ok {
 		t.Fatal("有笔记的并排应合成一格、按笔记标题", tt.Texts())
 	}
 	tourShot(t, tt, "fuse-page-note")
@@ -187,7 +187,7 @@ func TestFuseSplitPageNote(t *testing.T) {
 	}
 	before := w.focused
 	settled(tt, false)
-	if err := tt.Click("并排 · Cursor、周会纪要"); err != nil {
+	if err := tt.Click("横排 · Cursor、周会纪要"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

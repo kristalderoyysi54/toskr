@@ -43,6 +43,7 @@ func TestTaskRowEditStatusAndGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	unfold(tt) // 编辑区沿纵向展开，等它展开完再点
 	if a.taskOpen != task.ID || !tt.HasText("添加检查项…") {
 		t.Fatalf("点标题应展开 %v", tt.Texts())
 	}
@@ -135,6 +136,7 @@ func TestTaskDuePopover(t *testing.T) {
 	tt.Frame()
 	_ = tt.Click("浇花")
 	tt.Frame()
+	unfold(tt)
 	if err := tt.Click("修改到期时间"); err != nil {
 		t.Fatal(err, tt.Texts())
 	}

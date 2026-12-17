@@ -270,12 +270,12 @@ func (a *app) aboutRows(c *ui.Context, s settingsTokens) []setSection {
 	}
 	auto, inst := st.AutoCheckOn(), st.AutoInstallUpdate
 	rows = append(rows,
-		setRow{title: tr("自动检查更新"), hint: tr("启动后在后台检查；关闭后只在手动检查时查找"), control: func() {
+		setRow{title: tr("自动检查更新"), control: func() {
 			if toggle(c, s, &auto) {
 				save(func(x *store.Settings) { x.AutoCheckUpdate = &auto })
 			}
 		}},
-		setRow{title: tr("自动安装更新"), hint: tr("在后台下载新版，下次启动时生效"), control: func() {
+		setRow{title: tr("自动安装更新"), hint: tr("下次启动时生效"), control: func() {
 			if toggle(c, s, &inst) {
 				save(func(x *store.Settings) { x.AutoInstallUpdate = inst })
 			}
@@ -284,8 +284,45 @@ func (a *app) aboutRows(c *ui.Context, s settingsTokens) []setSection {
 	)
 	return []setSection{
 		{title: tr("关于"), rows: rows},
-		{title: tr("链接"), rows: []setRow{a.linkRow(c, s, "项目主页", "GitHub", repoURL), a.linkRow(c, s, "报告 Bug", "提 Issue", repoURL+"/issues/new")}},
+		{title: tr("链接"), rows: []setRow{a.linkRow(c, s, "项目主页", "GitHub", repoURL), a.linkRow(c, s, "报告 Bug", "提 Issue", repoURL+"/issues/new"), a.privacyRow(c, s)}},
 	}
+}
+
+// privacyFacts：「隐私与安全」展开后的几条，每条一句。改之前先核对代码：联网的只有 AI、手机推送（Bark）、
+// 检查更新、汇率、链接预览；前两项发出用户内容，后三项只取数据。数据文件加密见 store 的 TSK1 信封。
+var privacyFacts = [][2]string{
+	{"lock", "数据文件是加密的"},
+	{"monitor", "Toskr 没有自己的服务器"},
+	{"sparkles", "用 AI 或手机推送时，内容只发给你设置的服务"},
+	{"refresh-cw", "检查更新、汇率和链接预览会联网，不带你的内容"},
+	{"clipboard-list", "剪贴板历史可在「捕获」里关闭"},
+}
+
+// privacyRow：关于页「链接」里的「隐私与安全」——设置行里不讲实现，想知道的人在这里一处看完，点开才展开。
+func (a *app) privacyRow(c *ui.Context, s settingsTokens) setRow {
+	label := "查看"
+	if a.aboutPrivacy {
+		label = "收起"
+	}
+	r := setRow{title: tr("隐私与安全"), foldBelow: true, control: func() {
+		if button(c, s, label) {
+			a.aboutPrivacy = !a.aboutPrivacy
+		}
+	}}
+	if a.aboutPrivacy {
+		r.below = func() {
+			k := tok(c)
+			ui.Column(c).Gap(8).Padding(2, 0, 4, 0).Children(func() {
+				for _, f := range privacyFacts {
+					ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+						licon(c, f[0], 14, k.muted)
+						text(c, tr(f[1]), 12, 18, 400, k.fg).Wrap()
+					})
+				}
+			})
+		}
+	}
+	return r
 }
 
 func (a *app) linkRow(c *ui.Context, s settingsTokens, title, value, url string) setRow {

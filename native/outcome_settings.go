@@ -87,7 +87,7 @@ func (a *app) outcomeSections(c *ui.Context, k tokens, s settingsTokens, st stor
 	}
 	rows = append(rows, a.outcomeSummaryRow(c, k, s, m, has, tr(outcomeRanges[ri].label)))
 	if has {
-		rows = append(rows, setRow{title: tr("趋势和详细数据"), hint: tr("查看发送原因、用时、结果和每日变化"), control: func() {
+		rows = append(rows, setRow{title: tr("趋势和详细数据"), control: func() {
 			icon := "chevron-right"
 			if a.outUI.detail {
 				icon = "chevron-down"
@@ -109,7 +109,7 @@ func (a *app) outcomeSections(c *ui.Context, k tokens, s settingsTokens, st stor
 	return []setSection{
 		{title: tr("发送统计"), rows: rows},
 		{title: tr("数据与隐私"), rows: []setRow{
-			{title: tr("本机使用统计"), hint: state + " · " + tr("只记录次数、时间和状态，不保存卡片正文、Prompt 或密钥"), control: func() {
+			{title: tr("本机使用统计"), hint: state + " · " + tr("只记次数和状态，不存正文"), control: func() {
 				on := !st.OutcomeOff
 				if toggle(c, s, &on) {
 					cur := a.store.Settings()
@@ -117,7 +117,7 @@ func (a *app) outcomeSections(c *ui.Context, k tokens, s settingsTokens, st stor
 					_ = a.store.SetSettings(cur)
 				}
 			}},
-			{title: tr("统计保留时间"), hint: tr("最多保留 500 条，到期后自动清理。"), control: func() {
+			{title: tr("统计保留时间"), hint: tr("最多 500 条"), control: func() {
 				settingsSelect(c, k, s, fmt.Sprintf(trAs("%d 天", "%d days"), retain), func(mm *ui.Menu) {
 					for _, d := range []int{7, 30, 90} {
 						if mm.Item(fmt.Sprintf(trAs("%d 天", "%d days"), d)).Radio(d == retain).Chosen() {
@@ -126,8 +126,7 @@ func (a *app) outcomeSections(c *ui.Context, k tokens, s settingsTokens, st stor
 					}
 				})
 			}},
-			{title: tr("会记录什么"), hint: tr("只记录时间、目标应用、发送方案、状态、数量和处理结果。不会保存正文、Prompt、API Key、目标 token 或脱敏对应关系。")},
-			{title: tr("清除使用统计"), hint: tr("不会删除卡片、任务、附件或最近发送记录。"), control: func() {
+			{title: tr("清除使用统计"), hint: tr("不影响卡片和发送记录"), control: func() {
 				if button(c, s, "清除统计") {
 					a.confirmClearOutcomes()
 				}
@@ -140,11 +139,9 @@ func (a *app) outcomeSections(c *ui.Context, k tokens, s settingsTokens, st stor
 func (a *app) outcomeSummaryRow(c *ui.Context, k tokens, s settingsTokens, m store.OutcomeMetrics, has bool, rangeLabel string) setRow {
 	if m.Attempts == 0 {
 		if !has {
-			return setRow{title: tr("还没有可统计的发送"), hint: tr("完成一次发送后，这里会显示按键执行完成率、用时和敏感内容保护情况。"), below: func() {
-				text(c, tr("发送第一条内容试试：双击 ⇧ Shift 捕获选中文本，勾选后 ⌘⏎ 发送。"), 11, 16, 400, k.muted).Wrap()
-			}}
+			return setRow{title: tr("还没有可统计的发送"), hint: tr("发送一次后，这里会有数据")}
 		}
-		return setRow{title: tr("当前筛选没有数据"), hint: tr("换一个时间范围或清除详细筛选后再看。"), control: func() {
+		return setRow{title: tr("当前筛选没有数据"), hint: tr("换个时间范围试试"), control: func() {
 			if button(c, s, "清除筛选") {
 				a.outUI.profile, a.outUI.recipe, a.outUI.rng = "", "", "all" // 「清除」放宽到最大范围（回 30 天可能仍为空）
 			}

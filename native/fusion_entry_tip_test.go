@@ -41,6 +41,9 @@ func TestFuseEntryTip(t *testing.T) {
 			if !tt.HasText(fuseTipTitle) || !tt.HasText("选择窗口") {
 				t.Fatalf("升级用户第一次应看到新功能卡：%v", tt.Texts())
 			}
+			if !tt.HasText("把几个窗口收进一个框") || tt.HasText("并排切换") || tt.HasText("入口在本行右侧") {
+				t.Fatalf("卡里只有标题、一句话和主按钮，不放步骤格和入口说明：%v", tt.Texts())
+			}
 			card, ok := tt.Find(fuseTipTitle)
 			lens, _ := tt.Find("展开发送详情")
 			if !ok || card.Y < lens.Y+lens.H {

@@ -128,7 +128,7 @@ func TestFuseTerminalOtty(t *testing.T) {
 	a.fuseUseExample(fuseExamples(fuseOtty)[0])
 	toolsClick(t, tt, "终端直连")
 	title, ok1 := tt.Find("当前 Otty 窗格")
-	tip, ok2 := tt.Find("先点击要监听的窗格，再读取预览。写入动作也会绑定到这里。")
+	tip, ok2 := tt.Find("点击要监听的窗格")
 	if !ok1 || !ok2 || title.H < 10 || title.Y+title.H > tip.Y {
 		t.Fatal("窗格卡片的标题与说明重叠", title, tip)
 	}

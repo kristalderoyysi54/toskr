@@ -135,6 +135,9 @@ func (a *app) fuseMarkers(k tokens, f *fusion) []fuseMarker {
 					m.label = trAs("跟随暂停", "Follow paused")
 				}
 			}
+		case live.pending != nil && (live.pending.noted || live.pending.duplicate):
+			m.label, m.icon, m.ink = live.pending.outcome, "info", k.amberText
+			rank = 4
 		case live.pending != nil && f.tools.visible && f.tools.edit == nil && !f.tools.creating && f.open && live.target == f.cur && rule.Kind != fuseTerm && (rule.Kind != fuseArea || (rule.Action == fuseReply || rule.Action == fuseText) && !live.pending.failed):
 			m.label, m.icon, m.ink = trAs("待确认", "Review"), "clock", k.amberText
 			rank = 5
@@ -146,23 +149,23 @@ func (a *app) fuseMarkers(k tokens, f *fusion) []fuseMarker {
 			rank = 4
 		case live.pending != nil:
 			m.label, m.icon, m.ink = trAs("已匹配", "Matched"), "sparkles", ui.RGB(130, 72, 224)
-			switch rule.Action {
-			case fuseCopy, fuseReplace:
-				m.label = trAs("已复制", "Copied")
-			case fuseMouseLeft, fuseMouseRight, fuseMouseDouble:
-				m.label, m.icon = trAs("已发出点击", "Click sent"), "mouse-pointer-click"
-			case fuseWrite, fuseReplaceWrite, fuseFillMatch, fuseFillLine, fuseFillClip:
-				m.label = trAs("已写入", "Filled")
-			case fuseHighlight:
-				if m.word.W > 0 {
-					m.label, m.icon, m.highlight = trAs("已高亮", "Highlighted"), "pen-line", true
-				}
-			case fuseSave:
-				m.label = trAs("已保存", "Saved")
-			case fuseWebClick, fuseWebEnter, fuseWebSend:
-				m.label = trAs("已执行", "Done")
-				if live.rule.Confirm {
-					m.label = trAs("结果已确认", "Confirmed")
+			if live.pending.outcome != "" {
+				m.label = live.pending.outcome
+			} else if e := live.event; e != nil && e.done && !e.failed {
+				switch e.action {
+				case fuseMouseLeft, fuseMouseRight, fuseMouseDouble:
+					m.label, m.icon = trAs("已发出点击", "Click sent"), "mouse-pointer-click"
+				case fuseWrite, fuseReplaceWrite, fuseFillMatch, fuseFillLine, fuseFillClip:
+					m.label = trAs("已写入", "Filled")
+				case fuseHighlight:
+					if m.word.W > 0 {
+						m.label, m.icon, m.highlight = trAs("已高亮", "Highlighted"), "pen-line", true
+					}
+				case fuseWebClick, fuseWebEnter, fuseWebSend:
+					m.label = trAs("已执行", "Done")
+					if live.rule.Confirm {
+						m.label = trAs("结果已确认", "Confirmed")
+					}
 				}
 			}
 			if k.dark {

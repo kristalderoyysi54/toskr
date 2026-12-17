@@ -119,7 +119,7 @@ func (a *app) savePresets(ps []store.DuePreset) {
 
 func (a *app) duePresetRows(c *ui.Context, k tokens, s settingsTokens, st store.Settings) []setRow {
 	ps := st.Presets()
-	rows := []setRow{{title: tr("到期提醒快捷档"), hint: tr("任务「到期」菜单和消息「提醒我」里的快捷选项，按此顺序显示。")}}
+	rows := []setRow{{title: tr("到期提醒快捷档"), hint: tr("「到期」和「提醒我」菜单里的选项")}}
 	for i, p := range ps {
 		if a.dueEdit.id == p.ID {
 			rows = append(rows, a.presetEditRow(c, k, s, ps, i))

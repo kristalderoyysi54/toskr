@@ -39,7 +39,7 @@ const (
 )
 
 // fuseTintFade：外框换色的过渡。
-var fuseTintFade = tw(280, easeStandard)
+var fuseTintFade = tw(180, easeStandard) // 用户 2026-12-16 选「高频动效缩短」：原 280
 
 // fuseStop：边上一处的颜色。at 是沿这条边从头到尾的位置（0–1；上下两边从左到右，左右两边从上到下），
 // 按取样带算——取样带两端各让开了 fuseTintSkip。
@@ -379,8 +379,11 @@ func (a *app) fuseTintsOf(k tokens) fuseTints {
 	return fuseSlotTints(f.cur, k)
 }
 
-// fuseSlotTints：一个窗口记着的颜色；没取到时按 Toskr 的浅 / 深色给一个底色。
+// fuseSlotTints：一个窗口记着的颜色；没取到时按 Toskr 的浅 / 深色给一个底色。自己的笔记窗用它上一帧画的颜色（noteRim）。
 func fuseSlotTints(s *fuseSlot, k tokens) fuseTints {
+	if s != nil && s.own != nil && s.own.pane != nil && s.own.pane.st != nil && s.own.pane.st.rim.key.A != 0 {
+		return s.own.pane.st.rim
+	}
 	if s != nil && s.tinted {
 		return fuseTints{key: s.tint, edge: s.edge}
 	}
@@ -669,7 +672,7 @@ func (a *app) fuseSample(s *fuseSlot, fr macos.Rect, loud bool) {
 				allowed := fuseCanCapture()
 				diag.Push("融合: 重新取色没取到（屏幕录制授权=%v）", allowed)
 				if allowed {
-					a.showHUD("warn", tr("这次没取到颜色，稍后再试"))
+					a.showHUD("warn", tr("没能刷新颜色"))
 				} else {
 					a.showHUD("warn", tr("取色需要屏幕录制授权"))
 				}
@@ -694,6 +697,10 @@ func (a *app) fuseResample() {
 				s.stale = true
 			}
 		}
+	}
+	if f.cur.own != nil { // 自己的笔记窗不截屏：颜色是它自己画的，重画外框就是最新的；并排的另一侧照上面记成过期再取
+		a.fuseRepaint()
+		return
 	}
 	a.fuseSample(f.cur, fr, true)
 }

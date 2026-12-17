@@ -34,7 +34,10 @@ type fakeFuseHost struct {
 type fakeWin struct {
 	win        macos.Win
 	busy       int
+	lag        int         // 接下来几次改位置：应用没在时限内答复（返回 busy），但请求排着，下一次按时答复的改位置或 flush 时才照办
+	pending    *macos.Rect // 排着还没照办的位置
 	minW       float64
+	maxH       float64 // 窗口最高这么高（0 = 不限）：舞台更高时读回的高度对不上
 	hidden     bool
 	otherSpace bool
 	fullScreen bool
@@ -136,8 +139,24 @@ func (h *fakeFuseHost) SetFrame(id uint32, r macos.Rect) (macos.Rect, error) {
 		return macos.Rect{}, err
 	}
 	r.W = max(r.W, w.minW)
+	if w.maxH > 0 {
+		r.H = min(r.H, w.maxH)
+	}
+	if w.lag > 0 {
+		w.lag--
+		w.pending = &r // 排在前面没答复的那次后面：都还没照办，最后照办的是这一次
+		return macos.Rect{}, macos.ErrWindowBusy
+	}
+	h.flush(id) // 应用按先后照办：先排着的，再这一次
 	w.win.Frame = r
 	return r, nil
+}
+
+// flush：应用把排着的那次改位置照办了（答复迟到）。
+func (h *fakeFuseHost) flush(id uint32) {
+	if w := h.wins[id]; w != nil && w.pending != nil {
+		w.win.Frame, w.pending = *w.pending, nil
+	}
 }
 
 func (h *fakeFuseHost) Move(id uint32, x, y float64) {

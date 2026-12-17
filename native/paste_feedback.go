@@ -17,7 +17,7 @@ type pasteFocusCheck struct {
 }
 
 func (a *app) pasteFocusTarget() draftTarget {
-	return draftTarget{a.target.PID, a.targetStarted, a.target.Name, a.deliveryWindow()}
+	return draftTarget{a.target.PID, a.targetStarted, a.target.Name, a.deliveryWindow(), nil}
 }
 
 // 仅在能看到目标条或设置中的目标检查时轮询。辅助功能查询可能要等客户端响应，不能阻塞主线程。

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +32,16 @@ func toolsClick(t *testing.T, tt *ui.Tester, label string) {
 	tt.Frame()
 	if err := tt.Click(label); err != nil {
 		t.Fatalf("点击 %s 失败 %v, %v", label, err, tt.Texts())
+	}
+	tt.Frame()
+}
+
+// toolsMenu：点页头的 ⋯，选菜单里的一项（子菜单按路径给）。
+func toolsMenu(t *testing.T, tt *ui.Tester, path ...string) {
+	t.Helper()
+	toolsClick(t, tt, "更多操作")
+	if err := tt.ChooseMenuItem(path...); err != nil {
+		t.Fatal(path, err, tt.Menu())
 	}
 	tt.Frame()
 }
@@ -337,6 +348,52 @@ func TestFuseToolsAutomaticHandoff(t *testing.T) {
 	}
 }
 
+// 页头只有一行：首页是当前窗口名 + ⋯ + 收起；「打开 Toskr / AI 生成 / 示例 / 执行记录」都收进 ⋯。
+func TestFuseToolsHeaderMenu(t *testing.T) {
+	a, tt, _ := fuseToolsFixture(t)
+	tt.Frame()
+	for _, gone := range []string{"打开 Toskr", "当前融合", "AI 生成", "示例", "实例", "执行记录"} {
+		if _, ok := tt.Find(gone); ok {
+			t.Fatal("页头不应再常驻", gone, tt.Texts())
+		}
+	}
+	name, ok := tt.Find("Claude")
+	more, found := tt.Find("更多操作")
+	if !ok || !found || name.Y > 42 || name.Y+name.H/2-(more.Y+more.H/2) > 2 || more.Y+more.H/2-(name.Y+name.H/2) > 2 {
+		t.Fatal("窗口名和 ⋯ 应在同一行", name, more)
+	}
+	toolsClick(t, tt, "更多操作")
+	if got := tt.Menu(); !slices.Equal(got, []string{"AI 生成规则", "示例", "执行记录", "-", "打开 Toskr"}) {
+		t.Fatal("首页菜单", got)
+	}
+	tt.CloseMenu()
+	// 子页同样是「‹ 页名 ⋯ »」；网页目标没核对通过时不给 AI 生成，执行记录只在首页。
+	a.fuseRuleEdit(store.FusionRule{Kind: fuseArea})
+	a.fuse.tools.webIssue = "未通过"
+	tt.Frame()
+	if _, ok := tt.Find("打开 Toskr"); ok {
+		t.Fatal("子页也不再常驻「打开 Toskr」")
+	}
+	toolsClick(t, tt, "更多操作")
+	if got := tt.Menu(); !slices.Equal(got, []string{"AI 生成规则", "示例", "-", "打开 Toskr"}) {
+		t.Fatal("编辑页菜单", got)
+	}
+	if err := tt.ChooseMenuItem("AI 生成规则"); err == nil {
+		t.Fatal("网页目标未通过核对时不应能 AI 生成")
+	}
+	tt.CloseMenu()
+	a.fuse.tools.webIssue = ""
+	toolsMenu(t, tt, "示例")
+	if !a.fuse.tools.examples || !tt.HasText("示例") {
+		t.Fatal("⋯ 里的示例没打开示例页", tt.Texts())
+	}
+	toolsClick(t, tt, "更多操作")
+	if got := tt.Menu(); !slices.Equal(got, []string{"打开 Toskr"}) {
+		t.Fatal("示例页只留打开 Toskr", got)
+	}
+	tt.CloseMenu()
+}
+
 func TestFuseToolsEditAndReturn(t *testing.T) {
 	a, tt, _ := fuseToolsFixture(t)
 	a.fuseRuleEdit(store.FusionRule{Kind: fuseAnswer})
@@ -346,7 +403,7 @@ func TestFuseToolsEditAndReturn(t *testing.T) {
 	toolsClick(t, tt, "支持 arm64、amd64")
 	draft := a.fuse.tools.edit
 	draft.Pattern = "架构"
-	toolsClick(t, tt, "打开 Toskr")
+	toolsMenu(t, tt, "打开 Toskr")
 	toolsClick(t, tt, "返回规则草稿")
 	if a.fuse.tools.edit != draft || len(draft.Rows) != 1 || draft.Pattern != "架构" {
 		t.Fatal("查看笔记后丢了草稿")

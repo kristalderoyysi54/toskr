@@ -127,7 +127,7 @@ func TestFuseAlmaOffline(t *testing.T) {
 	}
 	q.box.X, q.box.Y, q.box.W, q.box.H = 25, 40, 300, 175
 	frame := ui.NewTester(a.fuseFrameView, a.fuse.frame.Width, a.fuse.frame.Height)
-	toolsClick(t, frame, "使用范围")
+	toolsClick(t, frame, "完成")
 	tt.Frame()
 	u := &a.fuse.tools
 	if u.binding != nil || u.edit.Area.W == 0 || u.edit.Pane != "" || u.sample == nil || len(u.runs) != 0 || !tt.HasText("监听范围") {

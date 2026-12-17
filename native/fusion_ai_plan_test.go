@@ -21,7 +21,7 @@ func TestFuseAIPlanEntry(t *testing.T) {
 	tt.SetSize(320, 700)
 	a.fuseRuleEdit(actionArea())
 	flowShot(t, tt, "entry")
-	toolsClick(t, tt, "AI 生成")
+	toolsMenu(t, tt, "AI 生成规则")
 	if !tt.HasText("打开 AI 设置") {
 		t.Fatal("缺少 AI 设置入口", tt.Texts())
 	}
@@ -71,7 +71,7 @@ func TestFuseAIPlanPreviewAndRepair(t *testing.T) {
 		s.AIEndpoint = strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
 		s.AIModel = "test"
 	})
-	toolsClick(t, tt, "AI 生成")
+	toolsMenu(t, tt, "AI 生成规则")
 	d := u.matchDraft
 	d.prompt = "联系 alice@example.org"
 	toolsClick(t, tt, "生成流程")
@@ -133,12 +133,12 @@ func TestFuseAIPlanSelectLocations(t *testing.T) {
 	}
 	a.patchSettings(func(s *store.Settings) { s.AIEnabled = new(true); s.AIModel = "test" })
 	flowShot(t, tt, "ai-home")
-	toolsClick(t, tt, "AI 生成")
+	toolsMenu(t, tt, "AI 生成规则")
 	toolsClick(t, tt, "返回融合工具")
 	if u.edit != nil || u.matchDraft != nil {
 		t.Fatal("取消后应返回原页面")
 	}
-	toolsClick(t, tt, "AI 生成")
+	toolsMenu(t, tt, "AI 生成规则")
 	toolsClick(t, tt, "填入示例")
 	if u.matchDraft.prompt == "" {
 		t.Fatal("示例没有填入")

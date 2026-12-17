@@ -130,7 +130,7 @@ func TestFuseSplitStandIn(t *testing.T) {
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
 	}
-	if p.to != 2 || p.sway <= 1 || !tt.HasText("松开放到第 3 扇") {
+	if p.to != 2 || p.sway <= 1 || !tt.HasText("松开放到第 3 位") {
 		t.Fatal("拖到第三扇的位置：应提示放到第 3 扇、替身往右摆", p.to, p.sway, tt.Texts())
 	}
 	// 其余两扇的替身让到左边两列：第一列是 Claude 的图
@@ -177,7 +177,7 @@ func TestFuseSplitStandIn(t *testing.T) {
 	moveAlma(start.X+180, start.Y+14)
 	moveAlma(start.X+180, float64(f.frame.Y+f.frame.Height+40))
 	tt.Frame()
-	if !p.out || !tt.HasText("松开移出并排") {
+	if !p.out || !tt.HasText("松开移出横排") {
 		t.Fatal("光标出了外框应提示移出并排", p.out, tt.Texts())
 	}
 	tourShot(t, tt, "fuse-split-standin-out")

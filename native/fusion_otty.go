@@ -147,7 +147,7 @@ func performOtty(slot fuseDock, rule store.FusionRule, value string, current fun
 		if e, ok := err.(*exec.ExitError); ok && strings.Contains(string(e.Stderr), "ipc-allow-send-keys") {
 			return false, trAs("Otty 未开放写入，请检查 ipc-allow-send-keys", "Otty input disabled. Check ipc-allow-send-keys.")
 		}
-		return false, trAs("无法确认 Otty 写入结果，已停止，不重试", "Could not verify delivery to Otty. Stopped without retrying.")
+		return false, trAs("无法确认是否写入，已停止", "Could not confirm the input. Stopped.")
 	}
 	if rule.AfterKey != "" {
 		return true, trAs("已向 Otty 写入并按", "Typed in Otty and pressed ") + fuseKeyLabel(rule.AfterKey)
@@ -186,8 +186,12 @@ func (a *app) bindOtty(r *store.FusionRule) {
 	if t.checking != nil || t.edit != r || slot.Bundle != fuseOtty || !ottyWrite(*r) {
 		return
 	}
-	if !f.canMark() || slices.Contains(a.store.Settings().ExcludedApps, slot.Bundle) {
-		a.showHUD("warn", trAs("请检查捕获权限并等窗口停稳", "Check capture permissions and wait for the window"))
+	if slices.Contains(a.store.Settings().ExcludedApps, slot.Bundle) {
+		a.showHUD("warn", tr("此应用已排除捕获，无法启用规则。"))
+		return
+	}
+	if !f.canMark() {
+		a.showHUD("warn", trAs("请等窗口停稳后再试", "Wait for the window to settle"))
 		return
 	}
 	t.checking = &fuseRegionPick{draft: r, frame: f.markBounds(), awaitOtty: true}
@@ -248,7 +252,6 @@ func (a *app) pickOttyPane(q *fuseRegionPick) {
 					step.rule.Web = r.Web
 				}
 			}
-			a.showHUD("ok", trAs("已绑定 Otty 窗格 ", "Otty pane bound ")+ottyPaneLabel(target.Label))
 		})
 	})
 }

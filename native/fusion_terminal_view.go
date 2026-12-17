@@ -81,8 +81,12 @@ func (a *app) previewTerminal(b *terminalBinding) {
 	if f.tools.binding != b || b.busy || !terminalApp(slot.Bundle) {
 		return
 	}
-	if !f.canMark() || slices.Contains(a.store.Settings().ExcludedApps, slot.Bundle) {
-		b.issue = trAs("请检查应用捕获权限并等窗口停稳", "Check capture permission and wait for the window")
+	if slices.Contains(a.store.Settings().ExcludedApps, slot.Bundle) {
+		b.issue = tr("此应用已排除捕获，无法启用规则。")
+		return
+	}
+	if !f.canMark() {
+		b.issue = trAs("请等窗口停稳后再试", "Wait for the window to settle")
 		return
 	}
 	raw, selected := b.address, b.selected
@@ -198,15 +202,15 @@ func (a *app) terminalBindingView(c *ui.Context, k tokens, b *terminalBinding) {
 		return
 	}
 	ui.Scroll(c).Grow(1).Basis(0).FillWidth().Scrollbars(false).Key("pane-connect").Children(func() {
-		ui.Column(c).FillWidth().Padding(0, 11, 12, 11).Gap(10).Children(func() {
-			fuseEditorCard(c, k, r, "pane-id", func() {
+		fuseSections(c, k, ui.Column(c).FillWidth().Padding(0, 11, 12, 11)).Children(func() {
+			fuseEditorCard(c, k, "pane-id", func() {
 				if r.Bundle == fuseAlma {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
 						title := trAs("手动填写", "Enter manually")
 						if b.selected != nil {
 							title = b.selected.project
 						}
-						fuseAreaHeading(c, k, "text-cursor-input", title)
+						fuseAreaHeading(c, k, title)
 						if fuseAreaLink(c, k, "alma-back", "chevron-left", trAs("返回列表", "Back to list")) {
 							t.binding = b.backToList()
 							a.fuseToolsRepaint()
@@ -224,9 +228,9 @@ func (a *app) terminalBindingView(c *ui.Context, k tokens, b *terminalBinding) {
 					}
 				} else {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
-						fuseAreaHeading(c, k, "text-cursor-input", trAs("当前 Otty 窗格", "Current Otty pane"))
+						fuseAreaHeading(c, k, trAs("当前 Otty 窗格", "Current Otty pane"))
 					})
-					fuseTip(c, k, trAs("先点击要监听的窗格，再读取预览。写入动作也会绑定到这里。", "Focus a pane before previewing. Writes use the same pane."))
+					fuseTip(c, k, trAs("点击要监听的窗格", "Click the pane to watch"))
 				}
 				if b.issue != "" {
 					text(c, b.issue, 11, 16, 500, k.amberText).Wrap()
@@ -245,7 +249,7 @@ func (a *app) terminalBindingView(c *ui.Context, k tokens, b *terminalBinding) {
 				}
 			})
 			if b.key != "" {
-				fuseEditorCard(c, k, r, "pane-check", func() {
+				fuseEditorCard(c, k, "pane-check", func() {
 					target := *r
 					target.Pane = b.key
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
@@ -253,7 +257,7 @@ func (a *app) terminalBindingView(c *ui.Context, k tokens, b *terminalBinding) {
 						if r.Bundle == fuseAlma {
 							title = trAs("终端预览", "Terminal preview")
 						}
-						fuseAreaHeading(c, k, "eye", title)
+						fuseAreaHeading(c, k, title)
 						if linkButton(c, k, "refresh-pane", trAs("重新读取", "Refresh")) {
 							a.previewTerminal(b)
 						}
@@ -264,7 +268,6 @@ func (a *app) terminalBindingView(c *ui.Context, k tokens, b *terminalBinding) {
 					for _, line := range b.lines {
 						text(c, line, 12, 17, 450, k.fg).Wrap()
 					}
-					fuseTip(c, k, trAs("仅预览末尾 3 行。启用规则后才会执行动作。", "Last 3 lines. Actions run only after enabling."))
 					if r.Action == fuseHighlight || fuseMouse(r.Action) || r.Bundle == fuseAlma && fuseWrites(r.Action) {
 						text(c, trAs("直连不支持当前动作，确认后改为仅提醒。", "Binding will change this action to alert only."), 11, 16, 500, k.amberText).Wrap()
 					}
@@ -281,13 +284,13 @@ func (a *app) terminalBindingView(c *ui.Context, k tokens, b *terminalBinding) {
 }
 
 func (a *app) terminalScope(c *ui.Context, k tokens, r *store.FusionRule) {
-	fuseEditorCard(c, k, r, "terminal-scope", func() {
+	fuseEditorCard(c, k, "terminal-scope", func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
 			name := paneName(*r)
 			if bound := a.fuse.tools.almaBound; bound.key == r.Pane && bound.title != "" {
 				name = bound.title
 			}
-			fuseAreaHeading(c, k, "text-cursor-input", name)
+			fuseAreaHeading(c, k, name)
 			if linkButton(c, k, "rebind-source", trAs("重新绑定", "Rebind")) {
 				a.chooseTerminal()
 			}
@@ -298,15 +301,6 @@ func (a *app) terminalScope(c *ui.Context, k tokens, r *store.FusionRule) {
 					a.fuse.tools.startSample(a.fuse.cur)
 					a.ottySampleKey()
 				}
-			} else {
-				method := trAs("仅当前活动窗格", "Focused pane only")
-				if r.Bundle == fuseAlma {
-					method = trAs("只读输出流", "Read-only stream")
-				}
-				if r.TerminalEvent != "" && r.TerminalEvent != termQuiet {
-					method = trAs("窗格状态轮询", "Status polling")
-				}
-				fuseTip(c, k, method)
 			}
 			ui.Box(c).Grow(1)
 			if linkButton(c, k, "watch-screen", trAs("改为框选屏幕", "Use screen area")) {
@@ -389,20 +383,17 @@ func (a *app) terminalTriggerDetail(c *ui.Context, k tokens, r *store.FusionRule
 				}
 			})
 		})
-		hint = trAs("每次静默只触发一次，有新输出后重新计时。", "Once per quiet period. New output restarts the timer.")
+		hint = trAs("无新输出时触发一次", "Triggers once when output stops")
 	case termExit:
-		hint = trAs("仅在 Herdr 确认进程退出时触发。断线不触发。", "Only a confirmed exit counts. A disconnect does not.")
+		hint = trAs("进程退出时触发", "Triggers when the process exits")
 	case termCommand:
-		hint = trAs("命令结束、终端恢复空闲时触发，短命令可能漏过。", "Triggers on return to the shell. Short commands can be missed.")
-		if r.Bundle == fuseOtty {
-			hint = trAs("需 Otty 上报从忙碌转为空闲，短命令可能漏过。", "Requires Otty busy to idle status. Short commands may be missed.")
-		}
+		hint = trAs("命令结束时触发", "Triggers when a command finishes")
 	case termDir:
-		hint = trAs("仅在上报的工作目录发生变化时触发。", "Triggers when the reported working directory changes.")
+		hint = trAs("目录变化时触发", "Triggers when the directory changes")
 	case termDone:
-		hint = trAs("仅当 AI 上报从工作中转为完成或空闲。", "Requires an agent transition from working to done or idle.")
+		hint = trAs("AI 完成时触发", "Triggers when the AI finishes")
 	case termInput:
-		hint = trAs("仅当 AI 上报进入等待输入状态。普通提示请用关键词。", "Requires an agent waiting for input. Use keywords for prompts.")
+		hint = trAs("AI 等你输入时触发", "Triggers when the AI waits for you")
 	}
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 		text(c, hint, 11, 16, 400, k.muted).Grow(1).Basis(0).Wrap()

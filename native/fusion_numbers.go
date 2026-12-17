@@ -10,6 +10,9 @@ import (
 	"github.com/toskr/native/internal/macos"
 )
 
+// fuseHasNumber：左栏第 index 项有没有 ⌘ 数字键。只有前 9 项（⌘1–9）；⌘0 是总览，第 10 项起靠点击或总览切换。
+func fuseHasNumber(index int) bool { return index < len(digitKeys) }
+
 func (f *fusion) bindNumbers(pids []int32) {
 	for _, pid := range macos.SetNumberKeys(pids, f.numberKey) {
 		diag.Push("融合: 不能为进程 %d 启用 ⌘0–9", pid)

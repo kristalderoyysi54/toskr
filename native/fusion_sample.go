@@ -71,33 +71,11 @@ func (a *app) fuseSampleView(c *ui.Context, k tokens, rule store.FusionRule) {
 	}
 	body := func() {
 		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			licon(c, "scan-text", 14, fuseBlue(k))
 			title := trAs("实时预览", "Live preview")
 			if p.held {
 				title = trAs("选词中", "Selecting")
 			}
-			text(c, title, 12, 18, 600, k.fg)
-			source := ""
-			if p.run.primed {
-				source = trAs("辅助功能", "Accessibility")
-				if directTerminal(rule) {
-					source = trAs("窗格快照", "Pane snapshot")
-				}
-				if p.run.ocr {
-					source = p.run.ocrName()
-					if p.run.screen.Unchanged {
-						source += trAs(" · 画面未变", " · Unchanged")
-					}
-				}
-				if !p.held {
-					source += " · " + t.interval().String()
-				}
-			}
-			detail := source
-			if rule.Kind == fuseArea && source != "" {
-				source, _, _ = strings.Cut(source, " · ")
-			}
-			tipOf(c, text(c, source, 11, 16, 450, k.muted).Grow(1).Basis(0).SingleLine(), detail)
+			text(c, title, 12, 18, 600, k.fg).Grow(1).Basis(0)
 			if linkButton(c, k, "hide-region", trAs("关闭预览", "Close")) {
 				t.stopSample()
 				a.fuseToolsRepaint()
@@ -195,19 +173,9 @@ func (a *app) fuseSampleSelection(c *ui.Context, k tokens, p *fuseSample, read u
 	}
 	p.held = selecting || len(sel) > 0
 	if !p.held || selecting {
-		hint := trAs("单击试跑 · 拖选设为关键词 · 不执行动作", "Click to test · Drag for keyword")
-		if p.more {
-			hint = trAs("末 3 行 · 单击试跑 · 拖选设为关键词", "Last 3 lines · Click to test · Drag for keyword")
-		}
-		if t.edit.Kind == fuseArea {
-			hint = trAs("单击试跑 · 拖选设关键词或提取变量", "Click to test · Drag for keyword or variable")
-			if p.more {
-				hint = trAs("末 3 行 · 单击试跑 · 拖选设词或提取变量", "Last 3 lines · Click to test · Drag to extract")
-			}
-		}
 		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 			licon(c, "flask-conical", 12, fuseBlue(k))
-			fuseTip(c, k, hint)
+			fuseTip(c, k, trAs("单击试跑，拖选设关键词", "Click to test · Drag for keyword"))
 		})
 		return
 	}

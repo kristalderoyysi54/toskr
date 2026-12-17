@@ -121,6 +121,9 @@ func (a *app) fuseFlyView(c *ui.Context, k tokens, f *fusion) {
 	} else {
 		if t >= 1 {
 			f.fly = nil
+			if a.panel != nil { // 侧脊上那一格等着它到了再弹出来（fusion_stash.go）
+				a.panel.Invalidate()
+			}
 			return
 		}
 		r = fuseLerpRect(fl.stage, tab, t*t) // 加速钻进去

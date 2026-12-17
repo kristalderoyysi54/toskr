@@ -93,7 +93,7 @@ func (a *app) quickAddAlias(original, category string) bool {
 		preview = string(r[:12]) + "…"
 	}
 	if st.AliasOff {
-		a.showHUD("added", fmt.Sprintf(tr("已加入词典（%s）；可逆化名总开关当前关闭"), ph))
+		a.showHUD("added", fmt.Sprintf(tr("已加入词典（%s）；化名还没打开"), ph))
 	} else {
 		a.showHUD("added", fmt.Sprintf(tr("已加入化名词典：%s → %s"), preview, ph))
 	}

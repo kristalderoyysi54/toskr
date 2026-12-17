@@ -78,14 +78,14 @@ func TestFuseBarkEditor(t *testing.T) {
 	tt.SetSize(327, 740)
 	a.fuseRuleEdit(actionArea())
 	flowShot(t, tt, "bark-off")
-	if tt.HasText("Bark 手机推送") || a.bark.loaded {
+	if tt.HasText("手机推送（Bark）") || a.bark.loaded {
 		t.Fatal("普通步骤不应常驻 Bark 设置或读取设备")
 	}
 	toolsClick(t, tt, "通知")
-	if u.edit.Bark || !tt.HasText("Bark 手机推送") {
+	if u.edit.Bark || !tt.HasText("手机推送（Bark）") {
 		t.Fatal("选择通知不应自动开启手机推送", tt.Texts())
 	}
-	toolsClick(t, tt, "Bark 手机推送")
+	toolsClick(t, tt, "手机推送（Bark）")
 	if !u.edit.Bark || !a.bark.loaded {
 		t.Fatal("未开启推送")
 	}
@@ -140,8 +140,8 @@ func TestFuseBarkEditor(t *testing.T) {
 	area := macos.FusionArea{Limit: macos.Rect(rule.Area), Lines: []string{"构建成功 #0"}}
 	tick := func() { a.fuseAcceptScan(newFuseScan(r), &area, "", &fuseActionBatch{}) }
 	tick()
-	if len(sent) != 0 {
-		t.Fatal("首屏不推送")
+	if len(sent) != 0 || r.pending == nil || !r.pending.noted {
+		t.Fatal("首屏已有的命中只在本机提醒，不推送")
 	}
 	area.Lines = append(area.Lines, "构建成功 #1", "构建成功 #2 私密内容")
 	tick()
@@ -185,6 +185,52 @@ func TestFuseBarkEditor(t *testing.T) {
 	}
 	if v.value != "" || a.bark.host != "" {
 		t.Fatal("未移除")
+	}
+}
+
+// 设置 › 融合 › 规则：没设置过 Bark 时行右只有「设置」，不常驻输入框和说明；点「设置」才展开，「取消」收起；
+// 保存后显示推送服务、测试推送，和下一步「在规则的「通知」里开启推送」。
+func TestFuseBarkSettingsSetUp(t *testing.T) {
+	agentTestHome(t)
+	v, addr, sent := barkFixture(t, "{\"code\":200}")
+	a, _, _ := fuseToolsFixture(t)
+	a.fuseLoadBark()
+	if !a.bark.loaded || a.bark.host != "" {
+		t.Fatal("没设置过时应读完且没有设备")
+	}
+	a.setJump = "融合"
+	set := ui.NewTester(a.settingsView, 1040, 720)
+	set.Frame()
+	if _, ok := set.Find("手机推送（Bark）"); !ok {
+		t.Fatal(set.Texts())
+	}
+	for _, gone := range []string{"粘贴 Bark 推送地址或设备密钥", "保存设备", "钥匙串", "在规则的「通知」里开启推送"} {
+		if set.HasText(gone) {
+			t.Fatalf("没设置时不应出现 %q：%v", gone, set.Texts())
+		}
+	}
+	flowShot(t, set, "bark-settings-unset")
+	toolsClick(t, set, "设置")
+	if !set.HasText("粘贴 Bark 推送地址或设备密钥") || !set.HasText("保存设备") {
+		t.Fatalf("点「设置」后应展开输入框：%v", set.Texts())
+	}
+	toolsClick(t, set, "取消")
+	if set.HasText("粘贴 Bark 推送地址或设备密钥") {
+		t.Fatal("「取消」应收起输入框")
+	}
+	toolsClick(t, set, "设置")
+	toolsClick(t, set, "粘贴 Bark 推送地址或设备密钥")
+	set.Type(addr)
+	set.Frame()
+	toolsClick(t, set, "保存设备")
+	if a.bark.host == "" || v.value != addr || len(sent) != 0 || a.hudText != "已保存设备" {
+		t.Fatalf("保存失败或保存时有外发：%q", a.hudText)
+	}
+	if !set.HasText("在规则的「通知」里开启推送") || !set.HasText("测试推送") || set.HasText("粘贴 Bark 推送地址或设备密钥") {
+		t.Fatalf("保存后应收起输入框并显示设备：%v", set.Texts())
+	}
+	if _, ok := set.Find("设置"); ok {
+		t.Fatal("设置好后不应再有「设置」按钮")
 	}
 }
 
@@ -296,7 +342,7 @@ func TestFuseBarkCompact(t *testing.T) {
 	tt.SetSize(327, 490)
 	a.fuseRuleEdit(actionArea())
 	toolsClick(t, tt, "通知")
-	toolsClick(t, tt, "Bark 手机推送")
+	toolsClick(t, tt, "手机推送（Bark）")
 	u := &a.fuse.tools
 	if a.bark.host != "api.day.app" || len(sent) != 0 {
 		t.Fatal("没有复用钥匙串保存的设备")
@@ -307,11 +353,11 @@ func TestFuseBarkCompact(t *testing.T) {
 	}
 	tt.SetSize(327, 690)
 	toolsClick(t, tt, "高亮")
-	if u.edit.Bark || tt.HasText("Bark 手机推送") {
+	if u.edit.Bark || tt.HasText("手机推送（Bark）") {
 		t.Fatal("改成高亮时应退出独立通知")
 	}
 	chooseMoreAction(t, tt, "同时通知")
-	toolsClick(t, tt, "Bark 手机推送")
+	toolsClick(t, tt, "手机推送（Bark）")
 	u.edit.BarkText = "构建完成，可以查看结果了"
 	flowShot(t, tt, "bark-highlight")
 	en := langEN.Load()
@@ -319,7 +365,7 @@ func TestFuseBarkCompact(t *testing.T) {
 	langEN.Store(true)
 	flowShot(t, tt, "bark-en")
 	langEN.Store(en)
-	toolsClick(t, tt, "Bark 手机推送")
+	toolsClick(t, tt, "手机推送（Bark）")
 	toolsClick(t, tt, "仅保存")
 	saved := a.store.Settings().FusionRules[0]
 	if saved.Bark || saved.BarkText != "" || saved.Action != fuseHighlight {
@@ -502,8 +548,8 @@ func TestFuseBarkOptionsUI(t *testing.T) {
 	rule.Success = "已收到"
 	a.fuseRuleEdit(rule)
 	chooseMoreAction(t, tt, "同时通知")
-	toolsClick(t, tt, "Bark 手机推送")
-	toolsClick(t, tt, "推送策略")
+	toolsClick(t, tt, "手机推送（Bark）")
+	toolsClick(t, tt, "推送时机")
 	toolsClick(t, tt, "离开电脑才推送")
 	toolsClick(t, tt, "5 分钟")
 	toolsClick(t, tt, "按结果")
@@ -687,23 +733,23 @@ func TestFuseBarkNotificationStep(t *testing.T) {
 	first := testWebRule(fuseWebClick)
 	a.fuseRuleEdit(first)
 	tt.Frame()
-	if tt.HasText("Bark 手机推送") {
+	if tt.HasText("手机推送（Bark）") {
 		t.Fatal("普通网页操作常驻了推送")
 	}
 	a.fusePlanAdd()
 	u.edit.Pattern = "已下载"
 	toolsClick(t, tt, "通知")
-	toolsClick(t, tt, "Bark 手机推送")
+	toolsClick(t, tt, "手机推送（Bark）")
 	u.edit.BarkText = "下载结束"
 	a.fusePlanSelect(0)
 	tt.Frame()
-	if u.edit.Bark || u.bark.open || tt.HasText("推送策略") || !tt.HasText("Bark 手机推送") || u.edit.Web != first.Web || u.edit.Action != fuseWebClick {
+	if u.edit.Bark || u.bark.open || tt.HasText("推送时机") || !tt.HasText("手机推送（Bark）") || u.edit.Web != first.Web || u.edit.Action != fuseWebClick { // 摘要取 fuseActionName（fusion_action_view.go）
 		t.Fatal("第一步只应显示第二步的通知摘要", tt.Texts())
 	}
 	flowShot(t, tt, "notify-first")
 	a.fusePlanSelect(1)
 	tt.Frame()
-	if !u.edit.Bark || u.edit.Action != "" || !tt.HasText("推送策略") {
+	if !u.edit.Bark || u.edit.Action != "" || !tt.HasText("推送时机") {
 		t.Fatal("切回通知步骤时未显示配置", tt.Texts())
 	}
 	flowShot(t, tt, "notify-flow")
@@ -738,15 +784,15 @@ func TestFuseBarkExistingCombined(t *testing.T) {
 	rule.BarkOptions.IdleSeconds = 60
 	a.fuseRuleEdit(rule)
 	tt.Frame()
-	if tt.HasText("Bark 手机推送") {
+	if tt.HasText("手机推送（Bark）") {
 		t.Fatal("组合规则默认收起推送设置")
 	}
 	toolsClick(t, tt, "通知")
-	if !tt.HasText("推送策略") {
+	if !tt.HasText("推送时机") {
 		t.Fatal(tt.Texts())
 	}
 	toolsClick(t, tt, "通知")
-	if tt.HasText("推送策略") {
+	if tt.HasText("推送时机") {
 		t.Fatal("无法折叠通知")
 	}
 	toolsClick(t, tt, "仅保存")
@@ -764,13 +810,13 @@ func TestFuseBarkTerminalEvent(t *testing.T) {
 	tt.SetSize(320, 660)
 	a.fuseRuleEdit(store.FusionRule{Kind: fuseArea, Pane: herdrTestID, TerminalEvent: termDone})
 	toolsClick(t, tt, "通知")
-	toolsClick(t, tt, "Bark 手机推送")
+	toolsClick(t, tt, "手机推送（Bark）")
 	if !a.fuse.tools.edit.Bark || a.fuse.tools.edit.TerminalEvent != termDone {
 		t.Fatal(a.fuse.tools.edit)
 	}
 	flowShot(t, tt, "notify-terminal")
 	toolsClick(t, tt, "复制")
-	if tt.HasText("Bark 手机推送") || a.fuse.tools.edit.Bark || len(sent) != 0 {
+	if tt.HasText("手机推送（Bark）") || a.fuse.tools.edit.Bark || len(sent) != 0 {
 		t.Fatal("通知不应随动作残留")
 	}
 }

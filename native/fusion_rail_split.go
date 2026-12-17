@@ -85,7 +85,7 @@ func fuseDragOutside(c *ui.Context, pt ui.Point) bool {
 func (d *fuseRailDrag) note(state string, pt ui.Point, stage ui.Rect) {
 	if d.shown != state {
 		d.shown = state
-		diag.Push("融合: 拖窗口 %d 并排提示 %s（指针 %.0f,%.0f 舞台 %.0f,%.0f %.0f×%.0f）", d.source.ID, state, pt.X, pt.Y, stage.X, stage.Y, stage.W, stage.H)
+		diag.Push("融合: 拖窗口 %d 横排提示 %s（指针 %.0f,%.0f 舞台 %.0f,%.0f %.0f×%.0f）", d.source.ID, state, pt.X, pt.Y, stage.X, stage.Y, stage.W, stage.H)
 	}
 }
 
@@ -108,8 +108,7 @@ func (d *fuseRailDrag) valid(a *app, f *fusion) bool {
 // placement：松手后的并排（nil = 这里松手不并排）。
 //   - 拖的是并排里的一扇：指针对着哪列它就换到哪，其余按原顺序让开，各自宽度不变（用户 2026-12-15）
 //   - 还没并排：当前窗口和它各占一半，指针在哪侧它就去哪侧
-//   - 已经并排：还能放下一扇（不到 fuseSplitMax、每扇不窄于 fuseSplitPaneMin）就按指针插进去、各扇等分；
-//     放不下就替换最早加入的那扇，宽度不变
+//   - 已经并排：指针对着某扇中央就只替换这一扇；靠边时插入，放不下再按加入顺序替换
 func (d *fuseRailDrag) placement(a *app, f *fusion, stage ui.Rect, pt ui.Point) *fuseSplit {
 	if stage.W < 2*fuseRailHintMin || !stage.Contains(pt.X, pt.Y) || !d.valid(a, f) {
 		return nil
@@ -131,8 +130,34 @@ func (d *fuseRailDrag) placement(a *app, f *fusion, stage ui.Rect, pt ui.Point) 
 		}
 		return p
 	}
-	if n := len(old.slots) + 1; fuseSplitFits(float64(stage.W), n) {
-		return old.with(d.source, d.column(pt.X, fuseSplitPlan(stage, fuseEqualShares(n))))
+	// 按现有窗格判断，不能按插入后的等分位置算，否则宽窄不一时会落错缝。
+	shares := old.shares
+	// 应用最小宽度可能让实际分隔线偏离请求。命中和提示都按读回的位置，普通取整仍保留原比例。
+	usable := f.stage.W - float64(len(old.slots)-1)*fuseSplitGap
+	for i, r := range old.frames {
+		if delta := r.W - usable*old.shares[i]; delta > 1 || delta < -1 {
+			shares = make([]float64, len(old.frames))
+			for j, fr := range old.frames {
+				shares[j] = fr.W / usable
+			}
+			break
+		}
+	}
+	at := 0
+	for i, col := range fuseSplitPlan(stage, shares) {
+		if pt.X < col.X+col.W/4 {
+			break
+		}
+		if pt.X <= col.X+3*col.W/4 {
+			p := old.replaced(old.slots[i], d.source)
+			p.fixed = slices.Clone(old.frames)
+			p.shares = slices.Clone(shares)
+			return p
+		}
+		at++
+	}
+	if fuseSplitFits(float64(stage.W), append(slices.Clone(old.slots), d.source)) {
+		return old.with(d.source, at)
 	}
 	return old.replaced(old.oldest(), d.source)
 }
@@ -177,16 +202,16 @@ func (a *app) fuseRailRelease(c *ui.Context, f *fusion, s *fuseSlot, pt ui.Point
 	switch {
 	case f.shelved(): // 整个融合都被收在左侧（前台是融合外的应用）：舞台是空的，先把融合换回来
 		return func() {
-			diag.Push("融合: 拖窗口 %d 去并排，融合在台前调度左侧，先换回来", s.ID)
+			diag.Push("融合: 拖窗口 %d 去横排，融合在台前调度左侧，先换回来", s.ID)
 			a.fuseSwitch(f.cur)
-			a.showHUD("info", trAs("已把融合换回前面，再拖一次", "Fusion is back in front. Drag again"))
+			a.showHUD("info", trAs("请再拖一次", "Drag again"))
 		}
 	case s.away && s.absence == macos.StageShelf: // 不在当前组：替用户把缩略图拖上台编进来，再拖一次就能并排
 		return func() {
 			diag.Push("融合: 窗口 %d 在台前调度左侧，先编进当前组", s.ID)
-			a.fuseStageGroup(f, "拖去并排", []*fuseSlot{s}, func(ok []uint32, _ bool) {
+			a.fuseStageGroup(f, "拖去横排", []*fuseSlot{s}, func(ok []uint32, _ bool) {
 				if len(ok) == 1 {
-					a.showHUD("ok", trAs("已编进当前组，再拖一次即可并排", "Grouped. Drag again to split"))
+					a.showHUD("ok", trAs("已加入当前组，请再拖一次", "Added to this set. Drag again"))
 				}
 			})
 		}
@@ -333,14 +358,14 @@ func (a *app) fuseSplitDragHint(c *ui.Context, k tokens, f *fusion, d *fuseRailD
 	var targets []fuseSplitTarget
 	if old := f.split; card && old.has(d.source) && fuseDragOutside(c, pt) && d.valid(a, f) {
 		// 并排的一扇拖出外框：两扇时留下的那扇铺满舞台、松手结束并排；三扇以上时其余各扇等分，松手把它移出并排
-		d.note("移出并排：在外框外", pt, stage)
+		d.note("移出横排：在外框外", pt, stage)
 		if partner := old.partner(d.source); partner != nil {
-			targets = []fuseSplitTarget{{slot: partner, left: stage.X, width: stage.W, side: trAs("松开结束并排", "Release to end split"), lead: true}}
+			targets = []fuseSplitTarget{{slot: partner, left: stage.X, width: stage.W, side: trAs("松开结束横排", "Release to end split"), lead: true}}
 		} else {
 			rest := old.without(d.source)
 			targets = fuseSplitPlanTargets(stage, rest, nil, func(i int, _ *fuseSlot) string {
 				if i == 0 {
-					return trAs("松开移出并排", "Release to remove")
+					return trAs("松开移出横排", "Release to remove")
 				}
 				return itoa(i+1) + " / " + itoa(len(rest.slots))
 			})
@@ -386,7 +411,7 @@ func (a *app) fuseSplitDragHint(c *ui.Context, k tokens, f *fusion, d *fuseRailD
 		why := "无：不在舞台上"
 		switch {
 		case !d.valid(a, f):
-			why = "无：当前不能并排"
+			why = "无：当前不能横排"
 		case d.source == f.cur:
 			why = "无：拖的是当前窗口"
 		}

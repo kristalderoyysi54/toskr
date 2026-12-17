@@ -117,7 +117,7 @@ func (a *app) fuseOptionsMenu(m *ui.Menu) {
 		if m.Item(tr("移除当前窗口")).Chosen() {
 			fuseAsync(func() { a.onMain(a.fuseDetachCur) })
 		}
-		if m.Item(trAs("重新取色", "Resample frame color")).Chosen() {
+		if m.Item(trAs("刷新外框颜色", "Refresh Frame Color")).Chosen() {
 			a.fuseResample()
 		}
 		a.fuseBindMenu(m)
@@ -141,6 +141,18 @@ func (a *app) fuseOptionsMenu(m *ui.Menu) {
 	} else {
 		m.Item(fmt.Sprintf(trAs("上次融合 · %d 个窗口", "Last Fusion · %d windows"), len(set.Members))).Disabled(true)
 	}
+	pages := set.parkedSplits()
+	if set.Split.valid(len(set.Members)) {
+		pages = slices.Insert(pages, 0, set.Split)
+	}
+	for i, page := range pages {
+		idx, shares, _ := page.panes()
+		var names []string
+		for _, x := range idx {
+			names = append(names, set.Members[x].App)
+		}
+		m.Item(fmt.Sprintf(trAs("横排 %d · %s", "Split %d · %s"), i+1, joinNames(names))).Subtitle(fuseShareLabel(shares)).Disabled(true)
+	}
 	for i, s := range set.Members {
 		status := trAs("已打开", "Open")
 		if len(fuseSys.Running(s.Bundle)) == 0 {
@@ -152,7 +164,7 @@ func (a *app) fuseOptionsMenu(m *ui.Menu) {
 		m.Item(s.App).ID("member-" + itoa(i)).Subtitle(status).Disabled(true)
 	}
 	m.Separator()
-	if def && len(last.Members) > 0 && !slices.Equal(last.Members, set.Members) {
+	if def && len(last.Members) > 0 && !last.sameLayout(set) {
 		if m.Item(fmt.Sprintf(trAs("恢复上次融合 · %d 个窗口", "Restore last Fusion · %d windows"), len(last.Members))).Chosen() {
 			a.fuseStartBatchFrom(last, true)
 		}
@@ -193,7 +205,7 @@ func (a *app) fusePickerView(c *ui.Context, k tokens) {
 	p := a.batch
 	accent := stok(c).primary
 	title := trAs("选择融合窗口", "Choose windows")
-	hint := trAs("同类窗口按勾选顺序排列", "Selected order within each group")
+	var hint string
 	action := trAs("开始融合", "Start Fusion")
 	n := len(p.selected)
 	if p.parent != nil {
@@ -204,7 +216,7 @@ func (a *app) fusePickerView(c *ui.Context, k tokens) {
 		if p.restore == a.defaultSet {
 			title = trAs("打开默认组合", "Open default set")
 		}
-		hint = trAs("同一应用有多个窗口，请补选", "Choose between matching windows")
+		hint = trAs("请选择要恢复的窗口", "Choose the windows to restore")
 		action = trAs("恢复", "Restore")
 		for _, w := range p.matched {
 			if w.ID != 0 {
@@ -216,7 +228,7 @@ func (a *app) fusePickerView(c *ui.Context, k tokens) {
 		if p.parent != nil {
 			limit -= len(p.parent.slots)
 		}
-		hint += fmt.Sprintf(trAs(" · 最多 %d 个", " · Up to %d"), limit)
+		hint = fmt.Sprintf(trAs("最多 %d 个", "Up to %d"), limit)
 	}
 	cancel, ok := c.Shortcut(0, ui.KeyEscape), false
 	ui.Column(c).Fill().Padding(14).Gap(9).Key("fuse-pick").Children(func() {
@@ -230,7 +242,7 @@ func (a *app) fusePickerView(c *ui.Context, k tokens) {
 		if p.loading {
 			hint = trAs("正在查找窗口…", "Finding windows…")
 			if p.restore != nil {
-				hint = trAs("正在打开应用并匹配窗口…", "Opening apps and finding windows…")
+				hint = trAs("正在打开…", "Opening…")
 			}
 		} else if len(p.choices) == 0 {
 			hint = tr("没有可以加入的窗口")

@@ -282,7 +282,7 @@ func TestHelpers(t *testing.T) {
 	}
 }
 
-// 底部键位提示随状态变化：多选给 ⌘M 合并、聚焦给 d 完成、行内改名给保存 / 取消；提示行常驻、面板菜单不再提供开关。
+// 底部键位提示随状态变化：空闲只留长按 ⌥，多选给 ⌘M 合并、聚焦给 d 完成、行内改名给保存 / 取消；提示行常驻、面板菜单不再提供开关。
 func TestKeyHintsFollowState(t *testing.T) {
 	a, tt := testApp(t, "卡一", "卡二")
 	keys := func() []string {
@@ -293,7 +293,7 @@ func TestKeyHintsFollowState(t *testing.T) {
 		return out
 	}
 	tt.Frame()
-	if got := keys(); !slices.Contains(got, "↑↓") || slices.Contains(got, "⌘M") {
+	if got := keys(); len(got) != 1 || got[0] != "长按 ⌥ Option" { // 空闲时只留「长按 ⌥ 全部快捷键」
 		t.Fatalf("默认 %v", got)
 	}
 	tt.Key(0, ui.KeyDown)

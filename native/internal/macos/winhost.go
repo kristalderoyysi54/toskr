@@ -4,6 +4,7 @@ package macos
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"sync"
@@ -426,7 +427,7 @@ func elementFrame(el uintptr, id uint32) (Rect, error) {
 			}
 			// 不在屏上、应用也不再为它答复的窗口：已经关了
 			if code == axErrCannotComplete || WindowOnScreen(id) {
-				return Rect{}, ErrWindowBusy
+				return Rect{}, fmt.Errorf("%w（读 %s：%d）", ErrWindowBusy, name, code) // 哪一步、什么码：诊断日志里分得清是超时还是别的
 			}
 			return Rect{}, ErrNoWindow
 		}
@@ -519,7 +520,7 @@ func SetWindowFrame(id uint32, r Rect) (Rect, error) {
 	defer CFRelease(size)
 	defer CFRelease(pos)
 	if !axWriteFrame(el, size, pos) {
-		return Rect{}, ErrWindowBusy
+		return Rect{}, fmt.Errorf("%w（改位置大小）", ErrWindowBusy)
 	}
 	return elementFrame(el, id)
 }

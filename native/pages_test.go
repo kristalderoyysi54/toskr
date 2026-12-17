@@ -460,10 +460,10 @@ func TestSettingsNavSearchAndToggle(t *testing.T) {
 	if ps := a.store.Settings().TargetProfiles; len(ps) != 2 || ps[0].OutputMode() != "code" {
 		t.Fatalf("方案编辑应写回设置 %+v", ps)
 	}
-	a.setQuery = "钥匙串"
+	a.setQuery = "加密"
 	tt.Frame()
-	if !tt.HasText("搜索结果") || !tt.HasText("加密") {
-		t.Fatalf("搜索应命中数据页加密行 %v", tt.Texts())
+	if !tt.HasText("搜索结果") || !tt.HasText("导出备份") {
+		t.Fatalf("搜索应按悬停说明命中「导出备份」 %v", tt.Texts())
 	}
 }
 
@@ -479,14 +479,19 @@ func TestSettingsGeneralRowsWriteBack(t *testing.T) {
 	}
 	for _, c := range []struct {
 		label string
+		hint  bool // 有说明的行开关对齐标题 + 说明两行的中线，没有说明的对齐标题中线
 		get   func() bool
 	}{
-		{"失焦自动隐藏", func() bool { return a.store.Settings().KeepOnBlur }},
-		{"音效", func() bool { return a.store.Settings().SoundOff }},
-		{"面板置顶", func() bool { return a.store.Settings().PanelNotOnTop }},
+		{"失焦自动隐藏", true, func() bool { return a.store.Settings().KeepOnBlur }},
+		{"音效", false, func() bool { return a.store.Settings().SoundOff }},
+		{"面板置顶", false, func() bool { return a.store.Settings().PanelNotOnTop }},
 	} {
 		if r, ok := tt.Find(c.label); ok {
-			tt.ClickAt(935, r.Y+18)
+			y := r.Y + r.H/2
+			if c.hint {
+				y = r.Y + 18
+			}
+			tt.ClickAt(935, y)
 		}
 		tt.Frame()
 		if !c.get() {

@@ -69,7 +69,7 @@ func (a *app) queryAIKey() {
 func (a *app) aiSettingsRows(c *ui.Context, k tokens, s settingsTokens, st store.Settings, changed *bool) []setRow {
 	configured := a.aiUI.keySaved
 	local := ai.Config{Endpoint: a.setAIEnd}.Local()
-	keyHint := tr("未配置；保存后只能覆盖或删除，不会回显")
+	keyHint := tr("未配置")
 	switch {
 	case !a.aiUI.keyKnown:
 		keyHint = tr("检查中…")
@@ -79,12 +79,12 @@ func (a *app) aiSettingsRows(c *ui.Context, k tokens, s settingsTokens, st store
 		keyHint = tr("本机地址可不填；网关要求密钥时再保存")
 	}
 	preset := matchAIPreset(a.setAIEnd)
-	modelHint := tr("手动填写，或从服务获取列表")
+	modelHint := ""
 	if n := len(a.aiUI.models); n > 0 {
 		modelHint = trn("已获取 %d 个模型", n)
 	}
 	return []setRow{
-		{title: tr("AI 智能"), hint: tr("关闭后所有 AI 入口都不会发起请求"), control: func() {
+		{title: tr("AI 智能"), control: func() {
 			on := st.AIOn()
 			if toggle(c, s, &on) {
 				cur := a.store.Settings()
@@ -92,7 +92,7 @@ func (a *app) aiSettingsRows(c *ui.Context, k tokens, s settingsTokens, st store
 				_ = a.store.SetSettings(cur)
 			}
 		}},
-		{title: tr("提供商（OpenAI 兼容）"), hint: tr("API Key 只存在 macOS 钥匙串；只有你主动使用 AI 时，相关文本才会发送到所选服务。"), below: func() {
+		{title: tr("提供商（OpenAI 兼容）"), hint: tr("只在你用 AI 时，才把文字发给所选服务"), below: func() {
 			ui.Row(c).Wrap().Gap(6).Children(func() {
 				for _, p := range aiPresets {
 					chip := ui.Row(c).Height(22).Padding(0, 10).Radius(11).AlignItems(ui.Center).Key("aip-" + p.id).Role(ui.RoleButton).Label(tr(p.label))
@@ -115,7 +115,7 @@ func (a *app) aiSettingsRows(c *ui.Context, k tokens, s settingsTokens, st store
 				}
 			})
 		}},
-		{title: "Base URL", hint: tr("远程地址需 HTTPS；本机地址可用 HTTP"), control: func() {
+		{title: "Base URL", hint: tr("远程地址要用 HTTPS"), control: func() {
 			if textField(c, k, s, &a.setAIEnd, 280, "https://…", false) {
 				*changed = true
 			}
@@ -189,7 +189,7 @@ func (a *app) aiSettingsRows(c *ui.Context, k tokens, s settingsTokens, st store
 				}
 			})
 		}},
-		{title: tr("连接测试"), hint: tr("发送一次最小请求，无需先启用"), control: func() {
+		{title: tr("连接测试"), hint: tr("不用先启用"), control: func() {
 			label := "测试连接"
 			if a.aiUI.testing {
 				label = "测试中…"
@@ -198,8 +198,8 @@ func (a *app) aiSettingsRows(c *ui.Context, k tokens, s settingsTokens, st store
 				a.testAIConnection()
 			}
 		}},
-		{title: tr("右键笔记 → AI"), hint: tr("润色 / 精简 / 翻译 / 写成提示词；结果在详情窗里边生成边显示，逐段采纳后写回原卡")},
-		{title: tr("自定义动作"), hint: tr("名称加一句指令，出现在卡片右键 AI 菜单和详情窗「处理」里"), below: func() { a.aiActionEditor(c, k, s) }},
+		{title: tr("右键笔记 → AI"), hint: tr("润色、精简、翻译、写成提示词")},
+		{title: tr("自定义动作"), hint: tr("出现在右键 AI 菜单里"), below: func() { a.aiActionEditor(c, k, s) }},
 	}
 }
 
@@ -274,7 +274,7 @@ func (a *app) requireAIKey(cfg ai.Config) bool {
 	if cfg.Key != "" || cfg.Local() {
 		return true
 	}
-	a.showHUD("info", tr("请先把 AI API Key 存入 macOS 钥匙串"))
+	a.showHUD("info", tr("请先填写 AI 密钥"))
 	return false
 }
 

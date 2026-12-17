@@ -41,6 +41,8 @@ func TestMessageImagesAndEnlarge(t *testing.T) {
 	old := openDetailFn
 	openDetailFn = func(a *app, n store.Note) { opened = n; *a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1} }
 	t.Cleanup(func() { openDetailFn = old })
+	tt.Advance(time.Second) // 新到的消息卡有进场淡入，等它走完再双击
+	tt.Frame()
 	r2, _ := tt.Find("截图如下")
 	tt.ClickAt(r2.X+5, r2.Y+5)
 	tt.ClickAt(r2.X+5, r2.Y+5)

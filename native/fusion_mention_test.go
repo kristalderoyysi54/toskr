@@ -85,7 +85,7 @@ func TestFuseMentionFlow(t *testing.T) {
 		]}`, nil
 	}
 	a.patchSettings(func(s *store.Settings) { s.AIEnabled = new(true); s.AIModel = "test" })
-	toolsClick(t, tt, "AI 生成")
+	toolsMenu(t, tt, "AI 生成规则")
 	d := u.matchDraft
 	toolsClick(t, tt, "第一步看到什么，做什么？\n第二步等到什么，再做什么？")
 	tt.Type("看到准备完成，写入 @")
@@ -139,7 +139,7 @@ func TestFuseMentionFlow(t *testing.T) {
 	if len(results) != 8 || results[0].value != n1.Text+" · "+n2.Text || results[2].value != "请执行 "+n2.Text || results[5].value != "状态" || results[6].value != "进度" || !strings.Contains(results[7].value, "剪贴板") || *clicks != 0 || field.writes != 0 {
 		t.Fatal(results)
 	}
-	toolsClick(t, tt, "AI 生成")
+	toolsMenu(t, tt, "AI 生成规则")
 	if u.matchDraft.prompt != d.prompt || len(u.matchDraft.notes) != 2 {
 		t.Fatal("返回 AI 时引用丢失")
 	}

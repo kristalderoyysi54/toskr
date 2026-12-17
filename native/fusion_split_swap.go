@@ -71,7 +71,7 @@ func (a *app) fuseSplitDragTrack(p *fuseSplit, i int) {
 	}
 	if !p.live || to != p.to {
 		if p.live && to != p.to {
-			diag.Push("融合: 拖着并排里的窗口 %d，光标对着第 %d 扇（共 %d 扇，%d,%d）", p.slots[i].ID, to+1, len(p.slots), pt.X, pt.Y)
+			diag.Push("融合: 拖着横排里的窗口 %d，光标对着第 %d 扇（共 %d 扇，%d,%d）", p.slots[i].ID, to+1, len(p.slots), pt.X, pt.Y)
 		}
 		if !p.live { // 拖动开始：取各扇的图做替身（每次拖动只取一次）
 			a.fuseSplitShots(f, p)
@@ -167,7 +167,7 @@ func (a *app) fuseSplitSwap(p *fuseSplit, s *fuseSlot, r macos.Rect) {
 		f.photo = photo
 		a.fuseRepaint()
 	}
-	diag.Push("融合: 并排里的窗口 %d 拖到第 %d 扇松手，换位（截图过渡=%v 取到 %d 张）", s.ID, np.index(s)+1, photo != nil, len(shots))
+	diag.Push("融合: 横排里的窗口 %d 拖到第 %d 扇松手，换位（截图过渡=%v 取到 %d 张）", s.ID, np.index(s)+1, photo != nil, len(shots))
 	a.fusePlaceSplit(f, np, s, func(ok bool) {
 		if photo != nil {
 			a.fusePhotoPlaced(f, photo)
@@ -203,7 +203,7 @@ func (a *app) fuseSplitSwapView(c *ui.Context, k tokens, f *fusion) {
 	}
 	var targets []fuseSplitTarget
 	pop := s.own != nil && len(f.slots) > 1 // 笔记拖出外框：回成独立窗口
-	end, remove := trAs("松开结束并排", "Release to end split"), trAs("松开移出并排", "Release to remove")
+	end, remove := trAs("松开结束横排", "Release to end split"), trAs("松开移出横排", "Release to remove")
 	if pop {
 		end, remove = fusePopLabel(), fusePopLabel()
 	}
@@ -211,7 +211,7 @@ func (a *app) fuseSplitSwapView(c *ui.Context, k tokens, f *fusion) {
 	case n == 1 && (f.stashHot || p.out): // 单独一扇：舞台上换成接着顶上来的那扇
 		label := end
 		if f.stashHot {
-			label = trAs("松开暂存到右侧", "Release to hold on the right")
+			label = trAs("松开暂存到右栏", "Release to hold in the right bar")
 		}
 		if next := f.leavePlan(p, s); len(next.slots) > 0 {
 			targets = []fuseSplitTarget{{slot: next.slots[0], left: stage.X, width: stage.W, side: label, lead: true}}
@@ -219,12 +219,12 @@ func (a *app) fuseSplitSwapView(c *ui.Context, k tokens, f *fusion) {
 	case n == 1:
 		targets = []fuseSplitTarget{{slot: s, left: stage.X, width: stage.W, side: trAs("松开放回原位", "Release to keep"), lead: true}}
 	case f.stashHot && n == 2:
-		targets = []fuseSplitTarget{{slot: p.slots[1-i], left: stage.X, width: stage.W, side: trAs("松开暂存到右侧", "Release to hold on the right"), lead: true}}
+		targets = []fuseSplitTarget{{slot: p.slots[1-i], left: stage.X, width: stage.W, side: trAs("松开暂存到右栏", "Release to hold in the right bar"), lead: true}}
 	case f.stashHot:
 		rest := p.without(s)
 		targets = fuseSplitPlanTargets(stage, rest, nil, func(j int, _ *fuseSlot) string {
 			if j == 0 {
-				return trAs("松开暂存到右侧", "Release to hold on the right")
+				return trAs("松开暂存到右栏", "Release to hold in the right bar")
 			}
 			return itoa(j+1) + " / " + itoa(len(rest.slots))
 		})
@@ -301,15 +301,15 @@ func (a *app) fuseSplitStandIn(c *ui.Context, k tokens, f *fusion) bool {
 	plan, label := p.moved(i, p.to), ""
 	switch n := len(p.slots); {
 	case f.stashHot: // 拖着笔记的把手到了右侧侧脊：其余铺满（单独一扇时露出接着顶上来的那扇），替身缩成一小块往侧脊去（fusion_stash.go）
-		plan, label = f.leavePlan(p, s), trAs("松开暂存到右侧", "Release to hold on the right")
+		plan, label = f.leavePlan(p, s), trAs("松开暂存到右栏", "Release to hold in the right bar")
 	case p.out && s.own != nil && len(f.slots) > 1: // 笔记的把手拖出外框：回成独立窗口
 		plan, label = f.leavePlan(p, s), fusePopLabel()
 	case n == 1:
 		label = trAs("松开放回原位", "Release to keep")
 	case p.out && n == 2:
-		plan, label = &fuseSplit{slots: []*fuseSlot{p.slots[1-i]}, shares: []float64{1}}, trAs("松开结束并排", "Release to end split")
+		plan, label = &fuseSplit{slots: []*fuseSlot{p.slots[1-i]}, shares: []float64{1}}, trAs("松开结束横排", "Release to end split")
 	case p.out:
-		plan, label = p.without(s), trAs("松开移出并排", "Release to remove")
+		plan, label = p.without(s), trAs("松开移出横排", "Release to remove")
 	case p.to == i:
 		label = trAs("松开放回原位", "Release to keep")
 	case n == 2 && p.to == 0:
@@ -317,7 +317,7 @@ func (a *app) fuseSplitStandIn(c *ui.Context, k tokens, f *fusion) bool {
 	case n == 2:
 		label = trAs("松开换到右侧", "Release to move right")
 	default:
-		label = trAs("松开放到第 ", "Release to slot ") + itoa(p.to+1) + trAs(" 扇", "")
+		label = trAs("松开放到第 ", "Release to slot ") + itoa(p.to+1) + trAs(" 位", "")
 	}
 	cols := fuseSplitPlan(stage, plan.shares)
 	solid := ui.RGB(k.window.R, k.window.G, k.window.B)

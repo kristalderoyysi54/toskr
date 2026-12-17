@@ -104,7 +104,7 @@ func TestFuseRailRemoveSplit(t *testing.T) {
 	tt := ui.NewTester(a.fuseFrameView, 900, 560)
 	settled(tt, false)
 	// 并排在左栏上是一格叠放图标（fusion_page.go）：从它的右键菜单逐扇移除
-	if err := tt.RightClick("并排 · Cursor、Claude"); err != nil {
+	if err := tt.RightClick("横排 · Cursor、Claude"); err != nil {
 		t.Fatal(err, tt.Texts())
 	}
 	if err := tt.ChooseMenuItem("移除 Cursor"); err != nil {

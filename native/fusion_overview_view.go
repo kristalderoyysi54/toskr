@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"time"
 
@@ -9,7 +10,7 @@ import (
 	"github.com/toskr/native/internal/diag"
 )
 
-// fuseOverviewSide：标题栏左右两边各占的宽度（标题居中）。右边放得下「并排 / 结束并排」、焦点开关、⌘0 和关闭。
+// fuseOverviewSide：标题栏左右两边各占的宽度（标题居中）。右边放得下「并排 / 结束并排」、焦点开关和关闭；左边放没权限时的「开启预览」。
 const fuseOverviewSide = 170
 
 // 保持左栏的顺序。常用尺寸下尽量一屏容纳所有窗口，窄窗用纵向滚动。
@@ -47,19 +48,30 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 		n++
 	}
 	compact := sw < 530
-	cols, cw, ch, gap := fuseOverviewGrid(sw, sh, n)
+
 	if f.resize == nil && !ghost {
 		closeView = c.Shortcut(0, ui.KeyEscape)
 		if closeView && v.selecting {
-			v.selecting, v.left, closeView = false, nil, false
+			v.selecting, v.picks, closeView = false, nil, false
 		}
 	}
+	barHeight := v.arrangePreview(f.stage.W)
+	cols, cw, ch, gap := fuseOverviewGrid(sw, sh-barHeight, n)
 	opaque, done := true, false
 	if !ghost {
 		opaque, done = v.advance(c, f)
 	}
 	closeView = closeView || done
 	previews := make([]fuseOverviewPreview, len(f.slots))
+	for n, it := range f.railItems() {
+		if !fuseHasNumber(n) {
+			break
+		}
+		for _, slot := range it.slots {
+			i := slices.Index(f.slots, slot)
+			previews[i].number, previews[i].shared = n+1, it.page != nil
+		}
+	}
 	panel := ui.Column(c).Absolute().Left(float32(r.X)).Top(float32(r.Y)).Size(sw, sh).Material(a.fuseOverviewGlass(k, v, opaque && !ghost)).
 		Radius(fuseHoleRadius).Clip().Key("fusion-overview")
 	switch {
@@ -95,28 +107,37 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 	panel.Children(func() {
 		ui.Row(c).Opacity(v.grid).FillWidth().Height(52).AlignItems(ui.Center).Padding(0, 14).Gap(8).Children(func() {
 			if !compact {
-				ui.Row(c).Width(fuseOverviewSide).AlignItems(ui.Center).Gap(6).Children(func() {
+				// 左边平时空着（标题照旧居中）；没有屏幕录制权限时放一个开权限的入口（用户 2026-12-16：状态字、窗口数都不要）
+				ui.Row(c).Width(fuseOverviewSide).AlignItems(ui.Center).Children(func() {
 					if v.capture {
-						ui.Box(c).Size(6, 6).Radius(3).Background(k.ok)
-						text(c, trAs("实时预览", "Live preview"), 11, 16, 500, k.muted)
-					} else {
-						text(c, trAs("无录屏权限", "Recording off"), 11, 16, 500, k.muted)
+						return
+					}
+					label := trAs("开启预览", "Turn on previews")
+					b := ui.Row(c).Key("overview-allow").Padding(2, 6).Radius(rr(6)).Role(ui.RoleButton).Focusable().Label(label)
+					fg := stok(c).primary
+					bg := ui.Transparent
+					if b.Hovered() {
+						bg = k.track
+					}
+					fadeColor(b, "bg", bg, tweenControl)
+					b.Children(func() { text(c, label, 12, 17, 500, fg).SingleLine() })
+					solid = append(solid, b.Bounds())
+					if b.Clicked() {
+						diag.Push("融合: 总览里点「开启预览」，请求屏幕录制授权")
+						fuseAllowCapture()
 					}
 				})
 				ui.Box(c).Grow(1)
 			}
-			title, count := trAs("窗口总览", "Overview"), itoa(len(f.slots))
+			title, step := trAs("窗口总览", "Overview"), ""
 			if v.selecting {
-				title, count = trAs("选左窗", "Choose left"), "1/2"
-				if v.left != nil {
-					title, count = trAs("选右窗", "Choose right"), "2/2"
-				}
+				title, step = trAs("选横排窗口", "Choose windows"), itoa(len(v.picks))+"/"+itoa(fuseSplitMax)
 			}
-			// 换成「选左窗 / 选右窗」时交叉淡化
+			// 换成「选横排窗口」时交叉淡化
 			text(c, title, 15, 21, 600, k.fg).Key("title-" + title).Transition(fuseSwapTr(c)).
 				SingleLine().Role(ui.RoleHeading).Level(1).Focusable().AutoFocus(ui.FocusOptions{PreventScroll: true})
-			if sw >= 320 {
-				text(c, count, 12, 17, 600, k.muted).Padding(1, 6).Radius(6).Background(k.track)
+			if step != "" && sw >= 320 { // 选横排时已选几扇
+				text(c, step, 12, 17, 600, k.muted).Padding(1, 6).Radius(6).Background(k.track)
 			}
 			ui.Box(c).Grow(1)
 			actions := ui.Row(c).AlignItems(ui.Center).Gap(6)
@@ -127,12 +148,44 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 				if !compact {
 					ui.Box(c).Grow(1)
 				}
-				if len(f.slots) > 1 {
-					label := trAs("并排", "Split")
-					if v.selecting {
-						label = trAs("取消", "Cancel")
-					} else if f.split != nil {
-						label = trAs("结束并排", "End split")
+				if v.selecting { // 选横排：次操作「取消」是文字链接，主操作「横排 N 扇」主色实底，选够 2 扇才能点；⌘⏎ 同主操作
+					cancel := ui.Row(c).Key("overview-split").Padding(2, 6).Radius(rr(6)).Role(ui.RoleButton).Focusable().Label(trAs("取消", "Cancel"))
+					ink := hoverLink(cancel, k)
+					cancel.Children(func() { text(c, trAs("取消", "Cancel"), 12, 17, 500, ink).SingleLine() })
+					solid = append(solid, cancel.Bounds())
+					if cancel.Clicked() {
+						v.selecting, v.picks = false, nil
+						c.Invalidate()
+					}
+					n := len(v.picks)
+					label := trAs("横排 ", "Split ") + itoa(max(n, 2)) + trAs(" 个", "")
+					tip := trAs("横排（⌘⏎）", "Split (⌘⏎)")
+					if n < 2 {
+						tip = trAs("至少选 2 个", "Choose at least 2")
+					}
+					s := stok(c)
+					b := tipOf(c, ui.Row(c).Key("overview-arrange").Height(27).Padding(0, 11).Radius(rr(8)).AlignItems(ui.Center).Shrink(0).
+						Role(ui.RoleButton).Focusable().Label(label).Disabled(n < 2), tip)
+					bg := s.primary
+					if b.Hovered() && n >= 2 {
+						bg = s.primary.Alpha(.88)
+					}
+					fadeColor(b, "bg", bg, tweenControl)
+					b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), .97)}, tweenControl)
+					b.Children(func() { text(c, label, 12, 17, 600, gray(1, 1)).SingleLine() })
+					solid = append(solid, b.Bounds())
+					if n >= 2 && f.resize == nil && (b.Clicked() || c.Shortcut(ui.Cmd, ui.KeyEnter)) {
+						plan := v.plan.clone()
+						drop = func() {
+							if f.overview == v && !f.placing && f.split == nil {
+								a.fusePlaceSplit(f, plan, plan.slots[0], func(bool) {})
+							}
+						}
+					}
+				} else if len(f.slots) > 1 {
+					label := trAs("横排", "Split")
+					if f.split != nil {
+						label = trAs("结束横排", "End split")
 					}
 					b := ui.Row(c).Key("overview-split").Height(27).Padding(0, 9).Gap(5).Radius(rr(8)).AlignItems(ui.Center).Role(ui.RoleButton).Focusable().Label(label)
 					bg := k.track
@@ -141,8 +194,8 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 					}
 					fadeColor(b, "bg", bg, tweenControl)
 					b.Children(func() {
-						if !compact && !v.selecting && f.split == nil {
-							licon(c, "panel-left", 14, k.fg)
+						if !compact && f.split == nil {
+							licon(c, "columns-3", 14, k.fg)
 						}
 						text(c, label, 12, 17, 500, k.fg).SingleLine()
 					})
@@ -154,7 +207,7 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 							if v.zoom != nil {
 								v.reverse()
 							}
-							v.selecting, v.left = !v.selecting, nil
+							v.selecting, v.picks = true, nil
 							c.Invalidate()
 						}
 					}
@@ -171,9 +224,6 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 					if b.Clicked() && f.resize == nil {
 						focus = true
 					}
-				}
-				if !compact {
-					kbdHint(c, "⌘0", k.muted)
 				}
 				closeBtn := a.iconButtonElement(c, k, "x", 28, 15, trAs("关闭总览", "Close overview")).Focusable()
 				solid = append(solid, closeBtn.Bounds())
@@ -212,11 +262,17 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 				}
 			})
 		})
+		if v.plan != nil && v.selecting {
+			solid = append(solid, a.fuseArrangeBar(c, k, f, v, sw))
+		}
 		for _, item := range previews {
 			a.fuseOverviewImageView(c, k, f, item)
 			if item.button != (ui.Element{}) {
 				solid = append(solid, item.button.Bounds())
 			}
+		}
+		if !ghost {
+			fuseOverviewNumbers(c, k, f, previews, float32(r.Y)+52, float32(r.Y)+sh)
 		}
 	})
 	if ghost {
@@ -262,14 +318,21 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 	if state == fuseAsk {
 		status = trAs("需要你处理", "Needs attention")
 	}
-	key := "⌘" + itoa(i+1)
-	desc := s.App + " · " + status + " · " + key
+	// 读屏带 ⌘N（第 10 个起没有 ⌘ 数字键）；卡上的序号按住 ⌘ 才浮出（fuseOverviewNumbers）
+	desc := s.App + " · " + status
+	if item.number > 0 {
+		desc += " · ⌘" + itoa(item.number)
+	}
+	no := slices.Index(v.picks, s) + 1 // 选横排时它是第几扇（0 = 没选）
 	item.slot, item.alpha = s, v.tileAlpha(i)
+	if v.selecting && no == 0 && len(v.picks) >= fuseSplitMax { // 选满了：其余卡片变淡
+		item.alpha *= .4
+	}
 	tile := ui.Column(c).Opacity(item.alpha).Width(w).Gap(6).Key("overview-slot-" + itoa(int(s.ID)))
 	accent := stok(c).primary
 	line := ui.Transparent
-	selected := (v.selecting && v.left == s) || (!v.selecting && s == f.cur)
-	if !selected && tile.Hovered() {
+	selected := !v.selecting && s == f.cur
+	if !selected && no == 0 && tile.Hovered() {
 		line = k.muted.Alpha(.46)
 	}
 	var preview ui.Element
@@ -298,7 +361,7 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 					case away != "":
 						text(c, away, 12, 17, 500, k.muted)
 					case !v.capture && compact:
-						text(c, trAs("未授权录屏", "Recording off"), 11, 16, 450, k.muted)
+						text(c, trAs("未开启屏幕录制", "Screen Recording off"), 11, 16, 450, k.muted)
 					case loaded:
 						text(c, trAs("预览不可用", "Preview unavailable"), 11, 16, 450, k.muted)
 					}
@@ -313,12 +376,13 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 				text(c, s.App, 13, 19, 600, k.fg).Grow(1).Basis(0).SingleLine()
 				side := ""
 				switch i, n := f.split.index(s), f.split.count(); {
-				case v.left == s || (n == 2 && i == 0):
+				case v.selecting: // 选横排时序号在卡片角上
+				case n == 2 && i == 0:
 					side = trAs("左侧", "Left")
 				case n == 2 && i == 1:
 					side = trAs("右侧", "Right")
 				case i >= 0:
-					side = trAs("并排 ", "Split ") + itoa(i+1) + "/" + itoa(n)
+					side = trAs("横排 ", "Split ") + itoa(i+1) + "/" + itoa(n)
 				}
 				if side != "" {
 					text(c, side, 11, 16, 500, k.muted).Padding(1, 5).Background(k.track).Radius(5).Shrink(0).SingleLine().
@@ -340,7 +404,6 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 					}
 					text(c, status, 11, 16, 600, fg).Padding(1, 6).Background(bg).Radius(5).Shrink(0).SingleLine()
 				}
-				text(c, key, 11, 16, 500, k.muted).FontFeatures("tnum").Shrink(0)
 			})
 			if title != "" && title != s.App {
 				text(c, title, 11, 16, 400, k.muted).FillWidth().SingleLine()
@@ -349,14 +412,24 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 			}
 		})
 		// 用空的命中层拖动，避免 mygo 复制整张卡片。窗口号不会被左栏排序接收。
+		description := title
+		if item.shared {
+			description += trAs(" · 再按同一快捷键在横排内轮换", " · Press again to cycle through the split")
+		}
 		item.button = ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-			Role(ui.RoleButton).Focusable().Label(desc).Description(title).Drag(s.ID)
+			Role(ui.RoleButton).Focusable().Label(desc).Description(description).Drag(s.ID)
 		if selected { // 选中框：换选中时从上一张卡片滑过来（同一个 Match）
 			ring := ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Border(2, accent).Radius(rr(15)).PassThrough().Key("ring")
 			if !reduceMotion(c) {
 				ring.Transition(ui.ElementTransition{Animation: &springSnappy, Position: true, Size: true, Match: layoutID{"overview-ring"},
 					Enter: &ui.Motion{Opacity: 0, Scale: .98}, Exit: &ui.Motion{Opacity: 0, Scale: .98}, ExitDuration: 120 * time.Millisecond})
 			}
+		}
+		if no > 0 { // 选横排：主色框 + 左上角序号（按横排预览顺序）
+			ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Border(2, accent).Radius(rr(15)).PassThrough().Key("pick-ring").Transition(fusePopTr(c))
+			ui.Box(c).Absolute().Left(12).Top(12).Size(22, 22).Radius(11).Background(accent).Center().PassThrough().
+				Shadow(0, 1, 3, 0, gray(0, .25)).Key("pick-no").Transition(fusePopTr(c)).
+				Children(func() { text(c, itoa(no), 12, 16, 700, gray(1, 1)).FontFeatures("tnum") })
 		}
 	})
 	if !v.reduced && v.zoom == nil && v.enter.slot != s {
@@ -374,6 +447,40 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 	return true
 }
 
+// fuseOverviewNumbers：按住 ⌘ 时每张卡的预览左上角浮出左栏序号（和左栏同一个状态源 f.showNumbers、同一套编号：
+// 一页并排算一格，笔记不占左栏不编号）。画在预览图那几层之后，不然被图盖住。只给序号整个露在列表里的卡画：
+// 顶上滚到标题栏底下、底下滚出面板的不画（AttachTo 会把挂件挪回窗口里，滚出去的几张的序号会叠在最后一排上）。
+func fuseOverviewNumbers(c *ui.Context, k tokens, f *fusion, previews []fuseOverviewPreview, top, bottom float32) {
+	v := f.overview
+	if !f.showNumbers || v == nil || v.selecting || v.zoom != nil || f.railSort.active != "" || f.resize != nil {
+		return
+	}
+	for _, item := range previews {
+		n := item.number - 1
+		if n < 0 || item.box == (ui.Element{}) {
+			continue
+		}
+		if y := item.box.Bounds().Y; y < top || y+6+20 > bottom {
+			continue
+		}
+		pop := fusePopTr(c) // 同左栏：自上而下依次弹出
+		if pop.Animation != nil {
+			stagger := *pop.Animation
+			stagger.Delay = time.Duration(min(n, 8)) * 18 * time.Millisecond
+			pop.Animation, pop.ExitDelay = &stagger, -1
+		}
+		ui.Row(c).AttachTo(item.box, ui.AnchorTopLeft, ui.AnchorTopLeft).Top(6).Left(6).Padding(0, 6).Gap(5).Height(20).Radius(rr(6)).AlignItems(ui.Center).
+			Background(k.fg).Opacity(item.alpha).PassThrough().AccessHidden(true).Key("overview-num-" + itoa(int(item.slot.ID))).Transition(pop).
+			Children(func() {
+				ink := fuseInkOn(k.fg).fg
+				text(c, itoa(item.number), 12, 16, 650, ink).FontFeatures("tnum").PassThrough()
+				if item.shared {
+					text(c, trAs("再按轮换", "Press again to cycle"), 11, 16, 500, ink).SingleLine().PassThrough()
+				}
+			})
+	}
+}
+
 func (a *app) fuseOverviewPick(f *fusion, s *fuseSlot) {
 	idx := slices.Index(f.slots, s)
 	if idx < 0 || a.fuse != f || f.overview == nil || f.resize != nil || a.fuseDropBusy() {
@@ -384,17 +491,23 @@ func (a *app) fuseOverviewPick(f *fusion, s *fuseSlot) {
 		return
 	}
 	if v := f.overview; v.selecting {
-		switch {
-		case v.left == s:
-			v.left = nil
+		next := append(slices.Clone(v.picks), s)
+		switch at := slices.Index(v.picks, s); {
+		case at >= 0: // 再点一次：取消，后面的序号往前补
+			v.picks = slices.Delete(v.picks, at, at+1)
 		case s.away || !f.host.OnScreen(s.ID):
 			a.showHUD("warn", trAs("请选择当前桌面上的窗口", "Choose windows on this desktop"))
-		case v.left == nil:
-			v.left = s
+		case len(v.picks) >= fuseSplitMax:
+			a.showHUD("warn", fmt.Sprintf(trAs("最多横排 %d 个窗口", "At most %d windows"), fuseSplitMax))
+		case !fuseSplitFits(f.splitRoom(), next): // 外框拉到整屏宽也放不下
+			diag.Push("融合: 选横排第 %d 扇放不下（最宽舞台 %.0f）", len(next), f.splitRoom())
+			if len(v.picks) < 2 {
+				a.showHUD("warn", trAs("屏幕太窄，放不下横排", "Screen too narrow to split"))
+			} else {
+				a.showHUD("warn", fmt.Sprintf(trAs("这块屏幕最多横排 %d 个窗口", "This screen fits %d windows"), len(v.picks)))
+			}
 		default:
-			left := v.left
-			v.left = nil
-			a.fuseStartSplit(f, left, s)
+			v.picks = next
 		}
 		a.fuseRepaint()
 		return

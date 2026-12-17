@@ -375,7 +375,7 @@ func (a *app) legacyMigrationRow(c *ui.Context, k tokens, s settingsTokens) setR
 	st := a.store.Settings()
 	has := legacyDataExists()
 	d := legacyDataDir()
-	return setRow{title: tr("从旧版迁移"), hint: tr("把旧版 Toskr 的数据搬到新版，并停用旧版"),
+	return setRow{title: tr("从旧版迁移"), hint: tr("把旧版数据搬到新版，并停用旧版"),
 		tip: fmt.Sprintf(tr("读取 %s 的笔记、分组、任务、账单、秘文、消息与发送记录（同 ID 以旧版为准）；会请求一次钥匙串授权，导入前自动写恢复点"), d),
 		control: func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -441,19 +441,18 @@ func init() { // 旧版迁移向导、设置「从旧版迁移」与课程进度
 		"关闭":            "Close",
 		"已关闭":           "Off",
 		"关闭旧版开机启动失败：%v": "Couldn't turn off the old login item: %v",
-		"旧版没有在运行，也没有开机启动":         "The old version isn't running or opening at login",
-		"开始使用新版":                  "Start using the new version",
-		"从旧版迁移":                   "Migrate from old version",
-		"把旧版 Toskr 的数据搬到新版，并停用旧版": "Bring old Toskr data over and retire the old app",
-		"未迁移":                "Not migrated",
-		"已迁移":                "Migrated",
-		"未检测到旧版":             "No old version found",
-		"仅导入数据":              "Import data only",
-		"打开向导":               "Open wizard",
-		"已完成":                "Done",
-		"已完成 %d / %d":        "%d of %d done",
-		"AES-256 加密，密钥存于钥匙串": "AES-256 encrypted, key in Keychain",
-		"合并或整份恢复，导入前自动写恢复点": "Merge or full restore; a restore point is written first",
+		"旧版没有在运行，也没有开机启动": "The old version isn't running or opening at login",
+		"开始使用新版":          "Start using the new version",
+		"从旧版迁移":           "Migrate from old version",
+		"把旧版数据搬到新版，并停用旧版": "Bring old data over and retire the old app",
+		"未迁移":         "Not migrated",
+		"已迁移":         "Migrated",
+		"未检测到旧版":      "No old version found",
+		"仅导入数据":       "Import data only",
+		"打开向导":        "Open wizard",
+		"已完成":         "Done",
+		"已完成 %d / %d": "%d of %d done",
+		"合并，或整份恢复":    "Merge, or restore everything",
 		"读取 %s 的笔记、分组、任务、账单、秘文、消息与发送记录（同 ID 以旧版为准）；会请求一次钥匙串授权，导入前自动写恢复点": "Reads notes, groups, tasks, bills, secrets, messages and send history from %s (old version wins on the same ID); asks for Keychain access once and writes a restore point first",
 	} {
 		if _, ok := en[k]; !ok {

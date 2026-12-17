@@ -240,7 +240,7 @@ func (t *fuseTools) typedMention(input ui.Element, value string, previous fuseMe
 func (a *app) fuseMentionChoices(c *ui.Context, k tokens, r *store.FusionRule) string {
 	t := &a.fuse.tools
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
-		fuseAreaHeading(c, k, "notebook-pen", trAs("引用笔记", "Reference note"))
+		fuseAreaHeading(c, k, trAs("引用笔记", "Reference note"))
 		if linkButton(c, k, "cancel-note-pick", tr("取消")) {
 			t.notePick = nil
 		}

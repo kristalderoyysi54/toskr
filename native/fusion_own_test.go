@@ -255,7 +255,7 @@ func TestFuseOwnStash(t *testing.T) {
 	}
 	spineT.Advance(time.Second)
 	spineT.Frame()
-	if !f.stashHot || !tt.HasText("松开暂存到右侧") || !spineT.HasText("松开") {
+	if !f.stashHot || !tt.HasText("松开暂存到右栏") || !spineT.HasText("松开") {
 		t.Fatal("光标到了侧脊上应提示松开暂存", f.stashHot, tt.Texts(), spineT.Texts())
 	}
 	if p.stashT < .9 || p.float.W > float32(fr.W)*fuseStashScale+4 {
@@ -282,7 +282,7 @@ func TestFuseOwnStash(t *testing.T) {
 	tourShot(t, spineT, "fuse-stash-spine")
 
 	// 点那一格：放回舞台并排
-	if err := spineT.Click("周会纪要 · 暂存着，点按放回舞台"); err != nil {
+	if err := spineT.Click("周会纪要 · 已暂存"); err != nil {
 		t.Fatal(err, spineT.Texts())
 	}
 	spineT.Frame()
@@ -314,7 +314,7 @@ func TestFuseOwnGripView(t *testing.T) {
 	fuseTicks(a, fuseSettleTicks)
 	dt := ui.NewTester(a.paneView(p), 560, 540)
 	dt.Frame()
-	if _, ok := dt.Find("拖动换位置，拖到右侧侧脊暂存"); !ok {
+	if _, ok := dt.Find("拖动换位置"); !ok {
 		t.Fatal("停在融合里的详情窗左上角应有把手", dt.Texts())
 	}
 	tourShot(t, dt, "fuse-own-grip")
@@ -331,7 +331,7 @@ func TestFuseOwnGripView(t *testing.T) {
 	fuseCursor = func() mygo.Point {
 		return mygo.Point{X: int(f.split.frames[1].X) + 19, Y: int(f.split.frames[1].Y) + 20}
 	}
-	r, _ := dt.Find("拖动换位置，拖到右侧侧脊暂存")
+	r, _ := dt.Find("拖动换位置")
 	dt.Press(r.X+r.W/2, r.Y+r.H/2)
 	dt.Frame()
 	if f.grip == nil || f.grip.own == nil || f.grip.own.pane != p || !f.split.live {
@@ -340,7 +340,7 @@ func TestFuseOwnGripView(t *testing.T) {
 	// 独立窗口（没停在融合里）没有把手
 	a.fuseDetach(a.fuseOwnSlot(p), "测试", false)
 	dt.Frame()
-	if _, ok := dt.Find("拖动换位置，拖到右侧侧脊暂存"); ok {
+	if _, ok := dt.Find("拖动换位置"); ok {
 		t.Fatal("没停在融合里时不该有把手")
 	}
 }
@@ -398,17 +398,17 @@ func TestFuseOwnSpineList(t *testing.T) {
 	spineT := ui.NewTester(a.panelView, fuseSpineW, f.frame.Height)
 	spineT.Advance(time.Second)
 	spineT.Frame()
-	if _, ok := spineT.Find("周会纪要 · 在舞台上，点按收回侧脊"); !ok {
+	if _, ok := spineT.Find("周会纪要 · 在外框里"); !ok {
 		t.Fatal("侧脊应列出停着的笔记，在舞台上的标出来", spineT.Texts())
 	}
 	tourShot(t, spineT, "fuse-own-spine-docked")
-	// 悬停：提示交给外框画在侧脊左边，不在 46 点宽的侧脊里挤成竖条、盖住上一格
-	const onStage = "周会纪要 · 在舞台上，点按收回侧脊"
+	// 悬停：提示交给外框画在侧脊左边，不在 46 点宽的侧脊里挤成竖条、盖住上一格；提示只写标题（在外框里那格本身铺了底色）
+	const onStage = "周会纪要 · 在外框里"
 	r, _ := spineT.Find(onStage)
 	spineT.Move(r.X+r.W/2, r.Y+r.H/2)
 	spineT.Advance(2 * time.Second)
 	spineT.Frame()
-	if tip := f.spineTip; tip.label != onStage || tip.y < r.Y || tip.y > r.Y+r.H {
+	if tip := f.spineTip; tip.label != "周会纪要" || tip.y < r.Y || tip.y > r.Y+r.H {
 		t.Fatal("侧脊笔记格的提示应交给外框画", tip, r)
 	}
 	frameT := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
@@ -429,7 +429,7 @@ func TestFuseOwnSpineList(t *testing.T) {
 	spineT.Advance(time.Second)
 	spineT.Frame()
 	focused := w.focused
-	if err := spineT.Click("周会纪要 · 点按切换过去"); err != nil {
+	if err := spineT.Click("周会纪要"); err != nil {
 		t.Fatal(err, spineT.Texts())
 	}
 	spineT.Frame()
@@ -440,7 +440,7 @@ func TestFuseOwnSpineList(t *testing.T) {
 	// 在舞台上的再点一次：收回侧脊；再点放回舞台
 	spineT.Advance(time.Second)
 	spineT.Frame()
-	if err := spineT.Click("周会纪要 · 在舞台上，点按收回侧脊"); err != nil {
+	if err := spineT.Click("周会纪要 · 在外框里"); err != nil {
 		t.Fatal(err, spineT.Texts())
 	}
 	spineT.Frame()
@@ -450,7 +450,7 @@ func TestFuseOwnSpineList(t *testing.T) {
 	}
 	spineT.Advance(time.Second)
 	spineT.Frame()
-	if err := spineT.Click("周会纪要 · 暂存着，点按放回舞台"); err != nil {
+	if err := spineT.Click("周会纪要 · 已暂存"); err != nil {
 		t.Fatal(err, spineT.Texts())
 	}
 	spineT.Frame()
@@ -466,7 +466,7 @@ func TestFuseOwnSpineList(t *testing.T) {
 	dt.Move(280, 12)
 	dt.Advance(time.Second)
 	dt.Frame()
-	if err := dt.Click("收纳到右侧"); err != nil {
+	if err := dt.Click("暂存"); err != nil {
 		t.Fatal(err, dt.Texts())
 	}
 	dt.Frame()
@@ -496,7 +496,7 @@ func TestFuseOwnImageGrip(t *testing.T) {
 	fuseTicks(a, fuseSettleTicks)
 	dt := ui.NewTester(a.paneView(p), 560, 540)
 	dt.Frame()
-	for _, label := range []string{"拖动换位置，拖到右侧侧脊暂存", "关闭（⌘W）", "收纳到右侧"} {
+	for _, label := range []string{"拖动换位置", "关闭（⌘W）", "暂存"} {
 		if _, ok := dt.Find(label); !ok {
 			t.Fatal("看图窗停在融合里应有", label, dt.Texts())
 		}
@@ -504,7 +504,7 @@ func TestFuseOwnImageGrip(t *testing.T) {
 	tourShot(t, dt, "fuse-own-image-grip")
 	clear := func(label string) {
 		t.Helper()
-		g, _ := dt.Find("收纳到右侧")
+		g, _ := dt.Find("暂存")
 		r, ok := dt.Find(label)
 		if !ok || g.X+g.W > r.X {
 			t.Fatalf("%s 不该被左上角那一排压住：收纳 %v 标题 %v", label, g, r)
@@ -556,7 +556,7 @@ func TestFuseOwnNotesPage(t *testing.T) {
 	spineT := ui.NewTester(a.panelView, fuseSpineW, f.frame.Height)
 	spineT.Advance(time.Second)
 	spineT.Frame()
-	if err := spineT.Click("评审清单 · 点按切换过去"); err != nil {
+	if err := spineT.Click("评审清单"); err != nil {
 		t.Fatal(err, spineT.Texts())
 	}
 	spineT.Frame()
@@ -589,10 +589,10 @@ func TestFuseSpinePin(t *testing.T) {
 		spineT.Frame()
 	}
 	frame()
-	if err := spineT.RightClick("周会纪要 · 在舞台上，点按收回侧脊"); err != nil {
+	if err := spineT.RightClick("周会纪要 · 在外框里"); err != nil {
 		t.Fatal(err, spineT.Texts())
 	}
-	if err := spineT.ChooseMenuItem("钉在侧脊"); err != nil {
+	if err := spineT.ChooseMenuItem("钉住"); err != nil {
 		t.Fatal(err, spineT.Menu())
 	}
 	frame()
@@ -602,7 +602,7 @@ func TestFuseSpinePin(t *testing.T) {
 	}
 	tourShot(t, spineT, "fuse-spine-pinned")
 
-	closedTip := preview(n.Text, 24) + " · 已钉住，点按在融合里打开" // 窗口没开着：标题同打开时（标题或正文开头）
+	closedTip := preview(n.Text, 24) + " · 已钉住" // 窗口没开着：标题同打开时（标题或正文开头）
 	// 关掉笔记窗：钉住的那格留着
 	a.fuseOwnGone(a.fuseOwnSlot(p))
 	fuseTicks(a, fuseSettleTicks)
@@ -725,14 +725,14 @@ func TestFuseDetailPin(t *testing.T) {
 		dt.Frame()
 	}
 	frame()
-	if err := dt.Click("钉在侧脊（关掉窗口也常驻）"); err != nil {
+	if err := dt.Click("钉住"); err != nil {
 		t.Fatal(err, dt.Texts())
 	}
 	frame()
 	if !slices.Equal(a.store.Settings().FusePinnedNotes, []string{n.ID}) || a.detail.pinned {
 		t.Fatal("停着时点图钉应钉在侧脊，不动「固定窗口」", a.store.Settings().FusePinnedNotes, a.detail.pinned)
 	}
-	if _, ok := dt.Find("取消钉在侧脊"); !ok {
+	if _, ok := dt.Find("取消钉住"); !ok {
 		t.Fatal("钉住后图钉应是实心、提示取消", dt.Texts())
 	}
 	tourShot(t, dt, "fuse-own-detail-pin")

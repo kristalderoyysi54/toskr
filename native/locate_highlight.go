@@ -53,7 +53,7 @@ func (a *app) locateMessage(m store.Message) {
 			case macos.LocateRow:
 				a.showLocateHighlight(rect)
 			case macos.LocateNotInList:
-				a.showHUD("warn", fmt.Sprintf(tr("%s会话列表里没找到该群（列表可能处于搜索或过滤状态）"), name))
+				a.showHUD("warn", fmt.Sprintf(tr("%s的会话列表里没找到这个群，先清掉搜索再试"), name))
 			default:
 				a.showHUD("warn", fmt.Sprintf(tr("未能识别%s的会话列表（请确认主窗口已打开）"), name))
 			}

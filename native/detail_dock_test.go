@@ -92,7 +92,7 @@ func dockCases() []dockCase {
 }
 
 // 操作坞在每个窗宽下都完整留在窗内：发送钮的下拉不出窗、按钮互不相压、目标名不低于下限、次操作一个不丢
-// （不在坞上就在「⋯」里）。窗口最窄 380；中英文、目标名长短、选词 / AI 进行中 / 链接卡、Platinum 都走一遍。
+// （不在坞上就在「⋯」里）。窗口最窄 fuseOwnMinW（停进融合横排时）；中英文、目标名长短、选词 / AI 进行中 / 链接卡、Platinum 都走一遍。
 func TestDetailDockFitsEveryWidth(t *testing.T) {
 	defer setLanguage("zh", nil)
 	defer func() { curScheme = "default" }()
@@ -136,7 +136,7 @@ func TestDetailDockFitsEveryWidth(t *testing.T) {
 					}
 					floor := min(wide.W, prefix.W+ddockNameFloor)
 
-					for w := 380; w <= 700; w += 9 {
+					for w := fuseOwnMinW; w <= 700; w += 9 {
 						dt.SetSize(w, 540)
 						dt.Frame()
 						at := fmt.Sprintf("%s / 宽 %d", where, w)
@@ -360,7 +360,7 @@ func TestDetailDockShots(t *testing.T) {
 		hover  string // 悬停在这个标签的元素上再出图
 	}
 	var scenes []scene
-	for _, w := range []int{380, 420, 460, 500, 560} {
+	for _, w := range []int{300, 380, 420, 460, 500, 560} {
 		scenes = append(scenes, scene{name: fmt.Sprintf("dock-%d", w), w: w, target: "Cursor", dc: cases[0]})
 	}
 	scenes = append(scenes,
@@ -400,6 +400,8 @@ func TestDetailDockShots(t *testing.T) {
 	}}
 	scenes = append(scenes,
 		scene{name: "dock-380-edit", w: 380, target: "Cursor", dc: edit},
+		scene{name: "dock-300-edit", w: 300, target: "Cursor", dc: edit},
+		scene{name: "dock-300-longtarget-en", w: 300, target: "Visual Studio Code - Insiders", dc: cases[0], en: true},
 		scene{name: "dock-380-edit-en", w: 380, target: "Cursor", dc: edit, en: true},
 		scene{name: "dock-380-virt", w: 380, target: "Cursor", dc: virt},
 		scene{name: "dock-380-review", w: 380, target: "Cursor", dc: review},

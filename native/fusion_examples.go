@@ -44,7 +44,7 @@ func fuseExamples(bundle string) []fuseExample {
 		add(trAs("工单编号 · 自动搜索", "Ticket ID · Search"), trAs("选空搜索框，填入编号并回车", "Pick an empty search field and submit the ID"), "工单号：DEV-128", `工单号[:：]\s*([A-Z]+-[0-9]+)`, fuseWebSend, `\1`)
 		add(trAs("搜索就绪 · 按回车", "Search ready · Return"), trAs("需已聚焦目标搜索框，可能提交原有内容", "Requires a focused search field. Submits current text."), "搜索就绪", "搜索就绪", fuseWebEnter, "")
 		add(trAs("本地服务就绪 · 打开网址", "Dev server ready · Open URL"), trAs("选浏览器地址栏，按实际端口改网址", "Choose the address bar and edit the port"), "服务已启动", "服务已启动", fuseWebSend, "http://localhost:3000/")
-		visual := add(trAs("状态灯变化 · 展开右栏", "Status light · Open sidebar"), trAs("只框状态灯，画面连续两帧稳定再提醒", "Watch the indicator for a stable change"), "", "", fuseReveal, "")
+		visual := add(trAs("状态灯变化 · 展开右栏", "Status light · Open sidebar"), trAs("只框住状态灯", "Frame only the indicator"), "", "", fuseReveal, "")
 		visual.rule.Change = true
 	}
 	if bundle == fuseAlma || bundle == fuseOtty || !fuseCanWrite(store.FusionRule{Kind: fuseArea, Bundle: bundle}) {
@@ -53,7 +53,7 @@ func fuseExamples(bundle string) []fuseExample {
 	}
 	add(trAs("提交编号 · 复制", "Commit · Copy ID"), trAs("只复制提交哈希", "Copy only the commit hash"), "commit a72be41", `(?i)^commit\s+([0-9a-f]{7,40})\b`, fuseCopy, `\1`)
 	add(trAs("工单 · 替换并复制", "Ticket · Reformat and copy"), trAs("将工单整理成 [编号] 标题", "Format as [ID] Title"), "DEV-128：修复登录", `^([A-Z]+-[0-9]+)[:：]\s*(.+)$`, fuseReplace, `[\1] \2`)
-	add(trAs("定位失败原因 · 高亮", "Highlight failures"), trAs("定位失败关键词，OCR 标记整行", "Mark the keyword or the OCR line"), "测试失败", "测试失败", fuseHighlight, "")
+	add(trAs("定位失败原因 · 高亮", "Highlight failures"), trAs("在原位置标出失败关键词", "Mark failures in place"), "测试失败", "测试失败", fuseHighlight, "")
 	add(trAs("变更摘要 · 存笔记", "Save a change summary"), trAs("选笔记文件夹，保存摘要正文", "Choose a note folder for the summary"), "变更摘要：优化了重试逻辑", `^变更摘要[:：]\s*(.+)$`, fuseSave, `\1`)
 	add(trAs("等待确认 · 仅提醒", "Review needed · Alert"), trAs("保留在右栏，不打断操作", "Leave a match in the sidebar"), "是否继续", "是否继续", "", "")
 	bark := add(trAs("任务完成 · Bark 提醒", "Task done · Bark"), trAs("只推送固定提醒语，冷却 1 分钟", "Fixed message with a one-minute cooldown"), "任务完成", `^任务完成[。.!！]?$`, "", "")
@@ -68,10 +68,8 @@ func (a *app) fuseExamplesView(c *ui.Context, k tokens) {
 		ui.Column(c).FillWidth().Padding(0, 11, 14, 11).Gap(8).Children(func() {
 			if t.edit != nil && directTerminal(*t.edit) {
 				fuseTip(c, k, trAs("沿用已绑定的窗格，试跑不执行动作。", "Uses the bound pane. Testing runs no actions."))
-			} else if terminalApp(f.cur.Bundle) {
-				fuseTip(c, k, trAs("选实例后可直连终端或框选屏幕。", "Choose an example, then a terminal pane or screen area."))
 			} else {
-				fuseTip(c, k, trAs("先选实例，再框选区域。试跑不会执行动作。", "Load a draft and test data. Choose the area and targets before enabling."))
+				fuseTip(c, k, trAs("选一个示例开始", "Pick an example to start"))
 			}
 			for i, x := range fuseExamples(f.cur.Bundle) {
 				if t.edit != nil && directTerminal(*t.edit) && (x.rule.Action == fuseHighlight || t.edit.Bundle == fuseAlma && fuseWrites(x.rule.Action)) {

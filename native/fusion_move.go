@@ -219,7 +219,7 @@ func (f *fusion) moveStage(s *fuseSlot, pair *fuseSplit, from, to macos.Rect, fi
 			pair.frames[i].X += to.X - from.X
 			pair.frames[i].Y += to.Y - from.Y
 			if err := move(slot, pair.frames[i]); err != nil {
-				pair.restore(f, before)
+				pair.restore(f, before, nil)
 				return err
 			}
 		}

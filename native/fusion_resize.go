@@ -244,7 +244,7 @@ func (a *app) fuseResizeApply(f *fusion, r *fuseResize) {
 		if r.edge == fusePan {
 			err = f.moveStage(s, layout, from, stage, final)
 		} else if pair != nil {
-			layout.frames, err = layout.layout(f, stage)
+			layout.frames, err = layout.layout(f, stage, true)
 		} else {
 			got, err = f.host.SetFrame(s.ID, stage)
 		}
@@ -294,6 +294,9 @@ func (a *app) fuseResizeApply(f *fusion, r *fuseResize) {
 				if r.edge == fusePan && final {
 					r.want = r.start
 				}
+				if r.edge == fuseZoom && f.frame != r.start { // 外框先长过去了（fuseFrameLead）：应用不肯改，退回原样
+					a.fuseMoveTo(r.start)
+				}
 			}
 			// 在上一次移动等待应用答复时松手，也要核对最后一次落点。
 			if r.want != want || r.wantRatio != ratio || r.edge == fusePan && r.up && !final {
@@ -307,6 +310,7 @@ func (a *app) fuseResizeApply(f *fusion, r *fuseResize) {
 
 func (a *app) fuseResizeEnd(f *fusion, r *fuseResize) {
 	f.resize = nil
+	a.fuseVeilDrop(f) // 外框先动时盖上的（fuseFrameLead）
 	// 窗口可能按字符取整或拒绝调整，只在实际变更后更新还原位置。
 	if f.frame != r.start {
 		if r.edge == fuseZoom && r.want == r.work {

@@ -15,6 +15,7 @@ type draftTarget struct {
 	started int64
 	name    string
 	window  uint32
+	outbox  *fuseOutbox
 }
 
 // targetAlive：目标进程还在且没重启（启动时刻对得上）。测试替换。
@@ -42,14 +43,15 @@ func (a *app) deliveryWindow() uint32 {
 }
 
 func (a *app) freezeDraftTarget() {
-	a.draftTarget = draftTarget{a.target.PID, a.targetStarted, a.target.Name, a.deliveryWindow()}
+	a.draftTarget = draftTarget{a.target.PID, a.targetStarted, a.target.Name, a.deliveryWindow(), nil}
 }
 
 // draftTargetChanged 在投递入口调用：冻结过且与当前目标不同 → 作废这次准备并提示，返回 true。
 func (a *app) draftTargetChanged() bool {
 	d := a.draftTarget
 	a.draftTarget = draftTarget{}
-	if d.pid == 0 || (d.pid == a.target.PID && d.started == a.targetStarted && d.window == a.deliveryWindow()) {
+	changed := d.outbox != nil && len(a.outboxNotes(d.outbox)) == 0
+	if !changed && (d.pid == 0 || d.pid == a.target.PID && d.started == a.targetStarted && d.window == a.deliveryWindow()) {
 		return false
 	}
 	a.sendMode, a.sendPNG, a.sendPH, a.lastRedactions, a.sendFinal, a.sendKeep = "", nil, sendRedaction{}, 0, "", nil
@@ -58,6 +60,10 @@ func (a *app) draftTargetChanged() bool {
 		a.out = outcomeDraft{}
 	} else {
 		a.outcomeBlocked("draft-target-changed")
+	}
+	if changed {
+		a.showHUD("warn", trAs("待发窗口或卡片已变化，未发送，请重新核对", "Queued window or card changed. Review again."))
+		return true
 	}
 	a.showHUD("warn", fmt.Sprintf(tr("目标已变化：这次内容是为 %s 准备的，未发送，请重新发送"), d.name))
 	return true

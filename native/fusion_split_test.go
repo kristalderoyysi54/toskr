@@ -34,24 +34,29 @@ func TestFuseSplitOverview(t *testing.T) {
 		settled(tt, false)
 	}
 	click("窗口总览")
-	click("并排")
+	click("横排")
 	click("Cursor · 空闲 · ⌘1")
-	if f.overview.left != l || f.split != nil || h.wins[l.ID].win.Frame != f.stage {
-		t.Fatal("第一步不应挪动窗口")
+	if !slices.Equal(f.overview.picks, []*fuseSlot{l}) || f.split != nil || h.wins[l.ID].win.Frame != f.stage {
+		t.Fatal("点选不应挪动窗口")
 	}
 	tt.Key(0, ui.KeyEscape)
 	settled(tt, false)
-	if f.overview == nil || f.overview.selecting || f.overview.left != nil {
+	if f.overview == nil || f.overview.selecting || f.overview.picks != nil {
 		t.Fatal("Esc 应先取消选窗")
 	}
-	click("并排")
+	click("横排")
 	click("Cursor · 空闲 · ⌘1")
 	click("Cursor · 空闲 · ⌘1")
-	if f.overview.left != nil {
+	if len(f.overview.picks) != 0 {
 		t.Fatal("再点一次应取消已选的窗口")
 	}
 	click("Cursor · 空闲 · ⌘1")
 	click("Claude · 空闲 · ⌘2")
+	fuseTicks(a, 4)
+	if f.split != nil || len(f.overview.picks) != 2 {
+		t.Fatal("选够两扇也要点「横排 2 个」才摆")
+	}
+	click("横排 2 个")
 	fuseTicks(a, 10)
 	if f.overview != nil || f.split == nil || f.cur != l || f.matAnchor() != r.ID || f.mark.Load() != nil || len(*f.others.Load()) != 0 {
 		t.Fatal("左右窗口应同时位于底板之上")
@@ -71,7 +76,7 @@ func TestFuseSplitOverview(t *testing.T) {
 		t.Fatal("数字键切换不能破坏并排")
 	}
 	click("窗口总览")
-	click("结束并排")
+	click("结束横排")
 	fuseTicks(a, 8)
 	if f.overview != nil || f.split != nil || f.cur != l || h.wins[l.ID].win.Frame != f.stage || h.wins[r.ID].win.Frame != f.stage {
 		t.Fatal("结束并排未恢复当前应用")
@@ -149,7 +154,7 @@ func TestFuseSplitFailure(t *testing.T) {
 			case "窗口太宽":
 				h.wins[l.ID].minW, w.minW = 800, 780
 			case "窗口繁忙":
-				w.busy = 1
+				w.busy = 2 // 没答复一次会等一下再请，再请也没答复才算失败
 			case "全屏":
 				w.win.Frame = fuseRectOf(fuseTestScreen)
 			case "换了进程":
@@ -261,13 +266,13 @@ func TestFuseSplitDragOut(t *testing.T) {
 	if !f.split.out {
 		t.Fatal("拖着光标出外框时应提示")
 	}
-	if !strings.Contains(a.hudText, "松开结束并排") {
-		t.Fatalf("应用气泡说松开结束并排：%q", a.hudText)
+	if !strings.Contains(a.hudText, "松开结束横排") {
+		t.Fatalf("应用气泡说松开结束横排：%q", a.hudText)
 	}
 	tt := ui.NewTester(tourView(a), 1080, 675)
 	settled(tt, false)
-	if !tt.HasText("松开结束并排") {
-		t.Fatal("舞台上应提示留下的那扇铺满、松开结束并排", tt.Texts())
+	if !tt.HasText("松开结束横排") {
+		t.Fatal("舞台上应提示留下的那扇铺满、松开结束横排", tt.Texts())
 	}
 	tourShot(t, tt, "fuse-split-out")
 	a.hudText = ""
@@ -278,7 +283,7 @@ func TestFuseSplitDragOut(t *testing.T) {
 	if f.cur != l || len(f.slots) != 2 {
 		t.Fatalf("留在外框里的应成为当前窗口，两个都还在融合里：cur=%d 共 %d", f.cur.ID, len(f.slots))
 	}
-	if h.wins[r.ID].win.Frame != f.stage || !strings.Contains(a.hudText, "结束并排") {
+	if h.wins[r.ID].win.Frame != f.stage || !strings.Contains(a.hudText, "结束横排") {
 		t.Fatalf("拖出去的放回舞台并提示：%+v 气泡 %q", h.wins[r.ID].win.Frame, a.hudText)
 	}
 }

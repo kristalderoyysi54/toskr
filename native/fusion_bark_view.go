@@ -65,7 +65,7 @@ func (a *app) fuseSaveBark(remove bool) {
 					a.showHUD("info", trAs("已移除本机 Bark 设备", "Bark device removed"))
 				} else {
 					d.host, d.id = target.host, target.id()
-					a.showHUD("ok", trAs("Bark 设备已存入钥匙串", "Bark saved in Keychain"))
+					a.showHUD("ok", trAs("已保存设备", "Device saved"))
 				}
 			}
 			a.barkRepaint()
@@ -77,7 +77,7 @@ func (a *app) fuseTestBark() {
 	d := &a.bark
 	id := d.id
 	d.busy = true
-	d.status = fuseBarkStatus{text: trAs("正在发送测试推送…", "Sending test push…")}
+	d.status = fuseBarkStatus{}
 	fuseAsync(func() {
 		result := sendBark(context.Background(), id, "Toskr", trAs("Bark 测试通知", "Bark test notification"))
 		a.onMain(func() {
@@ -94,76 +94,98 @@ func (a *app) barkRepaint() {
 	a.fuseToolsRepaint()
 }
 
-func (a *app) barkSection(c *ui.Context, k tokens, s settingsTokens) setSection {
-	return setSection{title: trAs("远程提醒", "Remote alerts"), rows: []setRow{{
-		title: trAs("Bark 手机推送", "Bark push"), icon: "send",
-		hint: trAs("本机共用一台设备，密钥保存在钥匙串。在「命中后执行 → 通知」中开启推送。", "One device per Mac. The key stays in Keychain. Enable push under On match → Notify."),
-		below: func() {
-			d := &a.bark
-			if !d.loaded && !d.busy && a.panel != nil {
+// barkRow：设置 › 窗口与外观 › 融合 › 规则 的「手机推送（Bark）」。没设置时行右只有「设置」，点了才展开输入框；
+// 从规则编辑器「去设置」跳过来时直接展开。设置好后显示推送服务和测试 / 更换 / 移除。
+func (a *app) barkRow(c *ui.Context, k tokens, s settingsTokens) setRow {
+	d := &a.bark
+	if d.jump && d.loaded && !d.busy && d.host == "" {
+		d.changing = true
+	}
+	saved := d.host != "" && !d.changing && !d.removing
+	row := setRow{title: trAs("手机推送（Bark）", "Phone push (Bark)"), icon: "send", control: func() {
+		if !d.loaded && !d.busy && a.panel != nil {
+			a.fuseLoadBark()
+		}
+		if !d.loaded || d.busy || d.host != "" || d.changing || d.removing {
+			return
+		}
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			if d.status.failed && linkButton(c, k, "read-bark", trAs("重新读取", "Reload")) {
+				d.resetForm()
 				a.fuseLoadBark()
 			}
-			row := ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center)
-			row.Children(func() {
-				switch {
-				case d.busy:
-					if d.status.text == "" {
-						text(c, trAs("正在核对设备…", "Checking device…"), 12, 17, 450, k.muted)
-					}
-				case d.removing:
-					text(c, trAs("移除后，本机所有规则都将停止推送。", "Removing this device stops all pushes on this Mac."), 12, 17, 500, k.amberText).Grow(1).Basis(0).Wrap()
-					if linkButton(c, k, "cancel-remove-bark", tr("取消")) {
-						d.resetForm()
-					}
-					if button(c, s, trAs("确认移除", "Remove device")) {
-						a.fuseSaveBark(true)
-					}
-				case d.host == "" || d.changing:
-					ph := trAs("粘贴 Bark 推送地址或设备密钥", "Paste a Bark URL or key")
-					ui.Column(c).Grow(1).Basis(0).Children(func() {
-						if formInput(c, k, &d.input, ph).Password().Label(ph).Changed() {
-							d.status = fuseBarkStatus{}
-						}
-					})
-					if !d.changing && d.status.failed && linkButton(c, k, "read-bark", trAs("重新读取", "Reload")) {
-						d.resetForm()
-						a.fuseLoadBark()
-					}
-					if d.changing && linkButton(c, k, "cancel-bark", tr("取消")) {
-						d.resetForm()
-					}
-					if primaryButton(c, k, "save-bark", trAs("保存设备", "Save device")) {
-						a.fuseSaveBark(false)
-					}
-				default:
-					licon(c, "circle-check", 14, k.ok)
-					host := text(c, d.host, 12, 17, 500, k.fg).Grow(1).Basis(0).SingleLine()
-					if textW(c, d.host, 12, 500) > 220 {
-						tipOf(c, host, d.host)
-					}
-					if button(c, s, trAs("测试推送", "Test push")) {
-						a.fuseTestBark()
-					}
-					if linkButton(c, k, "change-bark", trAs("更换", "Change")) {
-						d.resetForm()
-						d.changing = true
-					}
-					if linkButton(c, k, "remove-bark", trAs("移除设备", "Remove device")) {
-						d.resetForm()
-						d.removing = true
-					}
+			if button(c, s, trAs("设置", "Set up")) {
+				d.resetForm()
+				d.changing = true
+			}
+		})
+	}}
+	if saved {
+		row.hint = trAs("在规则的「通知」里开启推送", "Turn it on under Notify in a rule")
+	}
+	if !saved && !d.changing && !d.removing && d.status.text == "" {
+		return row // 收起：没有要显示的内容
+	}
+	row.below = func() {
+		if !d.removing && !d.changing && !saved {
+			d.status.view(c, k) // 收起时只剩读取失败这类状态
+			return
+		}
+		line := ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center)
+		line.Children(func() {
+			switch {
+			case d.removing: // 钥匙串写入期间（系统可能弹授权框）照常画着，只是不响应点击
+				text(c, trAs("移除后，本机所有规则都将停止推送。", "Removing this device stops all pushes on this Mac."), 12, 17, 500, k.amberText).Grow(1).Basis(0).Wrap()
+				if linkButton(c, k, "cancel-remove-bark", tr("取消")) && !d.busy {
+					d.resetForm()
 				}
-			})
-			if d.jump {
-				row.ScrollIntoView()
-				d.jump = false
+				if button(c, s, trAs("确认移除", "Remove device")) && !d.busy {
+					a.fuseSaveBark(true)
+				}
+			case d.changing:
+				ph := trAs("粘贴 Bark 推送地址或设备密钥", "Paste a Bark URL or key")
+				ui.Column(c).Grow(1).Basis(0).Children(func() {
+					if formInput(c, k, &d.input, ph).Password().Label(ph).Changed() {
+						d.status = fuseBarkStatus{}
+					}
+				})
+				if linkButton(c, k, "cancel-bark", tr("取消")) && !d.busy {
+					d.resetForm()
+				}
+				if primaryButton(c, k, "save-bark", trAs("保存设备", "Save device")) && !d.busy {
+					a.fuseSaveBark(false)
+				}
+			case saved:
+				licon(c, "circle-check", 14, k.ok)
+				host := text(c, d.host, 12, 17, 500, k.fg).Grow(1).Basis(0).SingleLine()
+				if textW(c, d.host, 12, 500) > 220 {
+					tipOf(c, host, d.host)
+				}
+				if d.busy { // 测试推送最长等 8 秒：按钮换成「发送中…」，不让行空着
+					text(c, trAs("发送中…", "Sending…"), 12, 17, 500, k.muted).SingleLine()
+				} else if button(c, s, trAs("测试推送", "Test push")) {
+					a.fuseTestBark()
+				}
+				if linkButton(c, k, "change-bark", trAs("更换", "Change")) {
+					d.resetForm()
+					d.changing = true
+				}
+				if linkButton(c, k, "remove-bark", trAs("移除设备", "Remove device")) {
+					d.resetForm()
+					d.removing = true
+				}
 			}
-			if b, ok := parseBarkTarget(d.input); ok && !d.busy && d.status.text == "" {
-				tipOf(c, text(c, trAs("推送服务 · ", "Server · ")+b.host, 11, 16, 450, k.muted).SingleLine(), b.host)
-			}
-			d.status.view(c, k)
-		},
-	}}}
+		})
+		if d.jump {
+			line.ScrollIntoView()
+			d.jump = false
+		}
+		if b, ok := parseBarkTarget(d.input); ok && !d.busy && d.status.text == "" {
+			tipOf(c, text(c, trAs("推送服务 · ", "Server · ")+b.host, 11, 16, 450, k.muted).SingleLine(), b.host)
+		}
+		d.status.view(c, k)
+	}
+	return row
 }
 
 func (s fuseBarkStatus) view(c *ui.Context, k tokens) {
@@ -188,7 +210,7 @@ func (a *app) fuseBarkEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 			ui.Box(c).FillWidth().Height(1).Background(k.inputBorder)
 		}
 		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			title := trAs("Bark 手机推送", "Bark push")
+			title := trAs("手机推送（Bark）", "Phone push (Bark)")
 			label := ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Role(ui.RoleButton).Label(title).Key("bark-switch")
 			label.Children(func() {
 				text(c, title, 12, 17, 550, k.fg)
@@ -215,14 +237,14 @@ func (a *app) fuseBarkEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 			return
 		}
 		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			if d.busy && d.host == "" { // 正在读钥匙串（毫秒级）：先不下「未配置」的结论
+				return
+			}
 			name, link := d.host, trAs("设备设置", "Device settings")
 			icon, col := "circle-check", k.ok
 			if name == "" {
 				icon, col = "circle-alert", k.amberText
 				name, link = trAs("未配置设备", "No device"), trAs("去设置", "Set up")
-				if d.busy {
-					name = trAs("正在核对设备…", "Checking device…")
-				}
 			}
 			licon(c, icon, 13, col)
 			host := text(c, name, 12, 17, 450, k.muted).Grow(1).Basis(0).SingleLine()
@@ -256,7 +278,7 @@ func (t *fuseTools) barkOptionsView(c *ui.Context, k tokens, r *store.FusionRule
 	if o.Results {
 		mode = trAs("按结果", "Result")
 	}
-	title := trAs("推送策略", "Delivery")
+	title := trAs("推送时机", "Delivery")
 	row := ui.Row(c).FillWidth().Height(24).AlignItems(ui.Center).Gap(5).Role(ui.RoleButton).Label(title).Key("bark-options")
 	row.Children(func() {
 		licon(c, "settings-2", 13, k.muted)

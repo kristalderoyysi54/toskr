@@ -124,6 +124,7 @@ func TestDataDirMissingHoldsReadOnly(t *testing.T) {
 	if !strings.Contains(a.hudText, "自定义数据目录没接上") {
 		t.Fatalf("修改被拒要提醒：%q", a.hudText)
 	}
+	unfold(tt) // 横幅沿纵向展开（topFold），等它展开完再点
 	if err := tt.Click("改用默认目录"); err != nil {
 		t.Fatal(err)
 	}

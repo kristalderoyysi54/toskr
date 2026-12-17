@@ -317,7 +317,7 @@ func todayQuickHint(now time.Time) string {
 
 func (a *app) taskQuickAdd(c *ui.Context, k tokens) {
 	box := ui.Row(c).Height(36).Margin(0, 12).Padding(8, 10).Gap(6).Radius(rr(14)).Background(k.track).Border(1, k.inputBorder).
-		InsetShadow(0, 1, 2, 0, k.insetShadow).AlignItems(ui.Center)
+		InsetShadow(0, 1, 2, 0, k.insetShadow).AlignItems(ui.Center).Key("task-quick").Transition(taskBarSwap)
 	k.th.Well(box)
 	if strings.TrimSpace(a.taskDraft) != "" && a.taskFlyMatch("") == nil { // 有草稿：回车后新任务从速记框的位置与大小长到它的行（模式 h / b）
 		box.Transition(ui.ElementTransition{Colors: true, Match: layoutID{"task-quick"}})
@@ -433,7 +433,7 @@ func (a *app) todayView(c *ui.Context, k tokens, now time.Time) {
 	}()
 	defer a.unscheduledSection(c, k, now) // 时间轴之后：没排时间的待办，可拖进时间轴
 	if len(ag.earlier) == 0 && len(ag.timeline) == 0 && len(events) == 0 && len(dueBills) == 0 && len(a.unscheduledTasks()) == 0 && len(upcoming) == 0 && len(ag.stale) == 0 {
-		a.emptyState(c, k, "calendar-check", tr("今天没有安排"), tr("在上方记下今天要做的事，或在任务的到期弹层里把它排到今天。"))
+		a.emptyState(c, k, "calendar-check", tr("今天没有安排"), tr("在上方记一件今天要做的事"))
 		return
 	}
 	if len(ag.earlier) > 0 {
@@ -483,8 +483,12 @@ func (a *app) todayView(c *ui.Context, k tokens, now time.Time) {
 	a.dayGrid(c, k, a.todayBlocks(ag.timeline, events, now), now)
 }
 
+// emptyIn：删掉最后一条时空态等它淡出再淡入，不和退场的卡叠在一起；整页刚打开时它随页面一起出现，不单独进场。
+var emptyIn = ui.ElementTransition{Animation: &emptyInAnim, Enter: &ui.Motion{Scale: 0.98}}
+var emptyInAnim = ui.Animation{Duration: 200 * time.Millisecond, Ease: easeStandard, Delay: 240 * time.Millisecond}
+
 func (a *app) emptyState(c *ui.Context, k tokens, icon, title, body string) {
-	ui.Column(c).Padding(64, 24, 40, 24).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).Padding(64, 24, 40, 24).Gap(8).AlignItems(ui.Center).Key("empty-" + icon).Transition(emptyIn).Children(func() {
 		licon(c, icon, 24, k.muted.Alpha(0.5))
 		text(c, title, 13, 18, 500, k.muted)
 		text(c, body, 11, 16.5, 400, k.muted).TextAlign(ui.Center).Wrap()
@@ -618,7 +622,8 @@ func (a *app) taskGroupsView(c *ui.Context, k tokens, bp *taskBuckets, now time.
 		}
 	})
 	sortListEnd(&a.tsecSort, a.tsecSeen)
-	nb := ui.Row(c).Height(24).Margin(0, 0, 0, 8).Padding(4, 6).Gap(4).Radius(rr(8)).AlignItems(ui.Center).AlignSelf(ui.Start)
+	nb := ui.Row(c).Height(24).Margin(0, 0, 0, 8).Padding(4, 6).Gap(4).Radius(rr(8)).AlignItems(ui.Center).AlignSelf(ui.Start).
+		Key("tsec-new").Transition(ui.ElementTransition{Animation: &springSnappy, Position: true}) // 上面的行展开 / 增删时跟着平移
 	nc := hoverLink(nb, k)
 	nb.Children(func() {
 		licon(c, "plus", 12, nc)
@@ -804,6 +809,8 @@ func (a *app) taskRow(c *ui.Context, k tokens, t store.Task, now time.Time) {
 	move := a.rowTransition("tasks", t.ID)
 	if m := a.taskFlyMatch(t.ID); m != nil {
 		move.Match, move.Enter, move.Animation = m, nil, &springSnappy
+	} else {
+		move.Height = true // 展开编辑 / 收起时卡片高度随弹簧变化，与下面各行的平移同一节奏
 	}
 	card.Transition(move)
 	k.th.ListRow(card)
@@ -851,7 +858,8 @@ func (a *app) taskRow(c *ui.Context, k tokens, t store.Task, now time.Time) {
 			ui.Box(c).Absolute().Top(-4).Left(6).Right(6).Height(2).Radius(1).Background(stok(c).primary).PassThrough()
 		}
 		a.taskGrip(c, k, t)
-		ui.Row(c).Grow(1).Height(24).Gap(8).AlignItems(ui.Center).Children(func() {
+		// 标题行不随卡片拉伸、最多让出 2pt（焦点环）：展开 / 收起时卡片高度在弹簧中途，标题始终停在顶部
+		ui.Row(c).Height(24).MinHeight(22).Gap(8).AlignItems(ui.Center).Children(func() {
 			bar := ui.Box(c).Size(8, 24).Center()
 			bar.Children(func() {
 				col := ui.Transparent

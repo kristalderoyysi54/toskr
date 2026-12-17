@@ -24,7 +24,7 @@ func (a *app) runSplitCheck(out string, runs int) {
 	defer func() {
 		line("结束")
 		_ = os.WriteFile(out, []byte(b.String()), 0o600)
-		diag.Push("融合: 并排进出核对完成，报告已写出")
+		diag.Push("融合: 横排进出核对完成，报告已写出")
 	}()
 	wait := func(d time.Duration) { time.Sleep(d) }
 	on := func(f func()) { mygo.RunOnMain(f) }
@@ -83,7 +83,7 @@ func (a *app) runSplitCheck(out string, runs int) {
 		on(func() { a.fuseStartSplit(f, l, r) })
 		place, ok := until(6*time.Second, func() (done bool) { on(func() { done = f.split != nil && !f.placing }); return })
 		if !ok {
-			line("第 %d 次 失败 %v 内没并排上", i, place.Round(time.Millisecond))
+			line("第 %d 次 失败 %v 内没横排上", i, place.Round(time.Millisecond))
 			continue
 		}
 		worstPlace = max(worstPlace, place)

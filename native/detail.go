@@ -57,6 +57,7 @@ type detailState struct {
 	hi                  ui.ImageSource    // 放大时按需载入的高分辨率版（full 最宽 detailFullW）
 	hiFile              string            // hi 对应的文件（"" = 未载入）
 	hiLoading           bool
+	rim                 fuseTints       // 这一帧四边的颜色（noteRim）：停在融合里时外框照着画
 	imgSized            bool            // 窗口按图片尺寸开（图片卡）：关窗不记尺寸
 	galleryBack         *mygo.Rectangle // 图文卡看图时放大前的窗口位置与尺寸
 	chromeHidden        bool            // 无界剧场（同 Tauri chromeOn）：标题栏 / 标签行 / 操作坞收起中
@@ -241,7 +242,7 @@ func (a *app) openDetailIn(n store.Note, dock bool) {
 		w, h, x, y = r.Width, r.Height, r.X, r.Y
 	}
 	opts := mygo.WindowOptions{
-		Title: preview(n.Text, 24), Width: w, Height: h, X: x, Y: y, MinWidth: 380, MinHeight: 300, Hidden: true,
+		Title: preview(n.Text, 24), Width: w, Height: h, X: x, Y: y, MinWidth: detailMinW, MinHeight: detailMinH, Hidden: true,
 		AlwaysOnTop:   true, // 同 Tauri window.rs always_on_top：面板置顶时详情窗不能被它压住（曾 Space 打开了却在面板后面看不见）
 		TitleBarStyle: mygo.TitleBarHidden, TrafficLightPosition: &mygo.Point{X: 12, Y: 13},
 		Vibrancy: vibrancyFor(a.store.Settings().Glass), Transparent: true,
@@ -405,20 +406,25 @@ func (a *app) detailView(c *ui.Context) {
 	n, ok := a.detailNote()
 	if !ok {
 		c.Root().Background(s.bg)
+		a.noteRim(c, s.bg, ui.Transparent)
 		ui.Column(c).Fill().Center().Children(func() { text(c, tr("这条内容已被删除"), 12, 17, 400, k.muted) })
 		return
 	}
 	bg := s.bg
-	if c.Vibrancy() && !k.th.Opaque() {
-		bg = bg.Alpha(0.72) // 原生模糊材质透出（Tauri 关闭玻璃时为不透明底）；整窗不透明的主题强制实底
+	// 原生模糊材质透出（Tauri 关闭玻璃时为不透明底）；整窗不透明的主题强制实底。停在融合里时也是实底：
+	// 背后只有融合的底板，透出来的只是它的颜色，还让外框照着画的颜色（noteRim）对不上
+	if c.Vibrancy() && !k.th.Opaque() && (a.curPane == nil || !a.curPane.docked) {
+		bg = bg.Alpha(0.72)
 	}
 	c.Root().Background(bg)
 	if a.detail.compare != "" { // 回复对比占整窗
+		a.noteRim(c, s.bg, ui.Transparent)
 		a.compareView(c, k)
 		return
 	}
 	a.detailKeys(c, n)
 	if (n.Kind == "image" && a.detail.virt == nil) || a.detail.gallery {
+		a.noteRim(c, s.bg, ui.Transparent)
 		a.detailImageView(c, k, s, n)
 		a.detailDockGrip(c, k, true)
 		return
@@ -432,14 +438,15 @@ func (a *app) detailView(c *ui.Context) {
 	}
 	a.detail.sel.win, a.detail.sel.ok, a.detail.sel.floor, a.detail.sel.pickBot = root.Bounds(), false, 0, 0
 	root.Children(func() {
-		glow := false
+		glow, rim := false, ui.Transparent       // rim：顶部晕光最浓处的颜色，记给融合外框（noteRim）
 		if over, ok := k.th.DetailFrame(c); ok { // 主题自绘窗框：不画顶部晕光，窗框压在内容之上
 			defer over()
 		} else {
-			glow = true
+			glow, rim = true, a.detailAccent(n).Alpha(detailGlowA)
 			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(detailGlowH).PassThrough(). // 纯装饰：不挡正文首行的点击 / 划选（选词首行键帽曾点不动）
-													LinearGradient(ui.LinearGradient{From: a.detailAccent(n).Alpha(detailGlowA), To: ui.Transparent, Angle: 180})
+													LinearGradient(ui.LinearGradient{From: rim, To: ui.Transparent, Angle: 180})
 		}
+		a.noteRim(c, s.bg, rim)
 		a.detailBody(c, k, s, n)
 		// 同 Tauri：顶部 40pt 常驻拖动区（标题栏收起时也能拖窗）；正文从 64 开始，不挡首行
 		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(40).DragWindow().Key("detail-drag")
@@ -2208,7 +2215,7 @@ func noteURL(n store.Note) string {
 // 面板太窄不适合改长文。图片卡进文字备注编辑；秘文不进详情窗（通用编辑器保存会以明文改写密文信封）。
 func (a *app) editInDetail(n store.Note) {
 	if n.Kind == "secret" {
-		a.showHUD("info", tr("秘文请在秘文页点击查看，不支持详情窗"))
+		a.showHUD("info", tr("秘文请在秘文页查看"))
 		return
 	}
 	openDetailFn(a, n)

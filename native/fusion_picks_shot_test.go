@@ -43,9 +43,10 @@ func TestFusePicksShots(t *testing.T) {
 		shot("set-fuse-keys", dark, set)
 
 		a.setJump = "融合"
+		a.bark.loaded = true // 无头测试不读钥匙串：按「没设置过 Bark」画
 		set = ui.NewTester(a.settingsView, 1040, 760)
 		settled(set, dark)
-		for _, want := range []string{"Claude Code", "Codex", "Gemini CLI", "已接入", "未安装", "未接入", "启动时恢复上次融合"} {
+		for _, want := range []string{"Claude Code", "Codex", "Gemini CLI", "已接入", "未安装", "接入", "手机推送（Bark）", "离线文字识别", "启动时恢复上次融合"} {
 			if _, ok := set.Find(want); !ok {
 				t.Fatalf("融合页应有 %q：%v", want, set.Texts())
 			}
@@ -86,5 +87,30 @@ func TestFusePicksShots(t *testing.T) {
 		hv := ui.NewTester(a.hudView, hudW, hudH)
 		settled(hv, dark)
 		shot("hud-detach-undo", dark, hv)
+	}
+}
+
+// 快捷键页融合各行去掉说明后，搜「融合」仍能搜到全部六行；改名后的「手机推送（Bark）」「离线文字识别」能搜到。
+func TestFuseSettingsSearch(t *testing.T) {
+	agentTestHome(t)
+	a, _, _, _ := fuseTestApp(t)
+	set := ui.NewTester(a.settingsView, 1040, 1400)
+	for q, want := range map[string][]string{
+		"融合":   {"进入 / 退出", "加入前台窗口", "移除当前窗口", "下一个应用", "上一个应用", "最大化 / 还原", "启动时恢复上次融合"},
+		"Bark": {"手机推送（Bark）"},
+		"文字识别": {"离线文字识别"},
+	} {
+		a.setQuery = q
+		set.Frame()
+		for _, w := range want {
+			if _, ok := set.Find(w); !ok {
+				t.Fatalf("搜 %q 应有 %q：%v", q, w, set.Texts())
+			}
+		}
+	}
+	a.setQuery = "融合"
+	set.Frame()
+	if _, ok := set.Find("融合：进入 / 退出"); ok {
+		t.Fatal("搜索用的 tip 不应显示在行上")
 	}
 }

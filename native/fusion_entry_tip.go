@@ -69,6 +69,7 @@ func (a *app) fuseEntryTip(c *ui.Context, k tokens, compact bool) {
 		action = trAs("恢复上次融合", "Restore Fusion")
 	}
 	title := trAs("新功能：融合", "New: Fusion")
+	line := trAs("把几个窗口收进一个框", "Gather windows into one frame")
 	dismiss := func() {
 		if linkButton(c, k, "fuse-tip-dismiss", trAs("知道了", "Got it")) {
 			a.fuseEntryTipDone("知道了")
@@ -80,8 +81,7 @@ func (a *app) fuseEntryTip(c *ui.Context, k tokens, compact bool) {
 		box.Children(func() {
 			licon(c, "blend", 14, stok(c).primary)
 			text(c, title, 12, 17, 600, k.fg).SingleLine()
-			text(c, trAs("把 AI 与终端窗口收进一个框，入口在本行右侧", "Gather AI and terminal windows in one frame · Button at right"), 11, 16, 400, k.muted).
-				SingleLine().Grow(1).Basis(0)
+			text(c, line, 11, 16, 400, k.muted).SingleLine().Grow(1).Basis(0)
 			if primaryButton(c, k, "fuse-tip-open", action) {
 				a.fuseEntryTipDone(action)
 				a.fuseEntryOpen()
@@ -90,11 +90,10 @@ func (a *app) fuseEntryTip(c *ui.Context, k tokens, compact bool) {
 		})
 		return
 	}
+	// 标题行 + 一句话 + 主按钮（用户 2026-12-16：不要卡里套三格步骤、不要入口位置的说明）
 	coachBox(c, k, "fuse-entry-tip").Margin(6, 0, 2, 0).Children(func() {
 		coachHead(c, k, "blend", title, nil, dismiss)
-		flowTiles(c, k, "fuse-tip", -1,
-			vi("app-window", trAs("选窗口", "Pick")), vi("columns-2", trAs("并排切换", "Side by side")), vi("panel-right", trAs("右栏直达", "Right bar")))
-		text(c, trAs("入口在本行右侧；发送详情改为点名称展开", "The button is at the right of this row. Click the app name for send details."), 11, 16, 400, k.muted).Wrap()
+		text(c, line, 12, 17, 400, k.fg).Wrap()
 		if fuseConfirm(c, k, action) {
 			a.fuseEntryTipDone(action)
 			a.fuseEntryOpen()

@@ -38,7 +38,7 @@ func (platinumTheme) SettingsRows(a *app, c *ui.Context, k tokens, st store.Sett
 		a.invalidateAll()
 	}
 	return []setRow{
-		{title: tr("高亮颜色"), hint: tr("选中卡片与菜单高亮的颜色"), control: func() {
+		{title: tr("高亮颜色"), control: func() {
 			i := max(0, slices.Index(ptHighlightNames, st.PtHighlight))
 			if segmented(c, k, &i, ptHighlightLabels...) {
 				save(func(x *store.Settings) { x.PtHighlight = ptHighlightNames[i] })

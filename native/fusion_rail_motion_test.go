@@ -67,10 +67,10 @@ func TestFuseRailSelectionMotion(t *testing.T) {
 	check(0, 10)
 	y = 110
 	tt.Frame()
-	check(140, 60)
+	check(90, 60)
 	y, key = 10, true
 	check(0, 60)
-	check(190, 10)
+	check(140, 10)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	y = 110
 	tt.Frame()

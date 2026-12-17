@@ -211,7 +211,7 @@ func TestFuseOverviewSelectFades(t *testing.T) {
 	ax, ay := int(add.X+add.W/2), int(add.Y+add.H/2)
 	at := func() [3]uint8 { c := tt.Image().RGBAAt(ax, ay); return [3]uint8{c.R, c.G, c.B} }
 	before := at()
-	if err := tt.Click("并排"); err != nil {
+	if err := tt.Click("横排"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -219,7 +219,7 @@ func TestFuseOverviewSelectFades(t *testing.T) {
 	tt.Frame()
 	mid := at()
 	settled(tt, false)
-	if !tt.HasText("选左窗") || tt.HasText("添加窗口") || mid == at() || mid == before {
+	if !tt.HasText("选横排窗口") || tt.HasText("添加窗口") || mid == at() || mid == before {
 		t.Fatal("「添加」格应淡出", before, mid, at(), tt.Texts())
 	}
 }
@@ -268,7 +268,7 @@ func TestFuseToolsPageSlides(t *testing.T) {
 	}
 	a.fuse.tools.clearEditor()
 	a.fuseToolsRepaint()
-	if mid, end := slide("区域提醒"); mid >= end-1 {
+	if mid, end := slide("窗口里出现指定内容时提醒你"); mid >= end-1 {
 		t.Fatal("退回概览应从左边滑进来", mid, end)
 	}
 	reduced := ui.Preferences{ReduceMotion: true}

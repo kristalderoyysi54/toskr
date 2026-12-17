@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -165,7 +166,23 @@ func fuseFrameRectOrFail(t *testing.T) mygo.Rectangle {
 	return fr
 }
 
+// hoverFocusStrip：指针停到焦点侧栏上。外框收不到洞里的指针，侧栏的悬停靠 fuseFocusTick 轮询 fuseCursor。
+func hoverFocusStrip(t *testing.T, a *app, tt *ui.Tester) {
+	t.Helper()
+	f := a.fuse
+	r := fuseFocusSlot(f.frame.Width, f.frame.Height)
+	if r.Width == 0 {
+		t.Fatal("焦点模式没开")
+	}
+	x, y := r.X+r.Width/2, r.Y+r.Height/2
+	fuseCursor = func() mygo.Point { return mygo.Point{X: f.frame.X + x, Y: f.frame.Y + y} }
+	tt.Move(float32(x), float32(y))
+	a.fuseFocusTick(f)
+	settled(tt, false)
+}
+
 // 侧栏列出不在舞台上的窗口；点一张换它上舞台，刚换下来的排进侧栏。左栏按钮、侧栏 ✕ 开关，⇄ 换边。
+// 侧栏顶上不写标题和计数；⇄、✕ 只在指针停在侧栏上、或键盘焦点在侧栏里时出现（用户 2026-12-16）。
 func TestFuseFocusStrip(t *testing.T) {
 	a, h := focusTestApp(t)
 	f := a.fuse
@@ -181,10 +198,44 @@ func TestFuseFocusStrip(t *testing.T) {
 		settled(tt, false)
 	}
 	hoverViewMenu(t, a, tt)
-	click("焦点模式：主窗口 + 其余缩略图")
+	click("焦点模式")
 	if f.focus == nil || len(f.focusList()) != 1 || f.focusList()[0].ID != 7 {
 		t.Fatal("左栏分段条应开焦点，侧栏只列不在舞台上的 7")
 	}
+	header := func() bool {
+		_, flip := tt.Find("侧栏换到左边")
+		_, exit := tt.Find("退出焦点模式")
+		if flip != exit {
+			t.Fatalf("⇄、✕ 应同进同出：⇄ %v ✕ %v", flip, exit)
+		}
+		return flip
+	}
+	if header() || tt.HasText("其余窗口") {
+		t.Fatalf("指针不在侧栏上：顶上不出 ⇄、✕，也不写标题 %v", tt.Texts())
+	}
+	hoverFocusStrip(t, a, tt)
+	if !header() {
+		t.Fatalf("指针停在侧栏上应出 ⇄、✕：%v", tt.Texts())
+	}
+	fuseCursor = func() mygo.Point { return mygo.Point{X: -5000, Y: -5000} } // 指针离开
+	tt.Move(-50, -50)
+	a.fuseFocusTick(f)
+	settled(tt, false)
+	if header() {
+		t.Fatal("指针离开侧栏后 ⇄、✕ 收起")
+	}
+	for range 30 { // 键盘焦点走进侧栏也出
+		if tt.Focused("Cursor · 空闲") {
+			break
+		}
+		tt.Key(0, ui.KeyTab)
+		tt.Frame()
+	}
+	settled(tt, false)
+	if !tt.Focused("Cursor · 空闲") || !header() {
+		t.Fatalf("键盘焦点在侧栏里时应出 ⇄、✕：focused=%v %v", tt.Focused("Cursor · 空闲"), tt.Texts())
+	}
+	hoverFocusStrip(t, a, tt)
 	click("Cursor · 空闲")
 	if f.cur.ID != 7 || len(f.focusList()) != 1 || f.focusList()[0].ID != 8 {
 		t.Fatalf("点侧栏应换 7 上舞台、8 排进侧栏，当前 %d", f.cur.ID)
@@ -196,6 +247,7 @@ func TestFuseFocusStrip(t *testing.T) {
 	if f.focus == nil || !f.focus.left {
 		t.Fatal("⇄ 应把侧栏换到左边")
 	}
+	hoverFocusStrip(t, a, tt) // 侧栏换了边，指针跟过去
 	click("退出焦点模式")
 	if f.focus != nil {
 		t.Fatal("侧栏 ✕ 应退出焦点模式")
@@ -208,6 +260,32 @@ func TestFuseFocusStrip(t *testing.T) {
 	click("焦点模式")
 	if f.focus == nil || f.overview != nil {
 		t.Fatal("总览标题栏的焦点开关应收起总览、开焦点模式")
+	}
+}
+
+// 侧栏缩略图不按状态描边（有更新 / 需要你处理只落在下面的胶囊上）；描边只在悬停、键盘焦点时出（用户 2026-12-16）。
+func TestFuseFocusCardRing(t *testing.T) {
+	a, _ := focusTestApp(t)
+	f := a.fuse
+	a.fuseFocusToggle("测试")
+	fuseTicks(a, 12)
+	f.badges = map[int32]fuseBadge{42: {news: true}} // 侧栏里的 Cursor 有更新
+	tt := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
+	settled(tt, false)
+	r, ok := tt.Find("Cursor · 有更新")
+	if !ok || !slices.Contains(tt.Texts(), "有更新") {
+		t.Fatalf("侧栏卡片下面应有「有更新」胶囊：%v", tt.Texts())
+	}
+	x := int(r.X + r.W/2)
+	ground := pxAt(tt, f.frame.Width, x, int(r.Y)-3)
+	edge := func() ui.Color { return pxAt(tt, f.frame.Width, x, int(r.Y)+1) }
+	if got := edge(); got != ground {
+		t.Fatalf("有更新的缩略图不该描边：边上 %v 外框 %v", got, ground)
+	}
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	settled(tt, false)
+	if edge() == ground {
+		t.Fatal("悬停的卡片应出描边")
 	}
 }
 
@@ -301,6 +379,16 @@ func TestFuseFocusShots(t *testing.T) {
 			settled(tt, dark)
 			name := "fuse-focus-" + map[bool]string{false: "right", true: "left"}[left] + "-" + map[bool]string{false: "light", true: "dark"}[dark] + ".png"
 			save(t, filepath.Join(dir, name), tt.Image())
+			r := fuseFocusSlot(f.frame.Width, f.frame.Height) // 指针停在侧栏第一张卡上：顶上出 ⇄、✕，那张卡出描边
+			x, y := r.X+r.Width/2, r.Y+90
+			fuseCursor = func() mygo.Point { return mygo.Point{X: f.frame.X + x, Y: f.frame.Y + y} }
+			tt.Move(float32(x), float32(y))
+			a.fuseFocusTick(f)
+			settled(tt, dark)
+			save(t, filepath.Join(dir, "fuse-focus-hover-"+name[len("fuse-focus-"):]), tt.Image())
+			fuseCursor = func() mygo.Point { return mygo.Point{X: -5000, Y: -5000} }
+			tt.Move(-50, -50)
+			a.fuseFocusTick(f)
 			hoverViewMenu(t, a, tt) // 左栏视图按钮悬停展开的「总览 | 焦点」
 			save(t, filepath.Join(dir, "fuse-viewmenu-"+name[len("fuse-focus-"):]), tt.Image())
 			f.closeViewMenu()

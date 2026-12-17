@@ -65,9 +65,9 @@ func (a *app) shortcutHelp(c *ui.Context, k tokens) {
 		c.AnimationFrame() // 计时期间继续出帧，到点才能弹出
 		return
 	}
-	fade := ui.ElementTransition{Duration: 120 * time.Millisecond, Ease: easeTw, Enter: &ui.Motion{Y: 4}}
+	fade := ui.ElementTransition{Duration: 120 * time.Millisecond, Ease: easeTw, Enter: &ui.Motion{Y: 4}, Exit: &ui.Motion{Y: 4}}
 	floatSurface(ui.Column(c).Absolute().Left(12).Right(12).Bottom(12).Padding(12).Gap(2).Radius(12), k).
-		Key("shortcut-help").Transition(fade).Label(tr("快捷键")).Children(func() {
+		Key("shortcut-help").ZIndex(1).Transition(fade).Label(tr("快捷键")).Children(func() { // ZIndex：退场副本压在页面上淡出，不沉到内容底下
 		text(c, tr("快捷键"), 11, 16, 600, k.muted).Margin(0, 0, 4, 0)
 		for _, r := range panelShortcuts {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {

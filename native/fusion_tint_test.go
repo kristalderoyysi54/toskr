@@ -139,13 +139,13 @@ func TestFuseTintFlow(t *testing.T) {
 	// 用户叫「重新取色」：差一点点（抗锯齿、合成误差）不算变
 	run := func() {
 		t.Helper()
-		for _, it := range a.commandItems("取色") {
-			if it.label == "融合：重新取色" {
+		for _, it := range a.commandItems("颜色") {
+			if it.label == "融合：刷新外框颜色" {
 				it.run()
 				return
 			}
 		}
-		t.Fatal("融合时命令面板里应有「重新取色」")
+		t.Fatal("融合时命令面板里应有「刷新外框颜色」")
 	}
 	h.tint = ui.RGB(0xf3, 0xee, 0xe8)
 	run()
@@ -168,7 +168,7 @@ func TestFuseTintFlow(t *testing.T) {
 	}
 	fuseCanCapture = func() bool { return true } // 有授权却没取到（窗口服务器没给图）：说法不同
 	a.fuseResample()
-	if a.hudKind != "warn" || a.hudText != "这次没取到颜色，稍后再试" {
+	if a.hudKind != "warn" || a.hudText != "没能刷新颜色" {
 		t.Fatalf("有授权却没取到应另行提示：%s %q", a.hudKind, a.hudText)
 	}
 }

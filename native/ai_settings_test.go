@@ -40,7 +40,7 @@ func TestAISettings(t *testing.T) {
 	a.setJump = "AI 智能"
 	set.Frame()
 	set.Frame()
-	for _, s := range []string{"AI 智能", "关闭后所有 AI 入口都不会发起请求", "DeepSeek", "通义", "Base URL", "API Key", "已配置", "模型名", "连接测试"} {
+	for _, s := range []string{"AI 智能", "DeepSeek", "通义", "Base URL", "API Key", "已配置", "模型名", "连接测试"} {
 		if !set.HasText(s) {
 			t.Fatalf("缺 %q：%v", s, set.Texts())
 		}
@@ -68,7 +68,7 @@ func TestAISettings(t *testing.T) {
 	}
 	a.deleteAIKey()
 	set.Frame()
-	if key != "" || a.hudText != tr("AI 密钥已删除") || !set.HasText("未配置；保存后只能覆盖或删除，不会回显") {
+	if key != "" || a.hudText != tr("AI 密钥已删除") || !set.HasText("未配置") {
 		t.Fatalf("%q", a.hudText)
 	}
 }
@@ -117,10 +117,10 @@ func TestAISettingsLocalGatewayWithoutKey(t *testing.T) {
 	a.setAIEnd = "https://api.deepseek.com"
 	set.Frame()
 	set.Click("测试连接")
-	if len(tested) != 1 || a.hudText != tr("请先把 AI API Key 存入 macOS 钥匙串") {
+	if len(tested) != 1 || a.hudText != tr("请先填写 AI 密钥") {
 		t.Fatalf("远程没密钥不发：%d %q", len(tested), a.hudText)
 	}
-	if !set.HasText("未配置；保存后只能覆盖或删除，不会回显") {
+	if !set.HasText("未配置") {
 		t.Fatalf("远程地址的密钥提示：%v", set.Texts())
 	}
 }

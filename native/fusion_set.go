@@ -27,6 +27,7 @@ type fuseSavedSplit struct {
 	Panes       []int     `json:",omitempty"`
 	Shares      []float64 `json:",omitempty"`
 	Joined      []int     `json:",omitempty"`
+	Last        int       `json:",omitempty"` // 收起的页最后使用的成员下标，当前页用组合的 Active
 	Left, Right int       `json:",omitempty"`
 	Ratio       float64   `json:",omitempty"`
 	OldestRight bool      `json:",omitempty"`
@@ -66,16 +67,48 @@ func (p fuseSavedSplit) valid(n int) bool {
 func (p fuseSavedSplit) equal(q fuseSavedSplit) bool {
 	pp, ps, pj := p.panes()
 	qp, qs, qj := q.panes()
-	return slices.Equal(pp, qp) && slices.Equal(ps, qs) && slices.Equal(pj, qj)
+	return p.Last == q.Last && slices.Equal(pp, qp) && slices.Equal(ps, qs) && slices.Equal(pj, qj)
 }
 
 type fuseSet struct {
 	Members []fuseMember
 	Active  int
 	Frame   mygo.Rectangle
-	Split   fuseSavedSplit `json:",omitzero"`
-	Section string         `json:",omitempty"` // 绑定的笔记分组（fusion_bind.go）
-	Unzoom  mygo.Rectangle `json:",omitzero"`  // 外框最大化着时还原回去的位置和大小（restoreRect），下次打开融合照样还原得回去
+	Split   fuseSavedSplit   `json:",omitzero"`
+	Pages   []fuseSavedSplit `json:",omitempty"`
+	Section string           `json:",omitempty"` // 绑定的笔记分组（fusion_bind.go）
+	Unzoom  mygo.Rectangle   `json:",omitzero"`  // 外框最大化着时还原回去的位置和大小（restoreRect），下次打开融合照样还原得回去
+}
+
+func (s *fuseSet) sameLayout(other *fuseSet) bool {
+	return s.Active == other.Active && slices.Equal(s.Members, other.Members) &&
+		s.Split.equal(other.Split) && slices.EqualFunc(s.Pages, other.Pages, fuseSavedSplit.equal)
+}
+
+// 一个成员只属于一页。坏记录只略过这一页，当前页和先出现的页优先。
+func (s *fuseSet) parkedSplits() []fuseSavedSplit {
+	if len(s.Pages) == 0 {
+		return nil
+	}
+	var pages []fuseSavedSplit
+	used := make([]bool, len(s.Members))
+	if s.Split.valid(len(s.Members)) {
+		idx, _, _ := s.Split.panes()
+		for _, x := range idx {
+			used[x] = true
+		}
+	}
+	for _, p := range s.Pages {
+		idx, _, _ := p.panes()
+		if !p.valid(len(s.Members)) || slices.ContainsFunc(idx, func(x int) bool { return used[x] }) {
+			continue
+		}
+		for _, x := range idx {
+			used[x] = true
+		}
+		pages = append(pages, p)
+	}
+	return pages
 }
 
 func fuseSetPath() string { return filepath.Join(filepath.Dir(fuseRestorePath()), "fusion-last.json") }
@@ -135,7 +168,7 @@ func (a *app) fuseOpenSet() *fuseSet {
 }
 
 func (a *app) fuseSaveSet(set fuseSet) {
-	if old := a.lastSet; old != nil && old.Active == set.Active && old.Frame == set.Frame && old.Unzoom == set.Unzoom && old.Split.equal(set.Split) && old.Section == set.Section && slices.Equal(old.Members, set.Members) {
+	if old := a.lastSet; old != nil && old.Frame == set.Frame && old.Unzoom == set.Unzoom && old.Section == set.Section && old.sameLayout(&set) {
 		return
 	}
 	err := fuseWriteSet(fuseSetPath(), set)
@@ -159,7 +192,7 @@ func (a *app) fuseSaveDefault(set fuseSet) {
 		return
 	}
 	diag.Push("融合: 存为默认组合（%d 个窗口）", len(set.Members))
-	a.showHUD("ok", fmt.Sprintf(trAs("已存为默认组合 · %d 个窗口", "Saved as default set · %d windows"), len(set.Members)))
+	a.showHUD("ok", trAs("已存为默认组合", "Saved as default set")) // 存了屏上看不出来：要说一声
 }
 
 // 暂未恢复的成员保留原位置。补选同一应用后，用加入的真实窗口取代它。
@@ -192,9 +225,7 @@ func (a *app) fuseCurrentSet() (fuseSet, bool) {
 		if s == f.cur {
 			set.Active = len(set.Members)
 		}
-		if f.split.has(s) {
-			pos[s] = len(set.Members)
-		}
+		pos[s] = len(set.Members)
 		set.Members = append(set.Members, fuseMember{s.Bundle, s.App, s.group})
 	}
 	for _, m := range f.missing {
@@ -212,34 +243,90 @@ func (a *app) fuseCurrentSet() (fuseSet, bool) {
 			set.Active++
 		}
 	}
-	// 并排里停着笔记窗（不记进组合）时只记应用的那几扇，比例按它们之间的比例；剩不到两扇就不记并排
-	var sp fuseSavedSplit
-	if p := f.split; p != nil {
-		total := 0.0
-		for i, s := range p.slots {
-			if x, ok := pos[s]; ok {
-				sp.Panes, sp.Shares = append(sp.Panes, x), append(sp.Shares, p.shares[i])
-				total += p.shares[i]
-			}
-		}
-		for i := range sp.Shares {
-			sp.Shares[i] /= total
-		}
-		for _, s := range p.joined {
-			if x, ok := pos[s]; ok {
-				sp.Joined = append(sp.Joined, x)
-			}
-		}
+	// 单独看是临时状态，下次仍打开原横排。
+	current := f.pageOf(f.cur)
+	if current != nil {
+		sp := current.savedLayout(pos)
 		if f.cur.own != nil && len(sp.Panes) > 0 { // 当前是笔记窗：下次打开时当前窗口是并排里的一扇应用
 			set.Active = sp.Panes[0]
 		}
+		if len(sp.Panes) >= 2 {
+			set.Split = sp
+		}
 	}
-	if len(sp.Panes) >= 2 {
-		set.Split = sp
-	} else if f.retrySplit && a.lastSet != nil && slices.Equal(set.Members, a.lastSet.Members) {
-		set.Split = a.lastSet.Split
+	for _, pg := range f.pages {
+		if pg == current {
+			continue
+		}
+		if sp := pg.savedLayout(pos); len(sp.Panes) >= 2 {
+			sp.Last = sp.Panes[0]
+			if x, ok := pos[pg.last]; ok && pg.has(pg.last) {
+				sp.Last = x
+			}
+			set.Pages = append(set.Pages, sp)
+		}
+	}
+	if src := f.retrySet; src != nil && (f.retrySplit || len(f.missing) > 0) && slices.Equal(set.Members, src.Members) {
+		if f.retrySplit && len(set.Split.Panes) == 0 {
+			set.Split = src.Split
+		}
+		if len(f.missing) > 0 {
+			for _, sp := range src.Pages {
+				idx, _, _ := sp.panes()
+				if slices.ContainsFunc(f.missing, func(m fuseMissingMember) bool { return slices.Contains(idx, m.index) }) {
+					set.Pages = append(set.Pages, sp)
+				}
+			}
+			set.Pages = set.parkedSplits()
+		}
 	}
 	return set, true
+}
+
+// 仅保存组合里的应用成员。去掉笔记后，按剩余各扇的相对宽度换算。
+func (p *fuseSplit) savedLayout(pos map[*fuseSlot]int) fuseSavedSplit {
+	var sp fuseSavedSplit
+	total := 0.0
+	for i, s := range p.slots {
+		if x, ok := pos[s]; ok {
+			sp.Panes, sp.Shares = append(sp.Panes, x), append(sp.Shares, p.shares[i])
+			total += p.shares[i]
+		}
+	}
+	for i := range sp.Shares {
+		sp.Shares[i] /= total
+	}
+	for _, s := range p.joined {
+		if x, ok := pos[s]; ok {
+			sp.Joined = append(sp.Joined, x)
+		}
+	}
+	return sp
+}
+
+// 只把组合下标换成这一轮选到的真实窗口。收起的页等用户点开时再摆。
+func (sp fuseSavedSplit) resolvePage(panes map[int]*fuseSlot) *fuseSplit {
+	idx, shares, joined := sp.panes()
+	p := &fuseSplit{shares: slices.Clone(shares)}
+	for _, x := range idx {
+		if panes[x] == nil {
+			return nil
+		}
+		p.slots = append(p.slots, panes[x])
+	}
+	for _, x := range joined {
+		if s := panes[x]; p.has(s) && !slices.Contains(p.joined, s) {
+			p.joined = append(p.joined, s)
+		}
+	}
+	if len(p.joined) != len(p.slots) {
+		p.joined = slices.Clone(p.slots)
+	}
+	p.last = panes[sp.Last]
+	if !p.has(p.last) {
+		p.last = p.slots[0]
+	}
+	return p
 }
 
 type fuseBatch struct {
@@ -274,11 +361,11 @@ func (a *app) fuseStartBatchFrom(set *fuseSet, overview bool) {
 		return
 	case a.fuseGiving:
 		diag.Push("融合: 没开选窗：窗口还在放回原位")
-		a.showHUD("info", tr("窗口还在放回原位，稍等再试"))
+		a.showHUD("info", trAs("请稍后再试", "Try again in a moment"))
 		return
 	case a.deliverBusy || len(a.pending) > 0 || len(a.enterAsk) > 0:
 		diag.Push("融合: 没开选窗：有发送在进行或等确认")
-		a.showHUD("info", tr("有内容正在发送或等你确认，处理完再融合"))
+		a.showHUD("info", trAs("请先完成当前发送", "Finish the current send first"))
 		return
 	}
 	h, f := a.fuseDragHost(), a.fuse
@@ -470,11 +557,7 @@ func (a *app) fuseBatchApply(p *fuseBatch) {
 		added++
 		if p.restore != nil {
 			a.fuse.cur.group = p.restore.Members[i].Group
-			if sp := p.restore.Split; sp.valid(len(ws)) {
-				if idx, _, _ := sp.panes(); slices.Contains(idx, i) {
-					panes[i] = a.fuse.cur
-				}
-			}
+			panes[i] = a.fuse.cur
 			if i == p.restore.Active {
 				active = a.fuse.cur
 			}
@@ -493,6 +576,23 @@ func (a *app) fuseBatchApply(p *fuseBatch) {
 		}
 		slices.SortStableFunc(f.slots, func(a, b *fuseSlot) int { return order[a.ID] - order[b.ID] })
 		f.fuseGroupSlots()
+		f.retrySet = &fuseSet{Members: p.restore.Members, Split: p.restore.Split}
+		for _, saved := range p.restore.parkedSplits() {
+			if pg := saved.resolvePage(panes); pg != nil {
+				f.pages = append(f.pages, pg)
+			} else {
+				f.retrySet.Pages = append(f.retrySet.Pages, saved)
+			}
+		}
+		if active == nil && p.restore.Split.valid(len(ws)) {
+			idx, _, _ := p.restore.Split.panes()
+			for _, x := range idx {
+				if panes[x] != nil {
+					active = panes[x]
+					break
+				}
+			}
+		}
 		if active != nil {
 			a.fuseSetCur(active, "恢复上次融合")
 		}
@@ -503,17 +603,7 @@ func (a *app) fuseBatchApply(p *fuseBatch) {
 	tried := false // 试过恢复并排：摆不成时留着它自己的提示
 	if p.restore != nil && p.restore.Split.valid(len(ws)) {
 		f.retrySplit = true
-		idx, shares, joined := p.restore.Split.panes()
-		sp := &fuseSplit{shares: slices.Clone(shares)}
-		for _, x := range idx {
-			sp.slots = append(sp.slots, panes[x])
-		}
-		for _, x := range joined {
-			if s := panes[x]; s != nil {
-				sp.joined = append(sp.joined, s)
-			}
-		}
-		if !slices.Contains(sp.slots, nil) {
+		if sp := p.restore.Split.resolvePage(panes); sp != nil {
 			a.fuseDismissBatch()
 			tried = true
 			if !sp.has(active) {
@@ -533,14 +623,9 @@ func (a *app) fuseBatchApply(p *fuseBatch) {
 	if f.retrySplit && tried {
 		return // 保留布局失败的具体提示
 	}
+	// 全部加进来了不弹气泡（窗口已经在屏上，用户 2026-12-16）；有没加进来的才说
 	if added < len(ws) {
 		a.showHUD("warn", fmt.Sprintf(trAs("已加入 %d 个，%d 个窗口不可用", "Added %d, %d unavailable"), added, len(ws)-added))
-	} else if p.restore != nil && p.restore == a.defaultSet {
-		a.showHUD("ok", fmt.Sprintf(trAs("已打开默认组合 · %d 个窗口", "Opened default set · %d windows"), added))
-	} else if p.restore != nil {
-		a.showHUD("ok", fmt.Sprintf(trAs("已恢复 %d 个窗口", "Restored %d windows"), added))
-	} else {
-		a.showHUD("ok", fmt.Sprintf(trAs("已加入 %d 个窗口", "Added %d windows"), added))
 	}
 }
 

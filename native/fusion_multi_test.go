@@ -52,7 +52,7 @@ func TestFuseJoin(t *testing.T) {
 	a, _, h, _ := fuseTestApp(t)
 	a.fuseEnterTarget()
 	f := a.fuse
-	if cmdHas(a, "融合：摆进当前应用的窗口") || !cmdHas(a, "融合：加入当前应用的窗口") || !cmdHas(a, "融合：移除当前窗口") {
+	if cmdLabel(a, "fusion") != "退出融合" || cmdLabel(a, "fusion-add") != "融合：加入当前应用的窗口" || !cmdHas(a, "融合：移除当前窗口") {
 		t.Fatalf("融合开着时的命令不对：%v", cmdLabels(a.commandItems("融合")))
 	}
 	fuseAddWin(a, h, 8, 43, "Ghostty", fuseWinB)
@@ -122,17 +122,25 @@ func TestFuseSwitch(t *testing.T) {
 	if got := pxAt(fr, 900, 22, 300); !fuseColorNear(got, ui.RGB(0x58, 0x9e, 0xe7), 2) {
 		t.Fatalf("外框应是当前窗口（Ghostty）的颜色：%v", got)
 	}
+	var jobs []func() // 置前在后台做：先看盖板画出来，再让它做完
+	fuseAsync = func(fn func()) { jobs = append(jobs, fn) }
 	if err := fr.Click("Cursor · 空闲"); err != nil {
 		t.Fatal(err)
 	}
+	jobs[0]() // 点击本身
 	fr.Frame()
-	if f.cur.ID != 7 || h.order[0] != 7 || !f.cover {
-		t.Fatalf("点轨道上的 Cursor 应换过去并盖上盖板：当前 %d 顺序 %v cover=%v", f.cur.ID, h.order, f.cover)
+	if f.cur.ID != 7 || len(jobs) != 2 || !f.cover {
+		t.Fatalf("点轨道上的 Cursor 应换过去并盖上盖板：当前 %d cover=%v", f.cur.ID, f.cover)
 	}
 	fr.Advance(fuseVeilIn.Duration + 20*time.Millisecond)
 	fr.Frame()
 	if got := pxAt(fr, 900, 450, 280); got.A < 200 {
 		t.Fatalf("换的那一下洞里应盖着外框的颜色：%v", got)
+	}
+	fuseAsync = func(fn func()) { fn() }
+	jobs[1]()
+	if h.order[0] != 7 || f.cover || f.want == nil {
+		t.Fatalf("新窗口到了最上面：盖板当场撤，不等下一拍（want 留给下一拍清）：顺序 %v cover=%v", h.order, f.cover)
 	}
 	a.fuseTick()
 	if f.cover || f.want != nil || f.cur.ID != 7 {

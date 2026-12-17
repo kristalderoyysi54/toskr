@@ -66,22 +66,22 @@ func (a *app) featureSwitches(c *ui.Context, k tokens, s settingsTokens, st stor
 		}}
 	}
 	apple := st.CalendarOn || st.RemindersOn
-	appleHint := tr("在「提醒」页显示日历日程，把任务同步到 iPhone 的提醒事项")
+	appleHint := tr("显示日历日程，任务同步到 iPhone")
 	if apple {
 		appleHint = appleSummary(st)
 	}
-	return setSection{intro: tr("开启后，主面板会出现对应入口。"), rows: []setRow{
+	return setSection{rows: []setRow{
 		row("crop", "区域截图", "", shotHint(store.Settings{ScreenshotOff: true}), shotHint(store.Settings{}), "截图", !st.ScreenshotOff, func(on bool) {
 			a.setScreenshotEnabled(on)
 			if on && !macos.ScreenCaptureAllowed() {
 				a.setJump = "权限" // 未授权屏幕录制：直接带到权限页（同 Tauri）
 			}
 		}),
-		row("messages-square", "消息监听", tr("实验"), tr("只读监听 IM 群消息，在「内容 → 消息」里处理、转任务"), tr("可设置监听应用、接入方式和收集规则"), "消息监听", st.MessagesEnabled, a.setMessagesEnabled),
-		row("key-round", "秘文", "", tr("在本机把文字加密成中文、代码、日志等格式，对方自动识别解密"), tr("可管理共享密钥和默认格式"), "秘文", st.SecretEnabled, func(on bool) {
+		row("messages-square", "消息监听", tr("实验"), tr("只读，不标已读、不发消息"), tr("只读，不标已读、不发消息"), "消息监听", st.MessagesEnabled, a.setMessagesEnabled),
+		row("key-round", "秘文", "", tr("加密成中文、代码等格式，对方自动解密"), tr("加密成中文、代码等格式，对方自动解密"), "秘文", st.SecretEnabled, func(on bool) {
 			a.patchSettings(func(x *store.Settings) { x.SecretEnabled = on })
 		}),
-		row("credit-card", "订阅", "", tr("管理账单与信用卡到期，在「提醒」页按时提醒"), tr("可设置新账单的默认提醒"), "到期提醒", st.SubscriptionsEnabled, func(on bool) {
+		row("credit-card", "订阅", "", tr("账单和信用卡到期前提醒"), tr("账单和信用卡到期前提醒"), "到期提醒", st.SubscriptionsEnabled, func(on bool) {
 			a.patchSettings(func(x *store.Settings) { x.SubscriptionsEnabled = on })
 		}),
 		row("calendar-days", "苹果日历与提醒事项", "", appleHint, appleHint, "日历与提醒事项", apple, func(on bool) {
@@ -179,17 +179,17 @@ type permItem struct {
 // 逐项显示是否就绪；未授权点「授权」先弹系统框，没通过再打开对应隐私面板。
 func (a *app) permissionSections(c *ui.Context, k tokens, s settingsTokens, st store.Settings) []setSection {
 	items := []permItem{
-		{"ax", "辅助功能", "读取你选中的文字（双击触发键捕获），并把内容粘贴回目标应用。", "accessibility", "Privacy_Accessibility", false},
-		{"listen", "输入监控", "识别双击触发键等全局快捷操作；只判断按键时机，不记录输入内容。", "keyboard", "Privacy_ListenEvent", true},
+		{"ax", "辅助功能", "读取选中的文字，再粘贴回去", "accessibility", "Privacy_Accessibility", false},
+		{"listen", "输入监控", "识别双击触发键，不记录输入内容", "keyboard", "Privacy_ListenEvent", true},
 	}
 	if !st.ScreenshotOff {
-		items = append(items, permItem{"screen", "屏幕录制", "区域截图、长截屏和图内识别需要读取屏幕画面；画面只在本机处理。", "monitor", "Privacy_ScreenCapture", true})
+		items = append(items, permItem{"screen", "屏幕录制", "截图和图内识别要用，只在本机处理", "monitor", "Privacy_ScreenCapture", true})
 	}
 	if st.CalendarOn {
 		items = append(items, permItem{"calendar", "日历", "在「提醒」页显示日历日程，只读。", "calendar-days", "Privacy_Calendars", false})
 	}
 	if st.RemindersOn {
-		items = append(items, permItem{"reminders", "提醒事项", "把任务同步到「提醒事项」，在 iPhone 上也能看到。", "list-checks", "Privacy_Reminders", false})
+		items = append(items, permItem{"reminders", "提醒事项", "任务同步到 iPhone 的提醒事项", "list-checks", "Privacy_Reminders", false})
 		if a.rem.statusStr == "" && !a.remStatusAsked {
 			a.remStatusAsked = true
 			calAsync(func() {
@@ -253,7 +253,7 @@ func (a *app) permissionSections(c *ui.Context, k tokens, s settingsTokens, st s
 	}
 	var rows []setRow
 	if len(pending) > 1 {
-		rows = append(rows, setRow{title: tr("全部授权"), hint: tr("按顺序逐项请求；需要在系统设置里手动打开的项会停下，打开后回到这里再点一次继续"), control: func() {
+		rows = append(rows, setRow{title: tr("全部授权"), hint: tr("逐项请求，要手动打开的会停下"), control: func() {
 			if button(c, s, fmt.Sprintf(tr("全部授权（%d 项）"), len(pending))) {
 				for _, it := range pending {
 					if !request(it) {
@@ -309,7 +309,6 @@ func (a *app) permissionSections(c *ui.Context, k tokens, s settingsTokens, st s
 	}
 	return []setSection{{
 		title: tr("系统权限"), rows: rows, footer: footer, footerWarn: warnFoot,
-		intro: tr("Toskr 在这台 Mac 上需要的系统权限。点「授权」会弹出系统授权框或打开对应的系统设置页，在那里允许 Toskr 即可；每一项都可以随时在系统设置里更改，内容只留在你的电脑上。"),
 	}}
 }
 

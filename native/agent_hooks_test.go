@@ -261,7 +261,8 @@ func TestAgentHookCommandRuns(t *testing.T) {
 	}
 }
 
-// 设置 › 窗口与外观 › 融合布局：每个工具一行，写着接入情况；点「接入」改它的配置、行变成「移除」；没装的工具没有按钮。
+// 设置 › 窗口与外观 › 融合：每个工具一行，接入情况在行右侧——没装是「未安装」胶囊、没接是「接入」按钮，
+// 点「接入」改它的配置、行右变成「已接入」+「移除」；行上不写配置路径。
 func TestAgentHookSettings(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		home := agentTestHome(t)
@@ -279,13 +280,20 @@ func TestAgentHookSettings(t *testing.T) {
 			}
 		}
 		frame()
-		for _, want := range []string{"应用状态", "Claude Code", "未接入", "Codex", "未安装", "接入"} {
+		for _, want := range []string{"应用状态", "Claude Code", "Codex", "未安装", "接入"} {
 			if _, ok := set.Find(want); !ok {
 				t.Fatalf("设置页应有 %q", want)
 			}
 		}
 		if _, ok := set.Find("移除"); ok {
 			t.Fatal("都没接入时不应有「移除」")
+		}
+		if set.HasText("~/.") || set.HasText("未接入") {
+			t.Fatalf("状态只用行右侧的胶囊 / 按钮表达，不写路径：%v", set.Texts())
+		}
+		name, _ := set.Find("Claude Code")
+		if b, _ := set.Find("接入"); b.X < name.X+200 || b.Y > name.Y+name.H || b.Y+b.H < name.Y {
+			t.Fatalf("「接入」应在 Claude Code 行右侧：%v %v", name, b)
 		}
 		shot("set-agent-off")
 		if err := set.Click("接入"); err != nil {

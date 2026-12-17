@@ -35,7 +35,7 @@ func TestFuseDeleteStrategyFromLastStep(t *testing.T) {
 		t.Fatal("应拒绝反向关联")
 	}
 	toolsClick(t, tt, "删除规则")
-	if u.feedback != "" || !tt.HasText("整条策略") || !tt.HasText("P1 → p2") {
+	if u.feedback != "" || !tt.HasText("整条规则") || !tt.HasText("P1 → p2") {
 		t.Fatal(tt.Texts())
 	}
 	flowShot(t, tt, "delete-flow")
@@ -130,7 +130,7 @@ func TestFuseDeleteSharedSteps(t *testing.T) {
 	second := saveDeleteStep(t, a, "策略 B", shared.ID)
 	a.fuseRuleEdit(end)
 	toolsClick(t, tt, "删除规则")
-	if tt.HasText("确认删除") || !tt.HasText("请从策略首步删除") {
+	if tt.HasText("确认删除") || !tt.HasText("请从规则的第一步删除") {
 		t.Fatal("共用步骤不能自动选择所属策略")
 	}
 	flowShot(t, tt, "delete-choose")

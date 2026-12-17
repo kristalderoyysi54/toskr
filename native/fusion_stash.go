@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 
@@ -18,7 +19,7 @@ import (
 //   - 暂存：笔记窗从舞台拿下来、窗口藏起，其余各扇等分补上；侧脊上多一格（标题 + 图标），点它放回舞台、和当前窗口并排，
 //     悬停出 ✕ 关掉。只有笔记能暂存，应用的窗口没有把手
 //   - 最多暂存 fuseStashMax 条，再多关掉最早那条（内容随关窗保存）；退出融合时暂存的随之关掉
-//   - 侧脊上的笔记格右键「钉在侧脊」（用户 2026-12-16）：钉住的常驻在最上面，窗口关了、退出再进融合都还在，点它在融合里打开
+//   - 侧脊上的笔记格右键「钉住」（用户 2026-12-16）：钉住的常驻在最上面，窗口关了、退出再进融合都还在，点它在融合里打开
 
 const fuseStashMax = 5
 
@@ -188,7 +189,7 @@ func fusePopView(c *ui.Context, s *fuseSlot) {
 	})
 }
 
-// fuseOwnPopMenu：侧脊上笔记格右键「移出融合，变回独立窗口」（用户 2026-12-16 选 1）——外框铺满整屏时拖不出外框，这是出口。
+// fuseOwnPopMenu：右栏上笔记格右键「移出融合」（变回独立窗口；用户 2026-12-16 选 1）——外框铺满整屏时拖不出外框，这是出口。
 // 在舞台上的走用户分离（摆回停进来之前的位置，气泡里能撤销）；暂存着的直接摆回那里、露出来。
 func (a *app) fuseOwnPopMenu(s *fuseSlot) {
 	f := a.fuse
@@ -207,8 +208,8 @@ func (a *app) fuseOwnPopMenu(s *fuseSlot) {
 	}
 }
 
-// fuseStash：把笔记那扇收回侧脊（窗口藏起，侧脊上多一格）。要飞的话先在后台取这一栏的图（自己的窗口不要录屏授权），
-// 取到（或没取到）再藏窗、飞；期间融合换了、这扇已经不在舞台上就不收，正在摆窗口时说一声。
+// fuseStash：把笔记那扇收回侧脊（窗口藏起，侧脊上多一格）。点了立即飞，不等取图（用户 2026-12-16 选「笔记收回立即起飞」）：
+// 飞的是上次放回舞台后取的图（fuseOwnShot），没有就飞卡片色块。正在摆窗口时说一声。
 func (a *app) fuseStash(s *fuseSlot) {
 	f := a.fuse
 	if s.own == nil || len(f.slots) < 2 || !slices.Contains(f.slots, s) {
@@ -218,6 +219,22 @@ func (a *app) fuseStash(s *fuseSlot) {
 		a.fuseStashNow(s, nil, ui.Rect{})
 		return
 	}
+	if f.placing || f.grip != nil || f.resize != nil {
+		a.showHUD("info", trAs("请稍后再试", "Try again in a moment"))
+		return
+	}
+	fr := f.stage
+	if p := f.split; p.has(s) {
+		fr = p.frames[p.index(s)]
+	}
+	a.fuseStashNow(s, s.own.thumb, f.stageView(fr))
+}
+
+// fuseOwnShot：笔记那扇放回舞台、摆好之后在后台取一张它那一栏的图（自己的窗口不要录屏授权），下次收回时直接拿它飞。
+func (a *app) fuseOwnShot(f *fusion, s *fuseSlot) {
+	if !fuseFlies(f) || s.own == nil {
+		return
+	}
 	fr := f.stage
 	if p := f.split; p.has(s) {
 		fr = p.frames[p.index(s)]
@@ -225,20 +242,14 @@ func (a *app) fuseStash(s *fuseSlot) {
 	id, pid := s.ID, s.PID
 	fuseAsync(func() {
 		img := fusePhotoTake(id, pid, fr.W, fr.H)
+		if img == nil {
+			return
+		}
+		half := fuseHalf(img)
 		a.onMain(func() {
-			if a.fuse != f || s.own == nil || len(f.slots) < 2 || !slices.Contains(f.slots, s) {
-				return
+			if s.own != nil {
+				s.own.thumb = ui.NewBitmap(half)
 			}
-			if f.placing || f.grip != nil || f.resize != nil {
-				a.showHUD("info", trAs("融合正在调整窗口，稍后再收", "Fusion is busy, try again shortly"))
-				return
-			}
-			var bmp *ui.Bitmap
-			if img != nil {
-				bmp = ui.NewBitmap(img)
-				s.own.thumb = ui.NewBitmap(fuseHalf(img))
-			}
-			a.fuseStashNow(s, bmp, f.stageView(fr))
 		})
 	})
 }
@@ -262,7 +273,7 @@ func (a *app) fuseStashNow(s *fuseSlot, bmp *ui.Bitmap, from ui.Rect) {
 		old := f.stash[0]
 		f.stash = f.stash[1:]
 		old.own.win.Close()
-		a.showHUD("info", tr("暂存最多 5 条，已关掉最早的一条"))
+		a.showHUD("info", tr("已关闭最早暂存的笔记")) // 最多暂存 fuseStashMax 条
 	}
 	diag.Push("融合: 暂存笔记窗 %d，暂存共 %d 条（飞=%v 有图=%v）", s.ID, len(f.stash), f.fly != nil && f.fly.slot == s, bmp != nil)
 	a.fuseRepaint()
@@ -297,6 +308,10 @@ func (a *app) fuseUnstash(s *fuseSlot) {
 		landed(ok)
 		if ok {
 			w.Focus()
+			if ns := a.fuseOwnSlot(s.own.pane); ns != nil && a.fuse == f { // 停进来的是新的一格：带上小图，再取一张新的
+				ns.own.thumb = s.own.thumb
+				a.fuseOwnShot(f, ns)
+			}
 		} else if a.fuse == f { // 没摆成：回到暂存
 			f.stash = slices.Insert(f.stash, min(i, len(f.stash)), s)
 			w.Hide()
@@ -333,18 +348,19 @@ func (a *app) fuseOwnGone(s *fuseSlot) {
 	a.fuseDetach(s, "笔记窗已关闭", false)
 }
 
-// fuseSpineTab：侧脊上的一格笔记。s 为 nil：钉住了、窗口没开着。
+// fuseSpineTab：侧脊上的一格笔记。s 为 nil：钉住了 / 常用的、窗口没开着。
 type fuseSpineTab struct {
-	id, title string
-	s         *fuseSlot
-	pinned    bool
+	id, title    string
+	s            *fuseSlot
+	pinned, kept bool // kept：内容页「常用」区（★）的笔记，没钉住
 }
 
-// fuseSpineTabMax：钉住最多几条（再多侧脊放不下停着的和暂存的）。
+// fuseSpineTabMax：钉住最多几条（再多侧脊放不下停着的和暂存的）；常用笔记在侧脊上也最多列这么多，空白处还要留给拖动外框。
 const fuseSpineTabMax = 6
 
-// fuseSpineTabs：侧脊上的笔记格依次是——钉住的（按钉的先后，窗口开没开都在）、停在融合里的、暂存着的。
-func (a *app) fuseSpineTabs(f *fusion) (pinned, docked, held []fuseSpineTab) {
+// fuseSpineTabs：侧脊上的笔记格依次是——钉住的（按钉的先后，窗口开没开都在）、常用的（同内容页「常用」区的手动顺序，
+// 用户 2026-12-16）、停在融合里的、暂存着的。钉住又常用的只算钉住；常用笔记的窗口开着时那一格就代表这扇窗口。
+func (a *app) fuseSpineTabs(f *fusion) (pinned, kept, docked, held []fuseSpineTab) {
 	idOf := func(s *fuseSlot) string {
 		if s.own.pane == nil || s.own.pane.st == nil {
 			return ""
@@ -373,8 +389,26 @@ func (a *app) fuseSpineTabs(f *fusion) (pinned, docked, held []fuseSpineTab) {
 		}
 		pinned = append(pinned, t)
 	}
+	var keptIDs []string
+	for _, n := range a.quickBase {
+		if len(keptIDs) == fuseSpineTabMax {
+			break
+		}
+		if slices.Contains(pins, n.ID) {
+			continue
+		}
+		keptIDs = append(keptIDs, n.ID)
+		t := fuseSpineTab{id: n.ID, kept: true, title: cmpOr(n.Title, preview(n.Text, 24))}
+		if n.Blur { // 模糊分组的：同列表，没起标题时不露正文
+			t.title = cmpOr(n.Title, cardTitle(n))
+		}
+		if i := slices.IndexFunc(own, func(s *fuseSlot) bool { return idOf(s) == n.ID }); i >= 0 {
+			t.s, t.title = own[i], own[i].Title
+		}
+		kept = append(kept, t)
+	}
 	for _, s := range own {
-		if id := idOf(s); id == "" || !slices.Contains(pins, id) {
+		if id := idOf(s); id == "" || !slices.Contains(pins, id) && !slices.Contains(keptIDs, id) {
 			t := fuseSpineTab{id: id, title: s.Title, s: s}
 			if slices.Contains(f.stash, s) {
 				held = append(held, t)
@@ -386,7 +420,7 @@ func (a *app) fuseSpineTabs(f *fusion) (pinned, docked, held []fuseSpineTab) {
 	return
 }
 
-// fuseTogglePin：右键侧脊上的笔记格「钉在侧脊 / 取消钉住」。
+// fuseTogglePin：右键侧脊上的笔记格「钉住 / 取消钉住」。
 // 笔记已删掉（剪贴按保留天数清理也算）的钉住顺手拿掉，不占名额。
 func (a *app) fuseTogglePin(id string) {
 	live := slices.DeleteFunc(slices.Clone(a.store.Settings().FusePinnedNotes), func(x string) bool {
@@ -405,14 +439,27 @@ func (a *app) fuseTogglePin(id string) {
 	a.fuseRepaint()
 }
 
-// detailPin：详情窗标题栏图钉的状态、提示和点按（full：提示带「新开的卡另开一扇窗」）。停在融合里时就是侧脊的「钉在侧脊」
+// fuseUnkeep：侧脊上常用笔记格右键「取消常用」（同内容页常用方块的右键），气泡可撤销、撤销后回到原来的位置。
+func (a *app) fuseUnkeep(id string) {
+	order := noteIDs(a.quickBase)
+	_ = a.store.SetKept(id, false)
+	a.reload()
+	a.fuseRepaint()
+	a.showHUDUndo("ok", tr("已取消常用"), func() {
+		_ = a.store.SetKept(id, true)
+		a.setQuickOrder(order)
+		a.fuseRepaint()
+	})
+}
+
+// detailPin：详情窗标题栏图钉的状态、提示和点按（full：提示带「新开的卡另开一扇窗」）。停在融合里时就是右栏的「钉住」
 // （用户 2026-12-16：两处的钉住要一致）；独立窗口时照旧是「固定窗口」（发送后保持打开）。停着的笔记发送后本来就不关窗。
 func (a *app) detailPin(id string, full bool) (on bool, tip string, toggle func()) {
 	if a.detailDocked() {
 		on = slices.Contains(a.store.Settings().FusePinnedNotes, id)
-		tip = trAs("钉在侧脊（关掉窗口也常驻）", "Pin to sidebar (stays after closing)")
+		tip = trAs("钉住", "Pin")
 		if on {
-			tip = trAs("取消钉在侧脊", "Unpin from sidebar")
+			tip = trAs("取消钉住", "Unpin")
 		}
 		return on, tip, func() { a.fuseTogglePin(id) }
 	}
@@ -427,13 +474,81 @@ func (a *app) detailPin(id string, full bool) (on bool, tip string, toggle func(
 	return on, tip, func() { a.detail.pinned = !a.detail.pinned } // 同 Tauri：固定只表示发送后不关窗、新卡另开一扇窗，不置顶
 }
 
+// fuseTabNote：笔记格对应的笔记。它的窗口开着、正在编辑时先把编辑内容存下（同关窗时），发出去的是眼前这一版；
+// 正文删空了就不发（同保存时「笔记内容不能为空」），免得发出去的是存着的旧内容。
+func (a *app) fuseTabNote(t fuseSpineTab) (store.Note, bool) {
+	n, ok := a.store.Note(t.id)
+	if !ok {
+		return n, false
+	}
+	if s := t.s; s != nil && s.own != nil {
+		if p := s.own.pane; p != nil && p.st != nil && p.st.id == t.id && p.st.edit {
+			a.usePane(p)
+			empty := a.detailDraftEmpty(n)
+			if !empty {
+				a.saveDetail()
+			}
+			a.parkKeyPane()
+			if empty {
+				diag.Push("发送: 侧脊笔记格 %s 正在编辑、正文为空，不发", t.id)
+				a.showHUD("warn", tr("笔记内容不能为空"))
+				return n, false
+			}
+		}
+	}
+	return a.store.Note(t.id)
+}
+
+// fuseTabSend：侧脊笔记格的快捷发送（悬停出的纸飞机 / 右键「发送到」，用户 2026-12-16）——整条发给当前发送目标，
+// 同详情窗的发送钮：预检、回车确认、发送方案都照走；不切换、不收回、不关窗。
+func (a *app) fuseTabSend(t fuseSpineTab) {
+	n, ok := a.fuseTabNote(t)
+	if !ok {
+		return
+	}
+	if a.deliverBusy || len(a.pending) > 0 || len(a.enterAsk) > 0 {
+		diag.Push("发送: 侧脊笔记格，已有发送或确认在进行，忽略这次")
+		a.showHUD("info", tr("已有发送正在进行"))
+		return
+	}
+	diag.Push("发送: 侧脊笔记格 %s → %s", n.ID, a.target.BundleID)
+	a.send([]store.Note{n})
+}
+
+// fuseTabSendTip：发送钮的提示与右键第一项（带上目标名，发之前看得到会发给谁）。
+func (a *app) fuseTabSendTip() string {
+	if a.target.PID == 0 {
+		return trAs("发送（还没有发送目标）", "Send (no target yet)")
+	}
+	return trAs("发送到 ", "Send to ") + cmp.Or(a.target.Name, a.target.BundleID)
+}
+
+// fuseTabBand：笔记格上的发送结果（同卡片底缘状态带的阶段与停留）：图标、读屏文字、颜色。没有在显示的回执时 ok=false。
+func fuseTabBand(b *deliveryBand, dark bool) (icon, label string, tone ui.Color, ok bool) {
+	if b == nil {
+		return "", "", ui.Transparent, false
+	}
+	switch b.phase {
+	case "sending":
+		icon, label = "send", tr("发送中…")
+	case "sent":
+		icon, label = "check", tr("已粘贴")
+	case "unconfirmed":
+		icon, label = "triangle-alert", tr("粘贴未确认")
+	default:
+		icon, label = "triangle-alert", tr("发送未完成")
+	}
+	return icon, label, bandToneFor(b.phase, dark), true
+}
+
 // fuseStashTabs：侧脊上的笔记格（在常驻按钮下面，y 是从哪儿开始，返回画完之后的 y）。Toskr 自己的内容都列在这里、不占左栏
-// （用户 2026-12-16）：钉住的在最上面（左上角小图钉，窗口没开着时淡一些，点它在融合里打开）；再是停在融合里的（在舞台上的
-// 标成主色，再点一次收回侧脊）、暂存着的（淡一些）。右键钉住 / 取消钉住。拖着把手时多一格虚线落点。
+// （用户 2026-12-16）：钉住的在最上面（左上角小图钉，窗口没开着时淡一些，点它在融合里打开）；常用的（左上角小星标，同钉住的）；
+// 再是停在融合里的（在舞台上的标成主色，再点一次收回侧脊）、暂存着的（淡一些）。右键钉住 / 取消钉住。拖着把手时多一格虚线落点。
+// 悬停左下角出纸飞机，点它发给当前发送目标；发出去后格子的图标换成回执（✓ / ⚠）、描一圈同色边，随卡片状态带一起收起。
 func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32) ui.Color, hover *fuseSpineTip) int {
 	f := a.fuse
-	pinned, docked, held := a.fuseSpineTabs(f)
-	if len(pinned)+len(docked)+len(held) == 0 && f.grip == nil {
+	pinned, kept, docked, held := a.fuseSpineTabs(f)
+	if len(pinned)+len(kept)+len(docked)+len(held) == 0 && f.grip == nil {
 		return y
 	}
 	z := c.Zoom()
@@ -448,10 +563,13 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 		room-- // 给落点留一格
 	}
 	room = max(room, 0)
-	// 放不下时钉住的优先，再是停着的，剩下的位置给最近暂存的
+	// 放不下时钉住的优先，再是停着的、最近暂存的，剩下的位置给常用的（常用的在内容页还有一份，暂存的只能从这里放回）
 	pinned = pinned[:min(len(pinned), room)]
 	docked = docked[:min(len(docked), room-len(pinned))]
-	tabs := slices.Concat(pinned, docked, held[max(0, len(held)-(room-len(pinned)-len(docked))):])
+	left := room - len(pinned) - len(docked)
+	held = held[max(0, len(held)-left):]
+	kept = kept[:min(len(kept), left-len(held))]
+	tabs := slices.Concat(pinned, kept, docked, held)
 	for _, t := range tabs {
 		s := t.s
 		top, ch := float32(y)/z, float32(tabH-4)/z
@@ -462,33 +580,51 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 		ink := fuseInkOn(ground)
 		isHeld := s != nil && slices.Contains(f.stash, s)
 		on := s != nil && !isHeld && (s == f.cur || f.split.has(s))
+		// 悬停提示只说是哪条、钉住 / 暂存着没有（用户 2026-12-16：点了会怎样不写）；读屏另说它正在外框里
 		fg, bg := ink.fg.Alpha(.8), ui.Transparent
-		tip := t.title + trAs(" · 点按切换过去", " · Click to switch")
+		tip := t.title
+		label := tip
 		switch {
+		case s == nil && t.kept:
+			fg, tip = ink.fg.Alpha(.45), t.title+trAs(" · 常用", " · Favorite")
+			label = tip
 		case s == nil:
-			fg, tip = ink.fg.Alpha(.45), t.title+trAs(" · 已钉住，点按在融合里打开", " · Pinned, click to open in Fusion")
+			fg, tip = ink.fg.Alpha(.45), t.title+trAs(" · 已钉住", " · Pinned")
+			label = tip
 		case isHeld:
-			fg, tip = ink.fg.Alpha(.55), t.title+trAs(" · 暂存着，点按放回舞台", " · Held, click to put back")
-		case on: // 在舞台上：同侧脊「当前窗口」格的成对前景 / 底色
+			fg, tip = ink.fg.Alpha(.55), t.title+trAs(" · 已暂存", " · On hold")
+			label = tip
+		case on: // 在外框里：同右栏「当前窗口」格的成对前景 / 底色；再点一次收回右栏（用户 2026-12-16）
 			if fuseLuma(ground) < .18 {
 				fg, bg = ui.RGB(148, 201, 255), ui.RGB(25, 55, 92)
 			} else {
 				fg, bg = ui.RGB(20, 87, 202), ui.RGB(224, 237, 255)
 			}
-			tip = t.title + trAs(" · 在舞台上", " · On stage")
-			if len(f.slots) > 1 { // 再点一次收回侧脊（用户 2026-12-16）；融合里只剩它时收不了
-				tip = t.title + trAs(" · 在舞台上，点按收回侧脊", " · On stage, click to hold")
-			}
+			label = t.title + trAs(" · 在外框里", " · In the frame")
 		}
 		key := "pin-" + t.id
-		if !t.pinned {
+		switch {
+		case t.kept:
+			key = "kept-" + t.id
+		case !t.pinned:
 			key = "stash-" + itoa(int(s.ID))
 		}
+		id := t.id
+		var band *deliveryBand
+		if id != "" {
+			band = a.bandFor(id)
+		}
+		bandIcon, bandLabel, bandTone, banded := fuseTabBand(band, fuseLuma(ground) < .18)
+		if banded {
+			tip += " · " + bandLabel
+			label += " · " + bandLabel
+		}
 		b := ui.Column(c).Absolute().Top(top).Left(3).Size(w-6, ch).Center().Gap(2).Radius(rr(8)).Key(key).
-			Transition(fuseMoveTr(c)).Role(ui.RoleButton).Label(tip).Focusable()
-		if !f.open && !f.hidesSpine() && !f.shot && !f.slide.active {
+			Transition(fuseMoveTr(c)).Role(ui.RoleButton).Label(label).Focusable()
+		tips := !f.open && !f.hidesSpine() && !f.shot && !f.slide.active
+		tipY := float32(y) + float32(tabH-4)/2
+		if tips {
 			// 侧脊只有 46 点宽：提示同上面各格，交给外框画在侧脊左边（fusion_view.go）
-			tipY := float32(y) + float32(tabH-4)/2
 			ui.TooltipBase(c, b, func(t ui.Element) {
 				t.AccessHidden(true)
 				*hover = fuseSpineTip{tip, tipY}
@@ -504,18 +640,36 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 		}
 		fadeColor(b, "bg", bg, tweenControl)
 		fg = b.AnimateColor("fg", fg, tweenControl)
-		if !reduceMotion(c) {
-			b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), .93)}, tweenControl)
+		if banded { // 发送回执：细边，颜色同卡片底缘状态带
+			b.Border(1.5/z, bandTone)
 		}
-		closed := false
+		// 收回的图还在往这一格飞：格子先不露，图到了再弹出来，不抢在飞行前面（用户 2026-12-16 选「笔记收回立即起飞」）
+		landing := s != nil && f.fly != nil && f.fly.slot == s && !f.fly.in && !f.fly.back
+		if !reduceMotion(c) {
+			scale := pressScale(b.Pressed(), .93)
+			if landing {
+				scale = .6
+			}
+			b.AnimatePose(ui.Pose{Scale: scale}, tweenControl)
+			b.Opacity(b.AnimateTo("land", map[bool]float32{true: 0, false: 1}[landing], tweenControl))
+		}
+		closed, sent := false, false
 		b.Children(func() {
+			icon, iconFg := "file-text", fg
+			if banded { // 回执：格子的图标换成结果（✓ / ⚠），停到状态带收起；不另叠角标，免得压住标题
+				icon, iconFg = bandIcon, bandTone
+			}
 			ui.Column(c).Center().Gap(2).Key("face").Transition(fusePopTr(c)).Children(func() {
-				licon(c, "file-text", 14, fg)
+				ui.Box(c).Size(14, 14).Center().Key("icon-"+icon).Transition(fuseSwapTr(c)).Children(func() { licon(c, icon, 14, iconFg) })
 				text(c, t.title, 9, 12, 500, fg).MaxWidth(w - 10).SingleLine()
 			})
-			if t.pinned {
+			switch {
+			case t.pinned:
 				ui.Box(c).Absolute().Top(2).Left(3).Key("pin").PassThrough().Transition(fusePopTr(c)).
 					Children(func() { liconFilled(c, "pin", 8, fg.Alpha(.7)) })
+			case t.kept:
+				ui.Box(c).Absolute().Top(2).Left(3).Key("kept").PassThrough().Transition(fusePopTr(c)).
+					Children(func() { liconFilled(c, "star", 8, fg.Alpha(.7)) })
 			}
 			if hot && s != nil {
 				x := ui.Box(c).Absolute().Top(-3).Right(-3).Size(14, 14).Radius(7).Background(ground).Border(1, ink.sel).Center().
@@ -523,20 +677,54 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 				x.Children(func() { licon(c, "x", 9, ink.fg) })
 				closed = x.Clicked()
 			}
+			if hot && id != "" && f.grip == nil { // 发送钮：在左下角，离右上角的 ✕ 远一些，免得要关却发了出去
+				accent := ui.RGB(20, 87, 202)
+				if fuseLuma(ground) < .18 {
+					accent = ui.RGB(148, 201, 255)
+				}
+				sendTip := a.fuseTabSendTip()
+				p := ui.Box(c).Absolute().Bottom(-3).Left(-3).Size(14, 14).Radius(7).Background(ground).Border(1, ink.sel).Center().
+					Key("send").Transition(fusePopTr(c)).Role(ui.RoleButton).Label(sendTip)
+				if tips {
+					ui.TooltipBase(c, p, func(tt ui.Element) {
+						tt.AccessHidden(true)
+						*hover = fuseSpineTip{sendTip, tipY}
+					})
+				}
+				p.Children(func() { licon(c, "send", 9, accent) })
+				// 连点 / 双击只发一次（同常用方块）；发送中照样留着按钮、点了不动，第二下不会落到格子上去打开或收回
+				sent = p.Clicked() && (band == nil || band.phase != "sending") && a.quickClickOnce(id, c.Now())
+			}
 		})
-		id := t.id
 		if id != "" {
 			b.ContextMenu(func(m *ui.Menu) {
-				label := trAs("钉在侧脊", "Pin to sidebar")
-				if t.pinned {
-					label = trAs("取消钉住", "Unpin")
+				if m.Item(a.fuseTabSendTip()).Chosen() {
+					a.onMain(func() {
+						if a.fuse == f {
+							a.fuseTabSend(t)
+						}
+					})
 				}
-				if m.Item(label).Chosen() {
+				a.fuseSendMenu(m, func() []store.Note { // 发到 ▸ 融合里别的应用格（只有一个应用时不出）
+					if n, ok := a.fuseTabNote(t); ok {
+						return []store.Note{n}
+					}
+					return nil
+				})
+				m.Separator()
+				pin := trAs("钉住", "Pin")
+				if t.pinned {
+					pin = trAs("取消钉住", "Unpin")
+				}
+				if m.Item(pin).Chosen() {
 					a.onMain(func() { a.fuseTogglePin(id) })
+				}
+				if t.kept && m.Item(tr("取消常用")).Chosen() {
+					a.onMain(func() { a.fuseUnkeep(id) })
 				}
 				if s != nil {
 					if slices.Contains(f.stash, s) || slices.Contains(f.slots, s) && len(f.slots) > 1 {
-						if m.Item(trAs("移出融合，变回独立窗口", "Move out as a window")).Chosen() {
+						if m.Item(trAs("移出融合", "Move Out of Fusion")).Chosen() {
 							a.onMain(func() { a.fuseOwnPopMenu(s) })
 						}
 					}
@@ -552,6 +740,12 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 		case closed:
 			win := s.own.win
 			a.onMain(win.Close)
+		case sent: // 发送钮在格子里：先于格子本身的点按
+			a.onMain(func() {
+				if a.fuse == f {
+					a.fuseTabSend(t)
+				}
+			})
 		case b.Clicked():
 			a.onMain(func() {
 				switch {
@@ -562,9 +756,9 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 					}
 				case slices.Contains(f.stash, s):
 					a.fuseUnstash(s)
-				case (s == f.cur || f.split.has(s)) && len(f.slots) > 1: // 在舞台上：再点一次收回侧脊（同「收纳到右侧」）
+				case (s == f.cur || f.split.has(s)) && len(f.slots) > 1: // 在舞台上：再点一次收回侧脊（同把手旁的「暂存」）
 					if f.grip != nil || f.placing || f.resize != nil || f.shot {
-						a.showHUD("info", trAs("融合正在调整窗口，稍后再收", "Fusion is busy, try again shortly"))
+						a.showHUD("info", trAs("请稍后再试", "Try again in a moment"))
 					} else {
 						a.fuseStash(s)
 					}
@@ -608,7 +802,7 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 func (a *app) detailGrip(c *ui.Context, k tokens, p *detailPane, closeAlways bool) {
 	ui.Row(c).Absolute().Top(9).Left(10).Height(22).Gap(2).AlignItems(ui.Center).Key("detail-grip-row").Children(func() {
 		g := tipOf(c, ui.Box(c).Size(18, 22).Center().Radius(6).Key("detail-grip").Role(ui.RoleButton).
-			Label(tr("拖动换位置，拖到右侧侧脊暂存")).Cursor(ui.CursorGrab), tr("拖动换位置，拖到右侧侧脊暂存"))
+			Label(tr("拖动换位置")).Cursor(ui.CursorGrab), tr("拖动换位置"))
 		bg, fg := ui.Transparent, k.muted
 		if g.Hovered() || g.Pressed() {
 			bg, fg = k.track, k.fg
@@ -624,9 +818,9 @@ func (a *app) detailGrip(c *ui.Context, k tokens, p *detailPane, closeAlways boo
 			if ghostIconButton(c, k, "detail-docked-close", "x", tr("关闭（⌘W）"), 22, 13, false, true).Transition(fusePopTr(c)).Clicked() {
 				a.closeDetailWin()
 			}
-			// 收纳到右侧：同拖到侧脊暂存（融合里只剩这一扇时不能暂存，不显示）
+			// 暂存：同拖到右栏暂存（融合里只剩这一扇时不能暂存，不显示）
 			if f := a.fuse; f != nil && len(f.slots) > 1 {
-				if ghostIconButton(c, k, "detail-docked-stash", "arrow-right-to-line", tr("收纳到右侧"), 22, 13, false, true).Transition(fusePopTr(c)).Clicked() {
+				if ghostIconButton(c, k, "detail-docked-stash", "arrow-right-to-line", trAs("暂存", "Hold"), 22, 13, false, true).Transition(fusePopTr(c)).Clicked() {
 					a.onMain(func() {
 						if f := a.fuse; f != nil && f.grip == nil && !f.placing && f.resize == nil && !f.shot && len(f.slots) > 1 {
 							if s := a.fuseOwnSlot(p); s != nil && slices.Contains(f.slots, s) {

@@ -17,8 +17,8 @@ import (
 
 // 轨道上换应用时洞里那层盖板的淡入 / 淡出。
 var (
-	fuseVeilIn  = tw(90, easeStandard)
-	fuseVeilOut = tw(220, easeStandard)
+	fuseVeilIn  = tw(70, easeStandard)
+	fuseVeilOut = tw(120, easeStandard)
 	// 当前窗口动起来时外框的淡出，和停稳后在新位置的淡入。
 	fuseFormOut = tw(90, easeStandard)
 	fuseFormIn  = tw(200, easeStandard)
@@ -65,7 +65,7 @@ func (a *app) fuseFrameView(c *ui.Context) {
 	}
 	// 换应用的转场：洞里先盖上一层外框的颜色，新窗口到了最上面再淡掉。不取窗口的图——颜色用按窗口记着的
 	veil, fade := ui.RGBA(0, 0, 0, 0), fuseVeilOut
-	if f.cover && f.photo == nil { // 盖着截图时不再叠一层底色（fusion_photo.go）
+	if f.cover && f.photo == nil { // 并排开场盖着截图时不再叠一层底色（fusion_photo.go）
 		veil, fade = ui.RGB(0, 0, 0), fuseVeilIn
 	}
 	va := row.AnimateColor("veil", veil, fade).A
@@ -321,15 +321,12 @@ func fuseAwayName(reason macos.Absence) string {
 }
 
 // 悬停时才刷新计时。先列正在执行的任务，常驻服务排在后面。
-func fuseClaudeTooltip(c *ui.Context, t ui.Element, k tokens, s *fuseSlot, tip string, index int) {
+func fuseClaudeTooltip(c *ui.Context, t ui.Element, k tokens, s *fuseSlot, tip string) {
 	w, h := c.Size()
 	limit := max(1, int((h-72)/68))
 	t.Width(min(304, w-58)).Padding(10, 12).Gap(7).Radius(rr(12)).Background(k.card.Alpha(1)).
 		Border(1, k.floatBorder).Shadow(0, 8, 24, -4, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			text(c, tip, 12, 17, 600, k.fg).SingleLine().Grow(1)
-			text(c, "⌘"+itoa(index+1), 11, 16, 500, k.muted).Shrink(0)
-		})
+		text(c, tip, 12, 17, 600, k.fg).SingleLine().FillWidth()
 		shown := 0
 		now := fuseNow()
 		for _, service := range []bool{false, true} {
@@ -377,32 +374,44 @@ func (f *fusion) multiWindow(s *fuseSlot) bool {
 // 取不到图标时用应用名首字。ground 是这一格所在那一处的底色。
 func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, s *fuseSlot, index int) ui.Element {
 	ink := fuseInkOn(ground)
-	cur, tip, st := s == f.cur, s.App, f.stateOf(s)
+	cur, name, st := s == f.cur, s.App, f.stateOf(s)
 	multi := f.multiWindow(s)
 	if s.own != nil { // 停进来的笔记窗：按笔记标题认（fusion_own.go）
-		tip, multi = s.Title+trAs(" · 笔记", " · Note"), false
+		name, multi = s.Title+trAs(" · 笔记", " · Note"), false
 	}
 	if multi {
-		tip += " · " + clipRunes(s.Title, 28) // 同一个应用的两个窗口：带上标题才分得清
+		name += " · " + clipRunes(s.Title, 28) // 同一个应用的两个窗口：带上标题才分得清
 	}
-	tip += " · " + tr(fuseStateNames[st])
+	status := tr(fuseStateNames[st])
 	if s.claudeTasks > 0 {
-		tip += " · " + trn("%d 个后台命令", s.claudeTasks)
+		status += " · " + trn("%d 个后台命令", s.claudeTasks)
 	}
 	away := fuseAwayName(s.absence)
 	ungrouped := f.ungrouped(s) // 和当前窗口不在台前调度同一组：切过去会把当前组收走，也没法并排
 	if ungrouped {
 		away = trAs("不在当前组", "Not in this set")
 	}
+	tip := name + " · " + status
+	// 悬停只说名字和状态（用户 2026-12-16）：「全屏」「不在当前组」这类本身就是状态，空闲时不再叠「空闲」；不在当前组时多一句怎么办
+	shown := tip
 	if away != "" {
 		tip += " · " + away
+		shown = tip
+		if st == fuseQuiet && s.claudeTasks == 0 {
+			shown = name + " · " + away
+		}
 	}
-	desc := tip + "  ·  " + tr(s.fuseGroup()) + "  ⌘" + itoa(index+1)
+	// 读屏的说明多带分类、⌘N 和右键能做的事
+	desc := tip + "  ·  " + tr(s.fuseGroup())
+	if fuseHasNumber(index) {
+		desc += "  ⌘" + itoa(index+1)
+	}
 	if ungrouped {
-		desc += "  ·  " + trAs("拖到台上或右键编进当前组", "Drag to the stage or right-click to add to this set")
+		shown += " · " + trAs("右键加入", "Right-click to add")
+		desc += "  ·  " + trAs("右键加入当前组", "Right-click to add to this set")
 	}
 	if _, own := fuseHookOffers(s); own {
-		desc += "  ·  " + tr("未接入状态，右键接入")
+		desc += "  ·  " + tr("右键显示任务状态")
 	}
 	cell := ui.Box(c).Size(fuseRailCell, fuseRailCell).Radius(rr(9)).Center().Key("fuse-slot-" + strconv.FormatUint(uint64(s.ID), 10)).Role(ui.RoleButton).Label(tip).Description(desc)
 	if ungrouped && s.late && a.fuseGroupHintOn(f, s) && !cell.Hovered() {
@@ -425,14 +434,14 @@ func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, s *fuseSlot
 			k := tok(c)
 			t.AttachTo(cell, ui.AnchorEnd, ui.AnchorStart).MarginStart(10)
 			if s.claudeTasks > 0 {
-				header := tip
+				header := shown
 				if away == "" && !multi && (st == fuseService || st == fuseRun && s.claudeTasks > s.claudeServices) {
 					header = s.App + " · " + trn("%d 个后台命令", s.claudeTasks)
 				}
-				fuseClaudeTooltip(c, t, k, s, header, index)
+				fuseClaudeTooltip(c, t, k, s, header)
 				return
 			}
-			fuseRailTip(c, t, k, desc)
+			fuseRailTip(c, t, k, shown)
 		})
 	}
 	bg := ui.Transparent
@@ -460,7 +469,7 @@ func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, s *fuseSlot
 				licon(c, icon, 10, fuseInkOn(badge).fg).PassThrough()
 			})
 		}
-		if f.showNumbers && f.railSort.active == "" && f.resize == nil {
+		if f.showNumbers && f.railSort.active == "" && f.resize == nil && fuseHasNumber(index) {
 			// 按住 ⌘ 时编号自上而下依次弹出
 			pop := fusePopTr(c)
 			if pop.Animation != nil {
@@ -572,7 +581,7 @@ func (a *app) fuseSpineView(c *ui.Context, k tokens) {
 // fuseGroupHintFor：新加进来、不在台前调度当前组的窗口，左栏图标旁的提示停这么久（悬停时让给文字提示）。
 const fuseGroupHintFor = 6 * time.Second
 
-// fuseGroupHintOn：这扇的「不在当前组 · 右键编进来」提示此刻该不该露出（用户 2026-12-16：新加进来、要编进组的，
+// fuseGroupHintOn：这扇的「不在当前组 · 右键加入」提示此刻该不该露出（用户 2026-12-16：新加进来、要编进组的，
 // 左栏图标上只有 14pt 的角标，看不出该右键）。每扇第一次不在当前组时出一次，停 fuseGroupHintFor；拖动、排序时不出。
 func (a *app) fuseGroupHintOn(f *fusion, s *fuseSlot) bool {
 	if f.railSort.active != "" || f.railDrag != nil || f.overview != nil || f.shot {
@@ -612,7 +621,7 @@ func fuseGroupHintView(c *ui.Context, cell ui.Element) {
 				ui.Box(c).Size(16, 16).Radius(rr(5)).Center().Background(accent).Children(func() {
 					licon(c, "layers", 11, fuseInkOn(accent).fg)
 				})
-				text(c, trAs("不在当前组 · 右键编进来", "Not in this set · Right-click to add"), 12, 16, 500, ink).SingleLine()
+				text(c, trAs("不在当前组 · 右键加入", "Not in this set · Right-click to add"), 12, 16, 500, ink).SingleLine()
 			})
 		})
 	})

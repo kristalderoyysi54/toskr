@@ -136,7 +136,7 @@ func TestFuseOverviewExpandSplit(t *testing.T) {
 	a.fuseToggleOverview(f)
 	tt := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
 	settled(tt, false)
-	if err := tt.Click("Claude · 空闲 · ⌘2"); err != nil {
+	if err := tt.Click("Claude · 空闲 · ⌘1"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -215,7 +215,7 @@ func TestFuseOverviewRailPickSplit(t *testing.T) {
 		a.fuseToggleOverview(f)
 		settled(tt, true)
 		origin := f.overview.enter.from
-		if err := tt.Click("并排 · Cursor、Claude"); err != nil { // 并排在左栏上是一格叠放图标（fusion_page.go）
+		if err := tt.Click("横排 · Cursor、Claude"); err != nil { // 并排在左栏上是一格叠放图标（fusion_page.go）
 			t.Fatal(err)
 		}
 		tt.Frame()

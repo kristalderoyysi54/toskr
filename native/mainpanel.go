@@ -183,7 +183,7 @@ func (a *app) scrollPageTop(p int) {
 }
 
 func (a *app) tabs(c *ui.Context, k tokens) {
-	ui.Row(c).Height(30).Margin(6, 12, 6, 12).AlignItems(ui.Start).Children(func() { a.tabStrip(c, k) })
+	ui.Row(c).Height(30).Margin(6, 12, 6, 12).AlignItems(ui.Start).Key("tab-row").Transition(a.topPush(c, false)).Children(func() { a.tabStrip(c, k) })
 }
 
 // tabStrip 是页签轨道本体（竖栏单独一行；横栏并入标题行）。
@@ -1571,9 +1571,9 @@ func (a *app) keyHints() [][2]string {
 	case a.searchOpen:
 		return [][2]string{{"Esc", tr("关闭搜索")}, {"↑↓", tr("移动焦点")}}
 	case a.page == pageTasks:
-		return [][2]string{{"⏎", tr("记下待办")}, {"⌘K", tr("命令")}, {tr("长按 ⌥ Option"), tr("全部快捷键")}}
+		return [][2]string{{tr("长按 ⌥ Option"), tr("全部快捷键")}}
 	case a.page == pageNotes && a.noteSub != subNotes:
-		return [][2]string{{"⌘K", tr("命令")}, {tr("长按 ⌥ Option"), tr("全部快捷键")}}
+		return [][2]string{{tr("长按 ⌥ Option"), tr("全部快捷键")}}
 	case a.chosen.Len() > 1: // 多选：合并只对 ≥ 2 张有意义
 		return [][2]string{{"⌘⏎", fmt.Sprintf(tr("发送 %d 张"), a.chosen.Len())}, {"⌘M", tr("合并")}, {"⌘C", tr("复制为列表")}, {"Esc", tr("取消勾选")}}
 	case a.chosen.Len() > 0:
@@ -1581,7 +1581,7 @@ func (a *app) keyHints() [][2]string {
 	case focused && a.focusList:
 		return [][2]string{{"⌘⏎", tr("发送")}, {"Space", tr("预览")}, {"⏎", tr("编辑")}, {"x", tr("勾选")}, {"d", tr("完成")}}
 	}
-	return [][2]string{{"↑↓", tr("选卡片")}, {"⌘F", tr("搜索")}, {"⌘K", tr("命令")}, {tr("长按 ⌥ Option"), tr("全部快捷键")}}
+	return [][2]string{{tr("长按 ⌥ Option"), tr("全部快捷键")}} // 空闲时只留这一项：长按 ⌥ 能看到全部快捷键（含 ⌘F、⌘K）
 }
 
 // selectionBar 是勾选 ≥1 条时出现在面板最下方的批量操作条（Tauri SelectionBar，停靠形态）：
@@ -1602,7 +1602,8 @@ func (a *app) selectionBar(c *ui.Context, k tokens) {
 			bar.Background(k.floatBtn.Alpha(0.95)).Border(1, k.fg.Alpha(0.1)).
 				Shadow(0, 1, 2, 0, k.floatShadowA).Shadow(0, 6, 16, -4, k.floatShadowB).InsetShadow(0, 1, 0, 0, k.floatInset)
 		}
-		bar.Key("selection-bar").Transition(ui.ElementTransition{Duration: 160 * time.Millisecond, Ease: easeStandard, Enter: &ui.Motion{Y: 8}})
+		// ZIndex 1：取消勾选时输入框回到原位，批量条的退场副本要压在它上面下滑淡出，不沉到它底下
+		bar.Key("selection-bar").ZIndex(1).Transition(ui.ElementTransition{Duration: 160 * time.Millisecond, Ease: easeStandard, Enter: &ui.Motion{Y: 8}, Exit: &ui.Motion{Y: 8}})
 	}
 	bar.Children(func() {
 		if a.page == pageClip && a.clipLayout() == clipObject {

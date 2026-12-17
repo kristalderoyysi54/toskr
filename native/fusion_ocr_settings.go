@@ -8,71 +8,48 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *app) localOCRSection(c *ui.Context, k tokens, s settingsTokens) setSection {
+// localOCRRow：设置 › 窗口与外观 › 融合 › 规则 的「离线文字识别」。没装时一个下载按钮，下载中显示进度，装好后是开关。
+// 置信度阈值不在界面上出现：存的值和默认 0.80 照旧生效（fusionOCRPrefs.Threshold）。
+func (a *app) localOCRRow(c *ui.Context, k tokens, s settingsTokens) setRow {
 	m := &a.localOCR
-	badge := trAs("未安装", "Not installed")
-	hint := trAs("10.8 MB · 识别框内短文本，下载后可离线使用", "10.8 MB · Read short text in selected areas offline")
-	switch {
-	case m.cancel != nil && m.percent < 100:
-		badge = trAs("下载中", "Downloading")
-		hint = itoa(m.percent) + "% · 10.8 MB"
-	case m.cancel != nil:
-		badge = "Core ML"
-		hint = trAs("正在准备模型，期间使用 Apple Vision", "Preparing the model. Apple Vision is active.")
-	case m.problem != "":
-		badge = trAs("不可用", "Unavailable")
-		hint = m.problem
-	case m.reader != nil && m.Enabled:
-		badge = trAs("已启用", "Enabled")
-		hint = trAs("Core ML · 识别框内短文本，复杂布局交给 Apple Vision", "Core ML for short text. Apple Vision for complex layouts.")
-	case m.installed:
-		badge = trAs("已安装", "Installed")
-		hint = trAs("当前使用 Apple Vision · 模型保留在本机", "Using Apple Vision. Model stored on this Mac.")
-	}
-	return setSection{title: trAs("本地文字识别", "Local OCR"), rows: []setRow{
-		{title: "PP-OCRv6 Small", hint: hint, icon: "scan-text", badge: badge, warn: m.problem != "", control: func() {
-			switch {
-			case m.cancel != nil:
-				if m.percent < 100 && linkButton(c, k, "cancel-pp", tr("取消")) {
+	row := setRow{title: trAs("离线文字识别", "Offline text recognition"), icon: "scan-text", hint: trAs("图片只在本机处理", "Images stay on this Mac"), control: func() {
+		switch {
+		case m.cancel != nil && m.percent < 100:
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				text(c, itoa(m.percent)+"%", 12, 17, 500, k.muted).SingleLine()
+				if linkButton(c, k, "cancel-pp", tr("取消")) {
 					m.cancel()
 				}
-			case !m.installed:
-				if button(c, s, trAs("下载并启用", "Download & enable")) {
-					a.loadLocalOCR(true)
-				}
-			default:
-				on := m.Enabled
-				if toggle(c, s, &on) {
-					if on {
-						a.loadLocalOCR(false)
-					} else {
-						p := m.fusionOCRPrefs
-						p.Enabled = false
-						a.saveLocalOCR(p)
-					}
+			})
+		case m.cancel != nil: // 下载完在加载模型，片刻即好
+		case !m.installed:
+			if button(c, s, trAs("下载 · 11 MB", "Download · 11 MB")) {
+				a.loadLocalOCR(true)
+			}
+		default:
+			on := m.Enabled
+			if toggle(c, s, &on) {
+				if on {
+					a.loadLocalOCR(false)
+				} else {
+					p := m.fusionOCRPrefs
+					p.Enabled = false
+					a.saveLocalOCR(p)
 				}
 			}
-		}},
-		{title: trAs("置信度阈值", "Confidence threshold"), hint: trAs("任一行低于阈值时，改用 Apple Vision 识别整块选区", "If any line falls below this score, Apple Vision reads the selection."), hidden: !m.installed || m.cancel != nil, control: func() {
-			i := map[int]int{90: 1, 95: 2}[m.Threshold]
-			if segmented(c, k, &i, "0.80", "0.90", "0.95") {
-				p := m.fusionOCRPrefs
-				p.Threshold = []int{80, 90, 95}[i]
-				a.saveLocalOCR(p)
-			}
-		}},
-	}, footer: trAs("仅用于融合监听。优先读取辅助功能文字，图片在本机处理。", "Fusion only. Accessibility text comes first. Images stay on this Mac.")}
+		}
+	}}
+	if m.problem != "" && m.cancel == nil {
+		row.hint, row.below = "", warnLines(c, k, []string{m.problem})
+	}
+	return row
 }
 
 func (a *app) localOCRFiles(c *ui.Context, k tokens, s settingsTokens) setSection {
 	m := &a.localOCR
-	hint := trAs("仅移除本机模型，不影响已保存的规则", "Removing this model keeps all rules intact.")
-	if !m.installed {
-		hint = trAs("模型未安装 · Apple Vision 可直接使用", "Model not installed. Apple Vision is available.")
-	}
 	return setSection{title: trAs("模型管理", "Model management"), advanced: true, rows: []setRow{
-		{title: trAs("模型文件夹", "Model folder"), hint: hint, tip: filepath.Join(m.dir, ppFolder), control: func() {
-			if !m.installed || m.cancel != nil {
+		{title: trAs("模型文件夹", "Model folder"), hint: trAs("仅移除本机模型，不影响已保存的规则", "Removing this model keeps all rules intact."), tip: filepath.Join(m.dir, ppFolder), hidden: !m.installed, control: func() {
+			if m.cancel != nil {
 				return
 			}
 			ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
@@ -127,5 +104,5 @@ func (a *app) removeLocalOCR() {
 		_ = os.Remove(pack)
 	}
 	m.installed, m.problem = false, ""
-	a.showHUD("ok", trAs("模型已移除，使用 Apple Vision", "Model removed. Using Apple Vision."))
+	a.showHUD("ok", trAs("已移除模型，改用系统识别", "Model removed. Using system recognition."))
 }

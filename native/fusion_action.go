@@ -234,8 +234,11 @@ func (a *app) fuseHit(r *fuseRunState, line string, hits int, batch *fuseActionB
 	r.suggest(label, line, nil)
 	p := r.pending
 	p.hits += hits - 1
-	if r.rule.Action == "" && !r.rule.Bark {
-		return
+	if r.rule.Action == "" {
+		a.fuseHitHUD(r, trAs("监听命中", "Match"))
+		if !r.rule.Bark {
+			return
+		}
 	}
 	f := a.fuse
 	if f == nil || f.tools.runs[r.rule.ID] != r || f.parked || f.shot || r.source.away || r.source.Bundle != r.rule.Bundle ||
@@ -312,6 +315,7 @@ func (a *app) fuseHit(r *fuseRunState, line string, hits int, batch *fuseActionB
 				return
 			}
 			batch.copied = true
+			p.outcome = trAs("已复制", "Copied")
 			p.result = trAs("已复制到剪贴板", "Copied to clipboard")
 			if r.rule.Action == fuseReplace {
 				p.result = trAs("已替换并复制整行", "Replaced and copied the line")
@@ -323,8 +327,11 @@ func (a *app) fuseHit(r *fuseRunState, line string, hits int, batch *fuseActionB
 				return
 			}
 			if dup {
+				p.duplicate = true
+				p.outcome = trAs("笔记已存在", "Already saved")
 				p.result = trAs("笔记已存在，未重复添加", "Already saved · No duplicate")
 			} else {
+				p.outcome = trAs("已保存", "Saved")
 				p.result = trAs("已存入 ", "Saved to ") + a.sectionName(r.rule.Section)
 			}
 		}
@@ -332,6 +339,74 @@ func (a *app) fuseHit(r *fuseRunState, line string, hits int, batch *fuseActionB
 			p.result += trAs(" · 已化名", " · Aliases applied")
 		}
 	}
+}
+
+// 只提醒、不执行动作、不推 Bark 的命中：启用时已在画面上（initial），或换读法后才读到。动作只对同一读法下新出现的内容执行。
+func (a *app) fuseNotedHit(r *fuseRunState, lines []string, initial bool) {
+	var last string
+	n := 0
+	for _, line := range lines {
+		if fuseHasMatch(r.re, line) {
+			last = line
+			n++
+		}
+	}
+	if n == 0 {
+		return
+	}
+	why, title := trAs("换读取方式后读到", "Found after read method changed"), trAs("监听命中", "Match")
+	if initial {
+		why, title = trAs("启用时已在画面上", "Already on screen when enabled"), trAs("已在画面上", "On screen")
+	}
+	r.suggest(why, last, nil)
+	p := r.pending
+	p.noted, p.hits, p.result = true, n, why
+	if initial {
+		r.noteDecision(decisionInitial)
+	} else {
+		r.noteDecision(decisionMethod)
+	}
+	p.outcome = trAs("只提醒", "Alert only")
+	switch r.rule.Action {
+	case fuseCopy, fuseReplace:
+		p.outcome = trAs("只提醒 · 未复制", "Alert only · Not copied")
+		p.result = why + trAs("，未复制", " · Not copied")
+	case fuseSave:
+		p.outcome = trAs("只提醒 · 未保存", "Alert only · Not saved")
+		p.result = why + trAs("，未保存", " · Not saved")
+	case fuseReply, fuseText, fuseWrite, fuseReplaceWrite, fuseFillMatch, fuseFillLine, fuseFillClip, fuseWebSend:
+		p.outcome = trAs("只提醒 · 未填入", "Alert only · Not filled")
+		p.result = why + trAs("，未填入", " · Not filled")
+	case "":
+	default:
+		p.result = why + trAs("，未执行动作", " · No action run")
+	}
+	a.fuseHitHUD(r, title)
+}
+
+const fuseHitHUDGap = 10 * time.Second
+
+// 「仅提醒」和只提醒的命中只在右栏列出，右栏收着时弹气泡，否则只剩侧脊角标。同一条规则 10 秒内只弹一次。
+func (a *app) fuseHitHUD(r *fuseRunState, title string) {
+	f, p := a.fuse, r.pending
+	if f == nil || p == nil || r.flow != nil || f.tools.runs[r.rule.ID] != r || f.parked || f.shot ||
+		f.open && f.tools.visible || fuseNow().Sub(r.hudAt) < fuseHitHUDGap {
+		return
+	}
+	r.hudAt = fuseNow()
+	if p.hits > 1 {
+		title += " ×" + itoa(p.hits)
+	}
+	detail := p.excerpt
+	if detail == "" { // 画面变化、终端状态没有命中文字
+		detail = p.reason
+	}
+	a.showHUD("info", title+" · "+clipRunes(detail, 48))
+	a.hudOfferAction(trAs("查看", "View"), "eye", func() {
+		if a.fuse == f {
+			a.fuseToolsOpen(false)
+		}
+	})
 }
 
 func fuseTakesText(action string) bool {

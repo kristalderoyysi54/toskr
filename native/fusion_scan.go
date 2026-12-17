@@ -2,6 +2,8 @@ package main
 
 import (
 	"crypto/sha256"
+	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -69,7 +71,7 @@ func newFuseScan(r *fuseRunState) fuseScan {
 var fuseLocatePanel = (*macos.FusionPanel).Bounds
 
 func followIssue() string {
-	return trAs("原面板不可见，已暂停读取。可等待恢复或重新吸附。", "Panel unavailable. Adjust the area and select the panel again.")
+	return trAs("目标被遮住，已暂停", "Target hidden. Paused.")
 }
 
 func (s *fuseScan) applyScope(area macos.FusionArea) {
@@ -86,7 +88,7 @@ func (s *fuseScan) applyScope(area macos.FusionArea) {
 		return
 	}
 	// 重排和重新出现时以当前画面为新基线，不把新露出的旧消息当成新输出。
-	r.content, r.prior, r.primed, r.pending = macos.Rect{}, nil, false, nil
+	r.content, r.prior, r.primed, r.pending, r.marks = macos.Rect{}, nil, false, nil, nil
 	if s.lost {
 		return
 	}
@@ -195,7 +197,7 @@ func fuseScanWindow(pid int32, id uint32, frame macos.Rect, scans []fuseScan, va
 		if err != nil {
 			s.issue = trAs("无法识别，请检查窗口和范围", "Cannot read this area")
 			if err == macos.ErrFusionScreenPermission {
-				s.issue = trAs("无可读文字，请在系统设置允许屏幕录制以使用本机 OCR", "Allow Screen Recording in System Settings for local OCR")
+				s.issue = trAs("读不到文字，请开启屏幕录制权限", "No text found. Turn on Screen Recording.")
 			}
 			continue
 		}
@@ -219,8 +221,12 @@ func fuseScanWindow(pid int32, id uint32, frame macos.Rect, scans []fuseScan, va
 	return selected, areas
 }
 
-func (a *app) fuseAcceptScan(s fuseScan, area *macos.FusionArea, selected string, batch *fuseActionBatch) bool {
+func (a *app) fuseAcceptScan(s fuseScan, area *macos.FusionArea, selected string, batch *fuseActionBatch) (changed bool) {
 	r := s.r
+	p, event := r.pending, r.event
+	defer func() {
+		r.observed(p, event, changed, !r.rule.Change && !r.screen.Unchanged && area.Limit.W > 0 && len(area.Lines) == 0)
+	}()
 	if r.rule.Change {
 		return a.fuseAcceptChange(r, s, area, batch)
 	}
@@ -232,7 +238,8 @@ func (a *app) fuseAcceptScan(s fuseScan, area *macos.FusionArea, selected string
 	}
 	r.issue = s.issue
 	if s.issue != "" {
-		r.primed = false
+		// 读不到期间出现的内容恢复后不重放：不带上一屏的命中计数。
+		r.primed, r.marks = false, nil
 		return false
 	}
 	if r.ocr != s.ocr && r.content.W > 0 {
@@ -240,12 +247,22 @@ func (a *app) fuseAcceptScan(s fuseScan, area *macos.FusionArea, selected string
 		r.primed = false
 	}
 	r.content, r.ocr = area.Content, s.ocr
-	changed := !r.primed
+	changed = !r.primed
 	if !area.SelectionOnly {
 		var fresh []string
+		primed := r.primed
 		fresh, changed = r.newLines(strings.Join(area.Lines, "\n"))
 		switch r.rule.Kind {
 		case fuseArea:
+			if !primed {
+				var initial, other bool
+				if fresh, initial, other = r.rebase(area.Lines); initial || other {
+					a.fuseNotedHit(r, fresh, initial)
+					fresh = nil
+				}
+			} else {
+				r.marks, r.marksVia = fuseMarks(r.re, fuseLines(strings.Join(area.Lines, "\n"))), r.via()
+			}
 			if r.rule.Action == fuseHighlight {
 				// 先定位再结束本次执行，避免没有坐标时记录成功或继续下一步。
 				batch.locate = func(line string) macos.Rect {
@@ -284,6 +301,74 @@ func (a *app) fuseAcceptScan(s fuseScan, area *macos.FusionArea, selected string
 		p.word = s.wordBox(area, p)
 	}
 	return changed
+}
+
+// 命中片段的摘要计数，只留摘要。断行随读法变化，按片段计不受影响。
+func fuseMarks(re *regexp.Regexp, lines []string) map[[32]byte]int {
+	marks := map[[32]byte]int{}
+	if re == nil {
+		return marks
+	}
+	for _, line := range lines {
+		for _, m := range re.FindAllString(line, -1) {
+			if m != "" {
+				marks[sha256.Sum256([]byte(m))]++
+			}
+		}
+	}
+	return marks
+}
+
+// 读法：辅助功能 0、Apple Vision 1、PP-OCR 2。
+func (r *fuseRunState) via() int8 {
+	switch {
+	case !r.ocr:
+		return 0
+	case r.screen.Paddle:
+		return 2
+	}
+	return 1
+}
+
+// 重建基线这一屏里哪些命中要提醒。刚启用：画面上已有的命中都算（initial，只提醒）；
+// 切窗回来、换读法：只算片段计数比之前多出来的；其余（刚恢复读取、范围变了）照旧静默。
+// 读法变了（other）多出来的也只提醒：辅助功能不读链接、按钮，最多 24 行，OCR 读整框，多出来的可能一直在屏上。
+// 重建时保留新旧计数的较大值：OCR 偶尔认错一个词，换回辅助功能时不把旧命中当成新的。
+func (r *fuseRunState) rebase(raw []string) (hits []string, initial, other bool) {
+	initial, r.initial = r.initial, false
+	if r.re == nil {
+		return nil, false, false
+	}
+	lines := fuseLines(strings.Join(raw, "\n"))
+	marks := fuseMarks(r.re, lines)
+	old := r.marks
+	if initial || old != nil {
+		budget := maps.Clone(old)
+		// 从首行往下抵消旧计数，同一片段多出来的落在靠后（较新）的行上。
+		for _, line := range lines {
+			fresh := false
+			for _, m := range r.re.FindAllString(line, -1) {
+				if m == "" {
+					continue
+				}
+				key := sha256.Sum256([]byte(m))
+				if budget[key] > 0 {
+					budget[key]--
+				} else {
+					fresh = true
+				}
+			}
+			if fresh {
+				hits = append(hits, line)
+			}
+		}
+	}
+	for key, n := range old {
+		marks[key] = max(marks[key], n)
+	}
+	other = old != nil && r.marksVia != r.via()
+	r.marks, r.marksVia = marks, r.via()
+	return hits, initial, other
 }
 
 func (s fuseScan) wordBox(area *macos.FusionArea, p *fuseSuggestion) macos.Rect {

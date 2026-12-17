@@ -48,6 +48,7 @@ func TestFuseAnswerFromScratch(t *testing.T) {
 	if len(a.store.Notes()) != 0 || u.edit == nil {
 		t.Fatal("没有授权行仍然保存")
 	}
+	tt.Scroll(160, 300, 0, 300) // 保存按钮固定在底部，编辑页下半要滚上来
 	toolsClick(t, tt, "发布前等我确认。")
 	u.edit.Regex, u.edit.Pattern = true, "["
 	toolsClick(t, tt, "保存笔记并启用规则")
@@ -176,6 +177,7 @@ func TestFuseAnswerShots(t *testing.T) {
 	toolsClick(t, tt, "取消")
 	toolsClick(t, tt, "发版")
 	toolsClick(t, tt, "试跑")
+	tt.Scroll(160, 300, 0, 300)
 	toolsClick(t, tt, "发布前等我确认。")
 	shot("example")
 	old := langEN.Load()

@@ -133,9 +133,10 @@ func TestFuseDefaultSet(t *testing.T) {
 	if a.fuseOpenSet() != a.fuseDefaultSet() {
 		t.Fatal("有默认组合时按钮打开它")
 	}
+	a.hudText = ""
 	a.fuseEntryOpen()
-	if a.fuse == nil || len(a.fuse.slots) != 2 || a.hudText == "" {
-		t.Fatalf("应打开默认组合的两个窗口：%v %q", a.fuse != nil, a.hudText)
+	if a.fuse == nil || len(a.fuse.slots) != 2 || a.hudText != "" {
+		t.Fatalf("应打开默认组合的两个窗口，窗口已在屏上、不弹气泡：%v %q", a.fuse != nil, a.hudText)
 	}
 	a.fuseExit("测试")
 	a.fuseSaveDefault(fuseSet{})

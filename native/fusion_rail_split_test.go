@@ -86,8 +86,8 @@ func TestFuseRailSplitReplace(t *testing.T) {
 	f.split.shares = []float64{.58, .42}
 	a.fuseSwitch(f.split.slots[1])
 	fuseTicks(a, 6)
-	drop("Claude", "松开替换 Notes", 210, 7, 8, 8)
-	drop("Alma", "松开替换 Cursor", float32(f.frame.Width-180), 9, 8, 9)
+	drop("Claude", "松开替换 Notes", 125, 7, 8, 8)
+	drop("Alma", "松开替换 Cursor", float32(f.frame.Width-80), 9, 8, 9)
 	if f.split.ratio() != .58 || h.wins[10].win.Frame != f.stage || h.wins[7].win.Frame != f.stage {
 		t.Fatal("比例丢失或被替换的窗口没有回到后台")
 	}
@@ -194,13 +194,13 @@ func TestFuseRailSplitCovered(t *testing.T) {
 	tt := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
 	settled(tt, false)
 	dragRailTo(t, tt, "Alma · 空闲", 140, 150)
-	r, ok := tt.Find("松开替换 Claude")
+	r, ok := tt.Find("松开替换 Cursor")
 	if !ok || r.X+r.W > fuseRailW+360 {
 		t.Fatal("提示被面板遮住", r, tt.Texts())
 	}
 	f.frame.Width -= 200
 	tt.Frame()
-	if tt.HasText("松开替换 Claude") {
+	if tt.HasText("松开替换 Cursor") {
 		t.Fatal("过窄时不应提示替换")
 	}
 	tt.Release(140, 150)
@@ -260,5 +260,46 @@ func TestFuseRailSplitAfterHover(t *testing.T) {
 	tt.Frame()
 	if f.split == nil {
 		t.Fatal("快速滑过图标后仍应能拖入")
+	}
+}
+
+func TestFuseRailSplitTargetPane(t *testing.T) {
+	a, h := splitTestApp(t)
+	fuseAddWin(a, h, 9, 44, "Alma", fuseWinC)
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseSettleTicks)
+	f := a.fuse
+	l, r, src := f.slots[0], f.slots[1], f.slots[2]
+	a.fusePlaceSplit(f, fuseSplitAt(l, r, .60, false), l, nil)
+	fuseTicks(a, fuseSettleTicks)
+	old := f.split
+	if !fuseSplitFits(f.stage.W, f.slots) || old.oldest() != l {
+		t.Fatal("测试前提：舞台能容纳三扇，左窗最早加入")
+	}
+	tt := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
+	settled(tt, false)
+	x := float32(old.frames[1].X+old.frames[1].W/2) - float32(f.frame.X)
+	drop := func() {
+		t.Helper()
+		dragRailTo(t, tt, "Alma · 空闲", x, 240)
+		settleHint(tt)
+		if !tt.HasText("松开替换 Claude") {
+			t.Fatal("应按实际指向提示右窗", tt.Texts())
+		}
+		tourShot(t, tt, "fuse-replace-target")
+		tt.Release(x, 240)
+		tt.Frame()
+		fuseTicks(a, 8)
+		settled(tt, false)
+	}
+	h.wins[9].minW = old.frames[1].W + 40
+	drop()
+	if f.split != old || h.wins[7].win.Frame != old.frames[0] || h.wins[8].win.Frame != old.frames[1] || h.wins[9].win.Frame != f.stage || a.hudKind != "warn" {
+		t.Fatal("新窗口不接受原宽度，不得挤动其他窗口", f.split, a.hudText)
+	}
+	h.wins[9].minW = 0
+	drop()
+	if !slices.Equal(f.split.slots, []*fuseSlot{l, src}) || !slices.Equal(f.split.frames, old.frames) || !slices.Equal(f.split.shares, old.shares) || !slices.Contains(f.slots, r) || h.wins[8].win.Frame != f.stage {
+		t.Fatal("替换只换右窗，旧窗仍在左栏", f.split)
 	}
 }

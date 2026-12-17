@@ -11,12 +11,12 @@ func (a *app) fuseMatchAssistant(c *ui.Context, k tokens, d *fuseMatchDraft) {
 	t := &f.tools
 	r := *t.edit
 	ui.Scroll(c).Grow(1).Basis(0).FillWidth().Scrollbars(false).Key("match-assistant-" + itoa(d.mode)).Children(func() {
-		ui.Column(c).FillWidth().Padding(0, 11, 14, 11).Gap(10).Children(func() {
-			fuseEditorCard(c, k, &r, "match-build", func() {
+		fuseSections(c, k, ui.Column(c).FillWidth().Padding(0, 11, 14, 11)).Children(func() {
+			fuseEditorCard(c, k, "match-build", func() {
 				switch d.mode {
 				case matchSimple:
 					ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Children(func() {
-						fuseAreaHeading(c, k, "list-filter", trAs("匹配方式", "Match"))
+						fuseAreaHeading(c, k, trAs("匹配方式", "Match"))
 						labels := fuseSimpleKinds()
 						formSelect(c, k, "simple-kind", labels[d.kind], 117, func(m *ui.Menu) {
 							for i, name := range labels {
@@ -38,7 +38,7 @@ func (a *app) fuseMatchAssistant(c *ui.Context, k tokens, d *fuseMatchDraft) {
 					a.fuseMatchPrompt(c, k, d)
 				case matchExtract:
 					ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Children(func() {
-						fuseAreaHeading(c, k, "braces", trAs("变量类型", "Value type"))
+						fuseAreaHeading(c, k, trAs("变量类型", "Value type"))
 						labels := []string{trAs("数字", "Digits"), trAs("无空格文字", "Non-space"), trAs("路径", "Path"), trAs("任意文字", "Any text")}
 						formSelect(c, k, "extract-kind", labels[d.kind], 115, func(m *ui.Menu) {
 							for i, name := range labels {
@@ -66,9 +66,9 @@ func (a *app) fuseMatchAssistant(c *ui.Context, k tokens, d *fuseMatchDraft) {
 			}
 			ok := false
 			line := ""
-			fuseEditorCard(c, k, &r, "match-check", func() {
+			fuseEditorCard(c, k, "match-check", func() {
 				ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Children(func() {
-					fuseAreaHeading(c, k, "flask-conical", trAs("本机试跑", "Local test"))
+					fuseAreaHeading(c, k, trAs("本机试跑", "Local test"))
 					fuseTip(c, k, trAs("不执行动作", "No actions"))
 				})
 				if d.idea != nil {
@@ -136,19 +136,21 @@ func (a *app) fuseMatchAssistant(c *ui.Context, k tokens, d *fuseMatchDraft) {
 				}
 			})
 			if ok {
-				if re.NumSubexp() > 0 {
-					fuseTip(c, k, trAs("在动作的「变量」菜单中插入提取结果。", "Use the action’s Token menu to insert a value."))
-				}
-				if fuseConfirm(c, k, trAs("采用匹配条件", "Use condition")) {
-					t.edit.Pattern, t.edit.Regex, t.matchRaw = r.Pattern, true, false
-					a.fuseTrialLine(*t.edit, line)
-					t.stopMatch()
-					if d.resume {
-						t.startSample(f.cur)
+				ui.Column(c).FillWidth().Padding(0, 2).Gap(8).Key("match-use").Children(func() {
+					if re.NumSubexp() > 0 {
+						fuseTip(c, k, trAs("在动作的「变量」菜单中插入提取结果。", "Use the action’s Token menu to insert a value."))
 					}
-					a.fuseToolsRepaint()
-				}
-				fuseTip(c, k, trAs("仅更新当前草稿，保留原动作。", "Updates this draft only. Keeps the action."))
+					if fuseConfirm(c, k, trAs("采用匹配条件", "Use condition")) {
+						t.edit.Pattern, t.edit.Regex, t.matchRaw = r.Pattern, true, false
+						a.fuseTrialLine(*t.edit, line)
+						t.stopMatch()
+						if d.resume {
+							t.startSample(f.cur)
+						}
+						a.fuseToolsRepaint()
+					}
+					fuseTip(c, k, trAs("仅更新当前草稿，保留原动作。", "Updates this draft only. Keeps the action."))
+				})
 			}
 		})
 	})
@@ -169,7 +171,7 @@ func fuseMatchSample(c *ui.Context, k tokens, label string, value *string, fallb
 
 func (a *app) fuseMatchPrompt(c *ui.Context, k tokens, d *fuseMatchDraft) {
 	ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Children(func() {
-		fuseAreaHeading(c, k, "sparkles", trAs("想匹配什么？", "What should match?"))
+		fuseAreaHeading(c, k, trAs("想匹配什么？", "What should match?"))
 	})
 	st := a.store.Settings()
 	if !st.AIOn() || strings.TrimSpace(st.AIModel) == "" {

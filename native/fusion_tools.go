@@ -40,6 +40,9 @@ func fuseKindName(kind string) string {
 }
 
 type fuseTools struct {
+	outbox                   []*fuseOutbox
+	initialDraft             *fuseEditorDraft
+	reviewDraft              bool
 	pageDepth                int // 工具面板上一帧在第几层（概览 0、新建 / 历史 1、编辑 2 起）：换页往里还是往外滑（fusion_tools_view.go）
 	binding                  *terminalBinding
 	almaBound                almaPane
@@ -67,8 +70,13 @@ type fuseTools struct {
 	webIssue                 string
 	plan                     []fusePlanStep
 	simulation               *fuseSimulation
+	groupTrial               *fuseGroupTrial
 	waitText                 string
 	history                  []*fuseEvent
+	historySerial            int
+	historyAll               bool
+	historyFailed            bool
+	historyDetail            *fuseEvent
 	showHistory              bool
 	markerHits               []fuseMarkerHit
 	hover                    fuseMarkerHover
@@ -110,10 +118,22 @@ type fuseRunState struct {
 	flow                   *fuseSequence
 	receipt                *fuseReceipt
 	event                  *fuseEvent
+	decisions              []fuseDecision
+	showDecisions          bool
 	stable                 [32]byte
+	// 刚启用：首屏里已在画面上的命中提醒一次，不执行动作（fuseAcceptScan 消费）。
+	initial bool
+	// 上一屏各命中片段的摘要计数。切窗回来、换读法要重建基线时，按它找出真正新出现的命中。
+	marks    map[[32]byte]int
+	marksVia int8      // 得出 marks 的读法（fuseVia）
+	hudAt    time.Time // 上次为这条规则弹「仅提醒」气泡
 }
 
 type fuseSuggestion struct {
+	outcome   string
+	duplicate bool
+
+	noted    bool // 只提醒、未执行动作：启用时已在画面上，或换读法后才读到
 	word     macos.Rect
 	wordHash [32]byte
 	noteHash [32]byte
@@ -129,6 +149,9 @@ type fuseSuggestion struct {
 }
 
 func (t *fuseTools) removeWindow(s *fuseSlot) {
+	if q := t.outboxFor(s); q != nil {
+		q.slot = nil
+	}
 	for id, r := range t.runs {
 		if r.source == s || r.target == s {
 			t.stopRun(id)
@@ -156,6 +179,7 @@ func (t *fuseTools) clearEditor() {
 	t.stopSample()
 	t.answer.stop()
 	t.answer = fuseAnswerDraft{}
+	t.initialDraft, t.reviewDraft = nil, false
 	t.edit, t.binding = nil, nil
 	t.almaBound = almaPane{}
 	t.flowPrompt, t.flowNotes = "", nil
@@ -165,7 +189,9 @@ func (t *fuseTools) clearEditor() {
 	t.newFolder = nil
 	t.notePick = nil
 	t.mentionScroll = ui.ScrollState{}
+	t.groupTrial = nil
 	t.showHistory = false
+	t.historyDetail = nil
 	t.plan, t.simulation, t.waitText = nil, nil, ""
 	t.checking, t.webIssue = nil, ""
 	t.anchor = nil
@@ -179,6 +205,9 @@ func (a *app) fuseToolsSwitch(from, to *fuseSlot) {
 	a.fuse.clearMarkerHover()
 	a.fuse.tools.markerHits = nil
 	t := &a.fuse.tools
+	if from != to && slices.Contains(a.fuse.slots, from) {
+		a.parkEditor(from)
+	}
 	t.next = time.Time{}
 	t.revision.Add(1)
 	t.creating = false
@@ -289,6 +318,7 @@ func (a *app) fuseRuleEdit(rule store.FusionRule) {
 		}
 	}
 	t.creating = false
+	t.initialDraft = t.editorDraft()
 }
 
 func fuseCompile(r store.FusionRule) (*regexp.Regexp, error) {
@@ -502,6 +532,7 @@ func (a *app) fuseEnableRun(run *fuseRunState) {
 		delete(s.pausedRules, run.rule.ID)
 	}
 	t.runs[run.rule.ID] = run
+	run.initial = run.flow == nil
 	if seq := run.flow; seq != nil {
 		if run.rule.WaitSeconds > 0 {
 			seq.until = fuseNow().Add(fuseStepWait(run.rule))
@@ -592,7 +623,7 @@ func fuseProgress(lines []string) []string {
 
 func (r *fuseRunState) suggest(why, excerpt string, lines []string) {
 	n := 1
-	if r.pending != nil {
+	if r.pending != nil && !r.pending.noted { // 只提醒的那条不计入之后的命中次数
 		n += r.pending.hits
 	}
 	r.pending = &fuseSuggestion{reason: why, fuseMatch: fuseMatches(r.re, excerpt), text: lines, skip: make([]bool, len(lines)), hits: n}
@@ -743,7 +774,12 @@ func (a *app) fuseToolsTick(front macos.FrontApp) {
 				continue
 			}
 		}
-		if r.source.away {
+		canRead := r.rule.Kind == fuseTerm || cur == r.source && (frontOK || directTerminal(r.rule) && cur.Bundle == fuseAlma)
+		if r.source.away || !canRead {
+			r.noteDecision(decisionFront)
+			if r.showDecisions && f.open && t.visible {
+				a.fuseToolsRepaint()
+			}
 			continue
 		}
 		if r.rule.Kind == fuseTerm {
@@ -751,10 +787,10 @@ func (a *app) fuseToolsTick(front macos.FrontApp) {
 				terms[r.rule.Pane] = append(terms[r.rule.Pane], r)
 			}
 		} else if directTerminal(r.rule) {
-			if !r.paneLost && cur == r.source && (frontOK || cur.Bundle == fuseAlma) && (!herdrStream(r.rule) || r.poll) {
+			if !r.paneLost && (!herdrStream(r.rule) || r.poll) {
 				addTerminal(r, false)
 			}
-		} else if cur == r.source && frontOK {
+		} else {
 			if r.receipt != nil && r.flow.steps[r.flow.index] == r {
 				result := newFuseScan(&r.receipt.read)
 				result.resultFor = r
@@ -843,6 +879,7 @@ func (a *app) fuseToolsTick(front macos.FrontApp) {
 					}
 					if err != nil {
 						r.issue = tr(err.Error())
+						r.noteDecision(decisionUnreadable)
 						r.paneLost = err == errHerdrChanged
 						r.primed = false
 						continue
@@ -850,7 +887,9 @@ func (a *app) fuseToolsTick(front macos.FrontApp) {
 					r.issue = ""
 					fresh, updated := r.newLines(screen)
 					changed = changed || updated
-					a.fuseMatchBatch(r, fresh, &batch)
+					if !a.fuseMatchBatch(r, fresh, &batch) {
+						r.observed(r.pending, r.event, updated, false)
+					}
 				}
 				a.fuseToolsRepaint()
 			})

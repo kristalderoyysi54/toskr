@@ -358,6 +358,7 @@ func (a *app) inboxSugChip(c *ui.Context, k tokens, n store.Note) {
 	name := a.sectionLabel(sug.section)
 	b := tipOf(c, ui.Row(c).Height(18).Gap(3).Padding(0, 7).Radius(999).AlignItems(ui.Center).Shrink(0).Background(k.card).
 		Key("sug-"+n.ID).Role(ui.RoleButton).Label(tr("归到 ")+name), tr("建议：")+sug.why)
+	b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), 0.95)}, tweenControl)
 	switch {
 	case sug.rule:
 		b.Background(p.Mix(k.card, 0.88)).Border(1, p)

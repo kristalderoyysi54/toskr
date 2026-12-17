@@ -63,9 +63,10 @@ func TestFuseAreaIndependentReads(t *testing.T) {
 		t.Fatal("同名后台窗口不得读取")
 	}
 	tick()
-	if ax != 1 || ocr != 1 || r.pending != nil || l.pending != nil || other.pending != nil {
-		t.Fatal("首屏应静默，同范围只识别一次", ax, ocr)
+	if ax != 1 || ocr != 1 || r.pending == nil || !r.pending.noted || l.pending == nil || !l.pending.noted || other.pending != nil {
+		t.Fatal("首屏已有的命中各提醒一次，同范围只识别一次", ax, ocr)
 	}
+	r.pending, l.pending = nil, nil
 	aText, oText = "ERROR opposite", "FAIL opposite"
 	tick()
 	if r.pending != nil || l.pending != nil || other.pending != nil {
@@ -219,7 +220,7 @@ func TestFuseAreaInteraction(t *testing.T) {
 		if tt.HasText("终端触发器") {
 			t.Fatal("Alma 应统一从区域提醒框选")
 		}
-		toolsClick(t, tt, "框选监听区域")
+		toolsClick(t, tt, "框选区域")
 		frame.Frame()
 		frame.Move(float32(b.X+140), float32(b.Y+150))
 		saveView(frame, "snap")
@@ -240,7 +241,7 @@ func TestFuseAreaInteraction(t *testing.T) {
 		toolsClick(t, frame, "撤销排除")
 		frame.Move(float32(b.X+50), float32(b.Y+260))
 		saveView(frame, "exclude")
-		toolsClick(t, frame, "使用范围")
+		toolsClick(t, frame, "完成")
 		if !slices.Equal(base, f.inputRegions()) || len(f.tools.edit.Exclude) != 1 || len(f.tools.runs) > 0 {
 			t.Fatal("编辑草稿不应开始读取")
 		}
@@ -252,13 +253,13 @@ func TestFuseAreaInteraction(t *testing.T) {
 			t.Fatal("吸附后丢失原面板")
 		}
 		first.primed = true
-		toolsClick(t, tt, "新建区域提醒")
+		toolsClick(t, tt, "新建规则")
 		frame.Frame()
 		drag(378, 92, 698, 356)
 		if f.tools.picking.box.W != 320 {
 			t.Fatal("拖动时不能强制吸附")
 		}
-		toolsClick(t, frame, "使用范围")
+		toolsClick(t, frame, "完成")
 		f.tools.edit.Pattern = "FAIL"
 		toolsClick(t, tt, "开始监听")
 		second := f.tools.runs[a.store.Settings().FusionRules[1].ID]

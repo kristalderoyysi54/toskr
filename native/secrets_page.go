@@ -22,12 +22,12 @@ func (a *app) secretsPage(c *ui.Context, k tokens) {
 	if a.hbar() { // 横栏（同 Tauri SecretPage horizontal）：输入区收作左列，卡片改横排瓷砖串
 		ui.Row(c).Grow(1).Basis(0).AlignItems(ui.Stretch).Children(func() {
 			ui.Scroll(c).Width(320).Scrollbars(false).Children(func() { a.secretComposer(c, k, st) })
-			empty := tr("还没有秘文——选中对方发来的密文内容，连按两次 ⇧ Shift 即可解密到这里")
+			empty := tr("还没有秘文——选中密文，连按两次 ⇧ Shift")
 			if a.query != "" {
 				empty = tr("没有匹配的秘文")
 			}
 			a.strip(c, k, "strip-secret", &a.bar.secret, len(a.secrets), -1, nil, "", empty, func(i int, h float32) {
-				ui.Scroll(c).Width(h*16/17).FillHeight().Scrollbars(false).Key("sectile-" + a.secrets[i].ID).Children(func() {
+				ui.Scroll(c).Width(h*16/17).FillHeight().Scrollbars(false).Key("sectile-" + a.secrets[i].ID).Transition(a.rowMove("strip-secret", a.secrets[i].ID)).Children(func() {
 					a.secretCard(c, k, st, a.secrets[i])
 				})
 			})
@@ -42,10 +42,11 @@ func (a *app) secretsPage(c *ui.Context, k tokens) {
 		ui.Column(c).Padding(10, 12).Gap(8).Children(func() {
 			if len(a.secrets) == 0 {
 				key := modifierLabels[max(0, slices.Index(modifierNames, st.TriggerModifier))]
-				a.emptyState(c, k, "lock", tr("还没有秘文"), fmt.Sprintf(tr("选中对方发来的密文内容，连按两次 %s 即可解密到这里"), key))
+				a.emptyState(c, k, "lock", tr("还没有秘文"), fmt.Sprintf(tr("选中对方发来的密文，连按两次 %s"), key))
 				return
 			}
 			for _, s := range a.secrets {
+				a.rowInView = true // 秘文列表不做窗口化
 				a.secretCard(c, k, st, s)
 			}
 		})
@@ -60,7 +61,7 @@ func (a *app) secretComposer(c *ui.Context, k tokens, st store.Settings) {
 	box := ui.Column(c).Padding(10, 12).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(s.asideBorder)
 	if len(st.SecretKeys) == 0 {
 		box.Children(func() {
-			text(c, tr("还没有共享密钥。去 设置 → 秘文 添加一组、与对方约定相同的暗号即可开始收发。"), 11, 16, 400, k.muted).Wrap()
+			text(c, tr("先去 设置 → 秘文 添加共享密钥"), 11, 16, 400, k.muted).Wrap()
 		})
 		return
 	}
@@ -214,7 +215,11 @@ func (a *app) secretCard(c *ui.Context, k tokens, st store.Settings, sec store.S
 	if k.dark {
 		bg, border = gray(0.205, 1), gray(1, 0.07)
 	}
-	ui.Column(c).Radius(rr(10)).Background(bg).Border(1, border).Key("sec-" + sec.ID).Children(func() {
+	card := ui.Column(c).Radius(rr(10)).Background(bg).Border(1, border).Key("sec-" + sec.ID)
+	if !a.hbar() { // 删除 / 撤销时其余卡片平移补位；横栏里由外层瓷砖带
+		card.Transition(a.rowMove("secrets", sec.ID))
+	}
+	card.Children(func() {
 		ui.Row(c).Padding(8, 12, 0, 12).Gap(6).AlignItems(ui.Center).Children(func() {
 			icon, dir := "shield-check", tr("收到")
 			if sec.Direction == "out" {

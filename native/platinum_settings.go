@@ -198,7 +198,11 @@ func ptSection(c *ui.Context, k tokens, s settingsTokens, sec setSection) {
 						}
 					})
 					if r.below != nil {
-						ui.Column(c).Margin(8, 0, 0, 0).Gap(6).Children(r.below)
+						below := ui.Column(c).Margin(8, 0, 0, 0).Gap(6)
+						if r.foldBelow {
+							below.Transition(foldTransition)
+						}
+						below.Children(r.below)
 					}
 				})
 			}

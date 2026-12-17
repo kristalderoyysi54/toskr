@@ -108,7 +108,7 @@ func (a *app) mergeToRelease() {
 
 func init() {
 	for k, v := range map[string]string{
-		"并入正式版": "Merge into Toskr", "把这里新增的内容补进正式版 Toskr，可反复执行": "Add what's new here to the release Toskr; safe to repeat",
+		"并入正式版": "Merge into Toskr", "把新增内容补进正式版，可反复执行": "Add what's new here to the release Toskr; safe to repeat",
 		"数据只读：由更新版本的 Toskr 写入":               "Read-only: written by a newer Toskr",
 		"这个版本不认识其中的新内容，为免抹掉它们已停止保存。更新应用后恢复。": "This version can't read some newer content, so saving is paused to avoid erasing it. Update the app to resume.",
 		"并入…": "Merge…", "并入": "Merge", "正在并入…": "Merging…", "并入正式版 Toskr？": "Merge into the release Toskr?",

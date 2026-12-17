@@ -44,8 +44,8 @@ type fusion struct {
 	cur       *fuseSlot        // 现在在舞台最上面的那个
 	want      *fuseSlot        // 刚请到最上面、窗口服务器还没照办的那个：这一小段里不按叠放顺序改当前窗口
 	cover     bool             // 洞里盖着一层外框的颜色（轨道上换应用的转场）；want 一清就撤
-	photo     *fusePhoto       // 洞上盖着的截图过渡（换窗口时跟着 cover 撤，并排开场摆好后撤；fusion_photo.go）
-	photoAt   time.Time        // 上次为过渡取图的时刻：紧接着的下一次不取
+	photo     *fusePhoto       // 洞上盖着的截图过渡（并排开场摆好后撤；fusion_photo.go）
+	veilAt    time.Time        // 几扇窗一起换位置时盖上盖板的时刻（fuseVeilHold；零 = 是换窗口的盖板）
 	wantAt    time.Time
 	pickID    atomic.Uint32 // 主动选中的窗口，切换桌面时 curID 暂为 0，仍要防止旧的置前操作生效
 	frameID   uint32        // 外框的窗口号（无头测试里可以是假窗口的号；0 = 不看它在不在屏上）
@@ -99,7 +99,8 @@ type fusion struct {
 	enterOverview  time.Time      // 点融合按钮新进的融合：外框淡进来后先开窗口总览（fusion_entry_tip.go）；零值 = 不开
 	bind           string         // 绑定的笔记分组（fusion_bind.go）；空 = 没绑
 	split          *fuseSplit
-	retrySplit     bool // 上次并排没能恢复，保留记录供下次主动开启时重试
+	retrySplit     bool     // 上次并排没能恢复，保留记录供下次主动开启时重试
+	retrySet       *fuseSet // 恢复时有窗口暂缺，供组合下次重试，成员顺序变化后失效
 	tools          fuseTools
 	slide          fusePanelSlide
 	spineTip       fuseSpineTip
@@ -182,7 +183,10 @@ type fuseCand struct {
 // 颜色按窗口记着：切换时直接用，不为切换另取图（每取一次图，系统的读屏标记要亮十几秒）。
 type fuseSlot struct {
 	fuseDock
-	own         *fuseOwn              // Toskr 自己的笔记详情窗（不是别的应用的窗口，fusion_own.go）
+	historyNumber int // 本次融合的执行记录编号，不沿用系统窗口号
+
+	own         *fuseOwn // Toskr 自己的笔记详情窗（不是别的应用的窗口，fusion_own.go）
+	draft       *fuseEditorDraft
 	pausedRules map[string]fusePaused // 仅记本次主动暂停的规则及其最后可见范围
 
 	group     string        // 用户为这个窗口指定的分类，空则自动识别
@@ -223,8 +227,11 @@ const (
 	fuseChaseIdle   = 40 * time.Millisecond   // 没按鼠标键时多久看一眼鼠标键
 	fuseLostTicks   = 5                       // 窗口不在屏上这么多拍后核对是否关闭或隐藏
 	fuseApartTicks  = 3                       // 前台是第三个应用这么多拍：侧脊让开
-	fuseMaxSlots    = 9                       // 最多摆进几个窗口（轨道放得下、叠着的窗口不至于太多）
-	fuseVeilLead    = 90 * time.Millisecond   // 轨道上换应用：盖板先淡入这么久，再把新窗口叫到最上面
+	fuseMaxSlots    = 16                      // 最多摆进几个窗口（左栏可滚动；叠着的窗口不至于太多；⌘1–9 只到前 9 项）
+	fuseVeilLead    = 60 * time.Millisecond   // 轨道上换应用：盖板先淡入这么久，再把新窗口叫到最上面
+	fuseRaiseEvery  = 15 * time.Millisecond   // 叫新窗口上来后多久看一次它到没到（到了就撤盖板，不等下一拍）
+	fuseRaiseTries  = 10
+	fuseVeilEndMax  = 800 * time.Millisecond  // 结束并排、恢复一页、等分时盖板最多盖这么久：应用迟迟不答复也露出来
 	fuseFreshTicks  = 2                       // 外框出现后第几拍开始淡进来
 	fuseCandMax     = 12                      // 「+」的菜单里最多列几个窗口
 	fuseCandEvery   = 1500 * time.Millisecond // 光标在轨道上时最多这么久重列一次
@@ -374,7 +381,7 @@ func (a *app) fuseEnterTarget() {
 	switch {
 	case t.PID == 0 || t.PID == a.sys.SelfPID():
 		diag.Push("融合: 没有目标应用")
-		a.showHUD("warn", tr("没有可以摆进来的应用窗口"))
+		a.showHUD("warn", tr("没有可加入的窗口"))
 		return
 	case !h.Trusted():
 		diag.Push("融合: 没有辅助功能授权")
@@ -539,7 +546,7 @@ func (a *app) fuseAdmit(h fuseHost, w macos.Win, origin macos.Rect, where mygo.P
 	}
 	switch {
 	case w.ID == 0:
-		a.fuseRefuse(tr("这个应用没有可以摆进来的窗口"), "没找到标准窗口")
+		a.fuseRefuse(tr("这个应用没有可加入的窗口"), "没找到标准窗口")
 		return
 	case err != nil:
 		a.fuseRefuse(tr("这个应用暂时没有响应，稍后再试"), "读不到窗口位置: "+err.Error())
@@ -645,6 +652,7 @@ func (a *app) fuseBegin(h fuseHost, s *fuseSlot, where mygo.Point, resume *fuseR
 		a.fuseRaiseJoined()
 	}
 	a.fuseTakePanel()
+	a.fuseTrail(s, s.Origin, f.stage) // 色块从原位飞进舞台（fusion_trail.go）
 	diag.Push("融合: 进入 app=%s 窗口=%d 外框=%d×%d@%d,%d 舞台=%d×%d 窗口实际=%.0f×%.0f",
 		s.Bundle, s.ID, fr.Width, fr.Height, fr.X, fr.Y, stage.Width, stage.Height, placed.W, placed.H)
 	a.fuseLogTint(s)
@@ -690,6 +698,7 @@ func (a *app) fuseJoin(s *fuseSlot, resume *fuseRejoin) {
 	if err := a.fuseSaveRestore(); err != nil {
 		diag.Push("融合: 恢复清单没写成: %v", err)
 	}
+	a.fuseTrail(s, s.Origin, f.stage)
 	diag.Push("融合: 加入 app=%s 窗口=%d 共 %d 个 窗口实际=%.0f×%.0f", s.Bundle, s.ID, len(f.slots), placed.W, placed.H)
 	a.fuseLogTint(s)
 }
@@ -757,28 +766,32 @@ func (a *app) fuseSwitch(s *fuseSlot) {
 	paired := f.split.has(s) && !s.away
 	// 总览展开时已有不透明背景，直接在其下置前窗口，不叠加轨道切换的盖板。
 	changed := s != f.cur && !paired && !f.overview.expanding(s)
-	// 能取图时先不盖同色底板：取到新窗口的图就拿图渐显盖住旧窗口，取不到再盖底板（fusion_photo.go）。
-	// 在换当前窗口之前判断：总览开着时（换窗口会收起它）照旧走底板
-	photo := changed && f.photoFor(s)
+	// 换应用：洞里盖一层外框的颜色，新窗口到了最上面就淡掉。不取图（用户 2026-12-16 选「换窗口快一倍」：
+	// 等取图要 0.25 秒）。上一下的盖板还没撤（连按 ⌘数字）：不再等盖板淡入，直接换。
+	lead := changed && !f.cover
+	var grow *fusePhoto // 焦点模式点了侧栏的缩略图：那张图从卡片长到舞台，长到了再叫真窗口上来（fusion_photo.go）
+	if changed {
+		grow = f.focusGrow(s)
+	}
 	a.fuseSetCur(s, "轨道")
-	f.want, f.wantAt, f.cover = s, fuseNow(), changed && !photo
-	f.photo = nil
+	f.want, f.wantAt, f.cover = s, fuseNow(), changed || f.cover
+	if grow != nil {
+		f.photo = grow
+	}
 	f.pickID.Store(s.ID)
 	a.fuseRepaint()
 	h, id, pid, away, stage := f.host, s.ID, s.PID, s.away, f.stage
+	var ids []uint32
+	for _, o := range f.slots {
+		ids = append(ids, o.ID)
+	}
+	at := fuseNow()
 	fuseAsync(func() {
 		current := func() bool { return !f.done.Load() && f.pickID.Load() == id }
 		switch {
-		case photo && a.fusePhotoSwitch(f, s, h, stage, current):
-		case photo:
-			a.onMain(func() {
-				if current() && f.want == s {
-					f.cover = true
-					a.fuseRepaint()
-				}
-			})
-			fuseSleep(fuseVeilLead)
-		case changed:
+		case grow != nil:
+			fuseSleep(fuseFocusGrow.Duration)
+		case lead:
 			fuseSleep(fuseVeilLead)
 		}
 		if owner, ok := h.Owner(id); !ok || owner != pid || !current() {
@@ -813,7 +826,35 @@ func (a *app) fuseSwitch(s *fuseSlot) {
 		if s.own != nil { // 用户切到笔记：键盘也给它（别的应用置前时应用自己会拿键盘）
 			s.own.win.Focus()
 		}
+		if !changed {
+			return
+		}
+		// 新窗口到了最上面、就在舞台上：马上撤盖板，不等监督循环的下一拍（最多晚 0.1 秒）。
+		// 不在舞台上（刚退出全屏、在别处）的照旧等那一拍：外框把它摆好之后再撤。
+		for range fuseRaiseTries {
+			if fuseRaised(h.Stack(), id, ids, stage) {
+				a.onMain(func() {
+					if current() && f.want == s && f.cover {
+						f.uncover()
+						a.fuseRepaint()
+						diag.Push("融合: 换窗口到位 %dms", fuseNow().Sub(at).Milliseconds())
+					}
+				})
+				return
+			}
+			fuseSleep(fuseRaiseEvery)
+		}
 	})
+}
+
+// fuseRaised：stack（自顶向下）里融合的窗口（ids）中最上面的是 id，而且在舞台上。
+func fuseRaised(stack []macos.StackWin, id uint32, ids []uint32, stage macos.Rect) bool {
+	for _, w := range stack {
+		if slices.Contains(ids, w.ID) {
+			return w.ID == id && !w.Shelved && fuseNear(w.Frame, stage)
+		}
+	}
+	return false
 }
 
 // fuseStep：换到轨道上的下一个（d=1）/ 上一个（d=-1）窗口，到头绕回去（快捷键）。只有一个窗口时什么都不做。
@@ -892,16 +933,27 @@ func (a *app) fuseOpenFrame() {
 // fuseOrderFrame：每拍看一眼外框和底板该排在哪，变了或被别的东西打乱了就重排。stack 是屏上窗口自顶向下，di 是当前窗口在里面的位置。
 //
 //	· 当前窗口上面有别的普通窗口压到了外框的边上（另一个应用的窗口、这个应用的另一个窗口、Toskr 的设置窗）→ 外框回普通层、紧贴当前窗口上面，不挡它；
-//	· 其余 → 外框高一层。完全落在舞台里的窗口（对话框、弹层）和别的停靠窗口不算：外框挡不着它们，或它们本来就该被挡着；
+//	  并排时分隔线也画在外框上、伸进舞台：压到分隔线的窗口同样算；
+//	· 其余 → 外框高一层。完全落在舞台里、又没压到分隔线的窗口（对话框、弹层）和别的停靠窗口不算：外框挡不着它们，或它们本来就该被挡着；
 //	· 底板紧贴在当前窗口下面，中间不夹别的窗口。
 //
 // 当前窗口在动、外框淡出着的时候不排（fuseTick）。
 func (a *app) fuseOrderFrame(stack []macos.StackWin, di int) {
 	f := a.fuse
 	fr := fuseRectOf(f.frame)
-	edge := func(r macos.Rect) bool { // 碰到外框、又不是整个落在洞里
+	meet := func(r, s macos.Rect) bool { return r.X < s.X+s.W && r.X+r.W > s.X && r.Y < s.Y+s.H && r.Y+r.H > s.Y }
+	var seams []macos.Rect // 并排的分隔线（屏幕坐标），同 fuseDividerView 画的位置
+	if f.split != nil && f.overview == nil {
+		for _, d := range f.dividerRects() {
+			seams = append(seams, macos.Rect{X: fr.X + float64(d.X), Y: fr.Y + float64(d.Y), W: float64(d.Width), H: float64(d.Height)})
+		}
+	}
+	edge := func(r macos.Rect) bool { // 碰到外框、又不是整个落在洞里；或者压到了分隔线
 		in := r.X >= f.stage.X-1 && r.Y >= f.stage.Y-1 && r.X+r.W <= f.stage.X+f.stage.W+1 && r.Y+r.H <= f.stage.Y+f.stage.H+1
-		return !in && r.X < fr.X+fr.W && r.X+r.W > fr.X && r.Y < fr.Y+fr.H && r.Y+r.H > fr.Y
+		if !in {
+			return meet(r, fr)
+		}
+		return slices.ContainsFunc(seams, func(s macos.Rect) bool { return meet(r, s) })
 	}
 	bottom := di              // 底板垫在哪个窗口下面：当前窗口，并排时是几扇里最靠下的那扇
 	fi, mi, low := -1, -1, -1 // 外框、底板、当前窗口之上最靠下的那个压边窗口，在 stack 里的位置
@@ -1573,7 +1625,7 @@ func (a *app) fuseFrameNudge(f *fusion, stack []macos.StackWin, at map[uint32]in
 				if f.split == nil {
 					cur.returning = true // 停稳后按「回到原舞台」再请它一次
 				} else {
-					a.fusePlaceSplit(f, f.split.clone(), f.cur, nil) // 按原比例在新舞台重摆
+					a.fusePlaceSplitAs(f, f.split.clone(), f.cur, true, nil) // 按原比例在新舞台重摆；不是用户要的，摆不成不弹提示
 				}
 			} else if pair != nil && f.split != nil && slices.Equal(f.split.slots, pair.slots) {
 				f.split.frames = pair.frames
@@ -1585,6 +1637,10 @@ func (a *app) fuseFrameNudge(f *fusion, stack []macos.StackWin, at map[uint32]in
 
 // fuseTick：监督循环一拍（界面线程，约 0.1 秒）。只问窗口服务器与光标位置，不走辅助功能——应用卡住时不会拖住界面。
 func (a *app) fuseTick() {
+	if f := a.fuse; f != nil && f.cover && !f.veilAt.IsZero() && fuseNow().Sub(f.veilAt) > fuseVeilEndMax+fuseAskGrace {
+		f.uncover() // 几扇窗一起换位置时盖的盖板（fuseVeilHold）：改大小期间监督循环停着，应用一直不答复也露出来
+		a.fuseRepaint()
+	}
 	if len(a.fuseOwed) > 0 && !a.fuseGiving && !a.quitting && !fuseNow().Before(a.fuseDeskCheck) {
 		a.fuseDeskCheck = fuseNow().Add(2 * time.Second)
 		a.fuseRetryDesktop()
@@ -1763,7 +1819,7 @@ func (a *app) fuseTick() {
 	if f.want != nil && (top == f.want || !slices.Contains(f.slots, f.want) || fuseNow().Sub(f.wantAt) > grace) {
 		f.want = nil
 	}
-	if f.want == nil && f.cover { // 新窗口到了（或等不到了）：盖板淡掉（截图跟着撤）
+	if f.want == nil && f.cover && (f.veilAt.IsZero() || fuseNow().Sub(f.veilAt) > fuseVeilEndMax) { // 新窗口到了（或等不到了）：盖板淡掉
 		f.uncover()
 		a.fuseRepaint()
 	}
@@ -1933,7 +1989,7 @@ func (a *app) fuseTick() {
 	} else if f.tintWait == 0 && !f.sampling {
 		if f.tintSettle++; f.tintSettle >= fuseSettleTicks {
 			f.tintSettle, s.stale = 0, false
-			diag.Push("融合: 并排换了宽度，按新位置取色 %s 宽 %.0f", s.Bundle, fr.W)
+			diag.Push("融合: 横排换了宽度，按新位置取色 %s 宽 %.0f", s.Bundle, fr.W)
 			a.fuseSample(s, fr, false)
 		}
 	}
@@ -2032,9 +2088,7 @@ func (a *app) fuseDetach(s *fuseSlot, why string, back bool) {
 	a.fuseSnapshot()
 	if f.overview != nil {
 		delete(f.overview.cards, s)
-		if f.overview.left == s {
-			f.overview.left = nil
-		}
+		f.overview.picks = slices.DeleteFunc(f.overview.picks, func(x *fuseSlot) bool { return x == s })
 		if len(f.slots) <= 2 {
 			f.overview.selecting = false
 		}
@@ -2119,6 +2173,15 @@ func (a *app) fuseExit(why string) {
 		return
 	}
 	docks, own := fuseOwnDocks(f.slots)
+	for _, s := range f.slots { // 色块从舞台（并排时它那一扇）飞回原位（fusion_trail.go）
+		if s.own == nil && !s.away {
+			from := f.stage
+			if p := f.split; p.has(s) && len(p.frames) == len(p.slots) {
+				from = p.frames[p.index(s)]
+			}
+			a.fuseTrail(s, from, s.Origin)
+		}
+	}
 	a.fuseByeArm(f)
 	f.slots, f.photo = nil, nil
 	a.fuseClose(f)

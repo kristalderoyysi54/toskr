@@ -87,7 +87,7 @@ func (a *app) fuseBindKeys(on bool) {
 		}
 	}
 	if len(failed) > 0 { // 只写日志的话，用户只会觉得「按了没反应」
-		a.showHUD("warn", fmt.Sprintf(tr("%s 没注册上，可能被别的应用占用"), strings.Join(failed, " ")))
+		a.showHUD("warn", fmt.Sprintf(tr("%s 用不了，可能被别的应用占用"), strings.Join(failed, " ")))
 	}
 }
 

@@ -235,7 +235,7 @@ func (a *app) templateSections(c *ui.Context, k tokens, s settingsTokens) []setS
 	if len(other) == 0 {
 		other = []setRow{{title: tr("暂无模板")}}
 	}
-	add := setRow{title: tr("新增模板"), hint: tr("在卡片右键「用模板发送」与批量条里使用"), control: func() {
+	add := setRow{title: tr("新增模板"), hint: tr("在右键「用模板发送」里使用"), control: func() {
 		if !a.snipAdd && button(c, s, trAs("新增", "Add")) {
 			a.startSnippetAdd()
 		}
@@ -247,7 +247,7 @@ func (a *app) templateSections(c *ui.Context, k tokens, s settingsTokens) []setS
 			a.showHUD("ok", fmt.Sprintf(tr("已添加模板「%s」"), sn.Label))
 		})
 	}
-	export := setRow{title: tr("导出所有模板"), hint: tr("只导出模板与它们引用的提示词组（JSON），不含其他设置或密钥"), control: func() {
+	export := setRow{title: tr("导出所有模板"), hint: tr("不含其他设置和密钥"), control: func() {
 		if len(st.PromptSnippets) > 0 && button(c, s, "导出") {
 			a.exportTemplates()
 		}

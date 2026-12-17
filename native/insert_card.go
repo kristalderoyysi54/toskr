@@ -95,7 +95,7 @@ func (a *app) addToOpenCard(notes []store.Note) {
 	}
 	target, ok := a.store.Note(id)
 	if !ok {
-		a.showHUD("warn", tr("卡片编辑器内容已失效，请重新打开目标卡片"))
+		a.showHUD("warn", tr("这张卡变了，请重新打开"))
 		return
 	}
 	a.chosen.Clear()

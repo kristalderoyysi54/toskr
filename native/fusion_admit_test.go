@@ -41,7 +41,7 @@ func TestFuseStartBatchBlocked(t *testing.T) {
 		set  func(a *app)
 		want string
 	}{
-		"放回途中": {func(a *app) { a.fuseGiving = true }, "放回"},
+		"放回途中": {func(a *app) { a.fuseGiving = true }, "稍后再试"},
 		"正在发送": {func(a *app) { a.deliverBusy = true }, "发送"},
 		"等预检":  {func(a *app) { a.pending = append(a.pending, a.notes[0]) }, "发送"},
 		"等回车":  {func(a *app) { a.enterAsk = append(a.enterAsk, a.notes[0]) }, "发送"},

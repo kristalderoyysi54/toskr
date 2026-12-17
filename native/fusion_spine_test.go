@@ -234,13 +234,10 @@ func TestFuseSpineReturnToNotes(t *testing.T) {
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	if !tt.HasText("区域提醒") || tt.HasText("提问补全") || tt.HasText("记住约定") || tt.HasText("跨 AI 续接") || tt.HasText("主面板原笔记") {
+	if !tt.HasText("窗口里出现指定内容时提醒你") || tt.HasText("提问补全") || tt.HasText("记住约定") || tt.HasText("跨 AI 续接") || tt.HasText("主面板原笔记") {
 		t.Fatalf("展开后应显示区域提醒，隐藏三个低频入口，得到 %v", tt.Texts())
 	}
-	if err := tt.Click("打开 Toskr"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	toolsMenu(t, tt, "打开 Toskr")
 	tt.Advance(time.Second)
 	tt.Frame()
 	if !tt.HasText("主面板原笔记") || a.fuse.tools.visible || !a.fuse.open {
@@ -606,7 +603,7 @@ func TestFuseSpineStatus(t *testing.T) {
 	r := &fuseRunState{source: f.cur, target: f.cur, primed: true, rule: store.FusionRule{Kind: fuseArea}}
 	f.tools.runs = map[string]*fuseRunState{"area": r}
 	settled(tt, false)
-	live, ok := tt.Find("正在监听，查看融合规则")
+	live, ok := tt.Find("查看规则")
 	flowShot(t, tt, "spine-live")
 	r.pending = &fuseSuggestion{hits: 1}
 	settled(tt, false)

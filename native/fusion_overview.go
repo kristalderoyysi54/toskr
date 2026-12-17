@@ -15,25 +15,27 @@ import (
 
 // 仅在总览可见时保留画面。图按窗口而非应用或轨道序号分配。
 type fuseOverview struct {
-	cards         map[*fuseSlot]fuseOverviewCard
-	capture, busy bool
-	shown         float32   // 上一帧面板的不透明度：收起时从这里淡出
-	shut          time.Time // 收起后淡出的起点（画第一帧淡出时记）
-	next          time.Time
-	closed        atomic.Bool
-	selecting     bool
-	keyboard      bool // 本次选择来自键盘
-	reduced       bool
-	lastFrame     time.Time
-	grid          float32
-	out           float32 // 点开窗口收尾时总览整体淡出的进度
-	glassLogged   atomic.Bool
-	left          *fuseSlot
-	origin        ui.Rect          // 选中预览的实际位置，含滚动和按下时的变换
-	enter         fuseOverviewZoom // 缩入时仍允许交回首张图，不能当作正在切换窗口
-	zoom          *fuseOverviewZoom
-	drag          *fuseRailDrag
-	shots         map[*fuseSlot]fuseZoomShot // 缩放动画用的大图（fusion_overview_sharp.go），打开动画走完就放掉
+	cards                map[*fuseSlot]fuseOverviewCard
+	capture, busy        bool
+	shown                float32   // 上一帧面板的不透明度：收起时从这里淡出
+	shut                 time.Time // 收起后淡出的起点（画第一帧淡出时记）
+	next                 time.Time
+	closed               atomic.Bool
+	selecting            bool
+	keyboard             bool // 本次选择来自键盘
+	reduced              bool
+	lastFrame            time.Time
+	grid                 float32
+	out                  float32 // 点开窗口收尾时总览整体淡出的进度
+	glassLogged          atomic.Bool
+	picks                []*fuseSlot      // 选横排的窗口，从左到右（最多 fuseSplitMax 扇）
+	plan                 *fuseSplit       // 待确认的横排顺序与比例
+	planStage, planWidth float64          // 外框内舞台宽和预计可分配宽度
+	origin               ui.Rect          // 选中预览的实际位置，含滚动和按下时的变换
+	enter                fuseOverviewZoom // 缩入时仍允许交回首张图，不能当作正在切换窗口
+	zoom                 *fuseOverviewZoom
+	drag                 *fuseRailDrag
+	shots                map[*fuseSlot]fuseZoomShot // 缩放动画用的大图（fusion_overview_sharp.go），打开动画走完就放掉
 }
 
 type fuseOverviewCard struct {
@@ -97,6 +99,26 @@ func (a *app) fuseToggleOverview(f *fusion) {
 	}
 	a.fuseOverviewTick(f)
 	diag.Push("融合: 打开窗口总览，窗口 %d，录屏授权=%t", len(f.slots), f.overview.capture)
+}
+
+// fuseArrangeFrom：左栏右键「横排…」——打开总览直接进入选横排，右键的那扇先选作第 1 扇（不在本桌面的不预选）。
+func (a *app) fuseArrangeFrom(f *fusion, s *fuseSlot) {
+	if a.fuse != f || f.split != nil || len(f.slots) < 2 || !slices.Contains(f.slots, s) {
+		return
+	}
+	if f.overview == nil {
+		a.fuseToggleOverview(f)
+	}
+	v := f.overview
+	if v == nil { // 这时打不开总览（拖动中、外框在动……）
+		return
+	}
+	v.selecting, v.picks = true, nil
+	if !s.away && f.host.OnScreen(s.ID) {
+		v.picks = []*fuseSlot{s}
+	}
+	diag.Push("融合: 左栏右键横排，从窗口 %d 开始选（预选=%t）", s.ID, len(v.picks) == 1)
+	a.fuseRepaint()
 }
 
 func (f *fusion) closeOverview() {
@@ -183,6 +205,13 @@ func (f *fusion) hideBack() {
 	f.win.Hide()
 	f.win.ShowInactive()
 	f.z = 0
+}
+
+// fuseAllowCapture：总览左上「开启预览」——请求屏幕录制授权，系统没弹框（之前拒过）就打开设置的屏幕录制页（同设置 › 权限）。测试里换掉。
+var fuseAllowCapture = func() {
+	if !macos.RequestScreenCapture() {
+		openPrivacy("Privacy_ScreenCapture")
+	}
 }
 
 // 开始采集和交回画面时都确认权限，撤权后不保留上一帧。

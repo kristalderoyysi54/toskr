@@ -37,6 +37,10 @@ func TestFuseAdaptiveSampling(t *testing.T) {
 	}
 	tick := func() { a.fuseToolsTick(front) }
 	tick()
+	if r.pending == nil || !r.pending.noted || other.pending != nil {
+		t.Fatal("首屏已有的命中应提醒一次")
+	}
+	r.pending = nil
 	check := func(ms int) {
 		t.Helper()
 		last := calls

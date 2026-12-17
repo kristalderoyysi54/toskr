@@ -11,9 +11,9 @@ const fuseRailCell = 32
 
 // 一块固定大小的选中底只做绘制平移，不牵动图标布局、命中区或滚动位置。
 func fuseRailSelection(list ui.Element, y float32, color ui.Color, key, snap, reduced bool) {
-	ms := 280
+	ms := 180 // 用户 2026-12-16 选「高频动效缩短」：原 280 / 190
 	if key {
-		ms = 190
+		ms = 140
 	}
 	if snap || reduced {
 		list.Jump("selection", y)
@@ -215,7 +215,7 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 							fuseRailIconMotion(c, slot, cell, cell.Pressed() && !slices.Contains(it.slots, f.cur), false, false, px-fuseRailW/2, py-offset[i]-fuseRailCell/2)
 							pg := it.page
 							cell.ContextMenu(func(m *ui.Menu) {
-								if m.Item(trAs("拆开并排", "Unsplit")).Chosen() {
+								if m.Item(trAs("拆开横排", "Unsplit")).Chosen() {
 									drop = func() {
 										if a.fuse == f {
 											a.fuseUnpage(pg)
@@ -270,9 +270,12 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 							})
 							a.fuseHookMenu(m, s)
 							if f.ungrouped(s) {
-								if m.Item(trAs("编进台前调度当前组", "Add to this Stage Manager set")).Chosen() {
+								if m.Item(trAs("加入当前组", "Add to This Set")).Chosen() {
 									fuseAsync(func() { a.onMain(func() { a.fuseStageGroup(f, "左栏菜单", []*fuseSlot{s}, nil) }) })
 								}
+							}
+							if f.split == nil && len(f.slots) > 1 && m.Item(trAs("横排…", "Split…")).Chosen() {
+								a.onMain(func() { a.fuseArrangeFrom(f, s) }) // 这一帧画完再开总览
 							}
 							m.Separator()
 							if m.Item(tr("移除")).Chosen() {
