@@ -64,6 +64,7 @@ func SearchAt(notes []Note, q string, now time.Time) []Note {
 	for _, n := range notes {
 		switch {
 		case text != "" && !strings.Contains(strings.ToLower(n.Text), text) && !strings.Contains(strings.ToLower(n.SourceApp), text) &&
+			!strings.Contains(strings.ToLower(n.Title), text) && !strings.Contains(strings.ToLower(n.LinkTitle), text) && // 自定义标题、链接卡网页标题
 			!strings.Contains(strings.ToLower(n.OCRText()), text): // 图片里识别出的字也算
 		case sq.App != "" && !strings.Contains(strings.ToLower(n.SourceApp), sq.App):
 		case sq.Sent == 1 && n.SendCount == 0, sq.Sent == -1 && n.SendCount > 0:

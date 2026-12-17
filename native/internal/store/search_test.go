@@ -12,6 +12,8 @@ func TestSearchFilters(t *testing.T) {
 		{ID: "b", Text: "flush ok", SourceApp: "Ghostty", SendCount: 3, CreatedAt: now.AddDate(0, 0, -10)},
 		{ID: "c", Text: "论文摘句", SourceApp: "微信读书", Tags: []string{"论文第二章"}, CreatedAt: now.AddDate(0, 0, -3)},
 		{ID: "d", Text: "截图", Kind: "image", ImageFile: "x.png", CreatedAt: now},
+		{ID: "e", Text: "正文", Title: "周会纪要", Section: SectionClipboard, CreatedAt: now.AddDate(0, 0, -10)},
+		{ID: "f", Kind: "link", Text: "https://go.dev", URL: "https://go.dev", LinkTitle: "The Go Programming Language", CreatedAt: now.AddDate(0, 0, -10)},
 	}
 	ids := func(q string) string {
 		s := ""
@@ -21,7 +23,9 @@ func TestSearchFilters(t *testing.T) {
 		return s
 	}
 	for q, want := range map[string]string{
-		"":                      "abcd",
+		"":                      "abcdef",
+		"周会":                    "e", // 自定义标题
+		"programming":           "f", // 链接卡网页标题
 		"flush":                 "ab",
 		"app:ghostty 未发送":       "a",
 		"app:Ghostty 已发送 flush": "b",
