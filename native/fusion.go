@@ -30,6 +30,7 @@ import (
 // fusion 是融合开着时的状态（a.fuse）。
 type fusion struct {
 	missing   []fuseMissingMember // 恢复时暂缺的窗口
+	named     string              // 对应的命名组合（从它打开或存为它时记下，fusion_named.go）：菜单里打勾、再存时预填名字
 	host      fuseHost
 	win       *mygo.Window     // 外框窗口（无头测试里没有）
 	mat       *mygo.Window     // 底板：垫在当前窗口正下方的一块，和外框同色
@@ -1459,6 +1460,7 @@ func (a *app) fuseSetOpen(open bool) {
 		f.priorPick = slices.Collect(a.chosen.All())
 	} else {
 		a.fuseDismissBatch()
+		a.fuseNaming = nil
 		f.priorPick = nil
 		f.waitLeave = fuseOverSpine(fuseCursor(), a.fusePanelBounds())
 		a.holdOpen = false
@@ -2195,6 +2197,7 @@ func (a *app) fuseExit(why string) {
 // fuseClose：关掉外框和底板，面板恢复原样。窗口放不放回由调用方管。
 func (a *app) fuseClose(f *fusion) {
 	a.fuseDismissBatch()
+	a.fuseNaming = nil
 	f.dropGuide.close()
 	if f.railDrag != nil {
 		f.railDrag.remove.close()

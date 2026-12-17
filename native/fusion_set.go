@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -18,6 +19,7 @@ import (
 )
 
 // 上次组合与崩溃后归位清单分开。只记本机应用、用户指定的分类和布局，不记窗口号、标题或监听内容。
+// 命名组合另外记各窗口存时的标题（fuseNamedSet.Titles，只在 fusion-sets.json 里），不放进成员本身：成员按值比较，标题常变。
 type fuseMember struct{ Bundle, App, Group string }
 
 // 各扇位置指向同一份 Members，即使同一个应用有多个窗口也按选窗顺序匹配。
@@ -209,10 +211,17 @@ func (a *app) fuseSnapshot() {
 
 // fuseCurrentSet：现在这份融合（含暂时不在的成员）作为一份组合；没开融合或一个窗口都没有时 false。
 func (a *app) fuseCurrentSet() (fuseSet, bool) {
+	set, _, ok := a.fuseCurrentSetTitled(nil)
+	return set, ok
+}
+
+// fuseCurrentSetTitled：同 fuseCurrentSet，另给出与 Members 逐项对应的窗口标题（fresh 里有的用它，暂时不在的成员为空）。
+func (a *app) fuseCurrentSetTitled(fresh map[uint32]string) (fuseSet, []string, bool) {
 	f := a.fuse
 	if f == nil || len(f.slots) == 0 {
-		return fuseSet{}, false
+		return fuseSet{}, nil, false
 	}
+	var titles []string
 	set := fuseSet{Frame: f.frame, Section: f.bind, Members: make([]fuseMember, 0, len(f.slots)+len(f.missing))}
 	if f.unzoom.Width > 0 { // 每拍都会存一次：没记着还原位置时不问屏幕
 		set.Unzoom, _ = f.restoreRect(f.frameWork())
@@ -227,6 +236,11 @@ func (a *app) fuseCurrentSet() (fuseSet, bool) {
 		}
 		pos[s] = len(set.Members)
 		set.Members = append(set.Members, fuseMember{s.Bundle, s.App, s.group})
+		t, ok := fresh[s.ID]
+		if !ok {
+			t = s.Title
+		}
+		titles = append(titles, strings.TrimSpace(t))
 	}
 	for _, m := range f.missing {
 		if len(set.Members) == fuseMaxSlots {
@@ -234,6 +248,7 @@ func (a *app) fuseCurrentSet() (fuseSet, bool) {
 		}
 		idx := min(m.index, len(set.Members))
 		set.Members = slices.Insert(set.Members, idx, m.member)
+		titles = slices.Insert(titles, idx, "")
 		for s, x := range pos {
 			if idx <= x {
 				pos[s] = x + 1
@@ -280,7 +295,7 @@ func (a *app) fuseCurrentSet() (fuseSet, bool) {
 			set.Pages = set.parkedSplits()
 		}
 	}
-	return set, true
+	return set, titles, true
 }
 
 // 仅保存组合里的应用成员。去掉笔记后，按剩余各扇的相对宽度换算。
@@ -337,7 +352,8 @@ type fuseBatch struct {
 	choices, selected []macos.Win
 	matched           []macos.Win // 与上次组合逐项对应，不能唯一确定的留空
 	loading, applying bool
-	overview          bool // 点融合按钮新进融合：接入后先开窗口总览（fusion_entry_tip.go）
+	overview          bool          // 点融合按钮新进融合：接入后先开窗口总览（fusion_entry_tip.go）
+	named             *fuseNamedSet // 打开的是命名组合（fusion_named.go）：按标题认窗口，接入后记为当前组合
 }
 
 func (a *app) fuseDismissBatch() {
@@ -356,16 +372,28 @@ func (a *app) fuseStartBatch(set *fuseSet) { a.fuseStartBatchFrom(set, false) }
 
 // fuseStartBatchFrom：overview 为真时接入后先开窗口总览（融合按钮新进融合，fusion_entry_tip.go）。
 func (a *app) fuseStartBatchFrom(set *fuseSet, overview bool) {
-	switch { // 开不了选窗时说明原因，不能点了没反应
+	a.fuseStartBatchWith(set, overview, nil)
+}
+
+// fuseBatchRefused：现在开不了选窗（已有一个、窗口还在放回、有发送在进行）；开不了时说明原因，不能点了没反应。
+func (a *app) fuseBatchRefused() bool {
+	switch {
 	case a.batch != nil:
-		return
+		return true
 	case a.fuseGiving:
 		diag.Push("融合: 没开选窗：窗口还在放回原位")
 		a.showHUD("info", trAs("请稍后再试", "Try again in a moment"))
-		return
+		return true
 	case a.deliverBusy || len(a.pending) > 0 || len(a.enterAsk) > 0:
 		diag.Push("融合: 没开选窗：有发送在进行或等确认")
 		a.showHUD("info", trAs("请先完成当前发送", "Finish the current send first"))
+		return true
+	}
+	return false
+}
+
+func (a *app) fuseStartBatchWith(set *fuseSet, overview bool, named *fuseNamedSet) {
+	if a.fuseBatchRefused() {
 		return
 	}
 	h, f := a.fuseDragHost(), a.fuse
@@ -378,7 +406,7 @@ func (a *app) fuseStartBatchFrom(set *fuseSet, overview bool) {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &fuseBatch{parent: f, collapse: f != nil && !f.open, restore: set, cancel: cancel, loading: true, overview: overview && f == nil}
+	p := &fuseBatch{parent: f, collapse: f != nil && !f.open, restore: set, cancel: cancel, loading: true, overview: overview && f == nil, named: named}
 	a.batch = p
 	a.fuseSetOpen(true)
 	if a.panel != nil {
@@ -480,33 +508,50 @@ func fuseLaunchSet(ctx context.Context, h fuseHost, set *fuseSet) []macos.Win {
 	return slices.DeleteFunc(h.Windows(), func(w macos.Win) bool { _, pending := wait[w.Bundle]; return pending })
 }
 
+// resolve：能确定的成员直接对上窗口，其余窗口留给用户勾选。同一应用里：命名组合先按存时的标题认
+// （fuseTitleMatch），认完只剩一个成员和一个窗口时就是它；仍有没对上的成员时，该应用没被认走的窗口都列出来。
 func (p *fuseBatch) resolve() {
-	counts := map[string]int{}
-	for _, m := range p.restore.Members {
-		counts[m.Bundle]++
-	}
 	byApp := map[string][]macos.Win{}
 	for _, w := range p.choices {
 		byApp[w.Bundle] = append(byApp[w.Bundle], w)
 	}
+	var titles []string
+	if p.named != nil && len(p.named.Titles) == len(p.restore.Members) {
+		titles = p.named.Titles
+	}
 	p.matched = make([]macos.Win, len(p.restore.Members))
 	p.choices = nil
-	for i, m := range p.restore.Members {
-		ws := byApp[m.Bundle]
-		if counts[m.Bundle] == 1 && len(ws) == 1 {
-			p.matched[i] = ws[0]
-		} else {
-			p.choices = append(p.choices, ws...)
+	done := map[string]bool{}
+	for _, m := range p.restore.Members {
+		if done[m.Bundle] {
+			continue
 		}
-		delete(byApp, m.Bundle)
+		done[m.Bundle] = true
+		var idx []int
+		for i, o := range p.restore.Members {
+			if o.Bundle == m.Bundle {
+				idx = append(idx, i)
+			}
+		}
+		left := byApp[m.Bundle]
+		if titles != nil {
+			left = fuseTitleMatch(idx, titles, left, p.matched)
+		}
+		open := slices.DeleteFunc(idx, func(i int) bool { return p.matched[i].ID != 0 })
+		if len(open) == 1 && len(left) == 1 {
+			p.matched[open[0]], left, open = left[0], nil, nil
+		}
+		if len(open) > 0 {
+			p.choices = append(p.choices, left...)
+		}
 	}
 }
 
 func (p *fuseBatch) canAdd(w macos.Win) bool {
 	if p.restore != nil {
-		n := 0
-		for _, m := range p.restore.Members {
-			if m.Bundle == w.Bundle {
+		n := 0 // 还没对上窗口的同应用成员
+		for i, m := range p.restore.Members {
+			if m.Bundle == w.Bundle && (i >= len(p.matched) || p.matched[i].ID == 0) {
 				n++
 			}
 		}
@@ -597,6 +642,9 @@ func (a *app) fuseBatchApply(p *fuseBatch) {
 			a.fuseSetCur(active, "恢复上次融合")
 		}
 		a.fuseBindRestore(f, p.restore.Section)
+		if p.named != nil {
+			f.named = p.named.Name
+		}
 		a.fuseRepaint()
 	}
 	// 批量选窗时禁止切换布局。成员全部核对后再恢复，仅将并排各扇按最终焦点顺序置前。

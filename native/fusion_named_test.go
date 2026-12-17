@@ -1,0 +1,210 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/toskr/native/internal/macos"
+	"github.com/toskr/native/internal/store"
+)
+
+func fuseNamedNames(a *app) []string {
+	var out []string
+	for _, ns := range a.fuseNamedSets() {
+		out = append(out, ns.Name)
+	}
+	return out
+}
+
+// 存、覆盖、改名、删除（可撤销）都落到文件：清掉缓存像重新启动一样从文件读回来。标题只进命名组合，不进上次融合。
+func TestFuseNamedSetsFile(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t)
+	a.patchSettings(func(s *store.Settings) { s.FuseTourSeen = true })
+	a.fuseEnterTarget()
+	fuseAddWin(a, h, 8, 43, "Ghostty", fuseWinB)
+	a.fuseEnterTarget()
+	if !a.fuseSaveNamed("写代码", map[uint32]string{8: "toskr — zsh"}) || a.fuse.named != "写代码" {
+		t.Fatal("应存下并记为当前组合")
+	}
+	a.fuseDetachCur() // 只剩 Cursor
+	if !a.fuseSaveNamed("审 PR", nil) || a.fuseSaveNamed("写代码", nil) && len(a.fuseNamedSets()) != 2 {
+		t.Fatalf("同名覆盖不新增：%v", fuseNamedNames(a))
+	}
+	a.namedSets = nil
+	if got := fuseNamedNames(a); !slices.Equal(got, []string{"写代码", "审 PR"}) || len(a.fuseNamedSets()[0].Set.Members) != 1 {
+		t.Fatalf("覆盖应留在原位置、换成现在的窗口：%v", got)
+	}
+	if issue := a.fuseRenameNamed("审 PR", "写代码"); issue == "" {
+		t.Fatal("改成别的组合的名字应被拦下")
+	}
+	if issue := a.fuseRenameNamed("审 PR", " 看日志 "); issue != "" {
+		t.Fatal(issue)
+	}
+	a.fuseDeleteNamed("写代码")
+	a.namedSets = nil
+	if got := fuseNamedNames(a); !slices.Equal(got, []string{"看日志"}) || a.fuse.named != "" || a.hudUndo == nil {
+		t.Fatalf("删除后：%v 当前=%q", got, a.fuse.named)
+	}
+	a.hudUndo()
+	a.namedSets = nil
+	if got := fuseNamedNames(a); !slices.Equal(got, []string{"写代码", "看日志"}) {
+		t.Fatalf("撤销删除应放回原位：%v", got)
+	}
+	a.fuseExit("测试")
+	raw, _ := os.ReadFile(fuseSetsPath())
+	last, _ := os.ReadFile(fuseSetPath())
+	if !strings.Contains(string(raw), "main.go") || strings.Contains(string(last), "main.go") || strings.Contains(string(raw), "PID") {
+		t.Fatalf("标题只记在命名组合里：%s | %s", raw, last)
+	}
+	a.fuseDeleteNamed("写代码")
+	a.fuseDeleteNamed("看日志")
+	if _, err := os.Stat(fuseSetsPath()); !os.IsNotExist(err) {
+		t.Fatal("删光后删掉文件")
+	}
+}
+
+// 坏的一项只略过它，不丢整份。
+func TestFuseNamedSetsSkipBad(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fusion-sets.json")
+	raw := `[{"Name":"好","Set":{"Members":[{"Bundle":"a","App":"A"}]}},{"Name":"","Set":{"Members":[{"Bundle":"a"}]}},{"Name":"空应用","Set":{"Members":[{"Bundle":""}]}},null]`
+	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := fuseReadSets(path); len(got) != 1 || got[0].Name != "好" {
+		t.Fatalf("只留好的一项：%v", got)
+	}
+}
+
+// 同一应用两个窗口：按存时的标题认出各是哪个，直接接入、不弹选窗；标题认不出时退回让用户选。
+func TestFuseNamedTitleMatch(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t)
+	a.patchSettings(func(s *store.Settings) { s.FuseTourSeen = true })
+	h.wins[7].win.Title = "notes — main.go"
+	h.add(macos.Win{ID: 20, PID: 42, App: "Cursor", Bundle: "com.example.cursor", Title: "toskr — app.go", Frame: fuseWinB})
+	cursor := fuseMember{"com.example.cursor", "Cursor", ""}
+	ns := &fuseNamedSet{Name: "两个编辑器", Titles: []string{"toskr — readme.md", "notes — todo.md"}, Set: fuseSet{Members: []fuseMember{cursor, cursor}, Active: 1}}
+	a.fuseOpenNamed(ns)
+	f := a.fuse
+	if a.batch != nil || f == nil || !slices.Equal(fuseIDs(f), []uint32{20, 7}) || f.cur.ID != 7 || f.named != "两个编辑器" {
+		t.Fatalf("应按标题直接接入：batch=%v ids=%v", a.batch != nil, fuseIDs(f))
+	}
+	a.fuseExit("测试")
+
+	ns.Titles = []string{"别的项目", "别的项目"}
+	a.fuseOpenNamed(ns)
+	if a.fuse != nil || a.batch == nil || len(a.batch.choices) != 2 {
+		t.Fatal("认不出时让用户选这两个窗口")
+	}
+	a.fuseDismissBatch()
+
+	ns.Titles = []string{"toskr — readme.md", ""} // 认出一个：剩下一个成员一个窗口就是它
+	a.fuseOpenNamed(ns)
+	if a.batch != nil || a.fuse == nil || !slices.Equal(fuseIDs(a.fuse), []uint32{20, 7}) {
+		t.Fatal("认出一个后剩下的一对一应直接接入")
+	}
+}
+
+// 融合开着时切换：先放回现在的窗口再打开那份；有发送在进行时整个不动。
+func TestFuseNamedSwitch(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t)
+	a.patchSettings(func(s *store.Settings) { s.FuseTourSeen = true })
+	fuseAddWin(a, h, 8, 43, "Ghostty", fuseWinB)
+	ghostty := &fuseNamedSet{Name: "终端", Set: fuseSet{Members: []fuseMember{{"com.example.ghostty", "Ghostty", ""}}}}
+	a.target = macos.FrontApp{PID: 42, BundleID: "com.example.cursor", Name: "Cursor"}
+	a.fuseEnterTarget()
+	a.deliverBusy = true
+	a.fuseOpenNamed(ghostty)
+	if a.fuse == nil || !a.fuse.has(7) || a.fuse.has(8) {
+		t.Fatal("有发送在进行：不能拆掉现在的融合")
+	}
+	a.deliverBusy = false
+	a.fuseOpenNamed(ghostty)
+	if f := a.fuse; f == nil || !slices.Equal(fuseIDs(f), []uint32{8}) || f.named != "终端" || h.wins[7].win.Frame != fuseTestOrigin {
+		t.Fatalf("应放回 Cursor、打开终端组合：%v", a.fuse != nil)
+	}
+	a.hudText = ""
+	a.fuseOpenNamed(ghostty)
+	if a.hudText == "" || !slices.Equal(fuseIDs(a.fuse), []uint32{8}) {
+		t.Fatal("已经是这个组合：只提示")
+	}
+}
+
+// 从融合选项菜单存为组合、再从菜单打开：走用户点的那条路；浅深色截图目检。
+func TestFuseNamedMenuFlow(t *testing.T) {
+	a, tt, h, _ := fuseTestApp(t)
+	a.patchSettings(func(s *store.Settings) { s.FuseTourSeen = true })
+	a.fuseEnterTarget()
+	fuseAddWin(a, h, 8, 43, "Ghostty", fuseWinB)
+	a.fuseEnterTarget()
+	a.fuseSetOpen(true)
+	tt.Frame()
+	mustClick(t, tt, "融合选项")
+	if err := tt.ChooseMenuItem("存为组合…"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.fuseNaming == nil || !tt.HasText("存为组合") {
+		t.Fatalf("应打开存为组合页：%v", tt.Texts())
+	}
+	mustClick(t, tt, "保存组合")
+	if !tt.HasText("请输入组合名称") || len(a.fuseNamedSets()) != 0 {
+		t.Fatal("空名字应提示、不保存")
+	}
+	tt.Type("写代码")
+	tt.Frame()
+	if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" {
+		a.namedSets = []*fuseNamedSet{{Name: "审 PR", Set: fuseSet{Members: []fuseMember{{"com.example.cursor", "Cursor", ""}}}}}
+		tt.SetSize(330, 426)
+		for _, dark := range []bool{false, true} {
+			settled(tt, dark)
+			save(t, filepath.Join(dir, "fuse-sets-save-"+map[bool]string{false: "light", true: "dark"}[dark]+".png"), tt.Image())
+		}
+		tt.SetSize(360, 720)
+		settled(tt, false)
+		a.namedSets = nil
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if got := fuseNamedNames(a); !slices.Equal(got, []string{"写代码"}) || a.fuseNaming != nil || a.fuse.named != "写代码" {
+		t.Fatalf("回车保存并关页：%v", got)
+	}
+	a.fuseExit("测试")
+	tt.Frame()
+	mustClick(t, tt, "融合选项")
+	if err := tt.ChooseMenuItem("打开组合", "写代码"); err != nil {
+		t.Fatalf("没开融合时菜单里应能打开组合：%v", err)
+	}
+	tt.Frame()
+	if f := a.fuse; f == nil || len(f.slots) != 2 || f.named != "写代码" {
+		t.Fatal("应打开写代码组合的两个窗口")
+	}
+	a.fuseExit("测试")
+	tt.Frame()
+	mustClick(t, tt, "融合选项")
+	if err := tt.ChooseMenuItem("打开组合", "管理组合…"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("窗口组合") || !tt.HasText("写代码") {
+		t.Fatalf("管理页列出已存的组合：%v", tt.Texts())
+	}
+	if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" {
+		tt.SetSize(330, 426)
+		for _, dark := range []bool{false, true} {
+			settled(tt, dark)
+			save(t, filepath.Join(dir, "fuse-sets-manage-"+map[bool]string{false: "light", true: "dark"}[dark]+".png"), tt.Image())
+		}
+		tt.SetSize(360, 720)
+		settled(tt, false)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if a.fuseNaming != nil {
+		t.Fatal("Esc 关掉组合页")
+	}
+}

@@ -87,7 +87,7 @@ func (a *app) panelView(c *ui.Context) {
 		}
 	}
 	tools := a.fuse != nil && (a.fuse.tools.visible || !a.fuse.open && a.fuse.slide.leavingTools)
-	if !tools && a.batch == nil && (a.fuse == nil || a.fuse.open) {
+	if !tools && a.batch == nil && a.fuseNaming == nil && (a.fuse == nil || a.fuse.open) { // 选窗、组合页自己处理按键
 		a.panelKeys(c)
 		a.notePanelKeys(c)
 	}
@@ -118,6 +118,10 @@ func (a *app) panelView(c *ui.Context) {
 	}
 	if a.batch != nil {
 		shell.Children(func() { a.fusePickerView(c, k) })
+		return
+	}
+	if a.fuseNaming != nil {
+		shell.Children(func() { a.fuseNameView(c, k) })
 		return
 	}
 	a.fuseDropHint(c, k)

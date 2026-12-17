@@ -76,6 +76,12 @@ func (a *app) fuseOptionsMenu(m *ui.Menu) {
 	if f := a.fuse; f != nil { // 融合中：加窗收进子菜单
 		m.Submenu(tr("加入窗口"), a.fuseAddMenu)
 		if set, ok := a.fuseCurrentSet(); ok {
+			if m.Item(trAs("存为组合…", "Save as set…")).Subtitle(fmt.Sprintf(trAs("当前 %d 个窗口", "%d windows now"), len(set.Members))).Chosen() {
+				fuseAsync(func() { a.onMain(func() { a.fuseNameOpen(true) }) }) // 会展开面板：等这一帧画完
+			}
+			if len(a.fuseNamedSets()) > 0 {
+				m.Submenu(trAs("切换到组合", "Switch to set"), a.fuseNamedMenu)
+			}
 			if m.Item(trAs("存为默认组合", "Save as default set")).Subtitle(fmt.Sprintf(trAs("当前 %d 个窗口", "%d windows now"), len(set.Members))).Chosen() {
 				a.fuseSaveDefault(set)
 			}
@@ -131,6 +137,10 @@ func (a *app) fuseOptionsMenu(m *ui.Menu) {
 		return
 	}
 	set, last := a.fuseOpenSet(), a.fuseLastSet()
+	if len(a.fuseNamedSets()) > 0 { // 没开融合时打开某份组合是主要用法：放最上面
+		m.Submenu(trAs("打开组合", "Open set"), a.fuseNamedMenu)
+		m.Separator()
+	}
 	if set == nil {
 		a.fuseAddMenu(m)
 		return
@@ -216,12 +226,18 @@ func (a *app) fusePickerView(c *ui.Context, k tokens) {
 		if p.restore == a.defaultSet {
 			title = trAs("打开默认组合", "Open default set")
 		}
+		if p.named != nil {
+			title = fmt.Sprintf(trAs("打开组合「%s」", "Open “%s”"), p.named.Name)
+		}
 		hint = trAs("请选择要恢复的窗口", "Choose the windows to restore")
 		action = trAs("恢复", "Restore")
 		for _, w := range p.matched {
 			if w.ID != 0 {
 				n++
 			}
+		}
+		if n > 0 {
+			hint = fmt.Sprintf(trAs("已认出 %d 个，请选择其余窗口", "%d found. Choose the rest."), n)
 		}
 	} else {
 		limit := fuseMaxSlots

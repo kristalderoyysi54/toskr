@@ -165,6 +165,8 @@ type app struct {
 	localOCR                    fusionOCRModel
 	bark                        fuseBarkDevice
 	lastSet, defaultSet         *fuseSet           // 上次组合，仅保存在本机
+	namedSets                   []*fuseNamedSet    // 命名组合（fusion_named.go）；nil = 还没从文件读
+	fuseNaming                  *fuseNameDraft     // 面板里开着「窗口组合」页（存为 / 管理）
 	fuseStartPicker             fusePicker         // 尚未进入融合时标题栏的候选窗口
 	fuseGiving                  bool               // 正在把分出去的窗口放回原位（期间不接受再摆窗口进来）
 	fuseViewPick                fuseViewChoice     // 左栏视图按钮上次在分段条里选的（fusion_view_menu.go），只在本次运行内记着
