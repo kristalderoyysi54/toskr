@@ -184,6 +184,35 @@ func TestAgentHooksInstallRemove(t *testing.T) {
 	}
 }
 
+// 别的工具重写配置（Swift JSONSerialization：斜杠转义成 \/、<>& 不转义），钩子还是那几条：仍算已接入。
+// 12-17 实机：~/.codex/hooks.json 被这样重写后 Codex 被判过期，桌面任务核对跟着停了，轨道一直显示空闲。
+func TestAgentHooksStateAfterRewrite(t *testing.T) {
+	home := agentTestHome(t)
+	k := agentKindOf("codex")
+	_ = os.MkdirAll(filepath.Join(home, ".codex"), 0o755)
+	if err := k.install(); err != nil {
+		t.Fatal(err)
+	}
+	var v any
+	b, _ := os.ReadFile(k.file())
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(v)
+	_ = os.WriteFile(k.file(), bytes.ReplaceAll(out.Bytes(), []byte("/"), []byte(`\/`)), 0o600)
+	if st := k.state(); st != agentOn {
+		t.Fatalf("内容等价的重写应仍算已接入：%d", st)
+	}
+	agentEventsFile = func() string { return filepath.Join(home, "other", agentEventsName) }
+	if k.state() != agentStale {
+		t.Fatal("事件文件位置变了仍应算过期")
+	}
+}
+
 // 钩子命令真的跑一遍：只往事件文件追加一行（来源、事件、父进程号、会话号），不往标准输出写，输入里别的内容不落盘。
 func TestAgentHookCommandRuns(t *testing.T) {
 	home := agentTestHome(t)

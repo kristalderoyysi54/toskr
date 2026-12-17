@@ -146,6 +146,8 @@ type fusion struct {
 	badges        map[int32]fuseBadge      // 各应用的 Dock 角标，按进程号（fusion_status.go）
 	codexSlot     atomic.Pointer[fuseSlot] // 桌面任务没有窗口号，只有一个 Codex 成员时才能确定归属
 	codexRun      bool
+	agSlot        atomic.Pointer[fuseSlot] // Antigravity 同理：只有一个它的窗口时，自带代理的任务状态归这个窗口
+	agRun         bool
 	claudeWindows atomic.Pointer[[]fuseClaudeWindow] // 按窗口核对后台命令，后台只读快照
 	agents        fuseAgents                         // 钩子报上来的各个会话（fusion_agent.go）
 	sessPids      atomic.Pointer[[]int32]            // 各会话的进程号，给后台循环核对
@@ -352,7 +354,7 @@ func (f *fusion) sync() {
 	f.pids.Store(&pids)
 	f.almaPid.Store(alma)
 	f.claudeWindows.Store(&claude)
-	f.syncCodexSlot()
+	f.syncDeskSlots()
 	if f.numberKey != nil {
 		f.bindNumbers(pids)
 	}

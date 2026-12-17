@@ -13,7 +13,7 @@ import (
 	"github.com/toskr/native/internal/macos"
 )
 
-// 任务状态来自 Claude Code / Codex 事件及桌面端的明确运行状态。Dock 角标变化单独提示，应用负载不参与判断。
+// 任务状态来自 Claude Code / Codex 事件、Claude / Codex 桌面端及 Antigravity 会话库的明确运行状态。Dock 角标变化单独提示，应用负载不参与判断。
 type fuseState uint8
 
 const (
@@ -31,21 +31,29 @@ type fuseBadge struct {
 	news  bool
 }
 
-func (f *fusion) syncCodexSlot() {
+// syncDeskSlots：Codex / Antigravity 的桌面任务没有窗口号，融合里只有一个该应用的窗口时才归给它。
+func (f *fusion) syncDeskSlots() {
+	if t := f.only("com.openai.codex"); f.codexSlot.Swap(t) != t {
+		f.codexRun = false
+	}
+	if t := f.only(fuseAntigravity); f.agSlot.Swap(t) != t {
+		f.agRun = false
+	}
+}
+
+// only：融合里这个应用的唯一窗口；没有或不止一个时为 nil（不猜归属）。
+func (f *fusion) only(bundle string) *fuseSlot {
 	var target *fuseSlot
 	for _, s := range f.slots {
-		if s.Bundle != "com.openai.codex" {
+		if s.Bundle != bundle {
 			continue
 		}
 		if target != nil {
-			target = nil
-			break
+			return nil
 		}
 		target = s
 	}
-	if f.codexSlot.Swap(target) != target {
-		f.codexRun = false
-	}
+	return target
 }
 
 // 用户在设置中接入 Codex 后才核对桌面状态。移除接入后下一拍即停。
@@ -62,6 +70,28 @@ func (a *app) fuseCodexStatus(f *fusion, slot *fuseSlot, running bool) {
 	f.codexRun = running
 	if after := f.stateOf(slot); after != before {
 		diag.Push("融合: Codex 窗口 %d 的状态 %s → %s（桌面任务）", slot.ID, fuseStateNames[before], fuseStateNames[after])
+		a.fuseRepaint()
+	}
+}
+
+const fuseAntigravity = "com.google.antigravity"
+
+// antigravityConversations：Antigravity 存会话的目录（只读，见 internal/macos/antigravity_status.go）。
+func antigravityConversations() string {
+	return filepath.Join(agentHome(), ".gemini", "antigravity", "conversations")
+}
+
+func (a *app) fuseAgStatus(f *fusion, slot *fuseSlot, running bool, why string) {
+	if a.fuse != f || f.agSlot.Load() != slot || f.agRun == running {
+		return
+	}
+	before := f.stateOf(slot)
+	f.agRun = running
+	if after := f.stateOf(slot); after != before {
+		if why == "" {
+			why = "没有进行中的一轮"
+		}
+		diag.Push("融合: Antigravity 窗口 %d 的状态 %s → %s（自带代理 %s）", slot.ID, fuseStateNames[before], fuseStateNames[after], why)
 		a.fuseRepaint()
 	}
 }
@@ -136,6 +166,11 @@ func (a *app) fuseFeel(f *fusion) {
 			if slot := f.codexSlot.Load(); slot != nil {
 				running := codexDesktopRunning(slot.PID)
 				mygo.RunOnMain(func() { a.fuseCodexStatus(f, slot, running) })
+			}
+			if slot := f.agSlot.Load(); slot != nil {
+				if running, why, ok := macos.AntigravityRunning(antigravityConversations(), macos.ProcessStartMs(slot.PID), time.Now()); ok {
+					mygo.RunOnMain(func() { a.fuseAgStatus(f, slot, running, why) })
+				}
 			}
 			windows := f.claudeWindows.Load()
 			enabled := windows != nil && len(*windows) > 0 && agentKindOf("claude").state() == agentOn
@@ -229,7 +264,7 @@ var fuseStateNames = map[fuseState]string{fuseQuiet: "空闲", fuseNews: "有更
 // 只在已关联的窗口上显示任务，Dock 提醒仍属于整个应用。
 func (f *fusion) stateOf(s *fuseSlot) fuseState {
 	st := f.agents.of(s)
-	if (s.claudeTasks > s.claudeServices || (f.codexRun && f.codexSlot.Load() == s)) && fuseRank(st) < fuseRank(fuseRun) {
+	if (s.claudeTasks > s.claudeServices || (f.codexRun && f.codexSlot.Load() == s) || (f.agRun && f.agSlot.Load() == s)) && fuseRank(st) < fuseRank(fuseRun) {
 		return fuseRun
 	}
 	if st != fuseQuiet {

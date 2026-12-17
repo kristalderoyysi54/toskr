@@ -169,6 +169,49 @@ func TestFuseCodexDesktopStatus(t *testing.T) {
 	}
 }
 
+// Antigravity 自带代理没有钩子：只有一个它的窗口时，会话库读出的「在跑」显示在这个窗口上（12-17 实机：一直显示空闲）。
+func TestFuseAntigravityStatus(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t)
+	a.fuseEnterTarget()
+	f := a.fuse
+	other := f.cur
+	fuseAddWin(a, h, 8, 43, "Antigravity", fuseWinB)
+	h.wins[8].win.Bundle = fuseAntigravity
+	a.target.BundleID = fuseAntigravity
+	a.fuseEnterTarget()
+	slot := f.cur
+	if f.agSlot.Load() != slot || f.stateOf(slot) != fuseQuiet {
+		t.Fatal("唯一的 Antigravity 初始应为空闲")
+	}
+	a.fuseAgStatus(f, slot, true, "test 15:8")
+	if f.stateOf(slot) != fuseRun || f.stateOf(other) != fuseQuiet {
+		t.Fatal("只有 Antigravity 窗口应显示运行中")
+	}
+	a.fuseSwitch(other)
+	fuseTicks(a, 5)
+	if f.stateOf(slot) != fuseRun {
+		t.Fatal("切换应用不应清除运行状态")
+	}
+	a.fuseAgStatus(f, slot, false, "")
+	if f.stateOf(slot) != fuseQuiet {
+		t.Fatal("一轮做完回到空闲")
+	}
+	a.fuseAgStatus(f, slot, true, "test 132:2")
+	fuseAddWin(a, h, 9, 43, "Antigravity", fuseWinC)
+	h.wins[9].win.Bundle = fuseAntigravity
+	a.target.BundleID = fuseAntigravity
+	a.fuseEnterTarget()
+	a.fuseAgStatus(f, slot, true, "test 132:2")
+	if f.agSlot.Load() != nil || f.stateOf(slot) != fuseQuiet || f.stateOf(f.cur) != fuseQuiet {
+		t.Fatal("不能把会话库状态猜给同一应用的多个窗口")
+	}
+	a.fuseExit("测试")
+	a.fuseAgStatus(f, slot, true, "test 15:8")
+	if f.agRun {
+		t.Fatal("退出后不接收迟到结果")
+	}
+}
+
 func TestFuseClaudeBackgroundStatus(t *testing.T) {
 	a, _, _, _ := fuseTestApp(t)
 	a.sys = &frontSys{front: macos.FrontApp{PID: 42}}

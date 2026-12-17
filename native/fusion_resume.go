@@ -139,6 +139,7 @@ func (a *app) fuseMissing(s *fuseSlot) {
 	f := a.fuse
 	if pid, ok := f.host.Owner(s.ID); !ok || pid != s.PID {
 		a.fuseRemember(s)
+		f.agents.release(s.ID)
 		a.fuseDetach(s, "窗口已关闭", false)
 		return
 	}

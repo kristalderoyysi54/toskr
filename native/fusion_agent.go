@@ -24,7 +24,7 @@ import (
 //   - 行里没有提示词、目录、对话内容——钩子命令只从输入里取会话号（agent_hooks.go）
 //
 // 一个窗口里有几个会话时：有等确认的 → 等你确认；否则有在跑的 → 运行中；否则有刚做完没看的 → 已完成。
-// Claude 和 Codex 桌面端可额外核对任务状态，其他没有钩子会话的应用只显示 Dock 新提醒（fusion_status.go）。
+// Claude 和 Codex 桌面端、Antigravity 自带代理可额外核对任务状态，其他没有钩子会话的应用只显示 Dock 新提醒（fusion_status.go）。
 // 已知的不准：批准之后没有事件，要等那一步工具跑完才变回运行中；tmux 里的会话父进程链到不了终端，归不到应用。
 // Alma 终端（herdr）同样链不到 Alma，按 herdr-core 的进程树归到融合里的 Alma（fusion_herdr.go）。
 
@@ -193,7 +193,7 @@ func (g *fuseAgents) staleDue() bool {
 	return due
 }
 
-// 钩子只给进程号。首次能确定唯一窗口才显示，此后切换、排序、加入或分离窗口都不转移这一轮任务。
+// 钩子只给进程号。首次能确定唯一窗口才显示，此后切换、排序、加入或分离窗口都不转移这一轮任务（窗口关掉除外，见 release）。
 func (g *fuseAgents) bind(slots []*fuseSlot) {
 	for _, s := range g.sess {
 		pid := g.owner[s.pid]
@@ -209,6 +209,16 @@ func (g *fuseAgents) bind(slots []*fuseSlot) {
 				break
 			}
 			s.window, s.bound = slot.ID, true
+		}
+	}
+}
+
+// release：窗口 id 关掉了（不是用户分离）——绑在它上面的会话重新定位。会话可能比窗口活得久（Alma 重启后 herdr 里的会话还在跑），
+// 不放开会一直绑着已经不存在的窗口号，重开的窗口永远显示空闲（12-17 实机）。
+func (g *fuseAgents) release(id uint32) {
+	for _, s := range g.sess {
+		if s.bound && s.window == id {
+			s.window, s.bound = 0, false
 		}
 	}
 }

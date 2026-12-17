@@ -311,13 +311,37 @@ func (k *agentKind) state() int {
 	if err != nil || !bytes.Contains(data, agentMark) {
 		return agentOff
 	}
+	have := agentStrings(data)
 	for _, ev := range k.events {
-		cmd, _ := json.Marshal(agentHookCommand(k.id, ev[1]))
-		if !bytes.Contains(data, cmd) {
+		if !have[agentHookCommand(k.id, ev[1])] {
 			return agentStale
 		}
 	}
 	return agentOn
+}
+
+// agentStrings：配置里所有字符串值，按 JSON 解码后比——别的工具重写配置时换了转义（如 Swift 把 / 写成 \/）也认得出。
+func agentStrings(data []byte) map[string]bool {
+	var v any
+	_ = json.Unmarshal(data, &v)
+	have := map[string]bool{}
+	var walk func(any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case string:
+			have[v] = true
+		case map[string]any:
+			for _, x := range v {
+				walk(x)
+			}
+		case []any:
+			for _, x := range v {
+				walk(x)
+			}
+		}
+	}
+	walk(v)
+	return have
 }
 
 // agentRewrite：读配置、改、留备份、落盘。配置是符号链接时改它指向的文件。

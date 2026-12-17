@@ -291,6 +291,41 @@ func TestFuseAgentSameAppWindows(t *testing.T) {
 	}
 }
 
+// 窗口关了（应用重启），会话还在跑（Alma 的 herdr 终端）：任务跟到重新接回的窗口上（12-17 实机：Alma 重启后一直显示空闲）。
+func TestFuseAgentFollowsReopenedWindow(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t)
+	a.sys = &frontSys{front: macos.FrontApp{PID: 42}}
+	a.fuseEnterTarget()
+	f := a.fuse
+	fuseAddWin(a, h, 8, 43, "Alma", fuseWinB)
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseStillTicks+2)
+	if !f.agents.apply("claude run 500 s1") {
+		t.Fatal("事件没有生效")
+	}
+	a.fuseOwned(map[int32]int32{500: 43}, nil)
+	old := f.slots[slices.IndexFunc(f.slots, func(s *fuseSlot) bool { return s.ID == 8 })]
+	if f.stateOf(old) != fuseRun {
+		t.Fatalf("Alma 运行中：%v", f.stateOf(old))
+	}
+	delete(h.wins, 8)
+	h.order = slices.DeleteFunc(h.order, func(id uint32) bool { return id == 8 })
+	a.fuseMissing(old)
+	if f.has(8) {
+		t.Fatal("窗口关了应移出")
+	}
+	a.fuseOwned(map[int32]int32{}, nil) // Alma 还没回来：会话暂时归不到
+	fuseAddWin(a, h, 9, 44, "Alma", fuseWinB)
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseStillTicks+2)
+	f.agents.apply("claude run 500 s1")
+	a.fuseOwned(map[int32]int32{500: 44}, nil)
+	reopened := f.slots[slices.IndexFunc(f.slots, func(s *fuseSlot) bool { return s.ID == 9 })]
+	if f.stateOf(reopened) != fuseRun {
+		t.Fatalf("重开的 Alma 窗口应接着显示运行中：%v", f.stateOf(reopened))
+	}
+}
+
 // 进融合时回看文件末尾：之前已经在跑的会话也认得出；文件开头那半行不当事件。
 func TestFuseAgentCatchUp(t *testing.T) {
 	a, _, _, _ := fuseTestApp(t)
