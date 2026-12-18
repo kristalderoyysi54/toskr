@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"time"
 
@@ -21,9 +22,25 @@ type fuseRejoin struct {
 	since, next      time.Time
 	checking, manual bool
 	candidate        uint32
+	why              string // 上次写进诊断日志的没接回原因，变了才再写
+}
+
+// note：没接回的原因变了才写一行日志，监督循环每秒查一次不刷屏。
+func (p *fuseRejoin) note(why string) {
+	if why != p.why {
+		p.why = why
+		diag.Push("融合: 等 %s 重启接回：%s", p.bundle, why)
+	}
 }
 
 const fuseRestartWait = 5 * time.Minute
+
+// 旧进程关完窗口后最多等它退出这么久；一直不退出（应用常驻）才算普通关窗。
+const fuseQuitWait = 30 * time.Second
+
+func fuseHasWindow(stack []macos.StackWin, pid int32) bool {
+	return slices.ContainsFunc(stack, func(w macos.StackWin) bool { return w.PID == pid && w.Layer == 0 && !w.Shelved })
+}
 
 func (a *app) fuseRemember(s *fuseSlot) {
 	f := a.fuse
@@ -34,6 +51,7 @@ func (a *app) fuseRemember(s *fuseSlot) {
 		if p.bundle == s.Bundle {
 			// 同一应用有多个旧窗口，不能仅凭包标识认出哪个是原窗口。
 			p.manual = true
+			p.note("融合里这个应用不止一个窗口关了，认不出哪个是原窗口")
 			return
 		}
 	}
@@ -53,7 +71,11 @@ func (a *app) fuseCanRejoin() bool {
 func (a *app) fuseCheckRestart() {
 	now := fuseNow()
 	a.fusePending = slices.DeleteFunc(a.fusePending, func(p *fuseRejoin) bool {
-		return now.Sub(p.since) >= fuseRestartWait
+		if now.Sub(p.since) < fuseRestartWait {
+			return false
+		}
+		diag.Push("融合: %s 关窗后 5 分钟没接回，不再等（最后原因：%s）", p.bundle, p.why)
+		return true
 	})
 	if !a.fuseCanRejoin() {
 		return
@@ -66,7 +88,14 @@ func (a *app) fuseCheckRestart() {
 		h := a.fuseDragHost()
 		pids := h.Running(p.bundle)
 		if slices.Contains(pids, p.pid) {
-			if now.Sub(p.since) >= 3*time.Second {
+			// 旧进程还有窗口在屏上 = 只关了一个窗口；没有窗口则可能正在退出（应用更新时先关窗，
+			// 等安装程序接手要几秒，实测 Claude 约 3 秒、Antigravity 约 8 秒），多等一会儿再算普通关窗。
+			wait, why := 3*time.Second, "旧进程还开着别的窗口"
+			if !fuseHasWindow(h.Stack(), p.pid) {
+				wait, why = fuseQuitWait, "旧进程关窗后一直没退出"
+			}
+			if now.Sub(p.since) >= wait {
+				diag.Push("融合: %s 不再等重启接回：%s，按普通关窗处理", p.bundle, why)
 				a.fusePending = slices.Delete(a.fusePending, i, i+1)
 				return
 			}
@@ -76,6 +105,7 @@ func (a *app) fuseCheckRestart() {
 			continue
 		}
 		if len(pids) > 1 {
+			p.note(fmt.Sprintf("同时有 %d 个进程", len(pids)))
 			a.fuseChooseRestart(p)
 			return
 		}
@@ -89,10 +119,12 @@ func (a *app) fuseCheckRestart() {
 					return
 				}
 				if len(ws) > 1 {
+					p.note(fmt.Sprintf("新进程有 %d 个窗口，改为手动选", len(ws)))
 					a.fuseChooseRestart(p)
 					return
 				}
 				if len(ws) == 0 || ws[0].Bundle != p.bundle {
+					p.note("新进程还没有可接的窗口（或启动早于关窗）")
 					p.candidate = 0
 					return
 				}
@@ -101,10 +133,15 @@ func (a *app) fuseCheckRestart() {
 					p.candidate = w.ID
 					return
 				}
-				if !a.fuseCanRejoin() || (f != nil && f.has(w.ID)) || fuseFullDisplay(w.Frame) {
+				if !a.fuseCanRejoin() || (f != nil && f.has(w.ID)) {
+					return
+				}
+				if fuseFullDisplay(w.Frame) {
+					p.note("新窗口占满整块屏幕（全屏）")
 					return
 				}
 				if pid, ok := h.Owner(w.ID); !ok || pid != w.PID || !h.OnScreen(w.ID) {
+					p.note("新窗口不在当前桌面")
 					return
 				}
 				where := mygo.Point{X: int(w.Frame.X + w.Frame.W/2), Y: int(w.Frame.Y + w.Frame.H/2)}

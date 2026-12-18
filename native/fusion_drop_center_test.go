@@ -1,13 +1,16 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/macos"
 )
 
@@ -226,5 +229,27 @@ func TestFuseDropGuideLifecycle(t *testing.T) {
 	f.frame.X = -2000
 	if a.fuseGuideBounds(f).Width != 0 {
 		t.Fatal("出屏时不应把引导窗挪到其他屏幕")
+	}
+}
+
+// 拖着标题栏、窗口已盖住舞台，光标却在中央框上方松手：拒绝日志要写清没进过落点、光标离中央框多远。
+func TestFuseDropRejectLogsWhere(t *testing.T) {
+	a, _, _, _ := fuseTestApp(t)
+	a.fuseEnterTarget()
+	f := a.fuse
+	z := fuseCenterBox(f, a.fusePanelHit())
+	pt := mygo.Point{X: z.X + z.Width/2, Y: z.Y - 40}
+	fuseCursor = func() mygo.Point { return pt }
+	a.fdrag = fuseDrag{down: true, id: 8, near: true, group: f, esc: a.dropEsc.Load(), bundle: "com.example.agent"}
+	diag.Push("mark-reject")
+	a.fuseDragEnd()
+	got := strings.Join(sinceMarker("mark-reject"), "\n")
+	for _, want := range []string{"com.example.agent", "停过=无", "松手处=无", "在舞台上=true", fmt.Sprintf("光标=%d,%d", pt.X, pt.Y)} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("拒绝日志缺 %q：%s", want, got)
+		}
+	}
+	if f.has(8) {
+		t.Fatal("中央框外松手不应加入")
 	}
 }

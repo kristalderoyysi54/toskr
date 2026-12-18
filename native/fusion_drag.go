@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"time"
 
@@ -46,6 +47,8 @@ const (
 	fuseDropRail
 	fuseDropCenter
 )
+
+var fuseSideNames = [...]string{"无", "面板", "左轨", "中央"}
 
 // over：有窗口被拖到了落点上（提示该出来了）。
 func (d *fuseDrag) over() bool { return d.id != 0 && d.hot > 0 }
@@ -248,8 +251,19 @@ func (a *app) fuseDragEnd() {
 		skip("融合正忙或已变")
 		return
 	}
-	if d.side == fuseDropNone || a.fuseDropAt(zone, pos) != d.side {
-		skip("松手时不在落点上")
+	if now := a.fuseDropAt(zone, pos); d.side == fuseDropNone || now != d.side {
+		// 写清是没进过落点（near：在舞台上但不在中央框里）还是松手前离开了，以及光标离中央框多远
+		where := ""
+		if f := a.fuse; f != nil {
+			z := fuseCenterBox(f, zone)
+			where = fmt.Sprintf(" 光标=%d,%d 中央框=%dx%d@%d,%d", pos.X, pos.Y, z.Width, z.Height, z.X, z.Y)
+		}
+		name := d.bundle
+		if name == "" {
+			name = d.app
+		}
+		skip(fmt.Sprintf("松手时不在落点上（%s 停过=%s 松手处=%s 在舞台上=%v 停留=%d 拍%s）",
+			name, fuseSideNames[d.side], fuseSideNames[now], d.near, d.hot, where))
 		return
 	}
 	if d.side == fuseDropCenter {

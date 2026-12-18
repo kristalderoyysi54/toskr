@@ -196,3 +196,44 @@ func TestFuseRestartDuringFullscreen(t *testing.T) {
 		t.Fatal("退出全屏后未接回窗口")
 	}
 }
+
+// 应用自动更新：先关窗，旧进程过几秒才退出（Antigravity 实测约 8 秒），安装好再起新进程。
+// 不能因为关窗 3 秒后旧进程还在就当普通关窗放弃；旧进程一直不退出（常驻后台）则 30 秒后放弃。
+func TestFuseRestartAfterUpdate(t *testing.T) {
+	for _, quits := range []bool{true, false} {
+		a, _, h, now := fuseTestApp(t)
+		a.fuseEnterTarget()
+		fuseAddWin(a, h, 8, 43, "Video", fuseWinB)
+		a.fuseEnterTarget()
+		h.quitting = map[int32]string{42: "com.example.cursor"}
+		delete(h.wins, 7)
+		fuseTicks(a, fuseLostTicks)
+		if len(a.fusePending) != 1 {
+			t.Fatal("关窗后应等重启")
+		}
+		for range 8 {
+			*now = now.Add(time.Second)
+			a.fuseTick()
+		}
+		if len(a.fusePending) != 1 {
+			t.Fatal("旧进程没有窗口、还没退出时不应放弃等待")
+		}
+		if !quits {
+			*now = now.Add(fuseQuitWait)
+			a.fuseTick()
+			if len(a.fusePending) != 0 {
+				t.Fatal("旧进程一直不退出应按普通关窗放弃")
+			}
+			continue
+		}
+		delete(h.quitting, 42)
+		fuseAddWin(a, h, 17, 142, "Cursor", fuseWinC)
+		for range 4 {
+			*now = now.Add(time.Second)
+			a.fuseTick()
+		}
+		if f := a.fuse; f == nil || !f.has(17) || len(a.fusePending) != 0 {
+			t.Fatal("更新后重启的窗口应被接回")
+		}
+	}
+}

@@ -20,6 +20,7 @@ type fakeFuseHost struct {
 	untrusted  bool
 	beforeSet  func() // 每次写位置之前调用
 	wins       map[uint32]*fakeWin
+	quitting   map[int32]string // 关完窗口还没退出的进程（pid → 包标识），模拟应用更新时的退出过程
 	order      []uint32 // 自顶向下
 	calls      []string
 	moves      int           // 只挪位置的调用次数
@@ -84,6 +85,11 @@ func (h *fakeFuseHost) Running(bundle string) []int32 {
 	for _, w := range h.wins {
 		if w.win.Bundle == bundle && !slices.Contains(out, w.win.PID) {
 			out = append(out, w.win.PID)
+		}
+	}
+	for pid, b := range h.quitting {
+		if b == bundle && !slices.Contains(out, pid) {
+			out = append(out, pid)
 		}
 	}
 	return out
