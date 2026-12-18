@@ -657,6 +657,7 @@ func (a *app) fuseBegin(h fuseHost, s *fuseSlot, where mygo.Point, resume *fuseR
 	diag.Push("融合: 进入 app=%s 窗口=%d 外框=%d×%d@%d,%d 舞台=%d×%d 窗口实际=%.0f×%.0f",
 		s.Bundle, s.ID, fr.Width, fr.Height, fr.X, fr.Y, stage.Width, stage.Height, placed.W, placed.H)
 	a.fuseLogTint(s)
+	a.fuseXmasGreet()
 }
 
 // fuseJoin：融合开着时再摆进一个窗口，它成为当前窗口。已经在里面的只是换过去。
@@ -2167,6 +2168,7 @@ func (a *app) fuseDetachCur() {
 
 // fuseExit 退出融合：所有窗口放回进融合前的位置，关外框，面板回到进融合前的位置。
 func (a *app) fuseExit(why string) {
+	xmasCostReport() // 外框绘制耗时余下的一段（fusion_xmas.go）
 	a.fuseDismissBatch()
 	a.fuseSnapshot()
 	a.fusePending = nil

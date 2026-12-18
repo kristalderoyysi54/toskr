@@ -125,7 +125,13 @@ func (a *app) fuseFrameView(c *ui.Context) {
 			heat[i] = row.AnimateTo("drop-heat-"+itoa(i), want, tweenOverlay)
 		}
 	}
+	xmas := a.fuseXmas()
+	meter := xmas || a.store.Settings().FuseHoliday != "" // 节日期间或手动开关过才记绘制耗时
 	row.Draw(func(p *ui.Painter, r ui.Rect) {
+		if meter { // 外框绘制耗时，装饰开 / 关对比（fusion_xmas.go）
+			painted := xmasFrameBegin(xmas)
+			defer func() { xmasFramePainted(time.Since(painted)) }()
+		}
 		s := fuseStage(int(r.W), int(r.H))
 		hole := ui.Rect{X: float32(s.X), Y: float32(s.Y), W: float32(s.Width), H: float32(s.Height)}
 		switch {
@@ -136,6 +142,13 @@ func (a *app) fuseFrameView(c *ui.Context) {
 		default: // 换色途中：旧的那套垫底，新的按进度叠上去
 			fuseBands(p, r, hole, fuseHoleRadius, from, 1)
 			fuseBands(p, r, hole, fuseHoleRadius, to, frac)
+		}
+		if xmas { // 顶边彩灯（fusion_xmas.go）
+			ground := tint
+			if graded {
+				ground = fuseStopAt(to.stops(fuseEdgeTop), .5)
+			}
+			xmasTimed(func() { fuseXmasLights(p, hole, ground) })
 		}
 		if va > 0 {
 			p.Fill(hole, tint.Alpha(float32(va)/255), 0) // 四角外面已经是外框的颜色：整块方的盖上去，圆角处不留细缝

@@ -120,6 +120,7 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 	cell := fuseSpineCellH(height)
 	f := a.fuse
 	folder := a.fuseFolder(f.cur.Bundle)
+	xmas := a.fuseXmas() // 节日装饰（fusion_xmas.go）
 	var hover fuseSpineTip
 	watching, pending := a.fuseToolsBadge()
 	away, awayName := a.fuseAwayTarget()
@@ -209,7 +210,10 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 					hudLogoOnce.Do(loadHUDLogo)
 					if hudLogo != nil {
 						size := min(ch-2, float32(20))
-						ui.Image(c, hudLogo).Size(size, size)
+						logo := ui.Image(c, hudLogo).Size(size, size)
+						if xmas {
+							fuseXmasLogoHat(c, logo, b.Hovered())
+						}
 					}
 				} else {
 					// 最短窗口加上文件夹后每格只有 20 点，图标仍保留至少 12 点。
@@ -324,6 +328,9 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 	a.fuseTourSpineScrim(c, tok(c), f, w, float32(height)/z)
 	if blank := height - fuseSpinePad - y; blank > 0 && !f.open {
 		a.fuseSidebarPan(ui.Box(c).Absolute().Top(float32(y)/z).Left(0).Size(w, float32(blank)/z), f)
+		if xmas {
+			fuseXmasSpineCalendar(c, float32(y)/z, float32(height-fuseSpinePad)/z, w, z)
+		}
 	}
 	// 收起的侧栏是另一个窗口，拖动时由它接收 Esc。
 	if r := f.resize; r != nil && r.edge == fusePan && !r.up && c.Shortcut(0, ui.KeyEscape) {

@@ -10,7 +10,8 @@ import (
 const fuseRailCell = 32
 
 // 一块固定大小的选中底只做绘制平移，不牵动图标布局、命中区或滚动位置。
-func fuseRailSelection(list ui.Element, y float32, color ui.Color, key, snap, reduced bool) {
+// 返回选中底此刻的上沿（节日装饰的帽子跟着它走）。
+func fuseRailSelection(list ui.Element, y float32, color ui.Color, key, snap, reduced bool) float32 {
 	ms := 180 // 用户 2026-12-16 选「高频动效缩短」：原 280 / 190
 	if key {
 		ms = 140
@@ -30,6 +31,7 @@ func fuseRailSelection(list ui.Element, y float32, color ui.Color, key, snap, re
 			p.Fill(ui.Rect{X: r.X + (r.W-fuseRailCell)/2, Y: r.Y, W: fuseRailCell, H: fuseRailCell}, color.Alpha(alpha), rr(9))
 		})
 	})
+	return dy
 }
 
 type fuseRailLift struct {
@@ -86,6 +88,7 @@ func fuseRailIconMotion(c *ui.Context, slot, cell ui.Element, pressed, dragging,
 func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt func(float32) ui.Color) (pick, detach *fuseSlot, drop func()) {
 	// 一页并排的几扇合成一格（fusion_page.go）：排序、分类、编号、选中都按格
 	items := f.railItems()
+	xmas := a.fuseXmas() // 节日装饰（fusion_xmas.go）
 	ids := make([]string, len(items))
 	for i, it := range items {
 		ids[i] = it.key()
@@ -145,12 +148,16 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 		at := func(i int) ui.Color {
 			return groundAt(top + offset[i] + fuseRailCell/2 - f.railScroll.Y)
 		}
+		hatY := float32(-1) // 节日装饰的帽子跟着选中块（-1 = 没有选中块）
 		if idx := slices.IndexFunc(items, func(it fuseRailItem) bool { return slices.Contains(it.slots, f.cur) }); idx >= 0 && st.active == "" {
-			fuseRailSelection(list, offset[idx], fuseInkOn(at(idx)).sel, f.railKey, jump, reduceMotion(c))
+			hatY = fuseRailSelection(list, offset[idx], fuseInkOn(at(idx)).sel, f.railKey, jump, reduceMotion(c))
 		}
 		f.railKey = false
 		shift := fuseRailShift(c, f, ids, st.active == "")
 		px, py, over := list.PointerPosition()
+		if xmas && hatY >= 0 { // 指针移到当前图标（连帽子）上时帽子晃两下
+			fuseXmasRailHat(c, list, hatY, over && px >= fuseRailW/2-18 && px <= fuseRailW/2+18 && py >= hatY-8 && py <= hatY+fuseRailCell)
+		}
 		var regroup bool
 		list.Children(func() {
 			for i, it := range items {
@@ -303,6 +310,9 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 			end -= gap
 		}
 		a.fuseSidebarPan(ui.Box(c).Absolute().Left(0).Right(0).Top(end).Bottom(0), f)
+		if xmas {
+			fuseXmasRailTree(c, end)
+		}
 		sortListEnd(st, seen)
 		if !seen && f.railDrag != nil {
 			f.railDrag.remove.close()

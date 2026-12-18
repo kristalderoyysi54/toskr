@@ -66,6 +66,7 @@ var hudIcons = map[string]struct {
 	"info":      {"info", oklch(0.552, 0.016, 285.938, 0.9)},
 	"sent":      {"send", oklch(0.685, 0.169, 237.323, 0.9)},
 	"due":       {"alarm-clock", oklch(0.577, 0.245, 27.325, 0.9)},
+	"xmas":      {"sparkles", ui.RGBA(198, 91, 78, 0.9)}, // 融合的节日气泡（fusion_xmas.go）
 }
 
 func hudTitle(kind, text string, count int) string {

@@ -365,6 +365,21 @@ func (a *app) settingsView(c *ui.Context) {
 					{title: trAs("进入融合时自动加入当前组", "Add to this set on entering"), hint: trAs("鼠标会自动移动片刻", "The pointer moves briefly"), icon: "layers",
 						control: setToggle(!st.FuseStageGroupOff, func(s *store.Settings, v bool) { s.FuseStageGroupOff = !v })},
 				}},
+				{title: trAs("外观", "Appearance"), rows: []setRow{
+					{title: trAs("节日装饰", "Holiday decorations"), hint: trAs("自动：12 月 1 日至 1 月 6 日", "Auto: Dec 1 – Jan 6"), icon: "sparkles", control: func() {
+						modes := []string{"off", "", "on"}
+						sel := slices.Index(modes, st.FuseHoliday)
+						if sel < 0 { // 认不出的值按自动
+							sel = 1
+						}
+						if segmented(c, k, &sel, trAs("关闭", "Off"), trAs("自动", "Auto"), trAs("开启", "On")) {
+							a.patchSettings(func(s *store.Settings) { s.FuseHoliday = modes[sel] })
+							if a.fuse != nil {
+								a.fuseRepaint()
+							}
+						}
+					}},
+				}},
 			},
 			{ // 低频定制，不占「通用」首屏；卡片右键菜单底部的「自定义此菜单…」直接跳到这里
 				{title: tr("卡片右键菜单"), rows: []setRow{

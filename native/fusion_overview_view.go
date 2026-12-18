@@ -105,7 +105,8 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 		return pan(ev)
 	})
 	panel.Children(func() {
-		ui.Row(c).Opacity(v.grid).FillWidth().Height(52).AlignItems(ui.Center).Padding(0, 14).Gap(8).Children(func() {
+		bar := ui.Row(c).Opacity(v.grid).FillWidth().Height(52).AlignItems(ui.Center).Padding(0, 14).Gap(8)
+		bar.Children(func() {
 			if !compact {
 				// 左边平时空着（标题照旧居中）；没有屏幕录制权限时放一个开权限的入口（用户 2026-12-16：状态字、窗口数都不要）
 				ui.Row(c).Width(fuseOverviewSide).AlignItems(ui.Center).Children(func() {
@@ -134,8 +135,11 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 				title, step = trAs("选横排窗口", "Choose windows"), itoa(len(v.picks))+"/"+itoa(fuseSplitMax)
 			}
 			// 换成「选横排窗口」时交叉淡化
-			text(c, title, 15, 21, 600, k.fg).Key("title-" + title).Transition(fuseSwapTr(c)).
+			head := text(c, title, 15, 21, 600, k.fg).Key("title-" + title).Transition(fuseSwapTr(c)).
 				SingleLine().Role(ui.RoleHeading).Level(1).Focusable().AutoFocus(ui.FocusOptions{PreventScroll: true})
+			if !v.selecting && a.fuseXmas() {
+				fuseXmasHolly(c, bar, head)
+			}
 			if step != "" && sw >= 320 { // 选横排时已选几扇
 				text(c, step, 12, 17, 600, k.muted).Padding(1, 6).Radius(6).Background(k.track)
 			}
@@ -251,6 +255,9 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 									bg = k.fg.Alpha(.08)
 								}
 								fadeColor(tile, "add", bg, tweenControl)
+								if a.fuseXmas() {
+									fuseXmasGift(c, tile, k)
+								}
 								tile.Children(func() { licon(c, "plus", 32, k.muted) })
 								solid = append(solid, tile.Bounds())
 								add = tile.Clicked()

@@ -187,6 +187,10 @@ type Settings struct {
 	FuseFocusLeft bool `json:"fuseFocusLeft,omitempty"`
 	// 第一次进融合的三步走查看过了（或跳过了）：只出现一次
 	FuseTourSeen bool `json:"fuseTourSeen,omitempty"`
+	// 融合的节日装饰：空 = 自动（每年 12 月 1 日到 1 月 6 日出现），"on" = 一直开，"off" = 关
+	FuseHoliday string `json:"fuseHoliday,omitempty"`
+	// 哪一年的 12 月 25 日进融合时弹过节日气泡（一年一次）
+	FuseXmasGreeted int `json:"fuseXmasGreeted,omitempty"`
 	// 目标行融合入口的新功能卡看过了（升级用户只出一次；新装用户看完首启导览即记为已看）
 	FuseEntryTipSeen bool              `json:"fuseEntryTipSeen,omitempty"`
 	FusionRules      []FusionRule      `json:"fusionRules,omitempty"`
@@ -379,7 +383,7 @@ func evaluationDefaults() Settings {
 // SchemaVersion：数据文件的格式版本。两种身份（迭代期 / 正式版）可能读写同一份数据，而反序列化会丢掉不认识的字段——
 // 旧版本一保存，新版本写的字段就没了。所以读到比自己新的版本一律只读（ErrNewer）。
 // 给持久化的结构体增删字段时把它 +1（schema_test.go 的字段指纹会在忘了改时失败）。
-const SchemaVersion = 29
+const SchemaVersion = 30
 
 type snapshot struct {
 	Version      int            `json:"version"`
