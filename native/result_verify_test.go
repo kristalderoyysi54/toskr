@@ -40,6 +40,7 @@ func TestVerifySheetFlow(t *testing.T) {
 	t.Cleanup(func() { aiRewrite = orig })
 	aiRewrite = func(_ context.Context, _ ai.Config, _, user string) (string, error) { sent = user; return "遗漏：email 字段", nil }
 	a.runVerifyAI()
+	waitFor(t, func() bool { return a.verify.aiText != "" })
 	tt.Frame()
 	if strings.Contains(sent, "bob"+"@corp.io") || !strings.Contains(sent, "[EMAIL_01]") || a.verify.aiText != "遗漏：email 字段" {
 		t.Fatalf("发给 AI 前应替换邮箱：%q / %q", sent, a.verify.aiText)

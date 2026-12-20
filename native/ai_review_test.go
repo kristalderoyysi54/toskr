@@ -75,6 +75,7 @@ func TestAIReviewFlow(t *testing.T) {
 	n := a.store.Notes()[0]
 	a.runAI(n, aiActions[0])
 	<-step
+	drainHeadless() // 第一段已交回界面线程
 	dt := ui.NewTester(a.detailView, 560, 540)
 	dt.Frame()
 	rv := a.detail.review

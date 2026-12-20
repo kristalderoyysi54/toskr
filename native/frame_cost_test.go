@@ -17,6 +17,8 @@ import (
 // 机器忙时的抖动不会误报，而绘制函数里混进系统查询、读文件、起进程（设置窗曾每帧查两次系统权限，约 23ms）时每一帧都慢，躲不过。
 // 权限、钥匙串、应用图标等查询都用真实实现，不打桩。
 func TestFrameCost(t *testing.T) {
+	skipInShort(t)
+	skipUnderRace(t)
 	limit := 10 * time.Millisecond
 	a, _ := testApp(t)
 	now := time.Now()

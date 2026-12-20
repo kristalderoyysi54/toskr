@@ -252,6 +252,7 @@ func TestSecretSealCardRevealAndCaptureRoute(t *testing.T) {
 	st := a.store.Settings()
 	st.SecretKeys = []store.SecretKey{{ID: "k1", Label: "小王", Passphrase: "月亮湾"}}
 	st.SecretCipherStyle = "code"
+	st.SecretRevealMs = 600_000 // 回遮罩按真实时间算：-race 下一帧要 2 秒，默认 8 秒会先到
 	_ = a.store.SetSettings(st)
 	tt.Frame()
 	if !tt.HasText("小王") || !tt.HasText("代码") || !tt.HasText("还没有秘文") {
@@ -414,6 +415,7 @@ func (r *recSys) sent() []string { r.mu.Lock(); defer r.mu.Unlock(); return slic
 func waitFor(t *testing.T, ok func() bool) {
 	t.Helper()
 	for range 800 { // 秘文试解是 PBKDF2 15 万轮，-race 下单次可达数百毫秒
+		drainHeadless()
 		if ok() {
 			return
 		}

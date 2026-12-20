@@ -66,9 +66,7 @@ func TestMigrateWizardImportFails(t *testing.T) {
 	a.maybeOpenMigrate()
 	tt.Frame()
 	mustClick(t, tt, "导入旧版数据")
-	for i := 0; i < 50 && a.tauriImporting; i++ {
-		tt.Frame()
-	}
+	waitFor(t, func() bool { return !a.tauriImporting })
 	tt.Frame()
 	if !tt.HasText("导入失败：没有取得钥匙串授权") || !tt.HasText("重试导入") || a.store.Settings().TauriMigration != "" {
 		t.Fatalf("失败态不对 %v mark=%q", tt.Texts(), a.store.Settings().TauriMigration)

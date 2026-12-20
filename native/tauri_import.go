@@ -107,11 +107,14 @@ func (a *app) importTauri(done func(string, error)) {
 	}()
 }
 
-// onMain：回主线程执行（无面板窗口时直接执行，测试用）。
+// onMain：回主线程执行（没有面板窗口的测试走 headlessMain）。
 func (a *app) onMain(fn func()) {
 	if a.panel != nil {
 		a.panel.Update(fn)
 	} else {
-		fn()
+		headlessMain(fn)
 	}
 }
+
+// headlessMain：没有窗口时代替「回主线程」。测试里换成：后台协程来的排队，由测试协程执行（headless_test.go）。
+var headlessMain = func(fn func()) { fn() }

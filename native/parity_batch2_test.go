@@ -41,22 +41,22 @@ func TestRemoveSecretKeyConfirms(t *testing.T) {
 	if _, r := a.store.AddSecret(store.Secret{Text: env, KeyID: "k1", Direction: "out"}); r != "added" {
 		t.Fatal(r)
 	}
-	var asked string
-	answer := false
+	asked, answer := make(chan string), make(chan bool) // 确认框在后台协程里弹
 	old := secretKeyAsk
-	secretKeyAsk = func(_, msg string) bool { asked = msg; return answer }
+	secretKeyAsk = func(_, msg string) bool { asked <- msg; return <-answer }
 	t.Cleanup(func() { secretKeyAsk = old })
 	a.confirmRemoveSecretKey(st.SecretKeys[0])
-	waitFor(t, func() bool { return asked != "" })
-	if !strings.Contains(asked, "有 1 条秘文用「小明」") {
-		t.Fatalf("提示 %q", asked)
+	if msg := <-asked; !strings.Contains(msg, "有 1 条秘文用「小明」") {
+		t.Fatalf("提示 %q", msg)
 	}
+	answer <- false
 	time.Sleep(20 * time.Millisecond)
 	if len(a.store.Settings().SecretKeys) != 2 {
 		t.Fatal("取消不应删除")
 	}
-	answer = true
 	a.confirmRemoveSecretKey(st.SecretKeys[0])
+	<-asked
+	answer <- true
 	waitFor(t, func() bool { return len(a.store.Settings().SecretKeys) == 1 })
 	if a.store.Settings().SecretDefaultKeyID != "k2" {
 		t.Fatalf("默认密钥应改为剩下的 %q", a.store.Settings().SecretDefaultKeyID)

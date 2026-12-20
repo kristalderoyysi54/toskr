@@ -194,9 +194,7 @@ func TestCardMenuAndKeys(t *testing.T) {
 	a.sys = sys
 	a.target = macos.FrontApp{PID: 42, Name: "Cursor"}
 	tt.Key(ui.Cmd, ui.Key1)
-	if len(sys.sent()) == 0 {
-		t.Fatal("⌘1 快发第一张")
-	}
+	waitFor(t, func() bool { return len(sys.sent()) > 0 }) // ⌘1 快发第一张
 }
 
 // 面板尺寸：记住的宽夹在 320–720，高度 0 = 铺满；跟随应用可停在左侧。

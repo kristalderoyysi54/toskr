@@ -49,9 +49,7 @@ func TestFuseNumbersAndQuickSend(t *testing.T) {
 	a.fuseExit("测试")
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.Key1)
-	if len(sys.sent()) != 1 {
-		t.Fatal("退出融合应恢复正常快发")
-	}
+	waitFor(t, func() bool { return len(sys.sent()) == 1 }) // 退出融合应恢复正常快发
 }
 
 func TestFuseNumberScope(t *testing.T) {

@@ -61,13 +61,13 @@ const (
 	strokeDiff       = 40    // 与背景色的最大通道差超过此值视为文字笔画
 )
 
-// update：后台结果回到主线程（无窗口的测试里直接执行）。
+// update：后台结果回到主线程（没有窗口的测试走 headlessMain）。
 func (d *shotDisplay) update(fn func()) {
 	if d.win != nil {
 		d.win.Update(fn)
 		return
 	}
-	fn()
+	headlessMain(fn)
 }
 
 // crop：选区按冻结帧像素裁出（不含标注）。

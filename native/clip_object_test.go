@@ -266,6 +266,7 @@ func TestObjectRowHoverActions(t *testing.T) {
 
 // 停留 0.4 秒弹侧边速览；开着时换行 90ms 后切换；指针没动（列表滚到指针下）不弹；按下这一行收起；滚动收起；收起后 1 秒内再停留立即弹出。
 func TestClipPeekDwellSwitchClose(t *testing.T) {
+	skipUnderRace(t)
 	a, tt, notes := objFixture(t, 380)
 	for i := range 14 { // 让列表能滚动
 		a.store.Add(store.Note{Section: store.SectionClipboard, Text: fmt.Sprintf("填充 %d", i), SourceApp: "Safari", CreatedAt: time.Now().Add(-48*time.Hour - time.Duration(i)*time.Minute)})

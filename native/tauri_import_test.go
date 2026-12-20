@@ -26,9 +26,11 @@ func TestImportTauriDenied(t *testing.T) {
 	old := tauriKey
 	tauriKey = func() ([]byte, error) { return nil, errors.New("没有取得钥匙串授权") }
 	t.Cleanup(func() { tauriKey = old })
-	done := make(chan error, 1)
-	a.importTauri(func(_ string, err error) { done <- err })
-	if err := <-done; err == nil || a.hudKind != "warn" || len(a.store.Notes()) != 1 {
+	done := false
+	var err error
+	a.importTauri(func(_ string, e error) { done, err = true, e })
+	waitFor(t, func() bool { return done })
+	if err == nil || a.hudKind != "warn" || len(a.store.Notes()) != 1 {
 		t.Fatalf("err=%v hud=%s", err, a.hudKind)
 	}
 }

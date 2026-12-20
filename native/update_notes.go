@@ -89,11 +89,11 @@ func (a *app) loadNotes(version string) {
 		return
 	}
 	a.upd.notesFor, a.upd.notes, a.upd.notesLoading = version, nil, true
-	cur := currentVersion()
+	cur, fetch := currentVersion(), fetchReleases
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		rels, err := fetchReleases(ctx)
+		rels, err := fetch(ctx)
 		notes := pickNotes(rels, cur, version)
 		delta, full := updateDownload(rels, cur, version, runtime.GOARCH)
 		if err != nil {
