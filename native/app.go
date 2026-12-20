@@ -178,6 +178,10 @@ type app struct {
 	fuseTourFor                 *fusion            // 已经判断过要不要出走查的那个融合（fusion_tour.go）
 	fuseOwed                    []fuseDock         // 分出去、还没放回原位的窗口（恢复清单里也记着）
 	reloadBuf                   []store.Note       // reload 反复用的那块内存，别处不读
+	ahead                       clipAhead          // 剪贴列表滚动提前备的行（clip_ahead.go）
+	thumbJobs                   []thumbJob         // 等着后台解的缩略图
+	thumbNow                    string             // 正在解的那张
+	thumbDrawn                  int                // 剪贴页这一帧画了几张小缩略图
 	warm                        pageWarm           // 页面预热（page_warm.go）
 	fusePending                 []*fuseRejoin      // 应用重启时等新窗口回来，只留在内存
 	fdrag                       fuseDrag           // 别的应用的窗口正被拖着（fusion_drag.go）

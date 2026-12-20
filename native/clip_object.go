@@ -449,7 +449,7 @@ func (a *app) objMerged(c *ui.Context, k tokens, n store.Note, up bool) {
 		p.Children(func() {
 			img := ui.ImageSource(nil)
 			if len(files) > 0 && !n.Blur {
-				img = a.thumb(files[0])
+				img = a.rowThumb(files[0])
 			}
 			if img != nil {
 				ui.Box(c).Height(11).FillWidth().Radius(2).Clip().Shrink(0).Children(func() { ui.Image(c, img).Fill().Fit(ui.Cover) })
@@ -591,7 +591,7 @@ func (a *app) objNote(c *ui.Context, k tokens, n store.Note, up bool, file strin
 		objShadow(p, k, up)
 		p.Children(func() {
 			ui.Box(c).Height(24).FillWidth().Shrink(0).Background(objBarLight(k)).Children(func() {
-				if img := a.thumb(file); img != nil {
+				if img := a.rowThumb(file); img != nil {
 					ui.Image(c, img).Fill().Fit(ui.Cover)
 				}
 			})
@@ -733,7 +733,7 @@ func (a *app) objPhoto(c *ui.Context, k tokens, n store.Note, up bool) {
 	files := n.MediaFiles()
 	thumb := func(i int) ui.ImageSource {
 		if i < len(files) {
-			return a.thumb(files[i])
+			return a.rowThumb(files[i])
 		}
 		return nil
 	}

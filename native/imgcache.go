@@ -108,7 +108,7 @@ func (a *app) trimMemory() {
 	if len(a.panes) == 0 {
 		a.bigImgs.clear()
 	}
-	a.thumbs.shrink(a.thumbs.budget/4, nil)
+	a.thumbs.shrink(thumbBudget/4, nil)
 	debug.FreeOSMemory()
 	diag.Push("内存整理: %s", a.memLine())
 }

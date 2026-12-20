@@ -172,14 +172,14 @@ func (a *app) draftImageChips(c *ui.Context, k tokens) {
 }
 
 // cardImages 同 Tauri NoteCard 图片卡卡面：一张时等比居中；多张时并排最多 3 张（cover），第 3 张盖「+N」（N = 余下张数）。
-// h 为图片区高度；w 为可用宽度（0 = 按单图自身比例）。
-func (a *app) cardImages(c *ui.Context, k tokens, files []string, w, h float32) {
+// h 为图片区高度；w 为可用宽度（0 = 按单图自身比例）；thumb 取哪一档缩略图。
+func (a *app) cardImages(c *ui.Context, k tokens, files []string, w, h float32, thumb func(string) ui.ImageSource) {
 	if len(files) == 0 || h <= 0 {
 		return
 	}
 	if len(files) == 1 {
 		ui.Row(c).Height(h).FillWidth().Radius(3).Background(k.fg.Alpha(0.04)).Justify(ui.Center).AlignItems(ui.Center).Clip().Children(func() {
-			img := a.thumb(files[0])
+			img := thumb(files[0])
 			if img == nil {
 				text(c, tr("加载中…"), 10, 14, 400, k.muted)
 				return
@@ -197,7 +197,7 @@ func (a *app) cardImages(c *ui.Context, k tokens, files []string, w, h float32) 
 		for i, f := range files[:min(3, len(files))] {
 			cell := ui.Box(c).Grow(1).Basis(0).FillHeight().Radius(3).Clip().Background(k.fg.Alpha(0.04)).Center().Key("ci-" + f)
 			cell.Children(func() {
-				if img := a.thumb(f); img != nil {
+				if img := thumb(f); img != nil {
 					ui.Image(c, img).Fill().Fit(ui.Cover)
 				} else {
 					text(c, "…", 10, 14, 400, k.muted)

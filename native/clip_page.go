@@ -133,6 +133,14 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 	vis := visWindow{top: a.clipScroll.Y - 600, bottom: a.clipScroll.Y + vh + 600}
 	view := visWindow{top: a.clipScroll.Y, bottom: a.clipScroll.Y + vh} // 视口本身：只有这里面的行做进出场（rowTransition）
 	a.clipViewport = view
+	a.ahead.begin(c.Now(), clipLook{a.query, a.clipView, a.clipLayout(), a.listScale(), a.clipInnerW}, a.clipScroll.Y, vh, vis)
+	a.thumbDrawn = 0
+	defer func() {
+		a.thumbs.budget = max(thumbBudget, a.thumbDrawn*rowThumbBytes) // 正画着的都要放得下，不然会互相挤掉、一直重解
+		if a.ahead.more {
+			c.AnimationFrame()
+		}
+	}()
 	// 视图切换：外层不再整块重挂（之前连带切换器一起重建，滑块的共享布局动画断掉、新旧两层叠影）；
 	// 切换器原地保留滑块动画，分段标签与卡片列按切换方向淡入 + 横移（clipSwapIn）
 	ui.Column(c).Grow(1).Children(func() {
@@ -201,7 +209,7 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 						h := a.clipCardH(layout) // 行定高：每帧算一次（此前每行都取一遍设置，2000 条时占一帧的两成）
 						for _, n := range list[i:j] {
 							lay := layout
-							if (y+h < vis.top || y > vis.bottom) && !a.chosen.Has(n.ID) {
+							if !a.ahead.build(n.ID, y, h) && !a.chosen.Has(n.ID) {
 								skip += h + gap
 							} else {
 								flush()
@@ -609,9 +617,11 @@ func (a *app) clipRow(c *ui.Context, k tokens, n store.Note, hovered, isLink, ac
 		a.sourceIcon(c, n, listIcon) // 来源图标与其他列表同尺寸（用户 2026-12-01 统一）
 	}
 	if files := n.MediaFiles(); len(files) > 0 && !n.Blur { // 带图行（图片 / 图文）首图缩略
-		if img := a.thumb(files[0]); img != nil {
+		if img := a.rowThumb(files[0]); img != nil {
 			w, h := ui.ImageSize(img)
 			ui.Image(c, img).Size(min(24*w/max(h, 1), 40), 24).Radius(4)
+		} else if n.ImageW > 0 && n.ImageH > 0 { // 还在后台解：先占住位置，图到了文字不挪
+			ui.Box(c).Size(min(24*float32(n.ImageW)/float32(n.ImageH), 40), 24).Radius(4).Background(k.fg.Alpha(0.05))
 		}
 	}
 	line := firstLine(n.Text)
@@ -762,10 +772,10 @@ func (a *app) clipTile(c *ui.Context, k tokens, n store.Note, size float32, move
 	})
 	box.Children(func() {
 		if files := n.MediaFiles(); len(files) > 1 { // 同 Tauri 网格瓷砖：多图并排 3 张 +N
-			a.cardImages(c, k, files, size-12, size-12-20)
+			a.cardImages(c, k, files, size-12, size-12-20, a.rowThumb)
 		} else {
 			ui.Box(c).Grow(1).Basis(0).FillWidth().Radius(4).Background(k.fg.Alpha(0.04)).Center().Clip().Children(func() {
-				if img := a.thumb(n.ImageFile); img != nil {
+				if img := a.rowThumb(n.ImageFile); img != nil {
 					iw, ih := ui.ImageSize(img)
 					aw, ah := size-12, size-12-20
 					sc := min(aw/max(iw, 1), ah/max(ih, 1))

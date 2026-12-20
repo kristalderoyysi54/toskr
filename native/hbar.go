@@ -445,7 +445,7 @@ func (a *app) stripNoteTile(c *ui.Context, k tokens, n store.Note, h float32, cl
 			}
 			switch {
 			case n.Kind == "image" && len(n.MediaFiles()) > 1: // 同 Tauri：多张并排 3 张 +N
-				a.cardImages(c, k, n.MediaFiles(), h*16/17-16, h-36-30)
+				a.cardImages(c, k, n.MediaFiles(), h*16/17-16, h-36-30, a.thumb)
 			case n.Kind == "image":
 				if img := a.thumb(n.ImageFile); img != nil {
 					iw, ih := ui.ImageSize(img)

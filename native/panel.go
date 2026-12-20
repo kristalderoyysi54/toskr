@@ -243,6 +243,7 @@ func (a *app) pageBody(c *ui.Context, k tokens, p int) {
 		a.warm.at = map[int]time.Time{}
 	}
 	a.warm.at[p] = c.Now()
+	a.thumbs.budget = thumbBudget // 剪贴页画完会按需要放宽
 	switch p {
 	case pageClip:
 		a.clipPage(c, k)

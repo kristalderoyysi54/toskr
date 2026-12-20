@@ -569,7 +569,7 @@ func (a *app) cpPreview(c *ui.Context, k tokens, n store.Note) {
 						t := ui.Box(c).Height(56).Grow(1).Basis(0).Radius(rr(5)).Clip().Background(k.fg.Alpha(0.05)).Key("cp-mi-" + itoa(i))
 						a.cpImageHover(c, t, "m"+itoa(i), files, i)
 						t.Children(func() {
-							if img := a.thumb(f); img != nil {
+							if img := a.peekThumb(f); img != nil {
 								ui.Image(c, img).Fill().Fit(ui.Cover)
 							}
 						})
@@ -623,14 +623,14 @@ func cpClip(s string) string {
 func (a *app) cpImages(c *ui.Context, k tokens, n store.Note, files []string) {
 	p := &a.cp
 	p.imgIdx = min(max(p.imgIdx, 0), len(files)-1)
-	img := a.thumb(files[p.imgIdx])
+	img := a.peekThumb(files[p.imgIdx])
 	// 大图区的高度按这一条里最高的那张定：换张时卡片高度不变，缩略图不会在指针下挪位，也不会因为卡片变矮留下旧高度的残影
 	h := float32(0)
 	for i, f := range files {
 		if i == 6 {
 			break
 		}
-		if th := a.thumb(f); th != nil {
+		if th := a.peekThumb(f); th != nil {
 			iw, ih := ui.ImageSize(th)
 			h = max(h, min(max((cpW-20)*ih/max(iw, 1), 80), 260))
 		}
@@ -675,7 +675,7 @@ func (a *app) cpImages(c *ui.Context, k tokens, n store.Note, files []string) {
 				t.Opacity(0.6)
 			}
 			t.Children(func() {
-				if th := a.thumb(f); th != nil {
+				if th := a.peekThumb(f); th != nil {
 					ui.Image(c, th).Fill().Fit(ui.Cover)
 				}
 			})

@@ -27,35 +27,34 @@ func (a *app) thumb(name string) ui.ImageSource {
 	if img, ok := a.thumbs.get(name); ok {
 		return img
 	}
-	var out ui.ImageSource
-	if raw, err := a.store.LoadImage(name); err == nil {
-		if src, err := png.Decode(bytes.NewReader(raw)); err == nil {
-			out = scaledThumb(src)
-		}
-	}
+	out := loadThumb(a.store, name, scaledThumb)
 	a.thumbs.put(name, out) // 失败也缓存 nil，避免每帧重解
 	return out
 }
 
 // scaledThumb：宽不超过 thumbPx、高不超过 thumbMaxH（等比）。
-func scaledThumb(src image.Image) *ui.Bitmap {
-	b := src.Bounds()
+func scaledThumb(src image.Image) *ui.Bitmap { return scaledBitmap(src, thumbWidth(src.Bounds())) }
+
+func thumbWidth(b image.Rectangle) int {
 	if b.Dy() <= thumbMaxH || b.Dx() == 0 {
-		return scaledBitmap(src, thumbPx)
+		return thumbPx
 	}
-	return scaledBitmap(src, max(1, min(thumbPx, b.Dx()*thumbMaxH/b.Dy())))
+	return max(1, min(thumbPx, b.Dx()*thumbMaxH/b.Dy()))
 }
 
-func scaledBitmap(src image.Image, maxW int) *ui.Bitmap {
+func decodePNG(raw []byte) (image.Image, error) { return png.Decode(bytes.NewReader(raw)) }
+
+func scaledBitmap(src image.Image, maxW int) *ui.Bitmap { return ui.NewBitmap(scaledTo(src, maxW)) }
+
+func scaledTo(src image.Image, maxW int) image.Image {
 	b := src.Bounds()
 	if b.Dx() <= maxW {
-		return ui.NewBitmap(src)
+		return src
 	}
 	h := b.Dy() * maxW / b.Dx()
 	dst := image.NewRGBA(image.Rect(0, 0, maxW, h))
 	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, b, draw.Src, nil)
-	bm := ui.NewBitmap(dst)
-	return bm
+	return dst
 }
 
 // withTempImage 把加密图片解到 0600 临时文件交给系统 API，用完立即删除。
