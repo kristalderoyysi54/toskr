@@ -26,6 +26,9 @@ type Task struct {
 	RecurBasis string    `json:"recurBasis,omitempty"` // "" = 按计划日期；completion = 从完成时算起
 	RecurUntil time.Time `json:"recurUntil,omitzero"`  // 结束日（含当天）：下一期落在此日之后不再生成
 	RecurCount int       `json:"recurCount,omitempty"` // 剩余期数（含本期）；0 = 不限
+	// 按计划的每月 / 每年重复原定的日（同 Tauri monthDay / yearlyAnchor.day）：本期被小月钳到月末时由它让下一期
+	// 回到原定日（1/31 → 2/28 → 3/31，闰日 2/29 → 2/28 → 下个闰年 2/29）；0 或与本期对不上时按到期日那天
+	RecurDay int `json:"recurDay,omitempty"`
 	// 每周重复的星期几（0 = 周日；空 = 按到期日那天，同 Tauri recurrence.weekdays）
 	RecurWeekdays []int `json:"recurWeekdays,omitempty"`
 	// 提醒档（分钟，0 = 到期时；nil = 只在到期时，空切片 = 不提醒，同 Tauri reminderOffsets）与已发过的提前档
@@ -120,7 +123,10 @@ func (s *Store) CompleteTask(id string, done bool, now time.Time) (next Task, sp
 				next.EarlyReminded = nil
 				next.AppleSyncedID, next.AppleSyncOff, next.AppleDone, next.AppleImportItemID = "", false, false, "" // 新一期是新提醒
 				next.AppleTitle, next.AppleNotes, next.AppleDue = nil, nil, nil
-				next.DueAt = due
+				next.DueAt, next.RecurDay = due, 0
+				if day := recurDay(*t); day > due.Day() {
+					next.RecurDay = day
+				}
 				if t.RecurCount > 0 {
 					next.RecurCount = t.RecurCount - 1
 				}
@@ -128,7 +134,7 @@ func (s *Store) CompleteTask(id string, done bool, now time.Time) (next Task, sp
 				for k := range next.Checklist {
 					next.Checklist[k].Done = false
 				}
-				t.Recurrence, t.RecurBasis, t.RecurUntil, t.RecurCount = "", "", time.Time{}, 0
+				t.Recurrence, t.RecurBasis, t.RecurUntil, t.RecurCount, t.RecurDay = "", "", time.Time{}, 0, 0
 				s.tasks = slices.Insert(s.tasks, i, next) // 同 Tauri withTaskStatus splice(index)：下一期占原位置，本期顺到其后
 				spawned = true
 			}
@@ -240,10 +246,33 @@ func NextOccurrenceDays(t time.Time, rule string, weekdays []int) time.Time {
 
 // AddMonthsClamped 加月并把日钳制到目标月最后一天。
 func AddMonthsClamped(t time.Time, months int) time.Time {
-	y, m, d := t.Date()
+	return addMonthsOnDay(t, months, t.Day())
+}
+
+// addMonthsOnDay 加月后落在第 day 日（超出目标月取月末），保留 t 的时刻。
+func addMonthsOnDay(t time.Time, months, day int) time.Time {
+	y, m, _ := t.Date()
 	first := time.Date(y, m+time.Month(months), 1, t.Hour(), t.Minute(), t.Second(), 0, t.Location())
 	last := first.AddDate(0, 1, -1).Day()
-	return first.AddDate(0, 0, min(d, last)-1)
+	return first.AddDate(0, 0, min(day, last)-1)
+}
+
+// recurDay：按计划的每月 / 每年重复下一期要落的日，其他规则为 0。RecurDay 只在本期正是它被钳到的月末时有效；
+// 用户把本期改到别的日子，就按新的日子算（同没有 RecurDay 时改日期即改整个系列）。
+func recurDay(t Task) int {
+	if t.RecurBasis != "" || t.Recurrence != "monthly" && t.Recurrence != "yearly" {
+		return 0
+	}
+	return plannedDay(t.DueAt, t.RecurDay)
+}
+
+// plannedDay：due 停在月末、原定日 day 比它大，就是被小月钳过来的，返回 day；否则就是 due 那天（任务与账单共用）。
+func plannedDay(due time.Time, day int) int {
+	y, m, d := due.Date()
+	if last := time.Date(y, m+1, 0, 0, 0, 0, 0, due.Location()).Day(); day > d && d == last {
+		return day
+	}
+	return d
 }
 
 // UpdateTaskSection 改任务分组（名称 / 折叠）。
@@ -363,6 +392,13 @@ func nextDue(t Task, completed time.Time) (time.Time, bool) {
 		base = time.Date(completed.Year(), completed.Month(), completed.Day(), t.DueAt.Hour(), t.DueAt.Minute(), 0, 0, t.DueAt.Location())
 	}
 	due := NextOccurrenceDays(base, t.Recurrence, t.RecurWeekdays)
+	if day := recurDay(t); day > 0 { // 回到原定日，不沿用上期被小月钳过的日
+		months := 1
+		if t.Recurrence == "yearly" {
+			months = 12
+		}
+		due = addMonthsOnDay(base, months, day)
+	}
 	if !t.RecurUntil.IsZero() {
 		y, m, d := t.RecurUntil.Date()
 		if due.After(time.Date(y, m, d, 23, 59, 59, 0, due.Location())) {

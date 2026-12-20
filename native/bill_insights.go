@@ -71,7 +71,7 @@ func upcomingCharges(bills []store.Bill, now time.Time, days int) []billCharge {
 			if !due.Before(from) {
 				out = append(out, billCharge{b, dayStart(due)})
 			}
-			due = store.AdvanceCycle(due, b.Cycle)
+			due = b.Advance(due)
 		}
 	}
 	slices.SortStableFunc(out, func(x, y billCharge) int { return x.at.Compare(y.at) })

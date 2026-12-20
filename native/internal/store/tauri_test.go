@@ -61,6 +61,8 @@ func TestImportTauri(t *testing.T) {
 		"tasks": []any{
 			map[string]any{"id": "t1", "text": "交房租", "status": "doing", "priority": "high", "dueAt": 1790100000000, "createdAt": 1790000000000, "remindedAt": nil, "recurrence": map[string]any{"freq": "monthly"}, "checklist": []any{map[string]any{"id": "c1", "text": "转账", "done": true}}},
 			map[string]any{"id": "t2", "text": "灵感", "status": "todo", "priority": "none", "dueAt": nil, "createdAt": 1790000000000, "remindedAt": nil, "kind": "spark"},
+			map[string]any{"id": "t3", "text": "闰日纪念", "status": "todo", "priority": "none", "dueAt": time.Date(2027, 2, 28, 9, 0, 0, 0, time.Local).UnixMilli(), "createdAt": 1790000000000,
+				"recurrence": map[string]any{"freq": "yearly", "yearlyAnchor": map[string]any{"month": 1, "day": 29}}},
 		},
 		"taskSections": []any{map[string]any{"id": "task-inbox", "name": "收集箱"}, map[string]any{"id": "ts1", "name": "家务"}},
 		"bills": []any{map[string]any{"id": "b1", "kind": "subscription", "name": "视频会员", "amount": 25, "cycle": "monthly", "nextDueAt": 1790200000000, "status": "active",
@@ -108,7 +110,7 @@ func TestImportTauri(t *testing.T) {
 		ds[1].Status != "sent" || ds[1].ResultNoteID != "n2" || ds[1].Redactions != 2 || ds[1].TextChars != 12 || ds[1].Profile != "AI 对话" || ds[1].TargetName != "ChatGPT" {
 		t.Fatalf("发送记录 %d %+v", rep.Deliveries, s.Deliveries())
 	}
-	if rep.Notes != 3 || rep.Secrets != 1 || rep.Tasks != 2 || rep.Bills != 1 || rep.SeedRemoved != 1 || rep.Media != 2 || rep.MediaMissing != 1 || rep.Recovery == "" {
+	if rep.Notes != 3 || rep.Secrets != 1 || rep.Tasks != 3 || rep.Bills != 1 || rep.SeedRemoved != 1 || rep.Media != 2 || rep.MediaMissing != 1 || rep.Recovery == "" {
 		t.Fatalf("报告 %+v", rep)
 	}
 	secs := s.Sections()
@@ -143,6 +145,9 @@ func TestImportTauri(t *testing.T) {
 	}
 	if t1.Status != "doing" || t1.Recurrence != "monthly" || t1.DueAt.UnixMilli() != 1790100000000 || len(t1.Checklist) != 1 {
 		t.Fatalf("任务 %+v", t1)
+	}
+	if next, _ := s.CompleteTask("t3", true, time.Date(2027, 2, 28, 9, 0, 0, 0, time.Local)); !next.DueAt.Equal(time.Date(2028, 2, 29, 9, 0, 0, 0, time.Local)) {
+		t.Fatalf("旧版每年 2/29 的原定日应带过来，下个闰年回到 2/29：%v", next.DueAt)
 	}
 	if b := s.Bills(); len(b) != 1 || b[0].Amount != 25 || len(b[0].Reminded) != 1 || len(b[0].History) != 1 || b[0].FallbackColor != "#ef4444" {
 		t.Fatalf("账单 %+v", b)

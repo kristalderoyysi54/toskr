@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -134,6 +135,76 @@ func TestRecurringTaskSpawnsNextWithFreshChecklist(t *testing.T) {
 	}
 	if got := s.DueForReminder(due.AddDate(0, 2, 0)); len(got) != 0 {
 		t.Fatal("同一任务不应重复提醒")
+	}
+}
+
+// completeChain 连续完成 n 期（每期到期即完成），返回各期到期日。
+func completeChain(s *Store, first Task, n int) []time.Time {
+	out, cur := []time.Time{first.DueAt}, first
+	for range n {
+		next, ok := s.CompleteTask(cur.ID, true, cur.DueAt)
+		if !ok {
+			break
+		}
+		out, cur = append(out, next.DueAt), next
+	}
+	return out
+}
+
+func TestMonthlyRecurrenceReturnsToOriginalDay(t *testing.T) {
+	s, _ := open(t)
+	at := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 9, 0, 0, 0, time.Local) }
+	task := s.AddTask(Task{Text: "月底对账", DueAt: at(1, 31), Recurrence: "monthly"})
+	want := []time.Time{at(1, 31), at(2, 28), at(3, 31), at(4, 30), at(5, 31)}
+	if got := completeChain(s, task, 4); !slices.EqualFunc(got, want, time.Time.Equal) {
+		t.Fatalf("每月 31 日：小月取月末，下一期应回到 31 日\n得 %v", got)
+	}
+}
+
+func TestYearlyLeapDayRecurrence(t *testing.T) {
+	s, _ := open(t)
+	at := func(y, d int) time.Time { return time.Date(y, 2, d, 8, 30, 0, 0, time.Local) }
+	plan := s.AddTask(Task{Text: "闰日纪念", DueAt: at(2024, 29), Recurrence: "yearly"})
+	want := []time.Time{at(2024, 29), at(2025, 28), at(2026, 28), at(2027, 28), at(2028, 29)}
+	if got := completeChain(s, plan, 4); !slices.EqualFunc(got, want, time.Time.Equal) {
+		t.Fatalf("按计划：2/29 平年取 2/28，下个闰年应回到 2/29\n得 %v", got)
+	}
+	// 从完成时算起不动：完成日加一年，2/28 完成之后一直按 2/28
+	done := s.AddTask(Task{Text: "体检", DueAt: at(2024, 29), Recurrence: "yearly", RecurBasis: "completion"})
+	want = []time.Time{at(2024, 29), at(2025, 28), at(2026, 28), at(2027, 28), at(2028, 28)}
+	if got := completeChain(s, done, 4); !slices.EqualFunc(got, want, time.Time.Equal) {
+		t.Fatalf("从完成时算起应按实际完成日\n得 %v", got)
+	}
+	// 次数照常减 1，原定日随下一期带下去；从完成时算起不记原定日
+	counted := s.AddTask(Task{Text: "续保", DueAt: at(2024, 29), Recurrence: "yearly", RecurCount: 3})
+	if next, _ := s.CompleteTask(counted.ID, true, counted.DueAt); !next.DueAt.Equal(at(2025, 28)) || next.RecurCount != 2 || next.RecurDay != 29 {
+		t.Fatalf("次数与原定日 %+v", next)
+	}
+	if next, _ := s.CompleteTask(done.ID, true, done.DueAt); next.RecurDay != 0 {
+		t.Fatalf("从完成时算起不应记原定日 %+v", next)
+	}
+	// 2100 年不是闰年仍取 2/28，2104 年回到 2/29
+	for _, c := range [][2]time.Time{{at(2099, 28), at(2100, 28)}, {at(2103, 28), at(2104, 29)}} {
+		if got, _ := nextDue(Task{Recurrence: "yearly", DueAt: c[0], RecurDay: 29}, c[0]); !got.Equal(c[1]) {
+			t.Errorf("%v 之后应为 %v，得 %v", c[0], c[1], got)
+		}
+	}
+}
+
+func TestRecurDayFollowsManualReschedule(t *testing.T) {
+	at := func(m time.Month, d, h int) time.Time { return time.Date(2026, m, d, h, 0, 0, 0, time.Local) }
+	cases := []struct {
+		name     string
+		due, nxt time.Time
+	}{
+		{"只改时刻仍回到 31 日", at(2, 28, 10), at(3, 31, 10)},
+		{"改到别的日子就按新日子", at(2, 27, 9), at(3, 27, 9)},
+		{"改到另一个小月月末仍回到 31 日", at(4, 30, 9), at(5, 31, 9)},
+	}
+	for _, c := range cases {
+		if got, _ := nextDue(Task{Recurrence: "monthly", DueAt: c.due, RecurDay: 31}, c.due); !got.Equal(c.nxt) {
+			t.Errorf("%s：应为 %v，得 %v", c.name, c.nxt, got)
+		}
 	}
 }
 

@@ -383,7 +383,7 @@ func evaluationDefaults() Settings {
 // SchemaVersion：数据文件的格式版本。两种身份（迭代期 / 正式版）可能读写同一份数据，而反序列化会丢掉不认识的字段——
 // 旧版本一保存，新版本写的字段就没了。所以读到比自己新的版本一律只读（ErrNewer）。
 // 给持久化的结构体增删字段时把它 +1（schema_test.go 的字段指纹会在忘了改时失败）。
-const SchemaVersion = 30
+const SchemaVersion = 32
 
 type snapshot struct {
 	Version      int            `json:"version"`
@@ -399,6 +399,20 @@ type snapshot struct {
 	Messages     []Message      `json:"messages,omitempty"`
 	MessagesGone []string       `json:"messagesGone,omitempty"` // 删过的消息标识：重放账本时不再收回
 	SendCounted  bool           `json:"sendCounted,omitempty"`  // 笔记发送次数已按发送历史回填过（只做一次）
+}
+
+// UnmarshalJSON：读盘、恢复、导入都经这里，旧版本的数据顺带补上后来才有的字段。
+func (sn *snapshot) UnmarshalJSON(b []byte) error {
+	type plain snapshot // 去掉 UnmarshalJSON，避免递归
+	if err := json.Unmarshal(b, (*plain)(sn)); err != nil {
+		return err
+	}
+	if sn.Version < 32 {
+		for i := range sn.Bills {
+			sn.Bills[i].restoreDueDay()
+		}
+	}
+	return nil
 }
 
 // PersistDelay 合并连续修改的落盘延迟：内存与界面即时生效，磁盘写入在后台线程合并执行

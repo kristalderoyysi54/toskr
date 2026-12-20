@@ -191,8 +191,11 @@ func (a *app) recurrenceEditor(c *ui.Context, k tokens, t store.Task, now time.T
 			if optionChip(c, k, "rf-"+itoa(i), tr(recurLabels[i]), t.Recurrence == freq) {
 				a.mutateTask(t.ID, func(x *store.Task) {
 					if freq == "" {
-						x.Recurrence, x.RecurWeekdays, x.RecurBasis, x.RecurUntil, x.RecurCount = "", nil, "", time.Time{}, 0
+						x.Recurrence, x.RecurWeekdays, x.RecurBasis, x.RecurUntil, x.RecurCount, x.RecurDay = "", nil, "", time.Time{}, 0, 0
 						return
+					}
+					if x.Recurrence != freq {
+						x.RecurDay = 0 // 换了频率，原定日从当前到期日重新算
 					}
 					x.Recurrence = freq
 					if freq != "weekly" {

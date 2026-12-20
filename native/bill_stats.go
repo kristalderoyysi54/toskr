@@ -65,7 +65,7 @@ func eachMonthSpend(bills []store.Bill, now time.Time, add func(b store.Bill, am
 			if !due.Before(start) {
 				add(b, b.Amount)
 			}
-			due = store.AdvanceCycle(due, b.Cycle)
+			due = b.Advance(due)
 		}
 	}
 }

@@ -8,13 +8,15 @@ import (
 
 // Bill 是订阅 / 信用卡还款。语义参照 Tauri 版 lib/bills.ts。
 type Bill struct {
-	ID         string    `json:"id"`
-	Kind       string    `json:"kind"` // subscription | creditCard
-	Name       string    `json:"name"`
-	Amount     float64   `json:"amount"`
-	Currency   string    `json:"currency,omitempty"`
-	Cycle      string    `json:"cycle"` // weekly | monthly | quarterly | semiannual | yearly
-	NextDueAt  time.Time `json:"nextDueAt"`
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"` // subscription | creditCard
+	Name      string    `json:"name"`
+	Amount    float64   `json:"amount"`
+	Currency  string    `json:"currency,omitempty"`
+	Cycle     string    `json:"cycle"` // weekly | monthly | quarterly | semiannual | yearly
+	NextDueAt time.Time `json:"nextDueAt"`
+	// 原定的扣款 / 还款日：本期被小月钳到月末时由它让下一期回到原定日（1/31 → 2/28 → 3/31）；0 = 就是到期日那天（见 PayDay）
+	DueDay     int       `json:"dueDay,omitempty"`
 	Status     string    `json:"status"` // active | paused | canceled
 	RemindDays []int     `json:"remindDays,omitempty"`
 	Reminded   []int     `json:"reminded,omitempty"` // 当前账期已提醒的档位
@@ -75,7 +77,7 @@ func CardPaidForCurrentCycle(b Bill, now time.Time) bool {
 		return false
 	}
 	for _, p := range b.History {
-		if p.Manual && !p.Period.IsZero() && AdvanceCycle(p.Period, b.Cycle).Equal(b.NextDueAt) {
+		if p.Manual && !p.Period.IsZero() && b.Advance(p.Period).Equal(b.NextDueAt) {
 			return true
 		}
 	}
@@ -103,10 +105,17 @@ func (s *Store) AddBill(b Bill) Bill {
 	if b.RemindDays == nil {
 		b.RemindDays = []int{3, 0}
 	}
+	b.setDue(b.NextDueAt, b.PayDay())                                             // 这一期落得到原定日就不用记
 	if b.Kind == "subscription" && !b.StartedAt.IsZero() && len(b.History) == 0 { // 同 Tauri backfillHistoryEvents：补记开始以来的往期
 		var periods []time.Time
-		for due, guard := b.StartedAt, 0; due.Before(b.NextDueAt) && guard < 400; due, guard = AdvanceCycle(due, b.Cycle), guard+1 {
+		first := Bill{Cycle: b.Cycle, NextDueAt: b.StartedAt}
+		due := b.StartedAt
+		for guard := 0; due.Before(b.NextDueAt) && guard < 400; guard++ {
 			periods = append(periods, due)
+			due = first.Advance(due)
+		}
+		if b.DueDay == 0 && due.Equal(b.NextDueAt) { // 从开始那天一期期推过来正好是它：停在小月月末的话，原定日是开始那天
+			b.setDue(due, first.PayDay())
 		}
 		for _, p := range periods[max(0, len(periods)-billHistoryMax):] {
 			if b.inTrial(p) {
@@ -127,6 +136,7 @@ func (s *Store) UpdateBill(b Bill) error {
 		}
 		// 续费日与试用截止日各管各的提醒档：只改其一时只重置那一组，另一组的已提醒记录保留
 		dueChanged := !s.bills[i].NextDueAt.Equal(b.NextDueAt)
+		b.setDue(b.NextDueAt, b.PayDay()) // 到期日已经不是被钳到的月末：原定日作废
 		trialChanged := !s.bills[i].TrialUntil.Equal(b.TrialUntil)
 		if dueChanged || trialChanged {
 			b.Reminded = slices.DeleteFunc(slices.Clone(b.Reminded), func(k int) bool {
@@ -169,7 +179,8 @@ func (s *Store) MarkPaid(id string, amount float64, at time.Time) error {
 		if len(b.History) > billHistoryMax {
 			b.History = b.History[len(b.History)-billHistoryMax:]
 		}
-		b.NextDueAt, b.Reminded = AdvanceCycle(b.NextDueAt, b.Cycle), nil
+		b.setDue(b.Advance(b.NextDueAt), b.PayDay())
+		b.Reminded = nil
 		return true
 	})
 }
@@ -189,7 +200,8 @@ func (s *Store) RollForward(now time.Time) int {
 				if !b.inTrial(b.NextDueAt) {
 					b.History = append(b.History, Payment{At: b.NextDueAt, Amount: b.Amount, Period: b.NextDueAt})
 				}
-				b.NextDueAt, b.Reminded = AdvanceCycle(b.NextDueAt, b.Cycle), nil
+				b.setDue(b.Advance(b.NextDueAt), b.PayDay())
+				b.Reminded = nil
 				rolled++
 			}
 			if len(b.History) > billHistoryMax {
@@ -236,18 +248,75 @@ type BillReminder struct {
 	Trial bool // 试用结束提醒（Days = 距试用结束天数）
 }
 
-func AdvanceCycle(t time.Time, cycle string) time.Time {
+// cycleMonths：一个周期几个月；每周的为 0。
+func cycleMonths(cycle string) int {
 	switch cycle {
 	case "weekly":
-		return t.AddDate(0, 0, 7)
+		return 0
 	case "quarterly":
-		return AddMonthsClamped(t, 3)
+		return 3
 	case "semiannual":
-		return AddMonthsClamped(t, 6)
+		return 6
 	case "yearly":
-		return AddMonthsClamped(t, 12)
+		return 12
 	}
-	return AddMonthsClamped(t, 1)
+	return 1
+}
+
+// PayDay：每期原定的扣款 / 还款日。DueDay 只在本期正是它被钳到的月末时有效，到期日改到了别的日子就按新的日子。
+func (b Bill) PayDay() int { return plannedDay(b.NextDueAt, b.DueDay) }
+
+// Advance：due 这一期的下一期。推进和预测都走这里，短月之后回到原定日。
+func (b Bill) Advance(due time.Time) time.Time {
+	if m := cycleMonths(b.Cycle); m > 0 {
+		return addMonthsOnDay(due, m, b.PayDay())
+	}
+	return due.AddDate(0, 0, 7)
+}
+
+// setDue 改到期日；day 是原定日，只在这一期落不到那天时才要记。
+func (b *Bill) setDue(due time.Time, day int) {
+	b.NextDueAt, b.DueDay = due, 0
+	if cycleMonths(b.Cycle) > 0 && day > due.Day() {
+		b.DueDay = day
+	}
+}
+
+// restoreDueDay：数据版本 32 之前不记原定日，过一次小月就一直停在 28 / 30 日。从记账往回接：哪一期按旧算法推一期正好是后一期，
+// 就是应用自己推过来的；接得上的几期里最大的日子是原定日，本期一并改回去。中间手动改过日期的接不上，到那里为止；
+// 创建之前的记账是按开始日期补记的，不算。
+func (b *Bill) restoreDueDay() {
+	months := cycleMonths(b.Cycle)
+	if b.DueDay != 0 || months == 0 {
+		return
+	}
+	y, m, d := b.CreatedAt.Date()
+	born := time.Date(y, m, d, 0, 0, 0, 0, b.CreatedAt.Location())
+	old, day := b.NextDueAt, b.NextDueAt.Day()
+	for due := old; ; {
+		i := slices.IndexFunc(b.History, func(p Payment) bool {
+			return !p.Period.IsZero() && (b.StartedAt.IsZero() || !p.Period.Before(born)) && AddMonthsClamped(p.Period, months).Equal(due)
+		})
+		if i < 0 {
+			break
+		}
+		due = b.History[i].Period
+		day = max(day, due.Day())
+	}
+	if day == old.Day() {
+		return
+	}
+	b.setDue(addMonthsOnDay(old, 0, day), day)
+	if b.NextDueAt.Equal(old) {
+		return
+	}
+	if b.PeriodFor.Equal(old) { // 本期金额、「还在用」的确认跟着到期日走
+		b.PeriodFor = b.NextDueAt
+	}
+	if b.KeptFor.Equal(old) {
+		b.KeptFor = b.NextDueAt
+	}
+	b.Reminded = slices.DeleteFunc(b.Reminded, func(k int) bool { return k > trialRemindKey(0) })
 }
 
 // MonthlyCost 把活跃订阅折算成月均支出（跨币种直接相加，与 Tauri 版一致不做汇率）。

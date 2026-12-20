@@ -89,7 +89,7 @@ func (a *app) openBillForm(b *store.Bill) {
 		f.name, f.method, f.remind, f.note, f.catalog = b.Name, b.PayMethod, slices.Clone(b.RemindDays), b.Note, b.CatalogID
 		f.currency, f.category = cmpOr(b.Currency, f.currency), cmpOr(b.Category, "other")
 		f.cycle = max(0, slices.Index(cycleNames, b.Cycle))
-		f.due, f.start, f.repayDay, f.trial = b.NextDueAt, b.StartedAt, itoa(b.NextDueAt.Day()), b.TrialUntil
+		f.due, f.start, f.repayDay, f.trial = b.NextDueAt, b.StartedAt, itoa(b.PayDay()), b.TrialUntil
 		if b.Amount != 0 || b.Kind != "creditCard" { // 同 Tauri：订阅金额 0 显示 "0"（信用卡 0 = 留空只提醒）
 			f.amount = fmtAmount(b.Amount)
 		}
@@ -527,10 +527,14 @@ func (a *app) saveBillForm() {
 			return
 		}
 		b.Kind, b.Cycle, b.NextDueAt, b.Category, b.StartedAt = "creditCard", "monthly", nextMonthlyDue(day, now), "", time.Time{}
+		b.DueDay = day // 这个月没有这一天时先停在月末，下个月回来
 	} else {
 		if f.due.IsZero() {
 			a.showHUD("warn", tr("请选择下次续费日期"))
 			return
+		}
+		if !sameDay(f.due, b.NextDueAt) { // 换了日期：就按选的这天
+			b.DueDay = 0
 		}
 		b.Kind, b.Cycle, b.NextDueAt, b.Category, b.StartedAt = "subscription", cycleNames[f.cycle], dayStart(f.due), f.category, f.start
 		b.TrialUntil = time.Time{}

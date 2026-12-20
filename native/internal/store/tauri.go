@@ -112,6 +112,10 @@ type tauriTask struct {
 		Until    int64  `json:"until"`
 		Count    int    `json:"count"`
 		Weekdays []int  `json:"weekdays"`
+		MonthDay int    `json:"monthDay"`
+		Yearly   *struct {
+			Day int `json:"day"`
+		} `json:"yearlyAnchor"`
 	} `json:"recurrence"`
 	ReminderOffsets      *[]int `json:"reminderOffsets"`
 	EarlyRemindedOffsets []int  `json:"earlyRemindedOffsets"`
@@ -455,6 +459,10 @@ func convertTauri(st *tauriState, m *tauriMedia) tauriConv {
 			if t.Recurrence.Until > 0 {
 				x.RecurUntil = time.UnixMilli(t.Recurrence.Until)
 			}
+			x.RecurDay = t.Recurrence.MonthDay // 旧版的原定日：本期停在小月月末时，下一期靠它回到 31 / 2/29
+			if t.Recurrence.Yearly != nil {
+				x.RecurDay = t.Recurrence.Yearly.Day
+			}
 		}
 		if t.ReminderOffsets != nil {
 			var offs []int
@@ -494,6 +502,7 @@ func convertTauri(st *tauriState, m *tauriMedia) tauriConv {
 		for _, h := range b.History {
 			x.History = append(x.History, Payment{At: ms(h.PaidAt), Amount: h.Amount, Period: ms(h.PeriodDueAt), Manual: h.Method == "manual"})
 		}
+		x.restoreDueDay() // 旧版同样不记原定日
 		bills = append(bills, x)
 	}
 

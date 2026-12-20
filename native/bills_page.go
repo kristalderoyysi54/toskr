@@ -65,7 +65,7 @@ func billOccurrences(b store.Bill, from, to time.Time) []time.Time {
 		if !due.Before(from) {
 			add(due)
 		}
-		due = store.AdvanceCycle(due, b.Cycle)
+		due = b.Advance(due)
 	}
 	slices.SortFunc(out, func(x, y time.Time) int { return x.Compare(y) })
 	return out
@@ -388,7 +388,7 @@ func (a *app) billRow(c *ui.Context, k tokens, b store.Bill, cur string, now tim
 				}
 				sub := tr(cycleLabels[max(0, slices.Index(cycleNames, b.Cycle))])
 				if b.Kind == "creditCard" {
-					sub = fmt.Sprintf(tr("每月 %d 日还款"), b.NextDueAt.Day())
+					sub = fmt.Sprintf(tr("每月 %d 日还款"), b.PayDay())
 				}
 				if b.Amount != 0 {
 					amt := money(cur, b.Amount)
@@ -705,7 +705,7 @@ func (a *app) billMonthGrid(c *ui.Context, k tokens, now time.Time) {
 					if !due.Before(first) && !due.Before(today) {
 						upcoming++
 					}
-					due = store.AdvanceCycle(due, b.Cycle)
+					due = b.Advance(due)
 				}
 			}
 		}
