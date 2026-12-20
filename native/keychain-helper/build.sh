@@ -16,6 +16,6 @@ xcrun clang -fobjc-arc -Os -Wall -Wextra -Werror -Wno-deprecated-declarations -m
 cp "$TMP/helper" "$OUT"
 chmod 755 "$OUT"
 # 与 mygo 重签嵌套代码的参数一致（--options runtime，无 entitlements），重签后 CodeDirectory 不变
-codesign --force --sign "$IDENTITY" --identifier com.toskr.native.keychain-helper --options runtime --timestamp=none "$OUT"
+codesign --force --sign "$IDENTITY" --identifier com.toskr.native.keychain-helper --options runtime --pagesize 4096 --timestamp=none "$OUT"
 codesign -d --verbose=4 "$OUT" 2>&1 | grep -E '^(Identifier|CDHash)='
 shasum -a 256 main.m config.h "$OUT"

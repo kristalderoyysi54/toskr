@@ -60,7 +60,7 @@ def build():
             "-arch", "arm64", "-arch", "x86_64", "-framework", "Foundation",
             "-framework", "Security", "-lbsm", str(DIRECTORY / "main.m"), "-o", str(binary))
         run("/usr/bin/codesign", "--force", "--sign", IDENTITY, "--identifier", IDENTIFIER,
-            "--options", "runtime", "--timestamp=none", str(binary))
+            "--options", "runtime", "--pagesize", "4096", "--timestamp=none", str(binary))  # 页大小固定 4K：它是指纹的一部分，系统默认值会变
         hashes = code_hashes(binary)
         BINARY.write_bytes(binary.read_bytes())
         BINARY.chmod(0o755)

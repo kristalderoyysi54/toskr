@@ -60,16 +60,18 @@ PY
 build "$V1" "$WORK/b1"
 build "$V2" "$WORK/b2"
 
-cdhash() { codesign -dvvv --arch "$2" "$1/Contents/Resources/com.toskr.keychain-helper.bin" 2>&1 | sed -n 's/^CDHash=//p'; }
+HELPERS=(com.toskr.native.keychain-helper com.toskr.keychain-helper.bin)   # 迭代期身份用第一份，正式版用第二份，包里都有
+cdhash() { codesign -dvvv --arch "$2" "$1/Contents/Resources/$3" 2>&1 | sed -n 's/^CDHash=//p'; }
 for B in "$WORK/b1" "$WORK/b2"; do
   A="$B/darwin-arm64/$NAME.app"
   codesign --verify --deep --strict "$A" || { echo "✗ $A 签名校验失败"; exit 1; }
-  for arch in arm64 x86_64; do
-    [[ "$(cdhash "$A" $arch)" == "$(cdhash "$FROM" $arch)" ]] \
-      || { echo "✗ 密钥辅助程序 $arch 指纹与起点不同（老用户会被要求重新授权钥匙串）"; exit 1; }
-  done
+  for h in "${HELPERS[@]}"; do for arch in arm64 x86_64; do
+    want=$(cdhash "$FROM" $arch "$h")
+    [[ -n "$want" && "$(cdhash "$A" $arch "$h")" == "$want" ]] \
+      || { echo "✗ $h 的 $arch 指纹与起点不同（老用户会被要求重新授权钥匙串）"; exit 1; }
+  done; done
 done
-echo "→ 已打包并校验签名；密钥辅助程序 arm64 $(cdhash "$FROM" arm64 | cut -c1-8)… / x86_64 $(cdhash "$FROM" x86_64 | cut -c1-8)… 与起点一致"
+echo "→ 已打包并校验签名；密钥辅助程序 arm64 $(cdhash "$FROM" arm64 "${HELPERS[0]}" | cut -c1-8)… / x86_64 $(cdhash "$FROM" x86_64 "${HELPERS[0]}" | cut -c1-8)… 等两份与起点一致"
 
 # 本地更新源：清单 + 清单里指向的安装包
 source_dir() { # 构建目录 源目录

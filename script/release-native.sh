@@ -69,7 +69,7 @@ PY
 
 # 2. 打包（.app + dmg + 原生更新包与清单）：Apple Silicon 与 Intel 各一份。
 #    旧版只发过 Apple Silicon，所以旧版更新物料（latest.json）只需要 arm64；Intel 包给新装用户，之后走原生更新。
-rm -rf "$OUT/darwin-arm64" "$OUT/darwin-amd64"
+rm -rf "$OUT/darwin-arm64" "$OUT/darwin-amd64" "$OUT"/.staging-*   # .staging-*：上次打包中断留下的
 (cd native && ../script/mygo.sh build -platform darwin/arm64,darwin/amd64 -o build-release)
 [[ -d "$APP" && -d "$OUT/darwin-amd64/Toskr.app" ]] || { echo "缺少 $APP 或 Intel 包"; exit 1; }
 
@@ -113,6 +113,7 @@ SIM=$(mktemp -d); mkdir "$SIM/Toskr.app"
 tar -xzf "$LEGACY/Toskr.app.tar.gz" -C "$SIM/Toskr.app" --strip-components 1
 codesign --verify --deep --strict "$SIM/Toskr.app" || { echo "按旧版更新器解包后签名失效"; exit 1; }
 [[ -x "$SIM/Toskr.app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$SIM/Toskr.app/Contents/Info.plist")" ]] || { echo "解包后找不到可执行文件"; exit 1; }
+rm -rf "$SIM"
 echo "→ 旧版更新物料已生成并通过解包校验"
 
 # 4. 原生版自己的更新物料
