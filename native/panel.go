@@ -12,6 +12,7 @@ import (
 
 	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/macos"
+	"github.com/toskr/native/internal/store"
 )
 
 // panelView 与 Tauri 主面板同构：标题栏 → 目标条 → 页签 → 内容 → 快捷键提示 → 输入区。
@@ -164,6 +165,9 @@ func (a *app) panelView(c *ui.Context) {
 		// 平移中的页面区会暂时压在新出现的条上，挡住它的点击
 		if a.searchOpen != a.searchWas {
 			a.searchWas, a.searchFlipAt = a.searchOpen, c.Now()
+			if a.searchOpen {
+				go func() { store.FoldAll(a.store.Notes()) }()
+			}
 		}
 		ui.Column(c).Key("panel-top").Transition(a.searchPush(c, false)).Children(func() {
 			a.topFlipMark(c)

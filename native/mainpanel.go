@@ -262,8 +262,16 @@ func (a *app) tabStrip(c *ui.Context, k tokens) {
 }
 
 // groups 重建笔记页的分组块（剪贴板分组只在「剪贴」页出现）。
-func (a *app) groups() []noteGroup {
-	all := store.Search(a.store.Notes(), a.query)
+func (a *app) groups() []noteGroup { return a.groupsOf(a.store.Notes()) }
+
+func (a *app) groupsOf(notes []store.Note) []noteGroup {
+	all := make([]store.Note, 0, 128) // 剪贴历史不在这里列，先去掉：它占绝大多数，不用陪着搜一遍
+	for i := range notes {
+		if notes[i].Section != store.SectionClipboard {
+			all = append(all, notes[i])
+		}
+	}
+	all = store.Search(all, a.query)
 	a.blurBySection(all) // 分组默认模糊：显示用副本按模糊画
 	var out []noteGroup
 	for _, s := range a.store.Sections() {

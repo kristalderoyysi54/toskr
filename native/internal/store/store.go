@@ -577,7 +577,15 @@ func (s *Store) SaveMemoryAsRecovery(now time.Time) (string, error) {
 
 func (s *Store) OnChange(fn func()) { s.mu.Lock(); s.onChange = append(s.onChange, fn); s.mu.Unlock() }
 
-func (s *Store) Notes() []Note      { s.mu.Lock(); defer s.mu.Unlock(); return slices.Clone(s.notes) }
+func (s *Store) Notes() []Note { s.mu.Lock(); defer s.mu.Unlock(); return slices.Clone(s.notes) }
+
+// AppendNotes 把全部笔记接到 dst 后面：每次改动都要重建列表的地方反复用同一块内存，不每次新拷一份。
+func (s *Store) AppendNotes(dst []Note) []Note {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append(dst, s.notes...)
+}
+
 func (s *Store) Settings() Settings { s.mu.Lock(); defer s.mu.Unlock(); return s.settings }
 
 // View 在锁内把设置交给 f 只读查看，不整份复制——列表每行都要取一两个字段时用它（Settings() 每次复制整份，

@@ -177,6 +177,7 @@ type app struct {
 	fuseNew                     fuseNewWin         // 盯成员应用的新窗口（fusion_newwin.go）
 	fuseTourFor                 *fusion            // 已经判断过要不要出走查的那个融合（fusion_tour.go）
 	fuseOwed                    []fuseDock         // 分出去、还没放回原位的窗口（恢复清单里也记着）
+	reloadBuf                   []store.Note       // reload 反复用的那块内存，别处不读
 	fusePending                 []*fuseRejoin      // 应用重启时等新窗口回来，只留在内存
 	fdrag                       fuseDrag           // 别的应用的窗口正被拖着（fusion_drag.go）
 	fullDrag                    fuseFullDrag       // 放满之后拖窗口过来：只为松手时说明原因（fusion_full.go）
@@ -561,13 +562,17 @@ func (a *app) saveDraftState() {
 
 // reload 从 store 重建当前视图（主线程）。
 func (a *app) reload() {
-	all := a.store.Notes()
+	buf := a.reloadBuf
+	a.reloadBuf = nil // 用着的时候不借出去：识别文字写回会在里面再走一遍 reload
+	all := a.store.AppendNotes(buf[:0])
+	clear(all[len(all):max(len(all), min(len(buf), cap(all)))]) // 删掉的那几条不留着
+	defer func() { a.reloadBuf = all }()
 	a.sweepLinks(all)
 	a.ocrSweep(all) // 新捕获的剪贴图片后台识别文字（A2）
 	a.counts = map[string]int{}
-	for _, n := range all {
-		if !n.Done {
-			a.counts[n.Section]++
+	for i := range all {
+		if !all[i].Done {
+			a.counts[all[i].Section]++
 		}
 	}
 	if !slices.ContainsFunc(a.store.Sections(), func(s store.Section) bool { return s.ID == a.section }) {
@@ -575,14 +580,14 @@ func (a *app) reload() {
 	}
 	a.notes, a.done = a.notes[:0], a.done[:0]
 	if a.page == pageClip {
-		a.notes = arrangeClips(append(a.notes, store.Search(a.store.Section(store.SectionClipboard), a.query)...), a.clipView)
+		a.notes = a.clipsOf(all)
 		a.clipList = slices.Clone(a.notes)
 	} else {
 		// 笔记页：所有非剪贴板分组按顺序展开，键盘选择在扁平列表上移动
 		if a.noteFilter == doneFilter && !a.hbar() { // 「已完成」胶囊只在横栏有（同 Tauri：竖栏落回全部）
 			a.noteFilter = ""
 		}
-		a.noteGroups = a.groups()
+		a.noteGroups = a.groupsOf(all)
 		bar := a.hbar()
 		drawer := a.drawerMode()
 		for _, g := range a.noteGroups {

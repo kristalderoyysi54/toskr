@@ -2,6 +2,7 @@ package store
 
 import (
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -60,22 +61,94 @@ func SearchAt(notes []Note, q string, now time.Time) []Note {
 	wd := (int(now.Weekday()) + 6) % 7 // 周一 = 0
 	y, m, d := now.Date()
 	week := time.Date(y, m, d-wd, 0, 0, 0, 0, now.Location())
-	var out []Note
-	for _, n := range notes {
+	return pick(notes, func(n *Note) bool {
 		switch {
-		case text != "" && !strings.Contains(strings.ToLower(n.Text), text) && !strings.Contains(strings.ToLower(n.SourceApp), text) &&
-			!strings.Contains(strings.ToLower(n.Title), text) && !strings.Contains(strings.ToLower(n.LinkTitle), text) && // 自定义标题、链接卡网页标题
-			!strings.Contains(strings.ToLower(n.OCRText()), text): // 图片里识别出的字也算
+		case text != "" && !folded(n).has(text):
 		case sq.App != "" && !strings.Contains(strings.ToLower(n.SourceApp), sq.App):
 		case sq.Sent == 1 && n.SendCount == 0, sq.Sent == -1 && n.SendCount > 0:
 		case sq.Week && n.CreatedAt.Before(week):
 		case sq.Image && len(n.MediaFiles()) == 0:
 		case !hasTags(n.Tags, sq.Tags):
 		default:
-			out = append(out, n)
+			return true
+		}
+		return false
+	})
+}
+
+// InSection 从 notes 里挑出一个分组的（保持顺序）。
+func InSection(notes []Note, section string) []Note {
+	return pick(notes, func(n *Note) bool { return n.Section == section })
+}
+
+// pick 按顺序挑出 ok 的。Note 很大：先记下标，再一次拷到位，不边挑边扩容反复搬。
+func pick(notes []Note, ok func(*Note) bool) []Note {
+	var at []int
+	for i := range notes {
+		if ok(&notes[i]) {
+			at = append(at, i)
 		}
 	}
+	if at == nil {
+		return nil
+	}
+	out := make([]Note, len(at))
+	for k, i := range at {
+		out[k] = notes[i]
+	}
 	return out
+}
+
+// fold 是一条笔记能被搜到的文字，转成小写后的样子：正文、来源应用、自定义标题、链接卡网页标题、图片里识别出的字。
+// src 是转之前的原文：和现在的对得上才用，不用管笔记是在哪里被改的（没改过时两边是同一份字符串，比较不逐字看）。
+type fold struct {
+	src [4]string
+	ocr *ImageText
+	img string // OCR 只对识别时的那张图有效
+	low [5]string
+}
+
+// folds：搜索框每打一个字都要全文比一遍，几千条每次重转小写要好几毫秒，所以按 ID 记着。
+var folds = struct {
+	sync.Mutex
+	m map[string]*fold
+}{m: map[string]*fold{}}
+
+const maxFolds = 20000 // 删掉的笔记会留在里面：太多就清空重来
+
+func folded(n *Note) *fold {
+	src := [4]string{n.Text, n.SourceApp, n.Title, n.LinkTitle}
+	folds.Lock()
+	defer folds.Unlock()
+	if f := folds.m[n.ID]; f != nil && f.src == src && f.ocr == n.OCR && f.img == n.ImageFile {
+		return f
+	}
+	if len(folds.m) >= maxFolds {
+		clear(folds.m)
+	}
+	f := &fold{src: src, ocr: n.OCR, img: n.ImageFile}
+	for i, v := range src {
+		f.low[i] = strings.ToLower(v)
+	}
+	f.low[4] = strings.ToLower(n.OCRText())
+	folds.m[n.ID] = f
+	return f
+}
+
+// FoldAll 把 notes 的小写都先转好。打开搜索框时在后台调，第一个字也不用等。
+func FoldAll(notes []Note) {
+	for i := range notes {
+		folded(&notes[i])
+	}
+}
+
+func (f *fold) has(q string) bool {
+	for _, v := range f.low {
+		if strings.Contains(v, q) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasTags(have, want []string) bool {

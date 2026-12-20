@@ -54,16 +54,27 @@ func arrangeClips(notes []store.Note, view string) []store.Note {
 	if view == "image" {
 		notes = slices.DeleteFunc(notes, func(n store.Note) bool { return n.Kind != "image" })
 	}
-	slices.SortStableFunc(notes, func(x, y store.Note) int { // 剪贴历史按时间新→旧（同 Tauri insertNoteByTimeWithin）
-		return y.CreatedAt.Compare(x.CreatedAt)
-	})
-	first := map[string]int{}
-	for i, n := range notes {
-		if _, ok := first[n.SourceApp]; !ok {
-			first[n.SourceApp] = i
+	// 排下标再一次搬到位：Note 很大，直接排要反复搬；多数时候本来就是排好的，一次都不用搬
+	at := make([]int, len(notes))
+	for i := range at {
+		at[i] = i
+	}
+	sortAt := func(cmp func(x, y *store.Note) int) {
+		by := func(i, j int) int { return cmp(&notes[i], &notes[j]) }
+		if !slices.IsSortedFunc(at, by) {
+			slices.SortStableFunc(at, by)
 		}
 	}
-	slices.SortStableFunc(notes, func(x, y store.Note) int {
+	sortAt(func(x, y *store.Note) int { return y.CreatedAt.Compare(x.CreatedAt) }) // 剪贴历史按时间新→旧（同 Tauri insertNoteByTimeWithin）
+	first := map[string]int{}
+	if view == "source" {
+		for i, k := range at {
+			if _, ok := first[notes[k].SourceApp]; !ok {
+				first[notes[k].SourceApp] = i
+			}
+		}
+	}
+	sortAt(func(x, y *store.Note) int {
 		if x.Kept != y.Kept {
 			if x.Kept {
 				return -1
@@ -75,7 +86,19 @@ func arrangeClips(notes []store.Note, view string) []store.Note {
 		}
 		return 0
 	})
-	return notes
+	if slices.IsSorted(at) {
+		return notes
+	}
+	out := make([]store.Note, len(notes))
+	for i, k := range at {
+		out[i] = notes[k]
+	}
+	return out
+}
+
+// clipsOf：notes 里的剪贴历史，按搜索词过滤、按当前视图排好。
+func (a *app) clipsOf(notes []store.Note) []store.Note {
+	return arrangeClips(store.Search(store.InSection(notes, store.SectionClipboard), a.query), a.clipView)
 }
 
 func (a *app) clipBandAt(n store.Note, bc bandClock) string {
