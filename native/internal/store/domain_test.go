@@ -343,6 +343,40 @@ func TestRecoveryPointsDedupRotateAndRestore(t *testing.T) {
 	}
 }
 
+// 恢复点连发送记录、结果事件一起换回，并且马上落盘：紧接着退出也不会回到恢复前。
+func TestRestoreRecoveryPointCoversDeliveries(t *testing.T) {
+	s, dir := open(t)
+	_, _, _ = s.Add(Note{Section: SectionInbox, Text: "当时的卡"})
+	s.AddDelivery(Delivery{ID: "dlv-old", Status: "sent"})
+	s.RecordOutcome(OutcomeEvent{DeliveryID: "dlv-old", Type: OutSent})
+	_ = s.Flush()
+	p, err := s.WriteRecoveryPoint("launch", time.Unix(1_800_000_000, 0))
+	if err != nil || p == "" {
+		t.Fatal(p, err)
+	}
+	_, _, _ = s.Add(Note{Section: SectionInbox, Text: "之后的卡"})
+	s.AddDelivery(Delivery{ID: "dlv-new", Status: "sent"})
+	s.RecordOutcome(OutcomeEvent{DeliveryID: "dlv-new", Type: OutSent})
+	if err := s.RestoreRecoveryPoint(p); err != nil {
+		t.Fatal(err)
+	}
+	re, err := OpenDir(dir, key) // 不等防抖落盘，直接从磁盘重开
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, x := range map[string]*Store{"恢复后": s, "重开后": re} {
+		if n := x.Notes(); len(n) != 1 || n[0].Text != "当时的卡" {
+			t.Errorf("%s：笔记应只剩恢复点里那条：%+v", name, n)
+		}
+		if d := x.Deliveries(); len(d) != 1 || d[0].ID != "dlv-old" {
+			t.Errorf("%s：发送记录应回到恢复点那时：%+v", name, d)
+		}
+		if o := x.Outcomes(); len(o) != 1 || o[0].DeliveryID != "dlv-old" {
+			t.Errorf("%s：结果事件应回到恢复点那时：%+v", name, o)
+		}
+	}
+}
+
 // 恢复点先压缩再加密：文件明显小于明文；此前未压缩的旧恢复点照旧能恢复。
 func TestRecoveryPointsCompressedAndLegacyReadable(t *testing.T) {
 	s, _ := open(t)

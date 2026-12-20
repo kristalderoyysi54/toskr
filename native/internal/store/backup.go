@@ -344,14 +344,17 @@ func (s *Store) RestoreRecoveryPoint(path string) error {
 	if _, err := s.WriteRecoveryPoint("pre-restore", time.Now()); err != nil {
 		return err
 	}
-	err = s.mutate(func() bool {
+	if err := s.mutate(func() bool {
 		s.notes, s.settings = sn.Notes, mergeSettings(sn.Settings)
 		s.sections, s.tasks, s.taskSections, s.bills, s.secrets = sn.Sections, sn.Tasks, sn.TaskSections, sn.Bills, sn.Secrets
-		s.messages, s.messagesGone = sn.Messages, sn.MessagesGone
+		s.deliveries, s.outcomes = sn.Deliveries, sn.Outcomes
+		s.messages, s.messagesGone, s.sendCounted = sn.Messages, sn.MessagesGone, sn.SendCounted
 		return true
-	})
+	}); err != nil {
+		return err
+	}
 	s.ensureDefaults()
-	return err
+	return s.Flush()
 }
 
 // Health 是数据健康检查：只报告，不自动删改。
