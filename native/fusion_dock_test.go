@@ -20,8 +20,9 @@ type fakeFuseHost struct {
 	untrusted  bool
 	beforeSet  func() // 每次写位置之前调用
 	wins       map[uint32]*fakeWin
-	quitting   map[int32]string // 关完窗口还没退出的进程（pid → 包标识），模拟应用更新时的退出过程
-	order      []uint32 // 自顶向下
+	quitting   map[int32]string    // 关完窗口还没退出的进程（pid → 包标识），模拟应用更新时的退出过程
+	started    map[int32]time.Time // 进程启动时间；没记的当作刚启动
+	order      []uint32            // 自顶向下
 	calls      []string
 	moves      int           // 只挪位置的调用次数
 	noRaise    bool          // 置前的请求照收，但窗口不上来（应用没照办）
@@ -96,6 +97,9 @@ func (h *fakeFuseHost) Running(bundle string) []int32 {
 }
 
 func (h *fakeFuseHost) RestartWindows(pid int32, since time.Time) []macos.Win {
+	if at, ok := h.started[pid]; ok && at.Before(since.Add(-2*time.Second)) { // 同 sysFuseHost：早就在运行的不算重启
+		return nil
+	}
 	return slices.DeleteFunc(h.Windows(), func(w macos.Win) bool { return w.PID != pid })
 }
 

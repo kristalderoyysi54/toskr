@@ -195,6 +195,7 @@ type fuseSlot struct {
 
 	group     string        // 用户为这个窗口指定的分类，空则自动识别
 	lost      int           // 连续几拍不在屏上
+	seen      time.Time     // 最后一次确认窗口还在（外框不在当前桌面期间不更新）
 	checking  bool          // 后台正在核对应用是否隐藏
 	absence   macos.Absence // 已核实的离开原因，与临时的跟随锁分开
 	away      bool          // 全屏或暂时不在当前桌面，不跟随其他窗口移动
@@ -568,7 +569,7 @@ func (a *app) fuseAdmit(h fuseHost, w macos.Win, origin macos.Rect, where mygo.P
 	var resume *fuseRejoin
 	for i, p := range a.fusePending {
 		if p.bundle == w.Bundle {
-			if p.pid != w.PID && fuseNow().Sub(p.since) < fuseRestartWait {
+			if p.pid != w.PID && a.fuseAwaits(p) {
 				resume = p
 				slot.group = p.group
 			}
@@ -1760,7 +1761,7 @@ func (a *app) fuseTick() {
 	var top *fuseSlot
 	for _, s := range slices.Clone(f.slots) {
 		if i, on := at[s.ID]; on && stack[i].PID == s.PID {
-			s.lost = 0
+			s.lost, s.seen = 0, fuseNow()
 			r := stack[i].Frame
 			// 台前调度把它收到了左侧（前台换成了别的应用）：屏上那块是缩略图，不跟、不挪它，等它回来（用户 2026-12-15：外框追着缩略图乱跳）
 			shelved := stack[i].Shelved

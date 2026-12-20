@@ -20,6 +20,7 @@ type fuseRejoin struct {
 	frame            mygo.Rectangle
 	origin           macos.Rect
 	since, next      time.Time
+	seen             time.Time // 最后一次看到旧窗口：比它晚启动的进程才算重启
 	checking, manual bool
 	candidate        uint32
 	why              string // 上次写进诊断日志的没接回原因，变了才再写
@@ -34,6 +35,15 @@ func (p *fuseRejoin) note(why string) {
 }
 
 const fuseRestartWait = 5 * time.Minute
+
+// fuseAwaits：还等不等 p。融合开着、它还记在「暂时不在」里就一直等（隔夜重新打开也接回，用户 2026-12-19），
+// 从组合移出、退出融合时停；融合已经随最后一个窗口关掉的只等 5 分钟。
+func (a *app) fuseAwaits(p *fuseRejoin) bool {
+	if fuseNow().Sub(p.since) < fuseRestartWait {
+		return true
+	}
+	return a.fuse != nil && slices.ContainsFunc(a.fuse.missing, func(m fuseMissingMember) bool { return m.member.Bundle == p.bundle })
+}
 
 // 旧进程关完窗口后最多等它退出这么久；一直不退出（应用常驻）才算普通关窗。
 const fuseQuitWait = 30 * time.Second
@@ -55,8 +65,12 @@ func (a *app) fuseRemember(s *fuseSlot) {
 			return
 		}
 	}
+	now, seen := fuseNow(), s.seen
+	if seen.IsZero() {
+		seen = now
+	}
 	a.fusePending = append(a.fusePending, &fuseRejoin{
-		bundle: s.Bundle, group: s.group, pid: s.PID, index: slices.Index(f.slots, s), frame: f.frame, origin: s.Origin, since: fuseNow(),
+		bundle: s.Bundle, group: s.group, pid: s.PID, index: slices.Index(f.slots, s), frame: f.frame, origin: s.Origin, since: now, seen: seen,
 	})
 }
 
@@ -71,7 +85,7 @@ func (a *app) fuseCanRejoin() bool {
 func (a *app) fuseCheckRestart() {
 	now := fuseNow()
 	a.fusePending = slices.DeleteFunc(a.fusePending, func(p *fuseRejoin) bool {
-		if now.Sub(p.since) < fuseRestartWait {
+		if a.fuseAwaits(p) {
 			return false
 		}
 		diag.Push("融合: %s 关窗后 5 分钟没接回，不再等（最后原因：%s）", p.bundle, p.why)
@@ -85,13 +99,16 @@ func (a *app) fuseCheckRestart() {
 			continue
 		}
 		p.next = now.Add(time.Second)
+		if now.Sub(p.since) >= fuseRestartWait {
+			p.next = now.Add(3 * time.Second) // 可能要等几个小时：查得稀一些
+		}
 		h := a.fuseDragHost()
 		pids := h.Running(p.bundle)
 		if slices.Contains(pids, p.pid) {
 			// 旧进程还有窗口在屏上 = 只关了一个窗口；没有窗口则可能正在退出（应用更新时先关窗，
 			// 等安装程序接手要几秒，实测 Claude 约 3 秒、Antigravity 约 8 秒），多等一会儿再算普通关窗。
 			wait, why := 3*time.Second, "旧进程还开着别的窗口"
-			if !fuseHasWindow(h.Stack(), p.pid) {
+			if !fuseHasWindow(a.fuseStackNow(h), p.pid) {
 				wait, why = fuseQuitWait, "旧进程关窗后一直没退出"
 			}
 			if now.Sub(p.since) >= wait {
@@ -112,10 +129,10 @@ func (a *app) fuseCheckRestart() {
 		p.checking = true
 		f := a.fuse
 		fuseAsync(func() {
-			ws := h.RestartWindows(pids[0], p.since)
+			ws := h.RestartWindows(pids[0], p.seen)
 			a.onMain(func() {
 				p.checking = false
-				if a.fuse != f || !slices.Contains(a.fusePending, p) || p.manual || fuseNow().Sub(p.since) >= fuseRestartWait {
+				if a.fuse != f || !slices.Contains(a.fusePending, p) || p.manual || !a.fuseAwaits(p) {
 					return
 				}
 				if len(ws) > 1 {
@@ -180,6 +197,7 @@ func (a *app) fuseMissing(s *fuseSlot) {
 		a.fuseDetach(s, "窗口已关闭", false)
 		return
 	}
+	s.seen = fuseNow()
 	if s.checking || (s.lost-fuseLostTicks)%20 != 0 {
 		return
 	}

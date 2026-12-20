@@ -237,3 +237,69 @@ func TestFuseRestartAfterUpdate(t *testing.T) {
 		}
 	}
 }
+
+// 融合开着时，关掉的成员留在组合里等着：隔多久重新打开都接回原来的位置（用户 2026-12-19：Claude 夜里退出、
+// 第二天打开，左栏没有它）。从组合移出后不再等。
+func TestFuseRestartAfterLongWait(t *testing.T) {
+	for _, dropped := range []bool{false, true} {
+		a, _, h, now := fuseTestApp(t)
+		a.fuseEnterTarget()
+		fuseAddWin(a, h, 8, 43, "Video", fuseWinB)
+		a.fuseEnterTarget()
+		delete(h.wins, 7)
+		fuseTicks(a, fuseLostTicks)
+		*now = now.Add(12 * time.Hour)
+		a.fuseTick()
+		if dropped {
+			a.fuseDropMissing(a.fuse.missing[0])
+		}
+		fuseAddWin(a, h, 17, 142, "Cursor", fuseWinC)
+		for range 10 {
+			*now = now.Add(time.Second)
+			a.fuseTick()
+		}
+		f := a.fuse
+		if dropped {
+			if f.has(17) || h.wins[17].win.Frame != fuseWinC {
+				t.Fatal("从组合移出后不得自动接回")
+			}
+			continue
+		}
+		if !slices.Equal(fuseIDs(f), []uint32{17, 8}) || len(f.missing) != 0 || len(a.fusePending) != 0 {
+			t.Fatalf("隔夜重新打开应接回原位置：%v 暂时不在=%d 等待=%d", fuseIDs(f), len(f.missing), len(a.fusePending))
+		}
+	}
+}
+
+// 外框不在当前桌面（锁屏、切走）时应用更新重启：回来才发现旧窗口没了，新进程早就在运行。
+// 按最后一次看到旧窗口的时间判断新旧，不按发现的时间；旧窗口还在时就开着的另一份实例仍然不接。
+func TestFuseRestartWhileParked(t *testing.T) {
+	for _, other := range []bool{false, true} {
+		a, _, h, now := fuseTestApp(t)
+		a.fuseEnterTarget()
+		fuseAddWin(a, h, 8, 43, "Video", fuseWinB)
+		a.fuseEnterTarget()
+		h.add(macos.Win{ID: 900, PID: 1})
+		a.fuse.frameID = 900
+		h.started = map[int32]time.Time{142: *now}
+		*now = now.Add(time.Hour)
+		fuseTicks(a, fuseSettleTicks)
+		h.wins[7].otherSpace, h.wins[8].otherSpace, h.wins[900].otherSpace = true, true, true
+		fuseTicks(a, 10)
+		*now = now.Add(4 * time.Hour)
+		if !other {
+			h.started[142] = *now
+		}
+		delete(h.wins, 7)
+		fuseAddWin(a, h, 17, 142, "Cursor", fuseWinC)
+		*now = now.Add(7 * time.Hour)
+		h.wins[8].otherSpace, h.wins[900].otherSpace = false, false
+		for range 20 {
+			*now = now.Add(time.Second)
+			a.fuseTick()
+		}
+		if a.fuse.has(17) == other {
+			t.Fatalf("另一份早就开着的实例=%v，接回=%v", other, !other)
+		}
+	}
+}
