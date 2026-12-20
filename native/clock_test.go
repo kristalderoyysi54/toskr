@@ -91,6 +91,7 @@ func TestParseHM(t *testing.T) {
 
 // 12 小时制逐屏：中英文界面上不再露出 24 小时制的时刻；时间轴刻度栏放得下最长的时刻。设 TOSKR_SHOT_DIR 时存图目检。
 func TestClock12Screens(t *testing.T) {
+	skipInShort(t)
 	useClock12(t)
 	stubPermissions(t)
 	old := curScheme

@@ -49,6 +49,7 @@ func checkEnglish(t *testing.T, name string, texts []string) {
 // TestEnglishPagesShowNoChinese：英文界面下逐页渲染（设置全部子页签含「高级」、主面板各页、详情窗），
 // 库里只放英文内容，屏幕上出现任何汉字或全角标点都是漏译。设 TOSKR_SHOT_DIR 时顺便存图目检。
 func TestEnglishPagesShowNoChinese(t *testing.T) {
+	skipInShort(t)
 	installFakeReminders(t)
 	stubPermissions(t)
 	setLanguage("en", nil)

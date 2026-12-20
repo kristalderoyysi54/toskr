@@ -307,6 +307,7 @@ func absInt(v int) int {
 
 // 外框和侧脊的底色是取到的颜色，上面的图标看得见——Toskr 浅 / 深色 × 应用浅 / 深色四种都要对。
 func TestFuseTintRender(t *testing.T) {
+	skipInShort(t)
 	a, _, h, _ := fuseTestApp(t, "一", "二", "三")
 	h.tintOK = true
 	h.tint = ui.RGB(0x19, 0x19, 0x19)

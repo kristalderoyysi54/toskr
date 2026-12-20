@@ -255,6 +255,7 @@ func menuLabels(tt *ui.Tester) []string {
 
 // 菜单：各页逐格右键、逐个点开「更多」类按钮，含全部子菜单。
 func TestEnglishMenus(t *testing.T) {
+	skipInShort(t)
 	check := enScreens(t)
 	installFakeReminders(t)
 	// 扫描会展开融合选窗菜单，使用固定窗口，避免把本机应用名当成未翻译的界面文案。

@@ -81,6 +81,7 @@ func TestFuseSplitInsertThird(t *testing.T) {
 // 按标题栏拖并排里的一扇（用户 2026-12-16 选 A）：舞台铺底盖住真窗口，拖着那扇的替身缩小、跟着光标、按速度摆；
 // 其余各扇的替身滑开让位；松手从替身的位置过渡到摆好的位置。拖出外框：其余各扇铺满、松手移出并排。
 func TestFuseSplitStandIn(t *testing.T) {
+	skipInShort(t)
 	a, h := splitTestApp(t)
 	f := a.fuse
 	fuseAddWin(a, h, 9, 44, "Alma", fuseWinC)

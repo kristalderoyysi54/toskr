@@ -94,6 +94,7 @@ func dockCases() []dockCase {
 // 操作坞在每个窗宽下都完整留在窗内：发送钮的下拉不出窗、按钮互不相压、目标名不低于下限、次操作一个不丢
 // （不在坞上就在「⋯」里）。窗口最窄 fuseOwnMinW（停进融合横排时）；中英文、目标名长短、选词 / AI 进行中 / 链接卡、Platinum 都走一遍。
 func TestDetailDockFitsEveryWidth(t *testing.T) {
+	skipInShort(t)
 	defer setLanguage("zh", nil)
 	defer func() { curScheme = "default" }()
 	for _, scheme := range []string{"default", "platinum"} {
