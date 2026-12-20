@@ -373,46 +373,48 @@ func WindowOnScreen(id uint32) bool {
 
 // windowElement：窗口号对应的辅助功能元素。返回的元素已 retain，调用方用完 CFRelease——
 // 缓存里那份会被别的线程换掉 / 释放（同一个窗口被两个线程同时问、ForgetWindow），不能借着用。
+// 问应用要窗口列表最多等 axMessagingTimeout，这段时间不持锁：一个应用卡住时，别的窗口照常查、照常挪。
 func windowElement(id uint32) (uintptr, error) {
 	loadWinhost()
 	if !AXIsProcessTrustedWithOptions(0) {
 		return 0, ErrNotTrusted
 	}
-	whMu.Lock()
-	defer whMu.Unlock()
 	pid, ok := WindowOwner(id)
 	if !ok {
-		if el := whReached[id]; el != 0 {
-			CFRelease(el)
-			delete(whReached, id)
-		}
+		ForgetWindow(id)
 		return 0, ErrNoWindow
 	}
 	arr, busy := axWindows(pid)
 	if arr != 0 {
-		defer CFRelease(arr)
+		defer CFRelease(arr) // 列表里的元素归它所有：记进缓存（retain）之后才放
 		for i := range cfArrayGetCount(arr) {
 			el := cfArrayGetValueAtIndex(arr, i)
 			var num uint32
 			if axUIElementGetWindow(el, &num) == 0 && num == id {
-				if old := whReached[id]; old != el {
-					if old != 0 {
-						CFRelease(old)
-					}
-					whReached[id] = CFRetain(el)
-					axUIElementSetMessagingTimeout(el, axMessagingTimeout)
-				}
-				return CFRetain(whReached[id]), nil
+				axUIElementSetMessagingTimeout(el, axMessagingTimeout)
+				reachedWindow(id, el)
+				return CFRetain(el), nil
 			}
 		}
 	}
-	if el := whReached[id]; el != 0 {
-		return CFRetain(el), nil
+	if el := retainedWindow(id); el != 0 {
+		return el, nil
 	}
 	if busy || WindowOnScreen(id) {
 		return 0, ErrWindowBusy
 	}
 	return 0, ErrNoWindow
+}
+
+// reachedWindow 记下够到的窗口元素，换掉之前那份。查找期间别的线程 ForgetWindow 过的会又记回来：
+// 多留一个元素，窗口关掉后下次问到它时清掉。
+func reachedWindow(id uint32, el uintptr) {
+	whMu.Lock()
+	defer whMu.Unlock()
+	if old := whReached[id]; old != 0 {
+		CFRelease(old)
+	}
+	whReached[id] = CFRetain(el)
 }
 
 func elementFrame(el uintptr, id uint32) (Rect, error) {

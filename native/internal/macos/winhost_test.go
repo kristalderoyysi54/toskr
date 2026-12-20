@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"testing"
+	"time"
 )
 
 // 叠放顺序与窗口列表只读窗口服务器：有图形会话就该列得出东西，且列表里的窗口都查得到归属、都在屏上。
@@ -124,5 +125,51 @@ func TestAxWriteFrameTimeouts(t *testing.T) {
 		if timeout != axMessagingTimeout {
 			t.Fatalf("%s：写完时限没恢复成 %v 秒，是 %v", tc.name, axMessagingTimeout, timeout)
 		}
+	}
+}
+
+// 一个应用迟迟不答复窗口列表时，别的窗口照常查、照常挪，不跟着等。
+func TestStuckAppDoesNotBlockOtherWindows(t *testing.T) {
+	loadWinhost()
+	stack := WindowStack()
+	if len(stack) == 0 {
+		t.Skip("没有图形会话")
+	}
+	stuck := stack[0].ID
+	if _, ok := WindowOwner(stuck); !ok {
+		t.Skip("取到的窗口刚好关了")
+	}
+	oldTrusted, oldCopy := AXIsProcessTrustedWithOptions, AXUIElementCopyAttributeValue
+	t.Cleanup(func() { AXIsProcessTrustedWithOptions, AXUIElementCopyAttributeValue = oldTrusted, oldCopy })
+	AXIsProcessTrustedWithOptions = func(uintptr) bool { return true }
+	asked, answer := make(chan struct{}), make(chan struct{})
+	AXUIElementCopyAttributeValue = func(uintptr, uintptr, *uintptr) int32 { // 应用卡住：放行之前不答复
+		close(asked)
+		<-answer
+		return axErrCannotComplete
+	}
+	const other = 0xFFFFFFF1
+	el := cfString("另一个窗口的元素")
+	defer CFRelease(el)
+	reachedWindow(other, el)
+	defer ForgetWindow(other)
+
+	lookup := make(chan error, 1)
+	go func() { _, err := windowElement(stuck); lookup <- err }()
+	<-asked
+	got := make(chan uintptr, 1)
+	go func() { got <- retainedWindow(other) }()
+	select {
+	case e := <-got:
+		if e != el {
+			t.Errorf("取到的元素不对：%v", e)
+		}
+		CFRelease(e)
+	case <-time.After(3 * time.Second):
+		t.Error("别的窗口被卡住的应用堵住了")
+	}
+	close(answer)
+	if err := <-lookup; !errors.Is(err, ErrWindowBusy) && !errors.Is(err, ErrNoWindow) {
+		t.Errorf("没答复的应用应报忙：%v", err)
 	}
 }

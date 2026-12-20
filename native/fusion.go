@@ -2378,17 +2378,23 @@ func (a *app) fuseQuit() {
 		f.slots = nil
 		return
 	}
-	left := 0
 	for _, s := range f.slots {
-		if err := fuseGiveBack(f.host, s.fuseDock, 1); err != nil {
-			a.fuseOwed = append(a.fuseOwed, s.fuseDock)
+		if s.own != nil { // 自己的笔记窗在界面线程上摆，不进恢复清单
+			_ = fuseGiveBack(f.host, s.fuseDock, 1)
+		}
+	}
+	docks, _ := fuseOwnDocks(f.slots)
+	left, start := 0, time.Now()
+	for i, err := range fuseGiveBackAll(f.host, docks) {
+		if err != nil {
+			a.fuseOwed = append(a.fuseOwed, docks[i])
 			left++
-			diag.Push("融合: 退出应用时 %s 的窗口没放回原位，下次启动再放: %v", s.Bundle, err)
+			diag.Push("融合: 退出应用时 %s 的窗口没放回原位，下次启动再放: %v", docks[i].Bundle, err)
 		}
 	}
 	f.slots = nil
 	_ = a.fuseSaveRestore()
-	diag.Push("融合: 退出应用，%d 个窗口没放回", left)
+	diag.Push("融合: 退出应用，%d 个窗口没放回，用时 %d 毫秒", left, time.Since(start).Milliseconds())
 }
 
 // fuseRecoverAtStart：上次没来得及放回的窗口（崩溃、被强杀、退出时应用没答复）现在放回。

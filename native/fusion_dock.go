@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/toskr/native/internal/diag"
@@ -179,6 +180,29 @@ func fuseGiveBack(h fuseHost, d fuseDock, tries int) error {
 		}
 	}
 	return err
+}
+
+// fuseGiveBackAll：退出应用时把 docks 放回原位，每个只试一次，逐个给出结果。不同应用同时放，一个卡住不耽误别的；
+// 同一应用的几扇挨个来——同时改只会在它那里排队，排在后面的等过时限，就被当成没答复。
+// 界面线程停在这里等，docks 里不能有自己的窗口（它们要回界面线程才能摆）。
+func fuseGiveBackAll(h fuseHost, docks []fuseDock) []error {
+	errs := make([]error, len(docks))
+	byApp := map[int32][]int{}
+	for i, d := range docks {
+		byApp[d.PID] = append(byApp[d.PID], i)
+	}
+	var wg sync.WaitGroup
+	for _, idx := range byApp {
+		wg.Add(1)
+		fuseAsync(func() {
+			defer wg.Done()
+			for _, i := range idx {
+				errs[i] = fuseGiveBack(h, docks[i], 1)
+			}
+		})
+	}
+	wg.Wait()
+	return errs
 }
 
 // 恢复清单：进融合时写、正常退出时删。应用崩溃或被强杀后它还在，下次启动按它把窗口放回原位。

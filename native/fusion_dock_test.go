@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -542,5 +544,86 @@ func TestFuseRecoverMissingDesktop(t *testing.T) {
 	a.fuseTick()
 	if len(a.fuseOwed) != 0 || h.wins[8].win.Frame != other || len(h.calls) != n+2 {
 		t.Fatal("桌面恢复后应归位")
+	}
+}
+
+// gateFuseHost：改位置时先等别的应用也来改，量得出「不同应用同时放、同一应用挨个来」。
+type gateFuseHost struct {
+	*fakeFuseHost
+	mu     sync.Mutex
+	apps   int           // 等几个应用都来了才放行
+	seen   map[int32]int // 进程 → 正在改位置的窗口数
+	open   chan struct{}
+	alone  bool // 等不到别的应用
+	queued bool // 同一应用的两扇同时在改
+}
+
+func (h *gateFuseHost) Owner(id uint32) (int32, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.fakeFuseHost.Owner(id)
+}
+
+func (h *gateFuseHost) Bounds(id uint32) (macos.Rect, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.fakeFuseHost.Bounds(id)
+}
+
+func (h *gateFuseHost) OnScreen(id uint32) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.fakeFuseHost.OnScreen(id)
+}
+
+func (h *gateFuseHost) Forget(id uint32) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.fakeFuseHost.Forget(id)
+}
+
+func (h *gateFuseHost) SetFrame(id uint32, r macos.Rect) (macos.Rect, error) {
+	h.mu.Lock()
+	pid := h.wins[id].win.PID
+	h.queued = h.queued || h.seen[pid] > 0
+	h.seen[pid]++
+	if len(h.seen) == h.apps {
+		select {
+		case <-h.open:
+		default:
+			close(h.open)
+		}
+	}
+	h.mu.Unlock()
+	late := false
+	select {
+	case <-h.open:
+	case <-time.After(5 * time.Second):
+		late = true
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.alone = h.alone || late
+	h.seen[pid]--
+	return h.fakeFuseHost.SetFrame(id, r)
+}
+
+// 退出应用时放回窗口：不同应用同时放，同一应用挨个来；没答复的只影响它自己那一项结果。
+func TestFuseGiveBackAllByApp(t *testing.T) {
+	at := func(x float64) macos.Rect { return macos.Rect{X: x, Y: 40, W: 800, H: 600} }
+	win := func(id uint32, pid int32) macos.Win { return macos.Win{ID: id, PID: pid, Frame: at(900)} }
+	h := &gateFuseHost{fakeFuseHost: newFakeFuseHost(win(1, 10), win(2, 10), win(3, 20), win(4, 30)),
+		apps: 3, seen: map[int32]int{}, open: make(chan struct{})}
+	h.wins[3].busy = 1
+	docks := []fuseDock{{ID: 1, PID: 10, Origin: at(1)}, {ID: 3, PID: 20, Origin: at(3)}, {ID: 2, PID: 10, Origin: at(2)}, {ID: 4, PID: 30, Origin: at(4)}}
+	errs := fuseGiveBackAll(h, docks)
+	if h.alone || h.queued {
+		t.Fatalf("应按应用同时放（有应用没等到别的=%v），同一应用挨个来（同时改了两扇=%v）", h.alone, h.queued)
+	}
+	for i, d := range docks {
+		busy := d.ID == 3
+		if home := h.wins[d.ID].win.Frame == d.Origin; home == busy || errors.Is(errs[i], macos.ErrWindowBusy) != busy {
+			t.Errorf("窗口 %d：放回=%v 结果=%v", d.ID, home, errs[i])
+		}
 	}
 }
