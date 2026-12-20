@@ -63,9 +63,22 @@ Customize auto-submit per target app — `⌘ Enter` pastes and delivers in one 
 - **Panel docking** Pins to the right or bottom edge, with optional left or right companion mode
 - **Opt-in extensions** The message workspace, secret text, subscription reminders, and AI assistant are off by default
 
+## Fusion
+
+Put the AI apps, terminals, and editors you are using into one frame. Start it from the Fusion icon at the right of the target row in the main panel.
+
+- **Switching** Click an icon in the left rail, or hold `⌘` to show numbers and press `⌘ 1-9`. The window overview shows everything at once, up to 16 windows
+- **Split and focus mode** Line up as many as 5 windows, or give the main window most of the space and keep the others as thumbnails
+- **Task status** Left rail icons show whether Claude, Codex, Alma, Antigravity, and terminals are running or done
+- **Window sets** Save the current windows under a name, then open or switch to them in one step
+- **Notes alongside** Place notes beside your windows, or send them straight from the right rail
+- **Region alerts** Select an area to keep watching; when its text meets a condition, Toskr pastes notes, presses keys, or sends a push to your phone
+
+When you leave Fusion, every window returns to its original position and size.
+
 ## Important boundaries
 
-- Toskr identifies the target app, not a specific conversation, window, or browser tab. Check the current input before pasting.
+- Toskr identifies the target app, not a specific conversation, window, or browser tab; only in Fusion does it target the current window. Check the current input before pasting.
 - Image OCR handles supported sensitive text only. It does not detect faces, QR codes, or every kind of visual private information.
 - Core records and privacy processing are local by default, with no account system or telemetry. Optional AI, remote images, link summaries, exchange rates, and update checks may use the network.
 - Clipboard capture and task reminders work only while Toskr is running.
