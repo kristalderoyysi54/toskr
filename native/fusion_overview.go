@@ -97,6 +97,7 @@ func (a *app) fuseToggleOverview(f *fusion) {
 	if f.win != nil {
 		f.win.Focus()
 	}
+	a.watchStalls(time.Second)
 	a.fuseOverviewTick(f)
 	diag.Push("融合: 打开窗口总览，窗口 %d，录屏授权=%t", len(f.slots), f.overview.capture)
 }
@@ -253,7 +254,7 @@ func (a *app) fuseOverviewTick(f *fusion) {
 		slot  *fuseSlot
 		id    uint32
 		pid   int32
-		img   *image.NRGBA
+		img   *image.RGBA // 在后台换成预乘：界面线程直接引用，不再逐像素转换（6 张约 5.6ms，正赶上展开动画）
 		title string
 	}
 	first := v.enter.slot
@@ -321,7 +322,9 @@ func (a *app) fuseOverviewTick(f *fusion) {
 			if v.closed.Load() {
 				return
 			}
-			frames[i].img, frames[i].title = grab(w.id, w.pid)
+			var img *image.NRGBA
+			img, frames[i].title = grab(w.id, w.pid)
+			frames[i].img = fusePremul(img)
 			if i == 0 {
 				firstMs = time.Since(start).Milliseconds()
 			}

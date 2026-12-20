@@ -30,6 +30,10 @@ func (a *app) refreshPanelShadow() {
 }
 
 func (a *app) panelView(c *ui.Context) {
+	if undo := a.warm.undo; undo != nil {
+		a.warm.undo = nil
+		undo()
+	}
 	a.rowsSeen.next()
 	clear(a.rowRects) // 本帧重新记（detail_grow.go）
 	if !a.menuOpen {
@@ -74,6 +78,7 @@ func (a *app) panelView(c *ui.Context) {
 			a.fuseSpineView(c, k)
 		}
 		if !f.open && f.slide.content == 0 {
+			a.warmDraw(c, k)
 			return
 		}
 	}
@@ -91,6 +96,7 @@ func (a *app) panelView(c *ui.Context) {
 	if !tools && a.batch == nil && a.fuseNaming == nil && (a.fuse == nil || a.fuse.open) { // 选窗、组合页自己处理按键
 		a.panelKeys(c)
 		a.notePanelKeys(c)
+		a.warmKeys(c)
 	}
 	a.gripFocus = "" // 按键已按上一帧的把手焦点处理完；本帧渲染出且聚焦的把手再写回（切页 / 搜索 / 滚出后不残留，否则空格被「拾起」吞掉）
 	shell := ui.Column(c).Fill()
@@ -183,6 +189,7 @@ func (a *app) panelView(c *ui.Context) {
 			a.focusCapsule(c, k)
 		})
 		a.pageSlide(c, func(p int) { a.pageBody(c, k, p) })
+		a.warmDraw(c, k)
 		a.hintsRow(c, k)
 		if a.page == pageNotes && a.noteSub == 0 { // 发送输入区只在笔记视图，与 Tauri 一致
 			a.composerBar(c, k)
@@ -232,6 +239,10 @@ func (a *app) panelPresence(c *ui.Context, shell ui.Element) float32 {
 
 // pageBody 是一页的内容（剪贴 / 笔记·消息·秘文 / 任务）。
 func (a *app) pageBody(c *ui.Context, k tokens, p int) {
+	if a.warm.at == nil {
+		a.warm.at = map[int]time.Time{}
+	}
+	a.warm.at[p] = c.Now()
 	switch p {
 	case pageClip:
 		a.clipPage(c, k)
@@ -252,13 +263,15 @@ func (a *app) pageBody(c *ui.Context, k tokens, p int) {
 	}
 }
 
+const pageSlideTime = 400 * time.Millisecond // 换页动画期间旧页还留着
+
 // pageSlide 复刻 Tauri PageSlide：新页从换页方向 ±24 滑入并淡入，旧页向反方向滑出并淡出（springSnappy）；
 // 旧页在动画期间继续构建、不接收指针，约 0.4s 后释放。
 func (a *app) pageSlide(c *ui.Context, build func(p int)) {
 	if a.prevPage >= 0 && a.pageAt.IsZero() {
 		a.pageAt = c.Now()
 	}
-	if a.prevPage >= 0 && c.Now().Sub(a.pageAt) > 400*time.Millisecond {
+	if a.prevPage >= 0 && c.Now().Sub(a.pageAt) > pageSlideTime {
 		a.prevPage = -1
 	}
 	order := a.visiblePages() // 方向按页签的显示顺序（可拖动重排）

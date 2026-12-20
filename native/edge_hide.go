@@ -349,7 +349,7 @@ func (a *app) startEdgeSupervisor() {
 				a.watchDetailAway()
 				a.edgeTickOnce()
 				a.fuseDragTick()
-				a.fuseTick()
+				a.fuseSupervise()
 				a.refreshPasteFocus()
 			})
 		}

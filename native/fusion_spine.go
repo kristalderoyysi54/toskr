@@ -268,6 +268,18 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 				})
 			}
 		})
+		if b.Hovered() && !f.open && !f.slide.active { // 光标到了入口上：点下去要画的那一页先排好
+			switch icon {
+			case "toskr":
+				a.warmPage(c.Now(), a.page)
+			case "clipboard-list":
+				a.warmPage(c.Now(), pageClip)
+			case "notebook-pen", "inbox", "folder":
+				a.warmPage(c.Now(), pageNotes)
+			case "list-todo":
+				a.warmPage(c.Now(), pageTasks)
+			}
+		}
 		if b.Clicked() {
 			action, trigger, keyboard = run, icon, b.FocusVisible()
 		}

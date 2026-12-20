@@ -23,6 +23,7 @@ type fusePanelMotion struct {
 	to       mygo.Rectangle
 	start    time.Time
 	duration time.Duration
+	meter    fuseFrameMeter // 逐帧间隔，滑完写一行诊断日志
 }
 
 func fuseSlideFrame(from, to mygo.Rectangle, t float64) mygo.Rectangle {
@@ -120,12 +121,28 @@ func (a *app) fuseSlidePanel() {
 	}
 	a.fuseSlideHit(f.slide.frame)
 	// 即使被别的窗口遮住而暂停绘制，也要还原窗口与命中区域。中途反向会更换 motion。
-	time.AfterFunc(m.duration, func() {
+	a.watchStalls(m.duration + 100*time.Millisecond)
+	a.fuseSlideEnd(f, m, m.duration)
+}
+
+// fuseSlideEnd：滑完后还原窗口与命中区域。起点因第一帧慢而推后的（tick），等它真的滑完。
+func (a *app) fuseSlideEnd(f *fusion, m *fusePanelMotion, wait time.Duration) {
+	time.AfterFunc(wait, func() {
 		mygo.RunOnMain(func() {
-			if a.fuse == f && f.slide.motion == m {
-				a.fuseApplyPanel()
-				a.panel.Invalidate()
+			if a.fuse != f || f.slide.motion != m {
+				return
 			}
+			if left := m.duration - time.Since(m.start); left > 0 {
+				a.fuseSlideEnd(f, m, left)
+				return
+			}
+			what := "侧脊收回滑动"
+			if f.open {
+				what = "侧脊展开滑动"
+			}
+			m.meter.report(what)
+			a.fuseApplyPanel()
+			a.panel.Invalidate()
 		})
 	})
 }
@@ -141,6 +158,7 @@ func (a *app) fusePanelGround(c *ui.Context, k tokens) float32 {
 	s := &f.slide
 	s.reduced = reduceMotion(c)
 	if m := s.motion; m != nil {
+		m.start = m.start.Add(m.meter.tick(c.Now()))
 		p := float64(c.Now().Sub(m.start)) / float64(m.duration)
 		m.from.reduced = m.from.reduced || s.reduced
 		sample := m.from.sample(m.to, f.open, p)

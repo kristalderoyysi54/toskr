@@ -220,6 +220,7 @@ func (a *app) tabStrip(c *ui.Context, k tokens) {
 				}
 				hover := !sel && b.Hovered()
 				if hover { // 悬停底色不在 Tauri 的过渡列表里：即时
+					a.warmPage(c.Now(), i) // 点下去要画的那一页先排好
 					b.Background(k.hoverBg)
 				}
 				b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), 0.97)}, tweenControl)

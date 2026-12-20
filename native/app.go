@@ -178,6 +178,7 @@ type app struct {
 	fuseTourFor                 *fusion            // 已经判断过要不要出走查的那个融合（fusion_tour.go）
 	fuseOwed                    []fuseDock         // 分出去、还没放回原位的窗口（恢复清单里也记着）
 	reloadBuf                   []store.Note       // reload 反复用的那块内存，别处不读
+	warm                        pageWarm           // 页面预热（page_warm.go）
 	fusePending                 []*fuseRejoin      // 应用重启时等新窗口回来，只留在内存
 	fdrag                       fuseDrag           // 别的应用的窗口正被拖着（fusion_drag.go）
 	fullDrag                    fuseFullDrag       // 放满之后拖窗口过来：只为松手时说明原因（fusion_full.go）
@@ -1664,6 +1665,9 @@ func (a *app) startTap() {
 			return
 		}
 		out := d.Feed(in)
+		if ev.Type == macos.EventFlagsChanged {
+			a.warmHotkey(st, ev.Flags&symMods, in.Kind == detector.TargetUp && d.Tapped())
+		}
 		switch {
 		case out.Triggered:
 			diag.Push("双击触发")

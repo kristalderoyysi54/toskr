@@ -318,7 +318,7 @@ func (a *app) fuseFocusGrab(f *fusion) {
 		slot *fuseSlot
 		id   uint32
 		pid  int32
-		img  *image.NRGBA
+		img  *image.RGBA
 	}
 	var batch []shot
 	for _, s := range f.slots {
@@ -342,7 +342,8 @@ func (a *app) fuseFocusGrab(f *fusion) {
 			if f.done.Load() {
 				break
 			}
-			if batch[i].img, _ = grab(batch[i].id, batch[i].pid); batch[i].img != nil {
+			img, _ := grab(batch[i].id, batch[i].pid)
+			if batch[i].img = fusePremul(img); img != nil { // 在后台换成预乘，界面线程不再转换
 				got++
 			}
 		}

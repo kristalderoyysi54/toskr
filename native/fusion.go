@@ -32,21 +32,24 @@ type fusion struct {
 	missing   []fuseMissingMember // 恢复时暂缺的窗口
 	named     string              // 对应的命名组合（从它打开或存为它时记下，fusion_named.go）：菜单里打勾、再存时预填名字
 	host      fuseHost
-	win       *mygo.Window     // 外框窗口（无头测试里没有）
-	mat       *mygo.Window     // 底板：垫在当前窗口正下方的一块，和外框同色
-	panelKey  func() bool      // 侧栏此刻是否拿着键盘（无头测试里为空）
-	yieldAll  func()           // 外框、底板、侧栏一起交还键盘（原做法，会闪一帧；取消激活没交还成功时退回它）
-	frame     mygo.Rectangle   // 外框在屏幕上的位置（外框没有标题栏，内容区等于窗口）
-	zoomed    mygo.Rectangle   // 应用实际接受的最大化外框，手动改变外框后不再沿用旧位置
-	unzoom    mygo.Rectangle   // 双击抓手前的位置和大小
-	castFrom  mygo.Rectangle   // 当前窗口开始自己动（fuseCastOff）时外框在哪，拖着走的从拖之前算：应用把窗口最大化后还原回这里
-	slots     []*fuseSlot      // 停靠的窗口，按轨道上的顺序
-	stack     []macos.StackWin // 最近一拍屏上的窗口（自顶向下）：deliveryWindow 按它看目标应用最上面是哪扇
-	cur       *fuseSlot        // 现在在舞台最上面的那个
-	want      *fuseSlot        // 刚请到最上面、窗口服务器还没照办的那个：这一小段里不按叠放顺序改当前窗口
-	cover     bool             // 洞里盖着一层外框的颜色（轨道上换应用的转场）；want 一清就撤
-	photo     *fusePhoto       // 洞上盖着的截图过渡（并排开场摆好后撤；fusion_photo.go）
-	veilAt    time.Time        // 几扇窗一起换位置时盖上盖板的时刻（fuseVeilHold；零 = 是换窗口的盖板）
+	win       *mygo.Window      // 外框窗口（无头测试里没有）
+	mat       *mygo.Window      // 底板：垫在当前窗口正下方的一块，和外框同色
+	panelKey  func() bool       // 侧栏此刻是否拿着键盘（无头测试里为空）
+	yieldAll  func()            // 外框、底板、侧栏一起交还键盘（原做法，会闪一帧；取消激活没交还成功时退回它）
+	frame     mygo.Rectangle    // 外框在屏幕上的位置（外框没有标题栏，内容区等于窗口）
+	zoomed    mygo.Rectangle    // 应用实际接受的最大化外框，手动改变外框后不再沿用旧位置
+	unzoom    mygo.Rectangle    // 双击抓手前的位置和大小
+	castFrom  mygo.Rectangle    // 当前窗口开始自己动（fuseCastOff）时外框在哪，拖着走的从拖之前算：应用把窗口最大化后还原回这里
+	slots     []*fuseSlot       // 停靠的窗口，按轨道上的顺序
+	ahead     *[]macos.StackWin // 后台替这一拍查好的窗口列表（fuseSupervise），用完就清
+	reading   bool              // 后台正在查
+	stale     int               // 连续几次查回来时融合已经变了
+	stack     []macos.StackWin  // 最近一拍屏上的窗口（自顶向下）：deliveryWindow 按它看目标应用最上面是哪扇
+	cur       *fuseSlot         // 现在在舞台最上面的那个
+	want      *fuseSlot         // 刚请到最上面、窗口服务器还没照办的那个：这一小段里不按叠放顺序改当前窗口
+	cover     bool              // 洞里盖着一层外框的颜色（轨道上换应用的转场）；want 一清就撤
+	photo     *fusePhoto        // 洞上盖着的截图过渡（并排开场摆好后撤；fusion_photo.go）
+	veilAt    time.Time         // 几扇窗一起换位置时盖上盖板的时刻（fuseVeilHold；零 = 是换窗口的盖板）
 	wantAt    time.Time
 	pickID    atomic.Uint32 // 主动选中的窗口，切换桌面时 curID 暂为 0，仍要防止旧的置前操作生效
 	frameID   uint32        // 外框的窗口号（无头测试里可以是假窗口的号；0 = 不看它在不在屏上）
@@ -776,6 +779,7 @@ func (a *app) fuseSwitch(s *fuseSlot) {
 		grow = f.focusGrow(s)
 	}
 	a.fuseSetCur(s, "轨道")
+	a.watchStalls(time.Second)
 	f.want, f.wantAt, f.cover = s, fuseNow(), changed || f.cover
 	if grow != nil {
 		f.photo = grow
@@ -1713,7 +1717,7 @@ func (a *app) fuseTick() {
 		}
 		return
 	}
-	stack := f.host.Stack()
+	stack := a.fuseStackNow(f.host)
 	f.stack = stack
 	if !f.stageMgr && slices.ContainsFunc(stack, func(w macos.StackWin) bool { return w.Shelved }) {
 		f.stageMgr = true
@@ -2014,6 +2018,9 @@ func (a *app) fuseHoverTick(f *fusion) {
 			f.waitLeave = false
 		} else if a.deliverBusy || f.slide.active {
 			f.waitLeave = true
+		}
+		if !over && !f.slide.active {
+			a.warmIdle()
 		}
 		if !over || f.waitLeave || f.slide.active || fuseMouseDown() { // 底部按钮只点按，拖入经过不展开
 			f.hoverN = 0

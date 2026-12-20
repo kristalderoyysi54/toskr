@@ -40,26 +40,35 @@ type fuseFrameMeter struct {
 	start, last time.Time
 	frames      int
 	worst       time.Duration
+	worstAt     int // 最长的那一段之后是第几帧
 	slow        int
 }
 
-func (m *fuseFrameMeter) tick(now time.Time) {
+// tick 记一帧。返回值是第一帧多花的时间：它要排新内容、传图，可能比一帧长；
+// 动画把起点推后这么多，就从第二帧接着走，不跳过开头一段。
+func (m *fuseFrameMeter) tick(now time.Time) (late time.Duration) {
 	if m.frames > 0 {
 		d := now.Sub(m.last)
-		m.worst = max(m.worst, d)
+		if d > m.worst {
+			m.worst, m.worstAt = d, m.frames+1
+		}
 		if d > 25*time.Millisecond {
 			m.slow++
+			if m.frames == 1 {
+				late = d - time.Second/60
+			}
 		}
 	} else {
 		m.start = now
 	}
 	m.last = now
 	m.frames++
+	return late
 }
 
 func (m *fuseFrameMeter) report(what string) {
 	if m.frames > 1 {
-		diag.Push("融合: %s %dms 帧 %d 最长间隔 %dms 超过 25ms %d 次", what, m.last.Sub(m.start).Milliseconds(), m.frames, m.worst.Milliseconds(), m.slow)
+		diag.Push("融合: %s %dms 帧 %d 最长间隔 %dms（第 %d 帧）超过 25ms %d 次", what, m.last.Sub(m.start).Milliseconds(), m.frames, m.worst.Milliseconds(), m.worstAt, m.slow)
 	}
 	*m = fuseFrameMeter{}
 }
@@ -115,7 +124,7 @@ func (v *fuseOverview) advance(c *ui.Context, f *fusion) (opaque, done bool) {
 		}
 		z.start = now
 	}
-	z.meter.tick(now)
+	z.start = z.start.Add(z.meter.tick(now))
 	elapsed := now.Sub(z.start)
 	d := z.duration(opening)
 	if v.reduced {

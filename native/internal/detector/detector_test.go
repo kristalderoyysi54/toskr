@@ -81,3 +81,19 @@ func TestConfigurableGap(t *testing.T) {
 		t.Fatalf("got %+v", o)
 	}
 }
+
+func TestTappedOnlyAfterCleanFirstTap(t *testing.T) {
+	d := New()
+	if run(d, down(0)); d.Tapped() {
+		t.Fatal("第一击还没松开")
+	}
+	if run(d, up(80)); !d.Tapped() {
+		t.Fatal("第一击松开后应在等第二击")
+	}
+	if run(d, down(200), up(280)); d.Tapped() {
+		t.Fatal("双击已触发，不再等")
+	}
+	if run(d, down(1000), Event{Kind: Other}, up(1080)); d.Tapped() {
+		t.Fatal("⇧ + 字母是打大写，不算第一击")
+	}
+}

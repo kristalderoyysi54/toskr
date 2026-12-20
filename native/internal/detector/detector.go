@@ -54,6 +54,9 @@ type Detector struct {
 
 func New() *Detector { return &Detector{ReleaseGap: MaxReleaseGap} }
 
+// Tapped：第一击已经干净地松开，在等第二击。
+func (d *Detector) Tapped() bool { return d.st == firstUp }
+
 func (d *Detector) Feed(ev Event) Outcome {
 	switch ev.Kind {
 	case TargetDown:
