@@ -175,6 +175,16 @@ type Settings struct {
 	FuseAddKey    string `json:"fuseAddKey,omitempty"`
 	FuseDetachKey string `json:"fuseDetachKey,omitempty"`
 	FuseZoomKey   string `json:"fuseZoomKey,omitempty"`
+	// 秒切工作台（fusion_boss.go）：全局快捷键（空 = 不注册）、总开关、触发时要隐藏的私密应用（bundle id）。
+	// 切到哪份组合记在组合自己身上（fusion-sets.json 的 Role），改名不断
+	BossKey     string   `json:"bossKey,omitempty"`
+	BossOff     bool     `json:"bossOff,omitempty"`
+	PrivateApps []string `json:"privateApps,omitempty"`
+	// 专注时隐藏社交应用（默认关）与社交应用名单；现场封存的全局快捷键（空 = 不注册）。两项功能随后接入，
+	// 字段先一起加好：每升一次 SchemaVersion，旧版本应用读同一份数据就只读一次
+	FocusHideSocial bool     `json:"focusHideSocial,omitempty"`
+	SocialApps      []string `json:"socialApps,omitempty"`
+	SceneSaveKey    string   `json:"sceneSaveKey,omitempty"`
 	// 启动时恢复上次融合（没开着的成员应用会被打开）。默认关
 	FuseRestoreOnLaunch bool `json:"fuseRestoreOnLaunch,omitempty"`
 	// 台前调度开着时，进入融合不再替用户把收在左侧的成员拖进当前组（默认会拖）
@@ -383,7 +393,7 @@ func evaluationDefaults() Settings {
 // SchemaVersion：数据文件的格式版本。两种身份（迭代期 / 正式版）可能读写同一份数据，而反序列化会丢掉不认识的字段——
 // 旧版本一保存，新版本写的字段就没了。所以读到比自己新的版本一律只读（ErrNewer）。
 // 给持久化的结构体增删字段时把它 +1（schema_test.go 的字段指纹会在忘了改时失败）。
-const SchemaVersion = 32
+const SchemaVersion = 33
 
 type snapshot struct {
 	Version      int            `json:"version"`

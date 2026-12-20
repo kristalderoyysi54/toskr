@@ -212,7 +212,8 @@ func start() (*app, error) {
 	}
 	st.OnConflict, st.OnError = a.storeConflict, a.storeError
 	mygo.App.OnQuit(func() {
-		a.fuseQuit() // 融合开着：把别的应用的窗口放回原位
+		a.fuseQuit()     // 融合开着：把别的应用的窗口放回原位
+		a.fuseHideQuit() // 替用户隐藏的应用显示回来
 		a.saveDraftState()
 		a.shutdownIM()()
 		if err := st.Flush(); err != nil {
@@ -244,7 +245,7 @@ func start() (*app, error) {
 		a.showPanel()
 	}
 	agentTrimEvents()
-	a.fuseRecoverAtStart()
+	a.fuseHideRecover(a.fuseRecoverAtStart) // 先把上次藏着的应用显示回来，窗口归位和恢复上次融合才认得到它们
 	a.runFuseCheckIfAsked()
 	a.watchMemProbe()
 	return a, nil

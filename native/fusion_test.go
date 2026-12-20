@@ -68,6 +68,9 @@ func fuseTestApp(t *testing.T, texts ...string) (*app, *ui.Tester, *fakeFuseHost
 		fuseSys, fuseRestorePath, fuseAsync, fuseWorkArea, fuseCursor, fuseNow, fuseSysDark = oSys, oPath, oAsync, oWork, oCursor, oNow, oDark
 		fuseCanCapture, fuseSetZ, fuseMouseDown, fuseDropZone, fuseDisplays, fuseAppNames = oCan, oZ, oDown, oZone, oDisp, oNames
 	})
+	oStart := fuseProcStart
+	fuseProcStart = func(pid int32) int64 { return int64(pid) * 1000 } // 假进程号，不问系统
+	t.Cleanup(func() { fuseProcStart = oStart })
 	a, tt := testApp(t, texts...)
 	a.target = macos.FrontApp{PID: 42, BundleID: "com.example.cursor", Name: "Cursor"}
 	return a, tt, h, &now

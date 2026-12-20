@@ -22,8 +22,15 @@ import (
 type fuseNamedSet struct {
 	Name   string
 	Titles []string `json:",omitempty"` // 与 Set.Members 逐项对应；存时暂时不在的成员为空
+	Role   string   `json:",omitempty"` // 派给它的用途（fuseRole*）：记在组合身上，改名、覆盖都不断
 	Set    fuseSet
 }
+
+// 组合的用途。一种用途只派给一份组合。
+const (
+	fuseRoleWork = "work" // 秒切工作台切到它
+	fuseRoleFlow = "flow" // 开始专注时切到它
+)
 
 const fuseNameMax = 30 // 组合名最多几个字（菜单一行放得下）
 
@@ -105,6 +112,7 @@ func (a *app) fuseSaveNamed(name string, titles map[uint32]string) bool {
 	sets := slices.Clone(a.fuseNamedSets())
 	verb := "存为"
 	if i := a.fuseNamedIndex(name); i >= 0 {
+		ns.Role = sets[i].Role
 		sets[i], verb = ns, "覆盖"
 	} else {
 		sets = append(sets, ns)
@@ -162,10 +170,43 @@ func (a *app) fuseDeleteNamed(name string) {
 			return
 		}
 		back := slices.Clone(a.fuseNamedSets())
+		if gone.Role != "" && a.fuseRoleSet(gone.Role) != nil { // 这期间用途派给了别的组合
+			cp := *gone
+			cp.Role, gone = "", &cp
+		}
 		if a.fuseCommitSets(slices.Insert(back, min(i, len(back)), gone), "撤销删除") {
 			diag.Push("融合: 撤销删除命名组合")
 		}
 	})
+}
+
+// fuseRoleSet：派了用途 role 的那份组合；没有为 nil。
+func (a *app) fuseRoleSet(role string) *fuseNamedSet {
+	if i := slices.IndexFunc(a.fuseNamedSets(), func(s *fuseNamedSet) bool { return s.Role == role }); role != "" && i >= 0 {
+		return a.fuseNamedSets()[i]
+	}
+	return nil
+}
+
+// fuseAssignRole：把用途 role 派给名为 name 的组合，原来那份让出来；name 为空 = 谁都不派。
+func (a *app) fuseAssignRole(role, name string) bool {
+	sets := slices.Clone(a.fuseNamedSets())
+	changed := false
+	for i, s := range sets {
+		want := s.Role
+		switch {
+		case name != "" && strings.EqualFold(s.Name, name):
+			want = role
+		case s.Role == role:
+			want = ""
+		}
+		if want != s.Role {
+			cp := *s
+			cp.Role = want
+			sets[i], changed = &cp, true
+		}
+	}
+	return !changed || a.fuseCommitSets(sets, "派用途 "+role)
 }
 
 // fuseOpenNamed：打开一份命名组合。融合开着时先把现在的窗口放回原位，放完再打开它（同撤销退出）。

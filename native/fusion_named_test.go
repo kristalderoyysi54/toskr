@@ -208,3 +208,45 @@ func TestFuseNamedMenuFlow(t *testing.T) {
 		t.Fatal("Esc 关掉组合页")
 	}
 }
+
+// 用途记在组合身上：改名、同名覆盖、重新读文件都不断；一种用途只派一份；删了能撤销，期间派给别人的不抢回来。
+func TestFuseNamedRole(t *testing.T) {
+	a, _, _, _ := fuseTestApp(t)
+	a.patchSettings(func(s *store.Settings) { s.FuseTourSeen = true })
+	a.fuseEnterTarget()
+	a.fuseSaveNamed("写代码", nil)
+	a.fuseSaveNamed("看日志", nil)
+	name := func(role string) string {
+		a.namedSets = nil
+		if s := a.fuseRoleSet(role); s != nil {
+			return s.Name
+		}
+		return ""
+	}
+	a.fuseAssignRole(fuseRoleWork, "写代码")
+	if issue := a.fuseRenameNamed("写代码", "上班"); issue != "" || name(fuseRoleWork) != "上班" {
+		t.Fatal("改名不该断开", issue, name(fuseRoleWork))
+	}
+	a.fuseSaveNamed("上班", nil)
+	if name(fuseRoleWork) != "上班" {
+		t.Fatal("同名覆盖不该断开")
+	}
+	a.fuseAssignRole(fuseRoleWork, "看日志")
+	if name(fuseRoleWork) != "看日志" || a.fuseNamedSets()[0].Role != "" {
+		t.Fatal("一种用途只派一份")
+	}
+	a.fuseDeleteNamed("看日志")
+	undo := a.hudUndo
+	if name(fuseRoleWork) != "" {
+		t.Fatal("删了就没有了")
+	}
+	a.fuseAssignRole(fuseRoleWork, "上班")
+	undo()
+	if name(fuseRoleWork) != "上班" || len(a.fuseNamedSets()) != 2 {
+		t.Fatal("撤销删除不该抢回用途", fuseNamedNames(a))
+	}
+	a.fuseAssignRole(fuseRoleWork, "")
+	if name(fuseRoleWork) != "" || a.fuseRoleSet("") != nil {
+		t.Fatal("应能取消")
+	}
+}

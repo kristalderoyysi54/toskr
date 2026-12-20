@@ -575,7 +575,7 @@ func RaiseWindow(id uint32) error {
 	}
 	pid, owned := WindowOwner(id)
 	if owned {
-		unhideApp(pid) // 整个应用被隐藏（Alma 用快捷键切换就是这样）：先显示出来，AXRaise 才有效
+		UnhideApp(pid) // 整个应用被隐藏（Alma 用快捷键切换就是这样）：先显示出来，AXRaise 才有效
 	}
 	action := cfString("AXRaise")
 	defer CFRelease(action)
@@ -586,13 +586,34 @@ func RaiseWindow(id uint32) error {
 	return nil
 }
 
-// unhideApp 把被隐藏的应用显示出来（没隐藏就不动）。
-func unhideApp(pid int32) {
+// UnhideApp 把被隐藏的应用显示出来（没隐藏就不动）。只发请求：unhide / hide 成功时也可能返回 false（实测），
+// 到底隐没隐藏看 AppHidden 或屏上的窗口列表，不看返回值。
+func UnhideApp(pid int32) {
 	withPool(func() {
 		if app := class("NSRunningApplication").Send(sel("runningApplicationWithProcessIdentifier:"), pid); app != 0 && objc.Send[bool](app, sel("isHidden")) {
 			objc.Send[bool](app, sel("unhide"))
 		}
 	})
+}
+
+// HideApp 隐藏整个应用（同 ⌘H，已隐藏就不动）。只发请求，结果同样看 AppHidden。
+func HideApp(pid int32) {
+	withPool(func() {
+		if app := class("NSRunningApplication").Send(sel("runningApplicationWithProcessIdentifier:"), pid); app != 0 && !objc.Send[bool](app, sel("isHidden")) {
+			objc.Send[bool](app, sel("hide"))
+		}
+	})
+}
+
+// AppHidden：应用此刻是否隐藏着；进程不在了 ok 为 false。系统只在主线程的事件循环转着时更新这个状态：
+// 在主线程上连着问不会变，要等结果就在后台问，或看屏上的窗口列表。
+func AppHidden(pid int32) (hidden, ok bool) {
+	withPool(func() {
+		if app := class("NSRunningApplication").Send(sel("runningApplicationWithProcessIdentifier:"), pid); app != 0 {
+			hidden, ok = objc.Send[bool](app, sel("isHidden")), true
+		}
+	})
+	return
 }
 
 // activateOnly 把 pid 的应用切成前台应用，只带上它的主窗口和键盘窗口——不同于 Activate 的「所有窗口」：

@@ -204,7 +204,13 @@ func (a *app) openDetail(n store.Note) { a.openDetailIn(n, a.fuse != nil) }
 // openDetailSolo：在独立窗口打开（右键菜单「在独立窗口打开」，融合开着时也不停进去）。
 func (a *app) openDetailSolo(n store.Note) { a.openDetailIn(n, false) }
 
-func (a *app) openDetailIn(n store.Note, dock bool) {
+func (a *app) openDetailIn(n store.Note, dock bool) { a.openDetailThen(n, dock, nil) }
+
+// openDetailThen：同 openDetailIn，另在窗口停进融合（或停不进、开成独立窗口）之后告诉 then。
+func (a *app) openDetailThen(n store.Note, dock bool, then func(docked bool)) {
+	if then == nil {
+		then = func(bool) {}
+	}
 	diag.Push("详情: 打开 %s 屏幕=%v", n.ID, a.detailWorkArea())
 	a.detailAway = false
 	p, same := a.pickPane(n.ID)
@@ -212,6 +218,7 @@ func (a *app) openDetailIn(n store.Note, dock bool) {
 	a.keyPane = p // 打开 / 复用的窗随即取焦
 	if s := a.fuseOwnSlot(p); same && s != nil {
 		a.fuseShowOwn(s) // 已经停在融合里：换到它；暂存着的放回舞台
+		then(true)
 		return
 	}
 	if same && a.detailWin != nil {
@@ -219,6 +226,7 @@ func (a *app) openDetailIn(n store.Note, dock bool) {
 		a.armDetailChrome(p, a.detailWin)
 		a.detailWin.Show()
 		a.detailWin.Focus()
+		then(false)
 		return
 	}
 	a.saveDetail()
@@ -314,9 +322,10 @@ func (a *app) openDetailIn(n store.Note, dock bool) {
 	})
 	a.armDetailChrome(p, win)
 	if dock {
-		a.dockDetail(p, win, n)
+		a.dockDetail(p, win, n, then)
 		return
 	}
+	defer then(false)
 	from, grow := a.detailGrowFrom(n.ID)
 	if grow {
 		a.detail.enterDelay = detailGrowSpan / 2 // 正文等窗口长开过半再淡入，不在半路的小窗里重排给人看

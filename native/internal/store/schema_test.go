@@ -48,7 +48,7 @@ func schemaFields() []string {
 // 字段指纹：持久化结构体增删字段时这里会失败——把 SchemaVersion +1，再把下面的指纹换成报出来的新值。
 // 不改版本号的后果：旧版本应用读到带新字段的数据不会进只读，一保存就把新字段抹掉。
 func TestSchemaFingerprint(t *testing.T) {
-	const version, want = 32, "7feeb26fa12c203b"
+	const version, want = 33, "6d2a286972290667"
 	sum := sha256.Sum256([]byte(strings.Join(schemaFields(), "\n")))
 	got := hex.EncodeToString(sum[:8])
 	if SchemaVersion != version || got != want {
@@ -169,5 +169,43 @@ func TestFusionAfterKeyUpgrade(t *testing.T) {
 	rules := s.Settings().FusionRules
 	if len(rules) != 2 || rules[0].AfterKey != "" || rules[0].Param != "demo\\n" || rules[1].AfterKey != "enter" || rules[1].Param != "demo" {
 		t.Fatal(rules)
+	}
+}
+
+// 32 版数据升到 33：老数据照读可写，新加的工作台 / 专注 / 封存设置缺省为空，存了能读回。
+func TestBossSettingsUpgrade(t *testing.T) {
+	dir, key := t.TempDir(), bytes.Repeat([]byte{4}, 32)
+	raw, err := json.Marshal(snapshot{Version: 32, Settings: DefaultSettings()})
+	if err != nil || bytes.Contains(raw, []byte("privateApps")) || bytes.Contains(raw, []byte("bossKey")) {
+		t.Fatal("没设过的不该写进文件", err)
+	}
+	sealed, err := Seal(key, PurposeData, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, DataFile), sealed, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenDir(dir, key)
+	if err != nil || s.Newer() {
+		t.Fatal("旧版数据应可写", err)
+	}
+	st := s.Settings()
+	if st.BossKey != "" || st.BossOff || st.PrivateApps != nil || st.FocusHideSocial || st.SocialApps != nil || st.SceneSaveKey != "" {
+		t.Fatal("新设置应为空")
+	}
+	st.BossKey, st.PrivateApps, st.SocialApps, st.FocusHideSocial, st.SceneSaveKey = "Ctrl+Alt+B", []string{"a"}, []string{"b"}, true, "Ctrl+Alt+S"
+	if err = s.SetSettings(st); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	next, err := OpenDir(dir, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(next.Settings(), s.Settings()) || next.Settings().PrivateApps[0] != "a" {
+		t.Fatal("新设置应存得住")
 	}
 }

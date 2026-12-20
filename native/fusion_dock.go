@@ -25,6 +25,9 @@ type fuseHost interface {
 	Absence(id uint32) macos.Absence
 	PreviewWindows(pid int32) []macos.Win
 	Running(bundle string) []int32
+	HideApp(pid int32) // 隐藏 / 显示整个应用：只发请求，结果问 AppHidden 或看 Stack（fusion_hide_ledger.go）
+	UnhideApp(pid int32)
+	AppHidden(pid int32) (hidden, ok bool) // ok = 进程还在
 	RestartWindows(pid int32, since time.Time) []macos.Win
 	Windows() []macos.Win
 	Frame(id uint32) (macos.Rect, error)
@@ -53,6 +56,9 @@ func (sysFuseHost) RestartWindows(pid int32, since time.Time) []macos.Win {
 func (sysFuseHost) Absence(id uint32) macos.Absence      { return macos.WindowAbsence(id) }
 func (sysFuseHost) PreviewWindows(pid int32) []macos.Win { return macos.PreviewWindows(pid) }
 func (sysFuseHost) Running(bundle string) []int32        { return macos.RunningPIDs(bundle) }
+func (sysFuseHost) HideApp(pid int32)                    { macos.HideApp(pid) }
+func (sysFuseHost) UnhideApp(pid int32)                  { macos.UnhideApp(pid) }
+func (sysFuseHost) AppHidden(pid int32) (bool, bool)     { return macos.AppHidden(pid) }
 func (sysFuseHost) Stack() []macos.StackWin              { return macos.WindowStack() }
 func (sysFuseHost) Bounds(id uint32) (macos.Rect, bool)  { return macos.WindowBounds(id) }
 func (sysFuseHost) HasDisplay(r macos.Rect) bool         { return macos.HasDisplay(r) }

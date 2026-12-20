@@ -176,6 +176,7 @@ type app struct {
 	fuseGiven                   func()             // 放完之后要做的事：撤销退出 / 分离（fusion_undo.go）
 	fuseNew                     fuseNewWin         // 盯成员应用的新窗口（fusion_newwin.go）
 	fuseTourFor                 *fusion            // 已经判断过要不要出走查的那个融合（fusion_tour.go）
+	hides                       fuseHides          // 替用户隐藏着的应用（fusion_hide_ledger.go）
 	fuseOwed                    []fuseDock         // 分出去、还没放回原位的窗口（恢复清单里也记着）
 	reloadBuf                   []store.Note       // reload 反复用的那块内存，别处不读
 	ahead                       clipAhead          // 剪贴列表滚动提前备的行（clip_ahead.go）

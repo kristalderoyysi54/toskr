@@ -376,8 +376,8 @@ func (a *app) fuseDockOwn(w fuseOwnWin, id uint32, title string, pane *detailPan
 	return true
 }
 
-// dockDetail：刚建好的详情窗停进融合；停不进去就照常当独立窗口。
-func (a *app) dockDetail(p *detailPane, win *mygo.Window, n store.Note) {
+// dockDetail：刚建好的详情窗停进融合；停不进去就照常当独立窗口。结果告诉 then。
+func (a *app) dockDetail(p *detailPane, win *mygo.Window, n store.Note, then func(docked bool)) {
 	w := fuseDetailWin{a, win, p}
 	ww, hh, x, y := a.detailFrame()
 	solo := mygo.Rectangle{X: x, Y: y, Width: ww, Height: hh}
@@ -394,9 +394,11 @@ func (a *app) dockDetail(p *detailPane, win *mygo.Window, n store.Note) {
 			w.Undock(solo)
 			a.fuseOwnMiss(why, ownMissSolo())
 		}
+		then(ok)
 	}) {
 		w.Undock(solo)
 		a.fuseOwnMiss(a.fuseOwnBlock(), ownMissSolo())
+		then(false)
 	}
 }
 

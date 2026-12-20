@@ -217,11 +217,28 @@ func (a *app) fuseCurrentSet() (fuseSet, bool) {
 
 // fuseCurrentSetTitled：同 fuseCurrentSet，另给出与 Members 逐项对应的窗口标题（fresh 里有的用它，暂时不在的成员为空）。
 func (a *app) fuseCurrentSetTitled(fresh map[uint32]string) (fuseSet, []string, bool) {
+	set, wins, ok := a.fuseCurrentSetWins()
+	var titles []string
+	for _, s := range wins {
+		t := ""
+		if s != nil {
+			t = s.Title
+			if now, has := fresh[s.ID]; has {
+				t = now
+			}
+		}
+		titles = append(titles, strings.TrimSpace(t))
+	}
+	return set, titles, ok
+}
+
+// fuseCurrentSetWins：同 fuseCurrentSet，另给出与 Members 逐项对应的窗口（暂时不在的成员为 nil）。
+func (a *app) fuseCurrentSetWins() (fuseSet, []*fuseSlot, bool) {
 	f := a.fuse
 	if f == nil || len(f.slots) == 0 {
 		return fuseSet{}, nil, false
 	}
-	var titles []string
+	var wins []*fuseSlot
 	set := fuseSet{Frame: f.frame, Section: f.bind, Members: make([]fuseMember, 0, len(f.slots)+len(f.missing))}
 	if f.unzoom.Width > 0 { // 每拍都会存一次：没记着还原位置时不问屏幕
 		set.Unzoom, _ = f.restoreRect(f.frameWork())
@@ -236,11 +253,7 @@ func (a *app) fuseCurrentSetTitled(fresh map[uint32]string) (fuseSet, []string, 
 		}
 		pos[s] = len(set.Members)
 		set.Members = append(set.Members, fuseMember{s.Bundle, s.App, s.group})
-		t, ok := fresh[s.ID]
-		if !ok {
-			t = s.Title
-		}
-		titles = append(titles, strings.TrimSpace(t))
+		wins = append(wins, s)
 	}
 	for _, m := range f.missing {
 		if len(set.Members) == fuseMaxSlots {
@@ -248,7 +261,7 @@ func (a *app) fuseCurrentSetTitled(fresh map[uint32]string) (fuseSet, []string, 
 		}
 		idx := min(m.index, len(set.Members))
 		set.Members = slices.Insert(set.Members, idx, m.member)
-		titles = slices.Insert(titles, idx, "")
+		wins = slices.Insert(wins, idx, nil)
 		for s, x := range pos {
 			if idx <= x {
 				pos[s] = x + 1
@@ -295,7 +308,7 @@ func (a *app) fuseCurrentSetTitled(fresh map[uint32]string) (fuseSet, []string, 
 			set.Pages = set.parkedSplits()
 		}
 	}
-	return set, titles, true
+	return set, wins, true
 }
 
 // 仅保存组合里的应用成员。去掉笔记后，按剩余各扇的相对宽度换算。
@@ -354,6 +367,7 @@ type fuseBatch struct {
 	loading, applying bool
 	overview          bool          // 点融合按钮新进融合：接入后先开窗口总览（fusion_entry_tip.go）
 	named             *fuseNamedSet // 打开的是命名组合（fusion_named.go）：按标题认窗口，接入后记为当前组合
+	quiet             bool          // 不经选窗直接接入（fuseOpenQuiet）：缺了几个不提示，等确认的发送不挡它
 }
 
 func (a *app) fuseDismissBatch() {
@@ -571,7 +585,7 @@ func (a *app) fuseBatchApply(p *fuseBatch) {
 		return
 	}
 	defer a.fuseDismissBatch()
-	if a.fuse != p.parent || a.fuseGiving || a.deliverBusy || len(a.pending) > 0 || len(a.enterAsk) > 0 {
+	if a.fuse != p.parent || a.fuseGiving || a.deliverBusy || !p.quiet && (len(a.pending) > 0 || len(a.enterAsk) > 0) {
 		return
 	}
 	p.applying = true
@@ -607,6 +621,9 @@ func (a *app) fuseBatchApply(p *fuseBatch) {
 				active = a.fuse.cur
 			}
 		}
+	}
+	if added == 0 && p.quiet {
+		return // 由调用方说
 	}
 	if added == 0 {
 		a.showHUD("warn", trAs("未找到可用窗口，请重新选择", "No matching windows. Choose again."))
@@ -672,7 +689,7 @@ func (a *app) fuseBatchApply(p *fuseBatch) {
 		return // 保留布局失败的具体提示
 	}
 	// 全部加进来了不弹气泡（窗口已经在屏上，用户 2026-12-16）；有没加进来的才说
-	if added < len(ws) {
+	if added < len(ws) && !p.quiet {
 		a.showHUD("warn", fmt.Sprintf(trAs("已加入 %d 个，%d 个窗口不可用", "Added %d, %d unavailable"), added, len(ws)-added))
 	}
 }

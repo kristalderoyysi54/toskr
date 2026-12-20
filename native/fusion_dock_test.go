@@ -33,7 +33,47 @@ type fakeFuseHost struct {
 	tintOK     bool          // 取得到色（有屏幕录制授权）
 	tints      int           // 取了几次
 	tintAt     []int         // 每次取色时已经有几次挪动 / 置前（看先后）
+
+	hiddenApps map[int32]bool // 整个应用隐藏着的进程
+	hideStuck  map[int32]int  // 接下来几次隐藏 / 显示请求：应用没照办
 }
+
+func (h *fakeFuseHost) running(pid int32) bool {
+	for _, w := range h.wins {
+		if w.win.PID == pid {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *fakeFuseHost) setHidden(pid int32, on bool) {
+	if h.hideStuck[pid] > 0 {
+		h.hideStuck[pid]--
+		return
+	}
+	if h.hiddenApps == nil {
+		h.hiddenApps = map[int32]bool{}
+	}
+	h.hiddenApps[pid] = on
+	for _, w := range h.wins {
+		if w.win.PID == pid {
+			w.hidden = on
+		}
+	}
+}
+
+func (h *fakeFuseHost) HideApp(pid int32) {
+	h.calls = append(h.calls, "hide")
+	h.setHidden(pid, true)
+}
+
+func (h *fakeFuseHost) UnhideApp(pid int32) {
+	h.calls = append(h.calls, "unhide")
+	h.setHidden(pid, false)
+}
+
+func (h *fakeFuseHost) AppHidden(pid int32) (bool, bool) { return h.hiddenApps[pid], h.running(pid) }
 
 type fakeWin struct {
 	win        macos.Win
