@@ -488,7 +488,7 @@ func (a *app) taskBlock(c *ui.Context, k tokens, s settingsTokens, t store.Task,
 		if dot.Clicked() {
 			a.setTaskStatus(t, map[bool]string{true: "todo", false: "done"}[done])
 			if focusing {
-				a.endFocus()
+				a.endFocus(focusDone)
 			}
 		}
 		ui.Column(c).Grow(1).Basis(0).Children(func() {
@@ -605,7 +605,7 @@ func (a *app) taskDurationMenu(m *ui.Menu, t store.Task) {
 	if t.Status != "done" {
 		if a.focus != nil && a.focus.taskID == t.ID {
 			if m.Item(tr("结束专注")).Chosen() {
-				a.endFocus()
+				a.endFocus(focusCancel)
 			}
 		} else if m.Item(tr("开始专注")).Chosen() {
 			a.startFocus(t)
@@ -667,11 +667,23 @@ func (a *app) startFocus(t store.Task) {
 		a.setTaskStatus(t, "doing")
 	}
 	a.refreshTrayIcon()
+	a.focusLockSoon()
 }
 
-func (a *app) endFocus() {
+// focusWhy：专注为什么结束。
+type focusWhy int
+
+const (
+	focusUp     focusWhy = iota // 到点
+	focusDone                   // 任务做完了
+	focusCancel                 // 提前结束，或任务没了
+)
+
+// endFocus：结束专注。返回 true = 社交应用锁着，放回后由那边弹结束气泡，调用方不再弹自己的。
+func (a *app) endFocus(why focusWhy) (said bool) {
 	a.focus = nil
 	a.refreshTrayIcon()
+	return a.focusUnlock(why)
 }
 
 // focusLeft：剩余分钟（向上取整）。
@@ -690,12 +702,19 @@ func (a *app) focusTick() {
 	}
 	t, ok := a.taskByID(f.taskID)
 	switch {
-	case !ok || t.Status == "done":
-		a.endFocus()
+	case !ok:
+		a.endFocus(focusCancel)
+	case t.Status == "done":
+		a.endFocus(focusDone)
 	case !a.now().Before(f.endsAt):
-		a.endFocus()
+		if a.flock != nil && a.shot != nil {
+			return // 正在截图：结束要换整组窗口，等下一拍
+		}
+		said := a.endFocus(focusUp)
 		a.playCaptureSound()
-		a.showHUDForce("info", fmt.Sprintf(tr("专注时间到 · %s"), f.title))
+		if !said {
+			a.showHUDForce("info", fmt.Sprintf(tr("专注时间到 · %s"), f.title))
+		}
 	default:
 		a.refreshTrayIcon()
 	}
@@ -709,7 +728,7 @@ func (a *app) focusCapsule(c *ui.Context, k tokens) {
 	}
 	t, ok := a.taskByID(f.taskID)
 	if !ok {
-		a.endFocus()
+		a.endFocus(focusCancel)
 		return
 	}
 	left := a.focusLeft()
@@ -732,15 +751,16 @@ func (a *app) focusCapsule(c *ui.Context, k tokens) {
 		})
 		if reviewBtn(c, k, "focus-done", tr("完成")) {
 			a.setTaskStatus(t, "done")
-			a.endFocus()
-			a.showHUD("ok", fmt.Sprintf(tr("已完成 · %s"), f.title))
+			if !a.endFocus(focusDone) {
+				a.showHUD("ok", fmt.Sprintf(tr("已完成 · %s"), f.title))
+			}
 		}
 		if reviewLink(c, k, "focus-later", tr("延后")) {
 			f.endsAt = f.endsAt.Add(10 * time.Minute)
 			a.refreshTrayIcon()
 		}
 		if reviewLink(c, k, "focus-end", tr("结束")) {
-			a.endFocus()
+			a.endFocus(focusCancel)
 		}
 	})
 }

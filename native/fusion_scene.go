@@ -253,7 +253,7 @@ func init() {
 }
 
 // fuseSceneRestore：把现场摆回来。应用要先显示出来（fuseShowApps）；融合必须已经关掉、窗口已放回（fuseAfterGiving）。
-// live 变成 false 就停手，不再往下摆、不调 then。then 得到有没有窗口没回来。界面线程。
+// live 变成 false 就停手，不再往下摆、不调 then；其余情况 then 一定会调一次，得到窗口是不是都回来了。界面线程。
 func (a *app) fuseSceneRestore(sc *fuseScene, live func() bool, then func(complete bool)) {
 	n := len(sc.Set.Members)
 	q := fuseQuietOpen{set: sc.Set, wins: sc.Wins[:n], named: sc.Named}
@@ -269,7 +269,17 @@ func (a *app) fuseSceneRestore(sc *fuseScene, live func() bool, then func(comple
 		}
 		diag.Push("融合: 恢复现场，窗口 %d 个（都在=%v），停靠笔记 %d 条，暂存 %d 条", n, complete, len(sc.Wins)-n, len(sc.Stash))
 		slots = append(slots, make([]*fuseSlot, len(sc.Wins)-n)...)
-		on := func() bool { return live() && a.fuse == f }
+		over := false
+		on := func() bool {
+			if !live() || over {
+				return false
+			}
+			if a.fuse != f { // 摆到一半用户自己退出或另开了融合：到此为止，也要告诉调用方
+				over = true
+				then(complete)
+			}
+			return !over
+		}
 		// 先暂存的、再停靠的：收进暂存会拆动横排
 		a.fuseSceneNotes(sc.Stash, on, func(_ int, s *fuseSlot) {
 			if s != nil {

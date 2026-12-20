@@ -248,6 +248,28 @@ func fuseHideOurs(h fuseHost, e *fuseHidden) bool {
 	return !e.WasHidden && slices.Contains(h.Running(e.Bundle), e.PID) && fuseProcStart(e.PID) == e.Start
 }
 
+// fuseHideMerge：把 es 并进 all。两个作用域都藏过的：有一处记着「原本没隐藏」就要显示。
+func fuseHideMerge(all, es []*fuseHidden) []*fuseHidden {
+	for _, e := range es {
+		if i := slices.IndexFunc(all, e.same); i < 0 {
+			all = append(all, e)
+		} else {
+			all[i].WasHidden = all[i].WasHidden && e.WasHidden
+		}
+	}
+	return all
+}
+
+// fuseHideMove：把 from 名下的转到 to 名下，应用照旧藏着，由 to 放手时显示。to 不能正在显示。界面线程。
+func (a *app) fuseHideMove(from, to string) {
+	a.fuseHideNext(from) // 正在做的停手
+	if es := a.hides.scopes[from]; len(es) > 0 {
+		a.hides.scopes[to] = fuseHideMerge(a.hides.scopes[to], es)
+		delete(a.hides.scopes, from)
+		a.fuseSaveHides()
+	}
+}
+
 // fuseHideRecover：上次没来得及显示回来的（崩溃、被强杀）现在显示，完了再调 then。
 func (a *app) fuseHideRecover(then func()) {
 	scopes := fuseReadHides(fuseHidePath())
@@ -256,16 +278,10 @@ func (a *app) fuseHideRecover(then func()) {
 		return
 	}
 	n := 0
-	all := make([]*fuseHidden, 0, 4)
+	var all []*fuseHidden
 	for _, es := range scopes {
-		for _, e := range es {
-			if i := slices.IndexFunc(all, e.same); i < 0 {
-				all = append(all, e)
-			} else { // 两个作用域都藏过它：有一处记着「原本没隐藏」就要显示
-				all[i].WasHidden = all[i].WasHidden && e.WasHidden
-			}
-			n++
-		}
+		all = fuseHideMerge(all, es)
+		n += len(es)
 	}
 	diag.Push("隐藏账本: 上次留下 %d 条，显示回来", n)
 	a.hides.scopes = map[string][]*fuseHidden{fuseHideBoss: all}

@@ -232,7 +232,7 @@ func TestFuseNamedRole(t *testing.T) {
 		t.Fatal("同名覆盖不该断开")
 	}
 	a.fuseAssignRole(fuseRoleWork, "看日志")
-	if name(fuseRoleWork) != "看日志" || a.fuseNamedSets()[0].Role != "" {
+	if name(fuseRoleWork) != "看日志" || len(a.fuseNamedSets()[0].Roles) != 0 {
 		t.Fatal("一种用途只派一份")
 	}
 	a.fuseDeleteNamed("看日志")
@@ -248,5 +248,14 @@ func TestFuseNamedRole(t *testing.T) {
 	a.fuseAssignRole(fuseRoleWork, "")
 	if name(fuseRoleWork) != "" || a.fuseRoleSet("") != nil {
 		t.Fatal("应能取消")
+	}
+	a.fuseAssignRole(fuseRoleWork, "上班")
+	a.fuseAssignRole(fuseRoleFlow, "上班")
+	if name(fuseRoleWork) != "上班" || name(fuseRoleFlow) != "上班" {
+		t.Fatal("一份组合应能兼任两种用途", name(fuseRoleWork), name(fuseRoleFlow))
+	}
+	a.fuseAssignRole(fuseRoleFlow, "看日志")
+	if name(fuseRoleWork) != "上班" || name(fuseRoleFlow) != "看日志" {
+		t.Fatal("改派一种用途不该动另一种", name(fuseRoleWork), name(fuseRoleFlow))
 	}
 }

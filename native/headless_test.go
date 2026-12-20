@@ -18,7 +18,8 @@ var headlessQ struct {
 func init() {
 	// 融合存在本机的几份文件（恢复清单、组合、隐藏账本、静音记录）：没有自己换目录的用例指到不存在的地方，不读也不写真实数据
 	fuseRestorePath = func() string { return filepath.Join(os.TempDir(), "toskr-test-no-such-dir", fuseRestoreFile) }
-	fuseAudio = &fakeAudio{uid: "扬声器", can: true} // 任何用例都不碰这台机器的声音
+	fuseAudio = &fakeAudio{uid: "扬声器", can: true}         // 任何用例都不碰这台机器的声音
+	focusBadges = func() map[string]string { return nil } // 也不读这台机器的 Dock
 	headlessMain = func(fn func()) {
 		if onTestGoroutine() {
 			fn()

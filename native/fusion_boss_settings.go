@@ -31,7 +31,7 @@ func (a *app) bossSection(c *ui.Context, k tokens, s settingsTokens, st store.Se
 		}},
 		{title: trAs("工作组合", "Work set"), icon: "layers-2", hidden: st.BossOff,
 			hint:    trAs("占满屏幕打开，没在运行的应用跳过", "Full screen. Skips apps not running."),
-			control: func() { a.bossSetPicker(c, k, s) }},
+			control: func() { a.roleSetPicker(c, k, s, fuseRoleWork, "boss-set", trAs("工作组合", "Work set")) }},
 		{title: trAs("要隐藏的应用", "Apps to hide"), icon: "eye-off", hidden: st.BossOff,
 			hint: trAs("工作组合里的应用不会隐藏", "Apps in the work set stay visible"),
 			below: func() {
@@ -40,26 +40,26 @@ func (a *app) bossSection(c *ui.Context, k tokens, s settingsTokens, st store.Se
 	}}
 }
 
-// bossSetPicker：选哪份命名组合当工作组合。
-func (a *app) bossSetPicker(c *ui.Context, k tokens, s settingsTokens) {
+// roleSetPicker：选哪份命名组合担任用途 role；id 是菜单项的前缀，title 是这一行的名字。
+func (a *app) roleSetPicker(c *ui.Context, k tokens, s settingsTokens, role, id, title string) {
 	sets := a.fuseNamedSets()
 	if len(sets) == 0 {
 		text(c, trAs("先在融合选项里「存为组合…」", "First choose “Save as set…” in Fusion options"), 11, 16, 400, k.muted)
 		return
 	}
-	cur, label := a.fuseRoleSet(fuseRoleWork), trAs("未指定", "None")
+	cur, label := a.fuseRoleSet(role), trAs("未指定", "None")
 	if cur != nil {
 		label = cur.Name
 	}
 	selectBox(c, k, s, "layers-2", label, 180, func(m *ui.Menu) {
 		for i, ns := range sets {
-			if m.Item(ns.Name).ID("boss-set-" + itoa(i)).Subtitle(fuseSetSummary(&ns.Set)).Radio(ns == cur).Chosen() {
-				a.fuseAssignRole(fuseRoleWork, ns.Name)
+			if m.Item(ns.Name).ID(id + "-" + itoa(i)).Subtitle(fuseSetSummary(&ns.Set)).Radio(ns == cur).Chosen() {
+				a.fuseAssignRole(role, ns.Name)
 			}
 		}
 		m.Separator()
-		if m.Item(trAs("不指定", "None")).ID("boss-set-none").Radio(cur == nil).Chosen() {
-			a.fuseAssignRole(fuseRoleWork, "")
+		if m.Item(trAs("不指定", "None")).ID(id + "-none").Radio(cur == nil).Chosen() {
+			a.fuseAssignRole(role, "")
 		}
-	}).Role(ui.RoleButton).Label(trAs("工作组合", "Work set") + ": " + label)
+	}).Role(ui.RoleButton).Label(title + ": " + label)
 }

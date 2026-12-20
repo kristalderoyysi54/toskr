@@ -44,6 +44,10 @@ func (b *fuseBoss) next(a *app, away bool) (live func() bool) {
 	return func() bool { return a.boss == b && b.turn == n }
 }
 
+// fuseSwapped：屏上是替用户换上来的组合（在工作台上，或专注时切到了心流组合），含正在切过去、正在换回。
+// 期间不覆盖磁盘上的「上次融合」、不弹介绍和节日气泡。专注不用避人：照常自动编组（fuseGroupTick）、画飞行色块，那几处只看 a.boss。
+func (a *app) fuseSwapped() bool { return a.boss != nil || a.flock != nil && a.flock.scene != nil }
+
 func (a *app) fuseBossBusy() bool { return a.boss != nil && a.boss.busy }
 
 // fuseBossKey：快捷键。切到一半再按就掉头，现场始终是第一次按下时的那份。
@@ -66,7 +70,19 @@ func (a *app) fuseBossStart() {
 		a.showHUD("info", trAs("请先在「设置 › 融合」指定工作组合", "Choose a work set in Settings › Fusion first"))
 		return
 	}
-	a.endShot(true) // 正在截图：先收掉，它藏起的钉图和面板放回来，下面一起处理
+	a.fuseClearWay()
+	a.fuseSnapshot()
+	b := &fuseBoss{scene: a.fuseSceneTake(), from: a.fuse, last: a.fuseLastSet()}
+	a.boss = b
+	if l := a.flock; l != nil && l.phase == lockBack { // 专注刚结束、正摆回原来的窗口：没摆完的由这边切回时一起摆
+		a.focusHandOver(l, b, l.ours)
+	}
+	a.fuseBossGo(b)
+}
+
+// fuseClearWay：整组换窗口之前，收掉对着现在这些窗口的事。
+func (a *app) fuseClearWay() {
+	a.endShot(true) // 正在截图：先收掉，它藏起的钉图和面板放回来
 	if len(a.pending) > 0 {
 		a.cancelPending() // 等确认的发送对着原来的窗口，换了窗口就不作数；笔记还在队列里
 	}
@@ -74,10 +90,6 @@ func (a *app) fuseBossStart() {
 		a.cancelEnterAsk()
 	}
 	a.fuseDismissBatch()
-	a.fuseSnapshot()
-	b := &fuseBoss{scene: a.fuseSceneTake(), from: a.fuse, last: a.fuseLastSet()}
-	a.boss = b
-	a.fuseBossGo(b)
 }
 
 // fuseBossGo：切到工作台。先记好现场再隐藏（fusion_scene.go 说了为什么）。
@@ -135,7 +147,7 @@ func (a *app) fuseBossGo(b *fuseBoss) {
 	q := fuseQuietOpen{set: set, titles: ns.Titles, named: ns.Name,
 		// 私密名单里的应用也在工作组合里时，标题认不准就当它暂缺，不能把私密的那扇摆上来
 		guess: func(bundle string) bool { return !slices.Contains(st.PrivateApps, bundle) }}
-	a.fuseBossFree(fuseBossTries, live, func() {
+	a.fuseWhenFree(fuseBossTries, live, func() {
 		a.fuseOpenQuiet(q, live, func(slots []*fuseSlot) {
 			b.busy = false
 			switch {
@@ -170,23 +182,20 @@ func (a *app) fuseBossFocus() {
 	}
 }
 
-// fuseBossFree：等正在进行的发送做完（期间不接新的窗口）、窗口都放回原位，再做 next。
-func (a *app) fuseBossFree(tries int, live func() bool, next func()) {
+// fuseWhenFree：等正在进行的发送做完（期间不接新的窗口）、窗口都放回原位，再做 next。
+// 不用 fuseAfterGiving：它只留最后一个等着的，别处也在等时会把这边顶掉。
+func (a *app) fuseWhenFree(tries int, live func() bool, next func()) {
 	if !live() {
 		return
 	}
-	if a.deliverBusy && tries > 0 {
+	if a.fuseGiving || a.deliverBusy && tries > 0 {
 		fuseAsync(func() {
 			fuseSleep(fuseSceneWait)
-			a.onMain(func() { a.fuseBossFree(tries-1, live, next) })
+			a.onMain(func() { a.fuseWhenFree(tries-1, live, next) })
 		})
 		return
 	}
-	a.fuseAfterGiving(func() {
-		if live() {
-			next()
-		}
-	})
+	next()
 }
 
 // fuseBossBack：原样切回。
@@ -202,7 +211,7 @@ func (a *app) fuseBossBack() {
 	}
 	diag.Push("秒切工作台: 切回，之前开着融合=%v", sc.fused())
 	a.fuseShowApps(fuseHideBoss, func() {
-		a.fuseBossFree(fuseBossTries, live, func() {
+		a.fuseWhenFree(fuseBossTries, live, func() {
 			switch {
 			case same && b.grown:
 				a.fuseSceneIdle(live, func() { // 可能还在铺满的途中
@@ -214,7 +223,7 @@ func (a *app) fuseBossBack() {
 			case same || !sc.fused():
 				a.fuseBossDone(b, true)
 			default:
-				a.fuseSceneRestore(sc, live, func(complete bool) { a.fuseBossDone(b, complete) })
+				a.fuseSceneRestore(a.focusSceneNow(sc), live, func(complete bool) { a.fuseBossDone(b, complete) })
 			}
 		})
 	})
@@ -222,6 +231,10 @@ func (a *app) fuseBossBack() {
 
 func (a *app) fuseBossDone(b *fuseBoss, complete bool) {
 	a.boss, a.lastSet = nil, b.last
+	if l := a.flock; l != nil && b.from != nil && b.from == l.flow { // 还在专注：摆回来的是新的一份，专注结束时要认得它
+		l.flow = a.fuse
+	}
+	a.focusTakeScene(b)
 	a.fuseSnapshot()
 	fuseUnmute(b.mute)
 	a.fuseBossFront(b.scene)

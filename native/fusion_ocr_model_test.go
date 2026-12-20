@@ -80,7 +80,7 @@ func TestLocalOCRSettings(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		a.setJump = "融合"
 		m.installed, m.Enabled, m.reader = true, true, &macos.PPReader{}
-		set := ui.NewTester(a.settingsView, 1040, 1300) // 「高级」在页底，前面有「秒切工作台」「台前调度」几节：加高到能点到它
+		set := ui.NewTester(a.settingsView, 1040, 1600) // 「高级」在页底，前面有「秒切工作台」「专注自动锁社交」「台前调度」几节：加高到能点到它
 		settled(set, dark)
 		saveSet := func(n string) {
 			set.Frame()

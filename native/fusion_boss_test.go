@@ -49,7 +49,7 @@ func bossTestApp(t *testing.T) (*app, *fakeFuseHost, *fakeAudio, *fakePinFrame) 
 	a, h := splitTestApp(t)
 	fuseAddWin(a, h, 9, 44, "Chat", fuseWinC)
 	fuseAddWin(a, h, 10, 45, "Ghostty", fuseWinC)
-	a.fuseCommitSets([]*fuseNamedSet{{Name: "上班", Role: fuseRoleWork, Titles: []string{"", ""},
+	a.fuseCommitSets([]*fuseNamedSet{{Name: "上班", Roles: []string{fuseRoleWork}, Titles: []string{"", ""},
 		Set: fuseSet{Frame: mygo.Rectangle{X: 100, Y: 100, Width: 1000, Height: 700}, Members: []fuseMember{{bossGhostty, "Ghostty", ""}, {bossCursor, "Cursor", ""}}}}}, "测试")
 	a.patchSettings(func(s *store.Settings) { s.PrivateApps = []string{bossClaude, bossChat, bossCursor} })
 	fr := &fakePinFrame{}

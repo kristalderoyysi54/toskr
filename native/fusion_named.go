@@ -22,7 +22,7 @@ import (
 type fuseNamedSet struct {
 	Name   string
 	Titles []string `json:",omitempty"` // 与 Set.Members 逐项对应；存时暂时不在的成员为空
-	Role   string   `json:",omitempty"` // 派给它的用途（fuseRole*）：记在组合身上，改名、覆盖都不断
+	Roles  []string `json:",omitempty"` // 派给它的用途（fuseRole*），可以兼任：记在组合身上，改名、覆盖都不断
 	Set    fuseSet
 }
 
@@ -112,7 +112,7 @@ func (a *app) fuseSaveNamed(name string, titles map[uint32]string) bool {
 	sets := slices.Clone(a.fuseNamedSets())
 	verb := "存为"
 	if i := a.fuseNamedIndex(name); i >= 0 {
-		ns.Role = sets[i].Role
+		ns.Roles = sets[i].Roles
 		sets[i], verb = ns, "覆盖"
 	} else {
 		sets = append(sets, ns)
@@ -170,11 +170,9 @@ func (a *app) fuseDeleteNamed(name string) {
 			return
 		}
 		back := slices.Clone(a.fuseNamedSets())
-		if gone.Role != "" && a.fuseRoleSet(gone.Role) != nil { // 这期间用途派给了别的组合
-			cp := *gone
-			cp.Role, gone = "", &cp
-		}
-		if a.fuseCommitSets(slices.Insert(back, min(i, len(back)), gone), "撤销删除") {
+		cp := *gone
+		cp.Roles = slices.DeleteFunc(slices.Clone(gone.Roles), func(r string) bool { return a.fuseRoleSet(r) != nil }) // 这期间用途派给了别的组合
+		if a.fuseCommitSets(slices.Insert(back, min(i, len(back)), &cp), "撤销删除") {
 			diag.Push("融合: 撤销删除命名组合")
 		}
 	})
@@ -182,7 +180,7 @@ func (a *app) fuseDeleteNamed(name string) {
 
 // fuseRoleSet：派了用途 role 的那份组合；没有为 nil。
 func (a *app) fuseRoleSet(role string) *fuseNamedSet {
-	if i := slices.IndexFunc(a.fuseNamedSets(), func(s *fuseNamedSet) bool { return s.Role == role }); role != "" && i >= 0 {
+	if i := slices.IndexFunc(a.fuseNamedSets(), func(s *fuseNamedSet) bool { return slices.Contains(s.Roles, role) }); i >= 0 {
 		return a.fuseNamedSets()[i]
 	}
 	return nil
@@ -193,18 +191,16 @@ func (a *app) fuseAssignRole(role, name string) bool {
 	sets := slices.Clone(a.fuseNamedSets())
 	changed := false
 	for i, s := range sets {
-		want := s.Role
-		switch {
-		case name != "" && strings.EqualFold(s.Name, name):
-			want = role
-		case s.Role == role:
-			want = ""
+		want := name != "" && strings.EqualFold(s.Name, name)
+		if want == slices.Contains(s.Roles, role) {
+			continue
 		}
-		if want != s.Role {
-			cp := *s
-			cp.Role = want
-			sets[i], changed = &cp, true
+		cp := *s
+		cp.Roles = slices.DeleteFunc(slices.Clone(s.Roles), func(r string) bool { return r == role })
+		if want {
+			cp.Roles = append(cp.Roles, role)
 		}
+		sets[i], changed = &cp, true
 	}
 	return !changed || a.fuseCommitSets(sets, "派用途 "+role)
 }

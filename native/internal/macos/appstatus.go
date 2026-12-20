@@ -4,6 +4,7 @@ package macos
 
 import (
 	"hash/fnv"
+	"net/url"
 	"strings"
 	"sync"
 	"unsafe"
@@ -13,7 +14,8 @@ import (
 )
 
 // 融合左栏用进程树定位任务、用 Dock 角标显示新提醒。CPU 时间、标题和界面树只供开发诊断。
-// 标题和角标的文字不出这个包：标题只给一个摘要值用来比较变没变，角标只给有没有、变没变。
+// 标题的文字不出这个包，只给一个摘要值用来比较变没变；左栏用的角标也一样。只有 DockBadgeTexts 返回角标文字（专注结束时数漏了
+// 几条消息），调用方不记日志、不落盘。
 
 var (
 	procTreeOnce     sync.Once
@@ -138,9 +140,43 @@ func WindowScan(id uint32, maxNodes int) (nodes int, stop, busy bool) {
 // DockBadges：Dock 上带角标的应用，应用名 → 角标文字的摘要值（文字本身不返回）。没有角标的应用不在里面。
 // 需要辅助功能授权；读不到 Dock 时返回 nil。会等 Dock 答复，不在界面线程调。
 func DockBadges() map[string]uint64 {
+	out := map[string]uint64{}
+	if !dockBadged(func(it uintptr, label string) {
+		if name := elString(it, "AXTitle"); name != "" {
+			h := fnv.New64a()
+			_, _ = h.Write([]byte(label))
+			out[name] = h.Sum64()
+		}
+	}) {
+		return nil
+	}
+	return out
+}
+
+// DockBadgeTexts：Dock 上带角标的应用，包标识 → 角标文字（「3」「99+」「•」）。没有角标的应用不在里面。
+// 需要辅助功能授权；读不到 Dock 时返回 nil。会等 Dock 答复，不在界面线程调。
+func DockBadgeTexts() map[string]string {
+	loadFusionWeb()
+	out := map[string]string{}
+	if !dockBadged(func(it uintptr, label string) {
+		u, err := url.Parse(webAddress(it, "AXURL"))
+		if err != nil || u.Scheme != "file" {
+			return
+		}
+		if b := BundleIDOfApp(strings.TrimSuffix(u.Path, "/")); b != "" {
+			out[b] = label
+		}
+	}) {
+		return nil
+	}
+	return out
+}
+
+// dockBadged：对 Dock 上每个带角标的图标调 each（元素只在回调里有效）；没授权、读不到 Dock 时返回 false。
+func dockBadged(each func(it uintptr, label string)) bool {
 	loadLocate()
 	if !AXIsProcessTrustedWithOptions(0) {
-		return nil
+		return false
 	}
 	var pid int32
 	withPool(func() {
@@ -150,18 +186,17 @@ func DockBadges() map[string]uint64 {
 		}
 	})
 	if pid == 0 {
-		return nil
+		return false
 	}
 	dock := axUIElementCreateApplication(pid)
 	if dock == 0 {
-		return nil
+		return false
 	}
 	defer CFRelease(dock)
 	axUIElementSetMessagingTimeout(dock, axMessagingTimeout)
-	out := map[string]uint64{}
 	lists, kids := children(dock)
 	if lists == 0 {
-		return nil
+		return false
 	}
 	defer CFRelease(lists)
 	for _, list := range kids {
@@ -170,17 +205,11 @@ func DockBadges() map[string]uint64 {
 			continue
 		}
 		for _, it := range items {
-			label := elString(it, "AXStatusLabel")
-			if label == "" {
-				continue
-			}
-			if name := elString(it, "AXTitle"); name != "" {
-				h := fnv.New64a()
-				_, _ = h.Write([]byte(label))
-				out[name] = h.Sum64()
+			if label := elString(it, "AXStatusLabel"); label != "" {
+				each(it, label)
 			}
 		}
 		CFRelease(arr)
 	}
-	return out
+	return true
 }
