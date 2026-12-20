@@ -42,7 +42,7 @@ func (a *app) fuseXmasGreet() {
 	now := fuseHolidayNow()
 	st := a.store.Settings()
 	// 隐身模式下气泡本来就不弹：先不记年份，当天关了隐身再进融合还能看到
-	if !fuseHolidayOn(st.FuseHoliday, now) || !fuseXmasEve(now) || st.FuseXmasGreeted == now.Year() || st.Stealth {
+	if !fuseHolidayOn(st.FuseHoliday, now) || !fuseXmasEve(now) || st.FuseXmasGreeted == now.Year() || st.Stealth || a.boss != nil {
 		return
 	}
 	a.patchSettings(func(s *store.Settings) { s.FuseXmasGreeted = now.Year() })

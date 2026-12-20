@@ -130,7 +130,7 @@ func (f *fusion) tourCovered(self int32) (uint32, int32) {
 // fuseTourTick：外框淡进来、手上没在拖之后看一次要不要出介绍。fuseTick 每拍调。
 func (a *app) fuseTourTick(f *fusion) {
 	a.fuseTourChecked(f)
-	if f.tour != nil || a.fuseTourFor == f || fuseTourOff || f.age < fuseFreshTicks || a.batch != nil || a.fdrag.id != 0 || f.tourBlocked() {
+	if f.tour != nil || a.fuseTourFor == f || fuseTourOff || a.boss != nil || f.age < fuseFreshTicks || a.batch != nil || a.fdrag.id != 0 || f.tourBlocked() {
 		return
 	}
 	a.fuseTourFor = f

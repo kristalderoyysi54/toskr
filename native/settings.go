@@ -130,6 +130,7 @@ func (a *app) openSettingsState() {
 	a.setLang = max(0, slices.Index(langNames, st.Language))
 	a.setAIEnd, a.setAIModel, a.setAIKey = st.AIEndpoint, st.AIModel, ""
 	a.setCompan = strings.Join(st.Companion, "\n")
+	a.setPrivate = strings.Join(st.PrivateApps, "\n")
 	a.axTrusted = macos.AXTrusted(false)
 	a.querySysPerms()
 	a.queryAIKey()
@@ -167,6 +168,7 @@ func (a *app) saveSettings() {
 	st.Language = langNames[a.setLang]
 	st.AIEndpoint, st.AIModel = strings.TrimSpace(a.setAIEnd), strings.TrimSpace(a.setAIModel)
 	st.Companion = lines(a.setCompan)
+	st.PrivateApps = lines(a.setPrivate)
 	_ = a.store.SetSettings(st)
 	if a.panel == nil { // 无 App 运行（视图测试）时查询系统语言会阻塞，面板也不存在
 		return
@@ -357,6 +359,7 @@ func (a *app) settingsView(c *ui.Context) {
 				// 规则用到的两样：命中后推到手机、框选区域的文字识别
 				{title: tr("规则"), rows: []setRow{a.barkRow(c, k, s), a.localOCRRow(c, k, s)}},
 				a.localOCRFiles(c, k, s),
+				a.bossSection(c, k, s, st, &changed),
 				{title: trAs("启动", "At launch"), rows: []setRow{
 					{title: tr("启动时恢复上次融合"), hint: tr("未运行的应用会被打开"), icon: "rotate-ccw",
 						control: setToggle(st.FuseRestoreOnLaunch, func(s *store.Settings, v bool) { s.FuseRestoreOnLaunch = v })},
@@ -408,6 +411,7 @@ func (a *app) settingsView(c *ui.Context) {
 				{title: tr("下一个应用"), hint: tr("融合开着时占用此组合键"), control: func() { a.hotkeyField(c, k, hotkeySlots[3]) }},
 				{title: tr("上一个应用"), tip: tr(hotkeySlots[4].label), control: func() { a.hotkeyField(c, k, hotkeySlots[4]) }},
 				{title: trAs("最大化 / 还原", "Maximize / restore"), tip: tr(hotkeySlots[8].label), control: func() { a.hotkeyField(c, k, hotkeySlots[8]) }},
+				{title: tr("秒切工作台"), hint: trAs("没开融合时也能用", "Works outside Fusion too"), hidden: st.BossOff, control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyBoss]) }},
 			}},
 			{title: tr("面板内快捷键"), rows: []setRow{
 				{title: tr("面板内快捷键"), hint: trn("%d 项 · 面板里长按 ⌥ 也能速查", len(panelShortcuts)), control: func() {

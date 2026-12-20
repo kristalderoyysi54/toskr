@@ -177,6 +177,7 @@ type app struct {
 	fuseNew                     fuseNewWin         // 盯成员应用的新窗口（fusion_newwin.go）
 	fuseTourFor                 *fusion            // 已经判断过要不要出走查的那个融合（fusion_tour.go）
 	hides                       fuseHides          // 替用户隐藏着的应用（fusion_hide_ledger.go）
+	boss                        *fuseBoss          // 秒切工作台：切过去期间非空（fusion_boss.go）
 	fuseOwed                    []fuseDock         // 分出去、还没放回原位的窗口（恢复清单里也记着）
 	reloadBuf                   []store.Note       // reload 反复用的那块内存，别处不读
 	ahead                       clipAhead          // 剪贴列表滚动提前备的行（clip_ahead.go）
@@ -445,6 +446,7 @@ type app struct {
 	setAIKey                            string
 	setAIEnd                            string
 	setAIModel                          string
+	setPrivate                          string // 秒切工作台要隐藏的应用（换行分隔）
 	setCompan                           string
 	axTrusted                           bool
 	tapErr                              string

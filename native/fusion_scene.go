@@ -263,7 +263,10 @@ func (a *app) fuseSceneRestore(sc *fuseScene, live func() bool, then func(comple
 	}
 	a.fuseOpenQuiet(q, live, func(slots []*fuseSlot) {
 		f := a.fuse
-		complete := !slices.Contains(slots, nil)
+		complete := true
+		for i, s := range slots {
+			complete = complete && (s != nil || sc.Wins[i].Away) // 记的时候就不在的，没回来不算缺
+		}
 		diag.Push("融合: 恢复现场，窗口 %d 个（都在=%v），停靠笔记 %d 条，暂存 %d 条", n, complete, len(sc.Wins)-n, len(sc.Stash))
 		slots = append(slots, make([]*fuseSlot, len(sc.Wins)-n)...)
 		on := func() bool { return live() && a.fuse == f }

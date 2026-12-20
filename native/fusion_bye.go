@@ -19,7 +19,7 @@ var (
 
 // fuseByeArm：退出前记下轨道上的窗口，外框淡出时照着画。无头测试、减弱动态效果、外框没显示时不淡，照旧当场关。
 func (a *app) fuseByeArm(f *fusion) {
-	if a.panel == nil || f.win == nil || reduceMotionPref || f.shot || f.adrift || !f.win.IsVisible() {
+	if a.panel == nil || f.win == nil || reduceMotionPref || a.fuseBossBusy() || f.shot || f.adrift || !f.win.IsVisible() {
 		return
 	}
 	f.bye = append([]*fuseSlot(nil), f.slots...)

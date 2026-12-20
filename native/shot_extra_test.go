@@ -116,7 +116,14 @@ func TestPinWheelZoom(t *testing.T) {
 	}
 }
 
-type fakePinFrame struct{ r mygo.Rectangle }
+type fakePinFrame struct {
+	r      mygo.Rectangle
+	hidden bool
+}
+
+func (f *fakePinFrame) IsVisible() bool { return !f.hidden }
+func (f *fakePinFrame) Hide()           { f.hidden = true }
+func (f *fakePinFrame) ShowInactive()   { f.hidden = false }
 
 func (f *fakePinFrame) Bounds() mygo.Rectangle     { return f.r }
 func (f *fakePinFrame) SetBounds(r mygo.Rectangle) { f.r = r }

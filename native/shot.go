@@ -78,12 +78,7 @@ func (a *app) screenshot() {
 		a.fuseShotHide() // 融合开着：外框和侧脊也藏
 	}
 	if hideSelf {
-		for _, p := range a.pins {
-			if p.win != nil && p.win.IsVisible() {
-				p.win.Hide()
-				s.hiddenPins = append(s.hiddenPins, p)
-			}
-		}
+		s.hiddenPins = a.hideAllPins()
 	}
 	if a.hud != nil {
 		a.hud.Hide()
@@ -369,11 +364,7 @@ func (a *app) endShot(reopen bool) {
 	if reopen && s.wasVisible && a.panel != nil && a.fuse == nil { // 融合时面板回到侧脊（上一行），不展开
 		a.panel.Show()
 	}
-	for _, p := range s.hiddenPins {
-		if p.win != nil {
-			p.win.ShowInactive()
-		}
-	}
+	a.restoreHiddenPins(s.hiddenPins)
 	if s.hint != "" {
 		a.showHUD("info", s.hint)
 	}

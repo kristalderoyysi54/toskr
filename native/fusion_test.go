@@ -71,6 +71,9 @@ func fuseTestApp(t *testing.T, texts ...string) (*app, *ui.Tester, *fakeFuseHost
 	oStart := fuseProcStart
 	fuseProcStart = func(pid int32) int64 { return int64(pid) * 1000 } // 假进程号，不问系统
 	t.Cleanup(func() { fuseProcStart = oStart })
+	oAudio := fuseAudio
+	fuseAudio = &fakeAudio{uid: "扬声器", can: true} // 不碰这台机器的声音
+	t.Cleanup(func() { fuseAudio = oAudio })
 	a, tt := testApp(t, texts...)
 	a.target = macos.FrontApp{PID: 42, BundleID: "com.example.cursor", Name: "Cursor"}
 	return a, tt, h, &now

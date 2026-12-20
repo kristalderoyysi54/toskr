@@ -40,6 +40,9 @@ type pinWin struct {
 type pinFrame interface {
 	Bounds() mygo.Rectangle
 	SetBounds(mygo.Rectangle)
+	IsVisible() bool
+	Hide()
+	ShowInactive()
 }
 
 var pinCursor = mygo.Screen.CursorScreenPoint // 屏幕指针（测试替换）
@@ -125,6 +128,26 @@ func (a *app) closePin(p *pinWin) {
 	a.pins = slices.DeleteFunc(a.pins, func(q *pinWin) bool { return q == p })
 	if p.win != nil { // 无头测试没有真窗口
 		p.win.Destroy()
+	}
+}
+
+// hideAllPins：收起屏上的钉图，返回收起的那些（截图时隐藏 Toskr、秒切工作台共用）。
+func (a *app) hideAllPins() (hidden []*pinWin) {
+	for _, p := range a.pins {
+		if p.frame != nil && p.frame.IsVisible() {
+			p.frame.Hide()
+			hidden = append(hidden, p)
+		}
+	}
+	return hidden
+}
+
+// restoreHiddenPins：把收起的放回屏上；这期间关掉的不管。
+func (a *app) restoreHiddenPins(hidden []*pinWin) {
+	for _, p := range hidden {
+		if slices.Contains(a.pins, p) {
+			p.frame.ShowInactive()
+		}
 	}
 }
 

@@ -173,6 +173,10 @@ func (a *app) fuseSaveSet(set fuseSet) {
 	if old := a.lastSet; old != nil && old.Frame == set.Frame && old.Unzoom == set.Unzoom && old.Section == set.Section && old.sameLayout(&set) {
 		return
 	}
+	if a.boss != nil { // 在工作台上：磁盘上留着切过来之前的那份，切回时换回去（fusion_boss.go）
+		a.lastSet = &set
+		return
+	}
 	err := fuseWriteSet(fuseSetPath(), set)
 	a.lastSet = &set
 	if err != nil {

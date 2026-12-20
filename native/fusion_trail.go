@@ -36,7 +36,7 @@ var fuseTrailNow *fuseTrailLayer // 界面线程
 
 // fuseTrail：加一块从 from 飞到 to 的色块（界面线程）。正在飞的那层还在就接着排，错开 30ms。
 func (a *app) fuseTrail(s *fuseSlot, from, to macos.Rect) {
-	if a.panel == nil || reduceMotionPref || from.W <= 0 || from.H <= 0 || fuseNear(from, to) {
+	if a.panel == nil || reduceMotionPref || a.fuseBossBusy() || from.W <= 0 || from.H <= 0 || fuseNear(from, to) {
 		return
 	}
 	area := fuseTrailArea(to)

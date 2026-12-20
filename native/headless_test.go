@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"testing"
@@ -14,6 +16,9 @@ var headlessQ struct {
 }
 
 func init() {
+	// 融合存在本机的几份文件（恢复清单、组合、隐藏账本、静音记录）：没有自己换目录的用例指到不存在的地方，不读也不写真实数据
+	fuseRestorePath = func() string { return filepath.Join(os.TempDir(), "toskr-test-no-such-dir", fuseRestoreFile) }
+	fuseAudio = &fakeAudio{uid: "扬声器", can: true} // 任何用例都不碰这台机器的声音
 	headlessMain = func(fn func()) {
 		if onTestGoroutine() {
 			fn()
