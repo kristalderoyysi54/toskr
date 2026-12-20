@@ -196,6 +196,12 @@ func TestDockSectionsByUse(t *testing.T) {
 	if s := a.dockSections(id); s[0].ID != y {
 		t.Fatalf("放过的排前 %v", s)
 	}
+	before := a.store.Settings() // 浅拷贝：后台落盘序列化的就是同一个 map，原地加会撞上（并发读写 map 直接崩溃）
+	uses := before.DockUse[y]
+	a.noteDockUse(y)
+	if before.DockUse[y] != uses || a.store.Settings().DockUse[y] != uses+1 {
+		t.Fatalf("计数应写在新拷的一份上：取走的 %d → %d，现在 %d", uses, before.DockUse[y], a.store.Settings().DockUse[y])
+	}
 }
 
 // 拖起后原位收成一行小卡高，下面的行跟着上移；松手恢复。

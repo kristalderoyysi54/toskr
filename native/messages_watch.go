@@ -191,6 +191,9 @@ func (a *app) setIMAuto(on bool) {
 				return
 			}
 			a.im.mode, a.im.cancel, a.im.cmd, a.im.lastErr = "cdp", cancel, cmd, ""
+			if !a.store.Settings().MessagesEnabled { // 启动要十来秒，期间关掉了功能：收掉，不留着调试模式的 IM 继续收
+				go a.shutdownIM()()
+			}
 		})
 	}()
 }
@@ -347,8 +350,9 @@ func newRuleID() string { return fmt.Sprintf("rule-%x", time.Now().UnixNano()) }
 func (a *app) messageWatchSections(c *ui.Context, k tokens, s settingsTokens, st store.Settings) []setSection {
 	if a.im.mode != "" && !a.im.ticking && a.settingsWin != nil { // 运行中每秒刷新状态
 		a.im.ticking = true
+		win := a.settingsWin // 先取出：换配色会重建设置窗，计时器线程上读到的可能是 nil
 		time.AfterFunc(time.Second, func() {
-			a.settingsWin.Update(func() { a.im.ticking = false })
+			win.Update(func() { a.im.ticking = false; a.redrawSettings() })
 		})
 	}
 	var target []setRow
@@ -481,6 +485,7 @@ func (a *app) imRuleRows(c *ui.Context, k tokens, s settingsTokens, st store.Set
 				on := r.Enabled
 				if toggle(c, s, &on) {
 					cur := a.store.Settings()
+					cur.MessageRules = slices.Clone(cur.MessageRules)
 					for i := range cur.MessageRules {
 						if cur.MessageRules[i].ID == r.ID {
 							cur.MessageRules[i].Enabled = on

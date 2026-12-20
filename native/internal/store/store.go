@@ -757,16 +757,16 @@ func (s *Store) Flush() error {
 		return ErrConflict
 	}
 	plain, err := json.Marshal(s.snapshotLocked())
-	s.dirty = false
+	s.dirty = false // 先清：写盘期间的新改动会再置上。下面任何一步失败都要置回来，否则这批改动不再重试
 	s.mu.Unlock()
-	if err != nil {
-		return err
+	var sealed []byte
+	if err == nil {
+		sealed, err = Seal(s.key, PurposeData, plain)
 	}
-	sealed, err := Seal(s.key, PurposeData, plain)
-	if err != nil {
-		return err
+	if err == nil {
+		err = atomicWrite(path, sealed)
 	}
-	if err := atomicWrite(path, sealed); err != nil {
+	if err != nil {
 		s.mu.Lock()
 		s.dirty = true
 		s.mu.Unlock()

@@ -286,6 +286,32 @@ func TestIMAutoToggle(t *testing.T) {
 	}
 }
 
+// 自动接入要十来秒：期间把「消息监听」整个关掉，启动完成时要收掉，不能留着调试模式的 IM 继续收消息。
+func TestIMAutoStopsWhenDisabledWhileStarting(t *testing.T) {
+	a, _ := msgApp(t)
+	oldStart, oldStop := imStartAuto, imStopAuto
+	t.Cleanup(func() { imStartAuto, imStopAuto = oldStart, oldStop })
+	a.setIMProfile(&store.IMProfile{AppName: "某 IM", BundleID: "com.example.im", BinPath: "/Applications/IM.app/Contents/MacOS/IM"})
+	ready, stopped := make(chan struct{}), make(chan string, 1)
+	imStartAuto = func(*imwatch.Bridge, store.IMProfile, []imwatch.Rule, func(error)) (context.CancelFunc, *exec.Cmd, error) {
+		<-ready
+		return func() {}, nil, nil
+	}
+	imStopAuto = func(_ context.CancelFunc, _ *exec.Cmd, bundle string) { stopped <- bundle }
+	a.setIMAuto(true)
+	a.setMessagesEnabled(false)
+	close(ready)
+	waitFor(t, func() bool { a.drainUpdates(); return !a.im.busy })
+	select {
+	case b := <-stopped:
+		if b != "com.example.im" || a.im.mode != "" {
+			t.Fatalf("%q %q", b, a.im.mode)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("关掉功能后仍在监听，mode=%q", a.im.mode)
+	}
+}
+
 // 卡片右键：与悬停浮钮同一组操作，「提醒我」是子菜单（快捷档）。
 func TestMessageContextMenu(t *testing.T) {
 	a, tt := msgApp(t)

@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -167,5 +168,44 @@ func TestMediaStats(t *testing.T) {
 	_, _, _ = s.Add(Note{Section: SectionInbox, Text: "图", ImageFile: name, Attachments: []string{"0123456789abcdef0123456789abcdef.png"}})
 	if refs, notes, missing := s.MediaStats(); refs != 2 || notes != 1 || missing != 1 {
 		t.Fatalf("refs=%d notes=%d missing=%d", refs, notes, missing)
+	}
+}
+
+// 序列化或加密失败时改动还没落盘：留着「未保存」，原因消除后下一次照常写出。
+func TestFlushFailureKeepsUnsavedChanges(t *testing.T) {
+	dir, key := t.TempDir(), bytes.Repeat([]byte{7}, 32)
+	s, err := OpenDir(dir, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Add(Note{Section: SectionInbox, Text: "别丢"}); err != nil {
+		t.Fatal(err)
+	}
+	for name, broken := range map[string]func() func(){
+		"加密": func() func() { s.key = nil; return func() { s.key = key } },
+		"序列化": func() func() {
+			s.bills = []Bill{{ID: "b", Amount: math.NaN()}}
+			return func() { s.bills = nil }
+		},
+	} {
+		s.mu.Lock()
+		s.dirty = true
+		restore := broken()
+		s.mu.Unlock()
+		if err := s.Flush(); err == nil {
+			t.Fatalf("%s：应报错", name)
+		}
+		s.mu.Lock()
+		restore()
+		s.mu.Unlock()
+		_ = os.Remove(filepath.Join(dir, DataFile))
+		s.disk = stampOf(filepath.Join(dir, DataFile))
+		if err := s.Flush(); err != nil {
+			t.Fatalf("%s：%v", name, err)
+		}
+		got, err := OpenDir(dir, key)
+		if err != nil || len(got.Notes()) != 1 {
+			t.Fatalf("%s：恢复后应写出那条笔记（err=%v）", name, err)
+		}
 	}
 }

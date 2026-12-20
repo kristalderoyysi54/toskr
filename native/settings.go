@@ -1078,13 +1078,14 @@ func (a *app) confirmRemoveSecretKey(key store.SecretKey) {
 	if n > 0 {
 		msg = trn("有 %d 条秘文用「%s」加解密，删除后这些卡片将变为锁定态（用相同密钥文本重新添加可救回）。确定删除？", n, name)
 	}
+	win := a.settingsWin // 先取出：确认框开着时换配色会重建设置窗
 	go func() {
 		if !secretKeyAsk(tr("删除秘文密钥"), msg) {
 			return
 		}
 		do := func() {
 			cur := a.store.Settings()
-			cur.SecretKeys = slices.DeleteFunc(cur.SecretKeys, func(y store.SecretKey) bool { return y.ID == key.ID })
+			cur.SecretKeys = slices.DeleteFunc(slices.Clone(cur.SecretKeys), func(y store.SecretKey) bool { return y.ID == key.ID })
 			if cur.SecretDefaultKeyID == key.ID {
 				cur.SecretDefaultKeyID = ""
 				if len(cur.SecretKeys) > 0 {
@@ -1092,9 +1093,10 @@ func (a *app) confirmRemoveSecretKey(key store.SecretKey) {
 				}
 			}
 			_ = a.store.SetSettings(cur)
+			a.redrawSettings()
 		}
-		if a.settingsWin != nil {
-			a.settingsWin.Update(do)
+		if win != nil {
+			win.Update(do)
 		} else {
 			a.onMain(do)
 		}

@@ -190,6 +190,7 @@ func (a *app) refreshLocalTranslate(prepare bool) {
 	if prepare {
 		a.ltPreparing = true
 	}
+	win := a.settingsWin // 先取出：换配色会重建设置窗，后台线程上读到的可能是 nil
 	work := func() {
 		st := localTranslateStatus(prepare)
 		upd := func() {
@@ -197,14 +198,15 @@ func (a *app) refreshLocalTranslate(prepare bool) {
 			if prepare {
 				a.ltPreparing, a.ltFailed = false, st == ltDownload
 			}
+			a.redrawSettings()
 		}
-		if a.settingsWin != nil {
-			a.settingsWin.Update(upd)
+		if win != nil {
+			win.Update(upd)
 		} else {
 			upd()
 		}
 	}
-	if a.settingsWin == nil {
+	if win == nil {
 		work() // 无设置窗（测试）同步查
 		return
 	}

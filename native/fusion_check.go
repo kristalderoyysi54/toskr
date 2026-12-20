@@ -27,8 +27,11 @@ import (
 // 可选 TOSKR_FUSE_OTHER=<另一个靶子进程 pid>，充当「第三个应用」。
 // go test 的进程没有辅助功能授权，读写别的应用窗口只能在已授权的应用里核对。
 // 走的是正式的进入 / 展开 / 收回 / 退出流程，只动靶子进程的窗口，核对完放回原位，应用照常运行；
-// 没设这两个环境变量时什么都不做。
+// 没设这两个环境变量时什么都不做。正式版一律不响应：别的进程带上环境变量就能启动它，借它的辅助功能和录屏授权挪窗口、截屏。
 func (a *app) runFuseCheckIfAsked() {
+	if released() {
+		return
+	}
 	if out := os.Getenv("TOSKR_TINT_SURVEY"); out != "" && a.panel != nil {
 		go runTintSurvey(out)
 		return

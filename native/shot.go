@@ -460,7 +460,7 @@ func (a *app) sectionName(id string) string {
 // saveShotAs：系统保存面板，默认桌面、「Toskr 截图 2026-10-31 14.05.03.png」。
 func (a *app) saveShotAs(raw []byte) {
 	home, _ := os.UserHomeDir()
-	name := time.Now().Format(tr("Toskr 截图") + " 2006-01-02 15.04.05.png")
+	name := tr("Toskr 截图") + time.Now().Format(" 2006-01-02 15.04.05.png")
 	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{DefaultPath: filepath.Join(home, "Desktop", name),
 		CreateDirectories: true, Filters: []mygo.FileFilter{{Name: "PNG", Extensions: []string{"png"}}}})
 	if err != nil || path == "" {

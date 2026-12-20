@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -58,6 +59,7 @@ func (a *app) sectionColorOf(s store.Section) ui.Color {
 // noteDockUse：记一次放入（坞排序用）。
 func (a *app) noteDockUse(sec string) {
 	cur := a.store.Settings()
+	cur.DockUse, cur.DockLast = maps.Clone(cur.DockUse), maps.Clone(cur.DockLast) // 与存储共用：后台落盘可能正在序列化，不能原地写
 	if cur.DockUse == nil {
 		cur.DockUse = map[string]int{}
 	}

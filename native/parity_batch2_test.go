@@ -61,6 +61,9 @@ func TestRemoveSecretKeyConfirms(t *testing.T) {
 	if a.store.Settings().SecretDefaultKeyID != "k2" {
 		t.Fatalf("默认密钥应改为剩下的 %q", a.store.Settings().SecretDefaultKeyID)
 	}
+	if st.SecretKeys[0].ID != "k1" || st.SecretKeys[1].ID != "k2" { // Settings() 是浅拷贝：删除要另拷一份，不能挪动共用的数组
+		t.Fatalf("删除改到了之前取走的设置 %+v", st.SecretKeys)
+	}
 }
 
 // 换了目标、原临时方案暂停待确认：一律不发送（同 Tauri profileOverrideNeedsConfirmation），批量条发送置灰并说明。
