@@ -37,7 +37,29 @@ var (
 	ErrNoKey       = errors.New("未配置 AI 密钥（设置 → AI）")
 	ErrBadEndpoint = errors.New("AI 地址必须是 https（本机 http://localhost 除外）")
 	ErrDisabled    = errors.New("AI 智能未启用（设置 → AI）")
+	ErrRedirect    = errors.New("AI 服务要求跳转到别的地址，已停止发送")
 )
+
+// client 只跟随同一协议、主机和端口内的跳转：用户确认的是把内容发给所填的地址，而 307 / 308 会把正文原样转发，
+// 同主机由 https 跳到 http 时标准库还会带上密钥。时限由各请求的 ctx 管（流式请求不限总时长，不能在这里设）。
+var client = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	if from := via[0].URL; req.URL.Scheme != from.Scheme || !strings.EqualFold(req.URL.Host, from.Host) {
+		return fmt.Errorf("%w：%s://%s", ErrRedirect, req.URL.Scheme, req.URL.Host)
+	}
+	if len(via) >= 10 {
+		return errors.New("AI 服务跳转次数过多")
+	}
+	return nil
+}}
+
+// send 发请求；因跳转停下时只留原因，去掉标准库加在前面的整段地址。
+func send(req *http.Request) (*http.Response, error) {
+	resp, err := client.Do(req)
+	if ue := (*url.Error)(nil); errors.As(err, &ue) && errors.Is(ue.Err, ErrRedirect) {
+		return nil, ue.Err
+	}
+	return resp, err
+}
 
 // MaxInput 是单次请求的正文上限（字符）；超出截断，避免误把整段日志发出去。
 const MaxInput = 12000
@@ -111,7 +133,7 @@ func ListModels(ctx context.Context, cfg Config) ([]string, error) {
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	cfg.setAuth(req)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := send(req)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +211,7 @@ func post(ctx context.Context, cfg Config, endpoint, system, user string) (strin
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	cfg.setAuth(req)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := send(req)
 	if err != nil {
 		return "", err
 	}

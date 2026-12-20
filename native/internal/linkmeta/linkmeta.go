@@ -28,7 +28,7 @@ import (
 	"syscall"
 	"time"
 
-	"golang.org/x/image/bmp"
+	_ "golang.org/x/image/bmp" // ICO 的 BMP 帧
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp" // 或 WebP
 )
@@ -499,6 +499,11 @@ func DecodeIcon(b []byte) (image.Image, error) {
 	if len(b) >= 6 && binary.LittleEndian.Uint16(b[0:]) == 0 && binary.LittleEndian.Uint16(b[2:]) == 1 {
 		return decodeICO(b)
 	}
+	return decodeSmall(b)
+}
+
+// decodeSmall 先看声称的尺寸再解码：图标来自任意网页，几十字节就能声称几亿像素，解码器会按声称的大小分配内存。
+func decodeSmall(b []byte) (image.Image, error) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
 	if err != nil {
 		return nil, errors.New("图标格式无效")
@@ -536,7 +541,7 @@ func decodeICO(b []byte) (image.Image, error) {
 	}
 	data := b[off : off+size]
 	if bytes.HasPrefix(data, []byte("\x89PNG")) {
-		return png.Decode(bytes.NewReader(data))
+		return decodeSmall(data)
 	}
 	if len(data) < 40 {
 		return nil, errors.New("ICO 帧无效")
@@ -555,7 +560,7 @@ func decodeICO(b []byte) (image.Image, error) {
 	file[0], file[1] = 'B', 'M'
 	binary.LittleEndian.PutUint32(file[2:], uint32(14+len(dib)))
 	binary.LittleEndian.PutUint32(file[10:], 14+hdr+4*colors)
-	img, err := bmp.Decode(bytes.NewReader(append(file, dib...)))
+	img, err := decodeSmall(append(file, dib...))
 	if err != nil {
 		return nil, err
 	}

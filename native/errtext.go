@@ -165,6 +165,7 @@ var enMsgs = map[string]string{
 	"AI 智能未启用（设置 → AI）":                      "AI is off (Settings → AI)",
 	"AI 返回 %s：%s":                            "AI returned %s: %s",
 	"AI 返回 %s":                               "AI returned %s",
+	"AI 服务要求跳转到别的地址，已停止发送：%s":                "The AI service redirected to another address, so nothing was sent there: %s",
 	"模型列表响应非 JSON":                           "The model list response isn't JSON",
 	"模型列表响应格式异常":                             "Unexpected model list format",
 	"AI 没有返回内容":                              "AI returned nothing",

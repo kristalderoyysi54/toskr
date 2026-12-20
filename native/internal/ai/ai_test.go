@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -173,5 +175,46 @@ func TestAuthorizeGatesEveryRequest(t *testing.T) {
 	}
 	if len(seen) != 1 || hits != 2 {
 		t.Fatalf("退回非流式不应再次授权 seen=%d hits=%d", len(seen), hits)
+	}
+}
+
+// 用户确认的是「发给所填的地址」：服务端要求跳到别的主机、端口或协议时停下，正文和密钥都不过去；同一地址内的跳转照常。
+func TestRedirectStaysOnConfirmedOrigin(t *testing.T) {
+	var leaked atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leaked.Add(1)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"不该到这里"}}],"data":[{"id":"m"}]}`))
+	}))
+	defer other.Close()
+	away := httptest.NewServer(http.RedirectHandler(other.URL+"/v1/chat/completions", http.StatusTemporaryRedirect))
+	defer away.Close()
+	cfg := Config{Endpoint: away.URL, Key: "sk-x", Model: "m"}
+	ctx := context.Background()
+	_, err1 := Rewrite(ctx, cfg, "改写", "机密正文")
+	_, err2 := RewriteStream(ctx, cfg, "改写", "机密正文", nil)
+	_, err3 := ListModels(ctx, cfg)
+	for i, err := range []error{err1, err2, err3} {
+		if !errors.Is(err, ErrRedirect) || !strings.HasSuffix(err.Error(), other.URL) {
+			t.Errorf("第 %d 种请求应因跳转停下，并说明要跳去哪里：%v", i+1, err)
+		}
+	}
+	if leaked.Load() != 0 {
+		t.Fatalf("请求跟到了别的地址 %d 次", leaked.Load())
+	}
+
+	same := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/real" {
+			http.Redirect(w, r, "/real", http.StatusTemporaryRedirect)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), "正文") || r.Header.Get("Authorization") != "Bearer sk-x" {
+			t.Errorf("同一地址内跳转应带着正文和密钥 %q", body)
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"好"}}]}`))
+	}))
+	defer same.Close()
+	if out, err := Rewrite(ctx, Config{Endpoint: same.URL, Key: "sk-x", Model: "m"}, "改写", "正文"); err != nil || out != "好" {
+		t.Fatalf("%q %v", out, err)
 	}
 }

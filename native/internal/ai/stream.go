@@ -41,7 +41,7 @@ func RewriteStream(ctx context.Context, cfg Config, instruction, text string, on
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 	cfg.setAuth(req)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := send(req)
 	if err != nil {
 		return "", err
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/png"
@@ -281,6 +282,22 @@ func TestFetchBytesRejectsSpecialAddresses(t *testing.T) {
 	for _, src := range []string{"http://100.64.1.1/a.png", "http://198.18.0.5/a.png", "http://127.0.0.1/a.png", "http://[::ffff:192.168.1.1]/a.png", "http://printer.local/a.png"} {
 		if _, err := FetchBytes(context.Background(), src, 1<<20, nil); !errors.Is(err, ErrPrivate) {
 			t.Errorf("%s 应在拨号前以 ErrPrivate 拒绝：%v", src, err)
+		}
+	}
+}
+
+// 图标来自任意网页：ICO 里的帧也要先看尺寸再解码。几十字节就能声称几亿像素，按声称的大小分配会把内存打满。
+func TestDecodeIconRejectsHugeICOFrames(t *testing.T) {
+	huge := pngBytes(1, 1)
+	binary.BigEndian.PutUint32(huge[16:], 30000)
+	binary.BigEndian.PutUint32(huge[20:], 30000)
+	binary.BigEndian.PutUint32(huge[29:], crc32.ChecksumIEEE(huge[12:29]))
+	dib := bmpFrame(1, 1, color.NRGBA{A: 255})
+	binary.LittleEndian.PutUint32(dib[4:], 30000)
+	binary.LittleEndian.PutUint32(dib[8:], 60000)
+	for name, frame := range map[string][]byte{"PNG 帧": huge, "BMP 帧": dib} {
+		if _, err := DecodeIcon(ico(frame)); err == nil || err.Error() != "图标尺寸超限" {
+			t.Errorf("%s：应按尺寸拒绝，得 %v", name, err)
 		}
 	}
 }
