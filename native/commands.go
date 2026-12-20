@@ -172,6 +172,10 @@ func (a *app) sharedActions() []cmdItem {
 	} else if a.target.PID != 0 && !a.fuseGiving {
 		add("fusion", tr("融合：加入当前应用的窗口"), "", a.fuseEnterTarget)
 	}
+	if a.fuse != nil {
+		add("scene-seal", tr("封存当前现场"), keyLabel(st.SceneSaveKey), func() { a.sceneSoon(a.sceneSeal) })
+	}
+	add("scene-open", trAs("打开现场快照", "Open scenes"), "", func() { a.sceneSoon(a.sceneViewOpen) })
 	switch {
 	case a.fuse != nil: // 融合时侧脊点去别处就收回，没有保持展开
 	case a.pinned:

@@ -415,6 +415,7 @@ func (a *app) settingsView(c *ui.Context) {
 				{title: tr("上一个应用"), tip: tr(hotkeySlots[4].label), control: func() { a.hotkeyField(c, k, hotkeySlots[4]) }},
 				{title: trAs("最大化 / 还原", "Maximize / restore"), tip: tr(hotkeySlots[8].label), control: func() { a.hotkeyField(c, k, hotkeySlots[8]) }},
 				{title: tr("秒切工作台"), hint: trAs("没开融合时也能用", "Works outside Fusion too"), hidden: st.BossOff, control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyBoss]) }},
+				{title: tr("封存当前现场"), hint: trAs("收起窗口、笔记和钉图，之后点卡片恢复", "Puts away windows, notes and pins until you restore them"), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyScene]) }},
 			}},
 			{title: tr("面板内快捷键"), rows: []setRow{
 				{title: tr("面板内快捷键"), hint: trn("%d 项 · 面板里长按 ⌥ 也能速查", len(panelShortcuts)), control: func() {

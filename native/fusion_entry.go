@@ -96,6 +96,8 @@ func (a *app) fuseOptionsMenu(m *ui.Menu) {
 			})
 		}
 		m.Separator()
+		a.sceneMenu(m)
+		m.Separator()
 		// 最大化、移除和退出会挪面板、换窗口前后，等这一帧画完再做。
 		label := trAs("最大化", "Maximize")
 		if work := f.frameWork(); f.zoomTarget(work) != work {
@@ -137,6 +139,10 @@ func (a *app) fuseOptionsMenu(m *ui.Menu) {
 		return
 	}
 	set, last := a.fuseOpenSet(), a.fuseLastSet()
+	if len(a.sceneCards()) > 0 {
+		a.sceneMenu(m)
+		m.Separator()
+	}
 	if len(a.fuseNamedSets()) > 0 { // 没开融合时打开某份组合是主要用法：放最上面
 		m.Submenu(trAs("打开组合", "Open set"), a.fuseNamedMenu)
 		m.Separator()

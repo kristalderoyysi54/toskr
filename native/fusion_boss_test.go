@@ -347,7 +347,7 @@ func TestBossMuteRecover(t *testing.T) {
 	}
 }
 
-// 在工作台上不做台前调度的自动编组：它会自己移动鼠标。切回之后照常。
+// 在工作台上、专注切到了心流组合时不做台前调度的自动编组：它会自己移动鼠标。换回之后照常。
 func TestBossNoAutoGroup(t *testing.T) {
 	a, h, _ := fuseGroupTwo(t)
 	drags := 0
@@ -361,9 +361,15 @@ func TestBossNoAutoGroup(t *testing.T) {
 		t.Fatalf("在工作台上不该动鼠标：%d 次", drags)
 	}
 	a.boss = nil
+	a.flock = &focusLock{scene: &fuseScene{}} // 专注时切到了心流组合：同样是替用户换上来的
+	fuseTicks(a, fuseGroupWait+fuseGroupLook+fuseGroupSteady)
+	if drags != 0 || a.fuse.groupDone {
+		t.Fatalf("在心流组合里不该动鼠标：%d 次", drags)
+	}
+	a.flock = &focusLock{} // 专注只藏了应用、没换组合：还是用户自己的布局
 	fuseTicks(a, fuseGroupWait+fuseGroupLook+fuseGroupSteady)
 	if drags == 0 {
-		t.Fatal("不在工作台上应照常编组")
+		t.Fatal("屏上是用户自己的布局时应照常编组")
 	}
 }
 

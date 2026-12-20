@@ -59,7 +59,9 @@ func (f *fusion) setSpineTip(tip fuseSpineTip) {
 const fuseSpinePad = 6
 
 func fuseSpineCellH(h int) int {
-	return min(48, (h-2*fuseSpinePad-2*10-3*4)/6) // 两条分隔带，三处按钮间距
+	room := h - 2*fuseSpinePad - 2*10 - 4*4 // 两条分隔带，四处按钮间距
+	// 不够高时先缩到 45（放大到 125% 时图标和文字也都还在），给下面的笔记格腾地方；再矮才连文字一起收
+	return min(48, room/7, max(45, (room-14-3*40)/7))
 }
 
 func fuseSpineHover(y, h int) bool {
@@ -290,7 +292,7 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 		full += trAs(" · 发送到 ", " · Sends to ") + awayName
 	}
 	button("toskr", "Toskr", full, 0, func() { a.fuseShowMain(-1, false) })
-	// 不改「Toskr」的命中范围和 HUD 锚点。多出文件夹时，剩下六格等分可用高度。
+	// 不改「Toskr」的命中范围和 HUD 锚点。多出文件夹时，剩下七格等分可用高度。
 	const folderGap = 8
 	if folder != "" {
 		cell = fuseSpineCellH(height - cell - folderGap)
@@ -308,6 +310,8 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 		tip = trAs("查看待处理建议", "View suggestions")
 	}
 	button(icon, label, tip, pending, func() { a.fuseToolsOpen(false) })
+	y += 4
+	button("archive", trAs("现场", "Scenes"), trAs("打开现场快照", "Open scenes"), len(a.sceneCards()), a.sceneViewOpen)
 	divider(10)
 	for _, p := range a.visiblePages() {
 		open := func() { a.fuseShowMain(p, false) }

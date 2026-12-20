@@ -93,7 +93,7 @@ func (a *app) panelView(c *ui.Context) {
 		}
 	}
 	tools := a.fuse != nil && (a.fuse.tools.visible || !a.fuse.open && a.fuse.slide.leavingTools)
-	if !tools && a.batch == nil && a.fuseNaming == nil && (a.fuse == nil || a.fuse.open) { // 选窗、组合页自己处理按键
+	if !tools && a.batch == nil && a.fuseNaming == nil && a.shelf.view == nil && (a.fuse == nil || a.fuse.open) { // 选窗、组合页、快照抽屉自己处理按键
 		a.panelKeys(c)
 		a.notePanelKeys(c)
 		a.warmKeys(c)
@@ -129,6 +129,13 @@ func (a *app) panelView(c *ui.Context) {
 	}
 	if a.fuseNaming != nil {
 		shell.Children(func() { a.fuseNameView(c, k) })
+		return
+	}
+	if len(a.pending) > 0 || len(a.enterAsk) > 0 {
+		a.shelf.view = nil // 发送确认条画在面板里，抽屉不能盖住它
+	}
+	if a.shelf.view != nil {
+		shell.Children(func() { a.sceneDrawer(c, k) })
 		return
 	}
 	a.fuseDropHint(c, k)

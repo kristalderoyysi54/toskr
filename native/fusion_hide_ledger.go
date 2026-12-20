@@ -159,6 +159,9 @@ func (a *app) fuseHideApps(scope string, bundles []string, then func(failed []st
 				continue
 			}
 			e := &fuseHidden{PID: pid, Bundle: b, Start: fuseProcStart(pid), WasHidden: hidden}
+			if scope != fuseHideScene && !hidden { // 封存过、用户又自己叫了出来：现场不再藏着它，否则这边放手时会转记回去、一直不显示
+				a.fuseHideDrop(fuseHideScene, e.same)
+			}
 			if !slices.ContainsFunc(a.hides.scopes[scope], e.same) { // 已经记着的（显示到一半又要隐藏）留原来那条
 				a.hides.scopes[scope] = append(a.hides.scopes[scope], e)
 			}
@@ -192,8 +195,18 @@ func (a *app) fuseHideApps(scope string, bundles []string, then func(failed []st
 
 // fuseShowApps：把 scope 名下我们隐藏的应用显示回来，显示完（或到时限）从账本里去掉，再调 then。界面线程。
 func (a *app) fuseShowApps(scope string, then func()) {
+	a.fuseShowSome(scope, func(string) bool { return true }, then)
+}
+
+// fuseShowSome：同 fuseShowApps，只显示 pick 选中的应用（包标识），其余照旧藏着、留在账本里——几张现场快照共用一个作用域。界面线程。
+func (a *app) fuseShowSome(scope string, pick func(bundle string) bool, then func()) {
 	h, live := a.fuseDragHost(), a.fuseHideNext(scope)
-	mine := a.hides.scopes[scope]
+	var mine []*fuseHidden
+	for _, e := range a.hides.scopes[scope] {
+		if pick(e.Bundle) {
+			mine = append(mine, e)
+		}
+	}
 	var pids []int32
 	for _, e := range mine {
 		if a.fuseHideKept(scope, e) || !fuseHideOurs(h, e) {
@@ -205,10 +218,11 @@ func (a *app) fuseShowApps(scope string, then func()) {
 		if !live() { // 显示到一半又要隐藏：账本归后来的那次
 			return
 		}
-		if len(mine) > 0 {
-			delete(a.hides.scopes, scope)
-			a.fuseSaveHides()
+		if len(mine) == 0 {
+			return
 		}
+		a.fuseHideDrop(scope, func(e *fuseHidden) bool { return slices.Contains(mine, e) })
+		a.fuseSaveHides()
 	}
 	if len(pids) == 0 {
 		finish()
@@ -227,6 +241,15 @@ func (a *app) fuseShowApps(scope string, then func()) {
 			}
 		})
 	})
+}
+
+// fuseHideDrop：把 scope 名下 drop 选中的几条销掉（不落盘，由调用方写）。
+func (a *app) fuseHideDrop(scope string, drop func(*fuseHidden) bool) {
+	if es := slices.DeleteFunc(slices.Clone(a.hides.scopes[scope]), drop); len(es) > 0 {
+		a.hides.scopes[scope] = es
+	} else {
+		delete(a.hides.scopes, scope)
+	}
 }
 
 // fuseHideKept：e 那个应用还有别的作用域要它藏着：不显示，「原本没隐藏」转记过去，由那边放手时显示。

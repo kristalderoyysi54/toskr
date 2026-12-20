@@ -52,7 +52,7 @@ func (f *fusion) fuseUngrouped() []*fuseSlot {
 
 // fuseGroupTick：进入融合约 1.5 秒后看一次，有成员不在当前组就替用户拖进来。每个融合只做一次。
 func (a *app) fuseGroupTick(f *fusion) {
-	if f.groupDone || !fuseStageGroupOn || a.boss != nil { // 在工作台上不替用户动鼠标（fusion_boss.go）
+	if f.groupDone || !fuseStageGroupOn || a.fuseSwapped() { // 替用户换上来的组合（工作台、专注的心流组合）不动用户的鼠标（fusion_boss.go）
 		return
 	}
 	if f.groupWait < fuseGroupWait {

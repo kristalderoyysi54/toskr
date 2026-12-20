@@ -341,7 +341,7 @@ func (a *app) fuseNameOpen(save bool) {
 		d.name = f.named
 		a.fuseSetOpen(true)
 	}
-	a.fuseNaming = d
+	a.fuseNaming, a.shelf.view = d, nil
 	diag.Push("融合: 打开组合页（存为=%v，已有 %d 份）", d.save, len(a.fuseNamedSets()))
 	if d.save {
 		h := a.fuseDragHost()

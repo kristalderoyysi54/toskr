@@ -178,6 +178,7 @@ type app struct {
 	fuseTourFor                 *fusion            // 已经判断过要不要出走查的那个融合（fusion_tour.go）
 	hides                       fuseHides          // 替用户隐藏着的应用（fusion_hide_ledger.go）
 	boss                        *fuseBoss          // 秒切工作台：切过去期间非空（fusion_boss.go）
+	shelf                       sceneShelf         // 封存着的现场（fusion_snapshot.go）
 	flock                       *focusLock         // 专注时藏着社交应用：从开始到全部放回期间非空（fusion_focus_lock.go）
 	fuseOwed                    []fuseDock         // 分出去、还没放回原位的窗口（恢复清单里也记着）
 	reloadBuf                   []store.Note       // reload 反复用的那块内存，别处不读
@@ -720,6 +721,7 @@ func (a *app) showPanel() {
 		a.holdNext = false
 		return
 	}
+	a.shelf.view = nil      // 重新唤出从主界面开始，不停在上次的快照抽屉
 	if a.panelCorner == 0 { // 直角窗：唤出后按画出来的形状重算阴影
 		a.refreshPanelShadow()
 	}

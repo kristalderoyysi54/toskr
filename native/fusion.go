@@ -1466,7 +1466,7 @@ func (a *app) fuseSetOpen(open bool) {
 		f.priorPick = slices.Collect(a.chosen.All())
 	} else {
 		a.fuseDismissBatch()
-		a.fuseNaming = nil
+		a.fuseNaming, a.shelf.view = nil, nil
 		f.priorPick = nil
 		f.waitLeave = fuseOverSpine(fuseCursor(), a.fusePanelBounds())
 		a.holdOpen = false
@@ -2207,7 +2207,7 @@ func (a *app) fuseExit(why string) {
 // fuseClose：关掉外框和底板，面板恢复原样。窗口放不放回由调用方管。
 func (a *app) fuseClose(f *fusion) {
 	a.fuseDismissBatch()
-	a.fuseNaming = nil
+	a.fuseNaming, a.shelf.view = nil, nil
 	f.dropGuide.close()
 	if f.railDrag != nil {
 		f.railDrag.remove.close()

@@ -104,8 +104,23 @@ func pinResizeRect(edge string, r mygo.Rectangle, dx, dy int, ar, minW, maxW flo
 }
 
 func (a *app) pinShot(img *image.RGBA, x, y, w, h float64) {
-	p := &pinWin{img: img, bm: ui.NewBitmap(img), w: w, h: h, factor: 1, alpha: 100}
-	bounds := mygo.Rectangle{X: int(math.Round(x)), Y: int(math.Round(y)), Width: max(1, int(math.Round(w))), Height: max(1, int(math.Round(h)))}
+	a.pinAdd(&pinWin{img: img, w: w, h: h, factor: 1, alpha: 100},
+		mygo.Rectangle{X: int(math.Round(x)), Y: int(math.Round(y)), Width: max(1, int(math.Round(w))), Height: max(1, int(math.Round(h)))})
+}
+
+// pinAdd：把 p 放到屏上 bounds 处，缩放和透明度照 p 里的（恢复封存的现场时不是 100%，fusion_snapshot.go）。
+func (a *app) pinAdd(p *pinWin, bounds mygo.Rectangle) {
+	p.bm = ui.NewBitmap(p.img)
+	a.pins = append(a.pins, p)
+	pinOpen(a, p, bounds)
+}
+
+// pinOpen：给钉图开窗（测试替换）。在 init 里赋值：钉图菜单一路引用回这里，写在声明里是初始化环。
+var pinOpen func(a *app, p *pinWin, bounds mygo.Rectangle)
+
+func init() { pinOpen = (*app).pinWindow }
+
+func (a *app) pinWindow(p *pinWin, bounds mygo.Rectangle) {
 	p.win = mygo.NewWindow(mygo.WindowOptions{
 		Title: "Toskr Pin", Frameless: true, AlwaysOnTop: true, DisableResize: true, Hidden: true,
 		X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: bounds.Height,
@@ -116,7 +131,9 @@ func (a *app) pinShot(img *image.RGBA, x, y, w, h float64) {
 	macos.MakeBorderless(p.win.NativeHandle(), false) // 钉图落在截图原位：贴屏顶时不被推到菜单栏下
 	p.win.SetVisibleOnAllWorkspaces(true)
 	p.win.OnClosed(func() { a.pins = slices.DeleteFunc(a.pins, func(q *pinWin) bool { return q == p }) })
-	a.pins = append(a.pins, p)
+	if p.alpha < 100 {
+		p.win.SetOpacity(float64(p.alpha) / 100)
+	}
 	p.win.Show()
 }
 

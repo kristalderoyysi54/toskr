@@ -39,10 +39,15 @@ func init() {
 		hotkeySlot{"fusedetach", func(s store.Settings) string { return s.FuseDetachKey }, func(s *store.Settings, v string) { s.FuseDetachKey = v }, (*app).fuseDetachCur, "融合：移除当前窗口"},
 		hotkeySlot{"fusezoom", func(s store.Settings) string { return s.FuseZoomKey }, func(s *store.Settings, v string) { s.FuseZoomKey = v }, (*app).fuseZoomKey, "融合：最大化 / 还原"},
 		hotkeySlot{"boss", func(s store.Settings) string { return s.BossKey }, func(s *store.Settings, v string) { s.BossKey = v }, (*app).fuseBossKey, "秒切工作台"}, // 不以 fuse 开头：没开融合时也要注册
+		hotkeySlot{"scene", func(s store.Settings) string { return s.SceneSaveKey }, func(s *store.Settings, v string) { s.SceneSaveKey = v }, (*app).sceneSeal, "封存当前现场"},
 	)
 }
 
-const hotkeyBoss = 9 // 秒切工作台在 hotkeySlots 里的下标
+// 在 hotkeySlots 里的下标
+const (
+	hotkeyBoss  = 9  // 秒切工作台
+	hotkeyScene = 10 // 封存当前现场
+)
 
 // 融合布局里换应用的快捷键：默认 ⌃⌥] / ⌃⌥[。全局快捷键会先于前台应用拿到按键，所以只在融合开着时注册（fuseBindKeys），
 // 平时不占这两个组合。

@@ -45,7 +45,7 @@ func (b *fuseBoss) next(a *app, away bool) (live func() bool) {
 }
 
 // fuseSwapped：屏上是替用户换上来的组合（在工作台上，或专注时切到了心流组合），含正在切过去、正在换回。
-// 期间不覆盖磁盘上的「上次融合」、不弹介绍和节日气泡。专注不用避人：照常自动编组（fuseGroupTick）、画飞行色块，那几处只看 a.boss。
+// 期间不覆盖磁盘上的「上次融合」、不弹介绍和节日气泡、不自动编组（fuseGroupTick 会动鼠标）、不封存和恢复现场。专注不用避人：照常画飞行色块，那几处只看 a.boss。
 func (a *app) fuseSwapped() bool { return a.boss != nil || a.flock != nil && a.flock.scene != nil }
 
 func (a *app) fuseBossBusy() bool { return a.boss != nil && a.boss.busy }
@@ -90,6 +90,7 @@ func (a *app) fuseClearWay() {
 		a.cancelEnterAsk()
 	}
 	a.fuseDismissBatch()
+	a.sceneStop() // 正在恢复的现场不往下摆了，卡片还留着
 }
 
 // fuseBossGo：切到工作台。先记好现场再隐藏（fusion_scene.go 说了为什么）。
