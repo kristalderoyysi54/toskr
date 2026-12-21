@@ -97,6 +97,7 @@ func (a *app) fuseOptionsMenu(m *ui.Menu) {
 		}
 		m.Separator()
 		a.sceneMenu(m)
+		a.bossMenu(m)
 		m.Separator()
 		// 最大化、移除和退出会挪面板、换窗口前后，等这一帧画完再做。
 		label := trAs("最大化", "Maximize")
@@ -147,8 +148,15 @@ func (a *app) fuseOptionsMenu(m *ui.Menu) {
 		m.Submenu(trAs("打开组合", "Open set"), a.fuseNamedMenu)
 		m.Separator()
 	}
+	boss := func() {
+		if a.bossAction() != "" {
+			m.Separator()
+			a.bossMenu(m)
+		}
+	}
 	if set == nil {
 		a.fuseAddMenu(m)
+		boss()
 		return
 	}
 	def := set == a.defaultSet
@@ -196,6 +204,7 @@ func (a *app) fuseOptionsMenu(m *ui.Menu) {
 	if len(last.Members) > 0 && m.Item(trAs("清除上次融合", "Clear last Fusion")).Chosen() {
 		a.fuseSaveSet(fuseSet{})
 	}
+	boss()
 }
 
 // fuseDropMissing：把一个暂时不在的成员从这次融合的组合里移出，不再等它的窗口回来。

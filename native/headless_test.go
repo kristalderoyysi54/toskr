@@ -20,6 +20,7 @@ func init() {
 	fuseRestorePath = func() string { return filepath.Join(os.TempDir(), "toskr-test-no-such-dir", fuseRestoreFile) }
 	fuseAudio = &fakeAudio{uid: "扬声器", can: true}         // 任何用例都不碰这台机器的声音
 	focusBadges = func() map[string]string { return nil } // 也不读这台机器的 Dock
+	hotkeyOn, hotkeyOff = func(string, func()) error { return nil }, func(string) {}
 	headlessMain = func(fn func()) {
 		if onTestGoroutine() {
 			fn()

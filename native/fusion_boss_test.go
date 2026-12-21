@@ -373,10 +373,10 @@ func TestBossNoAutoGroup(t *testing.T) {
 	}
 }
 
-// 快捷键排在原有几个之后（设置页按下标取），不以 fuse 开头（没开融合也注册），默认不占键；关掉总开关时先切回。
+// 快捷键排在原有几个之后（设置页按下标取），不以 fuse 开头（没开融合也注册），默认 ⇧⌘G，清除 = 恢复默认；关掉总开关时先切回。
 func TestBossHotkey(t *testing.T) {
 	s := hotkeySlots[hotkeyBoss]
-	if s.id != "boss" || s.fused() || hotkeySlots[8].id != "fusezoom" || s.get(store.Settings{}) != "" {
+	if s.id != "boss" || s.fused() || hotkeySlots[8].id != "fusezoom" || s.get(store.Settings{}) != "Shift+Cmd+G" || keyLabel(s.get(store.Settings{})) != "⇧⌘G" {
 		t.Fatalf("位置或名字不对：%d %q", hotkeyBoss, s.id)
 	}
 	a, _, audio, _ := bossTestApp(t)
@@ -390,6 +390,9 @@ func TestBossHotkey(t *testing.T) {
 	a.setBossEnabled(false)
 	if a.boss != nil || audio.muted || !a.store.Settings().BossOff || a.store.Settings().BossKey == "" {
 		t.Fatal("关掉总开关应切回，快捷键留着")
+	}
+	if err := a.setHotkey(s, ""); err != nil || a.store.Settings().BossKey != "" || s.get(a.store.Settings()) != bossKeyDefault {
+		t.Fatal("清除后应回到默认的 ⇧⌘G，设置里存空", err)
 	}
 }
 

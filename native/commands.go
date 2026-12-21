@@ -172,6 +172,9 @@ func (a *app) sharedActions() []cmdItem {
 	} else if a.target.PID != 0 && !a.fuseGiving {
 		add("fusion", tr("融合：加入当前应用的窗口"), "", a.fuseEnterTarget)
 	}
+	if label := a.bossAction(); label != "" {
+		add("boss", label, keyLabel(a.bossKeyWant()), func() { a.sceneSoon(a.fuseBossKey) })
+	}
 	if a.fuse != nil {
 		add("scene-seal", tr("封存当前现场"), keyLabel(st.SceneSaveKey), func() { a.sceneSoon(a.sceneSeal) })
 	}

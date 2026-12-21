@@ -22,8 +22,8 @@ func (a *app) bossSection(c *ui.Context, k tokens, s settingsTokens, st store.Se
 			}},
 		{title: trAs("快捷键", "Shortcut"), icon: "keyboard", hidden: st.BossOff, control: func() {
 			label := trAs("去设置", "Set up")
-			if st.BossKey != "" {
-				label = keyLabel(st.BossKey)
+			if key := bossKeyOf(st); key != "" {
+				label = keyLabel(key)
 			}
 			if disclosure(c, k, "jump-boss-key", label, false) {
 				a.setJump = "快捷键"

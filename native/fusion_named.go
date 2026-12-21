@@ -149,6 +149,7 @@ func (a *app) fuseCommitSets(sets []*fuseNamedSet, what string) bool {
 		return false
 	}
 	a.namedSets = sets
+	a.bossKeySync()
 	return true
 }
 

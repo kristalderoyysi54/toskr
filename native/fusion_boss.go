@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo"
-
 	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
@@ -239,6 +237,8 @@ func (a *app) fuseBossBack() {
 
 func (a *app) fuseBossDone(b *fuseBoss, complete bool) {
 	a.boss, a.lastSet = nil, b.last
+	// 在工作台上时关了总开关的，这时才让出组合键
+	a.bossKeySync()
 	if l := a.flock; l != nil && b.from != nil && b.from == l.flow { // 还在专注：摆回来的是新的一份，专注结束时要认得它
 		l.flow = a.fuse
 	}
@@ -344,16 +344,5 @@ func (a *app) setBossEnabled(on bool) {
 	if !on && a.boss != nil && a.boss.away {
 		a.fuseBossBack()
 	}
-	key := a.store.Settings().BossKey
-	if a.panel == nil || key == "" {
-		return
-	}
-	if !on {
-		mygo.GlobalShortcut.Unregister(key)
-		return
-	}
-	if err := a.bindHotkey(hotkeySlots[hotkeyBoss], key); err != nil {
-		diag.Push("秒切工作台快捷键 %s 注册失败: %v", key, err)
-		a.showHUD("warn", tr("可能已被其他应用占用"))
-	}
+	a.bossKeySync()
 }

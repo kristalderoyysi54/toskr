@@ -38,7 +38,7 @@ func init() {
 		hotkeySlot{"fusionadd", func(s store.Settings) string { return s.FuseAddKey }, func(s *store.Settings, v string) { s.FuseAddKey = v }, (*app).fuseAddFrontKey, "融合：加入前台窗口"},
 		hotkeySlot{"fusedetach", func(s store.Settings) string { return s.FuseDetachKey }, func(s *store.Settings, v string) { s.FuseDetachKey = v }, (*app).fuseDetachCur, "融合：移除当前窗口"},
 		hotkeySlot{"fusezoom", func(s store.Settings) string { return s.FuseZoomKey }, func(s *store.Settings, v string) { s.FuseZoomKey = v }, (*app).fuseZoomKey, "融合：最大化 / 还原"},
-		hotkeySlot{"boss", func(s store.Settings) string { return s.BossKey }, func(s *store.Settings, v string) { s.BossKey = v }, (*app).fuseBossKey, "秒切工作台"}, // 不以 fuse 开头：没开融合时也要注册
+		hotkeySlot{"boss", bossKeyOf, setBossKey, (*app).fuseBossKey, "秒切工作台"}, // 注册和换绑单走 fusion_boss_key.go：用得上时才占
 		hotkeySlot{"scene", func(s store.Settings) string { return s.SceneSaveKey }, func(s *store.Settings, v string) { s.SceneSaveKey = v }, (*app).sceneSeal, "封存当前现场"},
 	)
 }
@@ -152,7 +152,7 @@ func (a *app) registerHotkeys() {
 	st := a.store.Settings()
 	for _, s := range hotkeySlots {
 		acc := s.get(st)
-		if acc == "" || s.fused() || (s.id == "shot" && st.ScreenshotOff) || (s.id == "boss" && st.BossOff) {
+		if acc == "" || s.fused() || (s.id == "shot" && st.ScreenshotOff) || s.id == "boss" {
 			continue
 		}
 		if err := a.bindHotkey(s, acc); err != nil {
@@ -162,6 +162,7 @@ func (a *app) registerHotkeys() {
 		}
 	}
 	a.shortcut = st.PanelHotkey
+	a.bossKeySync()
 }
 
 // bindHotkey 注册一个全局快捷键；按下时写诊断日志再执行（排查「录下了但按了不生效」：日志里有没有「触发」即可分清是系统没送达还是动作没生效）。
@@ -177,6 +178,9 @@ func (a *app) bindHotkey(slot hotkeySlot, acc string) error {
 func (a *app) setHotkey(slot hotkeySlot, acc string) error {
 	st := a.store.Settings()
 	old := slot.get(st)
+	if slot.id == "boss" && acc == "" { // 清除 = 恢复默认
+		acc = bossKeyDefault
+	}
 	if acc == old {
 		return nil
 	}
@@ -185,8 +189,11 @@ func (a *app) setHotkey(slot hotkeySlot, acc string) error {
 			return fmt.Errorf(tr("已被「%s」使用"), tr(o.label))
 		}
 	}
+	if slot.id == "boss" {
+		return a.bossKeyRebind(acc)
+	}
 	if a.panel != nil { // 无 App 运行（视图测试）时只写设置
-		live := (!slot.fused() || a.fuse != nil) && !(slot.id == "boss" && st.BossOff) // 融合里换应用的快捷键只在融合开着时注册
+		live := !slot.fused() || a.fuse != nil // 融合里换应用的快捷键只在融合开着时注册
 		if old != "" && live {
 			mygo.GlobalShortcut.Unregister(old)
 		}
@@ -211,6 +218,7 @@ func (a *app) setHotkey(slot hotkeySlot, acc string) error {
 	if slot.id == "panel" {
 		a.shortcut = acc
 	}
+	a.bossKeySync() // 别的动作让出了 ⇧⌘G：老板键的默认又能用了
 	return nil
 }
 
@@ -281,7 +289,11 @@ func (a *app) hotkeyField(c *ui.Context, k tokens, slot hotkeySlot) {
 		}
 		text(c, label, 12, 17, 500, fg).Font(fontMono)
 		if recording {
-			text(c, tr("Esc 取消 · ⌫ 清除"), 10, 14, 400, k.muted)
+			tip := tr("Esc 取消 · ⌫ 清除")
+			if slot.id == "boss" {
+				tip = trAs("Esc 取消 · ⌫ 恢复默认", "Esc cancel · ⌫ default")
+			}
+			text(c, tip, 10, 14, 400, k.muted)
 		}
 	})
 	if box.Clicked() {

@@ -172,6 +172,7 @@ func (a *app) saveSettings() {
 	st.PrivateApps = lines(a.setPrivate)
 	st.SocialApps = lines(a.setSocial)
 	_ = a.store.SetSettings(st)
+	a.bossKeySync()
 	if a.panel == nil { // 无 App 运行（视图测试）时查询系统语言会阻塞，面板也不存在
 		return
 	}
@@ -414,7 +415,7 @@ func (a *app) settingsView(c *ui.Context) {
 				{title: tr("下一个应用"), hint: tr("融合开着时占用此组合键"), control: func() { a.hotkeyField(c, k, hotkeySlots[3]) }},
 				{title: tr("上一个应用"), tip: tr(hotkeySlots[4].label), control: func() { a.hotkeyField(c, k, hotkeySlots[4]) }},
 				{title: trAs("最大化 / 还原", "Maximize / restore"), tip: tr(hotkeySlots[8].label), control: func() { a.hotkeyField(c, k, hotkeySlots[8]) }},
-				{title: tr("秒切工作台"), hint: trAs("没开融合时也能用", "Works outside Fusion too"), hidden: st.BossOff, control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyBoss]) }},
+				{title: tr("秒切工作台"), hint: a.bossKeyHint(), hidden: st.BossOff, control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyBoss]) }},
 				{title: tr("封存当前现场"), hint: trAs("收起窗口、笔记和钉图，之后点卡片恢复", "Puts away windows, notes and pins until you restore them"), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyScene]) }},
 			}},
 			{title: tr("面板内快捷键"), rows: []setRow{

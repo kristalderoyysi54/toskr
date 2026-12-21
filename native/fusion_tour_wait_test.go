@@ -92,7 +92,7 @@ func fuseMenuTestApp(t *testing.T) (*app, *ui.Tester, *time.Time, *bool, *time.T
 	t.Helper()
 	a, tt, h, now := fuseTestApp(t)
 	fuseAddWin(a, h, 8, 43, "Ghostty", fuseWinB)
-	openFuseEntry(t, tt, "Ghostty", "Cursor")
+	openFuseEntry(t, tt, "Ghostty", "Cursor", "-", "秒切工作台")
 	if err := tt.ChooseMenuItem("Cursor"); err != nil {
 		t.Fatal(err)
 	}

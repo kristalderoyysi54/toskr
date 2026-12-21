@@ -24,7 +24,7 @@ func openFuseEntry(t *testing.T, tt *ui.Tester, want ...string) {
 }
 
 // 融合中「融合选项」菜单的各项。
-var fuseOpenMenu = []string{"加入窗口", "存为组合…", "存为默认组合", "-", "封存当前现场", "现场快照…", "-", "最大化", "铺到屏幕", "移除当前窗口", "刷新外框颜色", "绑定笔记分组", "融合介绍", "-", "退出融合"}
+var fuseOpenMenu = []string{"加入窗口", "存为组合…", "存为默认组合", "-", "封存当前现场", "现场快照…", "秒切工作台", "-", "最大化", "铺到屏幕", "移除当前窗口", "刷新外框颜色", "绑定笔记分组", "融合介绍", "-", "退出融合"}
 
 func TestFuseEntry(t *testing.T) {
 	base := curScheme
@@ -58,7 +58,7 @@ func TestFuseEntry(t *testing.T) {
 			}
 			for _, page := range []int{pageClip, pageNotes, pageTasks} {
 				a.switchPage(page)
-				openFuseEntry(t, tt, "Ghostty", "Cursor")
+				openFuseEntry(t, tt, "Ghostty", "Cursor", "-", "秒切工作台")
 				tt.CloseMenu()
 			}
 			if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" {
@@ -70,7 +70,7 @@ func TestFuseEntry(t *testing.T) {
 			}
 
 			// 当前发送目标是 Ghostty，仍可选另一个窗口开始融合。
-			openFuseEntry(t, tt, "Ghostty", "Cursor")
+			openFuseEntry(t, tt, "Ghostty", "Cursor", "-", "秒切工作台")
 			if err := tt.ChooseMenuItem("Cursor"); err != nil {
 				t.Fatal(err)
 			}
@@ -108,7 +108,7 @@ func TestFuseEntry(t *testing.T) {
 func TestFuseEntryUnavailable(t *testing.T) {
 	a, tt, h, _ := fuseTestApp(t)
 	h.untrusted = true
-	openFuseEntry(t, tt, "融合需要辅助功能授权")
+	openFuseEntry(t, tt, "融合需要辅助功能授权", "-", "秒切工作台")
 	tt.CloseMenu()
 	h.untrusted = false
 	a.fuseEnterTarget()

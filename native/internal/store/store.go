@@ -175,8 +175,8 @@ type Settings struct {
 	FuseAddKey    string `json:"fuseAddKey,omitempty"`
 	FuseDetachKey string `json:"fuseDetachKey,omitempty"`
 	FuseZoomKey   string `json:"fuseZoomKey,omitempty"`
-	// 秒切工作台（fusion_boss.go）：全局快捷键（空 = 不注册）、总开关、触发时要隐藏的私密应用（bundle id）。
-	// 切到哪份组合记在组合自己身上（fusion-sets.json 的 Role），改名不断
+	// 秒切工作台（fusion_boss.go）：全局快捷键（空 = 默认的 ⇧⌘G，用得上时才注册）、总开关、触发时要隐藏的私密应用（bundle id）。
+	// 切到哪份组合存在 fusion-roles.json（fusion_named.go），改名不断
 	BossKey     string   `json:"bossKey,omitempty"`
 	BossOff     bool     `json:"bossOff,omitempty"`
 	PrivateApps []string `json:"privateApps,omitempty"`
