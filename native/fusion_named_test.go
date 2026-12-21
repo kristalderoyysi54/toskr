@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -257,5 +258,94 @@ func TestFuseNamedRole(t *testing.T) {
 	a.fuseAssignRole(fuseRoleFlow, "看日志")
 	if name(fuseRoleWork) != "上班" || name(fuseRoleFlow) != "看日志" {
 		t.Fatal("改派一种用途不该动另一种", name(fuseRoleWork), name(fuseRoleFlow))
+	}
+}
+
+// 旧版应用不认识用途，重写 fusion-sets.json 时会丢掉它：用途另存一份，绑定不断。改名、删除、取消都同步；只有组合里记着的（旧数据）接过来。
+func TestFuseRolesFile(t *testing.T) {
+	a, _, _, _ := fuseTestApp(t)
+	a.patchSettings(func(s *store.Settings) { s.FuseTourSeen = true })
+	a.fuseEnterTarget()
+	a.fuseSaveNamed("上班", nil)
+	a.fuseSaveNamed("写代码", nil)
+	if fileThere(fuseRolesPath()) {
+		t.Fatal("没派过用途时不用这份文件")
+	}
+	a.fuseAssignRole(fuseRoleWork, "上班")
+	a.fuseAssignRole(fuseRoleFlow, "上班")
+	reload := func() (work, flow string) {
+		a.namedSets = nil
+		name := func(role string) string {
+			if s := a.fuseRoleSet(role); s != nil {
+				return s.Name
+			}
+			return ""
+		}
+		return name(fuseRoleWork), name(fuseRoleFlow)
+	}
+	oldApp := func(edit func([]map[string]any) []map[string]any) { // 旧版读进来再写回去：不认识的字段没了
+		t.Helper()
+		raw, err := os.ReadFile(fuseSetsPath())
+		var sets []map[string]any
+		if err != nil || json.Unmarshal(raw, &sets) != nil {
+			t.Fatal(err)
+		}
+		for _, s := range sets {
+			delete(s, "Roles")
+		}
+		raw, _ = json.Marshal(edit(sets))
+		if err := os.WriteFile(fuseSetsPath(), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	same := func(s []map[string]any) []map[string]any { return s }
+	oldApp(same)
+	if w, f := reload(); w != "上班" || f != "上班" {
+		t.Fatal("旧版重写后绑定应还在", w, f)
+	}
+	if issue := a.fuseRenameNamed("上班", "工位"); issue != "" {
+		t.Fatal(issue)
+	}
+	a.fuseAssignRole(fuseRoleFlow, "写代码")
+	oldApp(same)
+	if w, f := reload(); w != "工位" || f != "写代码" {
+		t.Fatal("改名、改派后旧版再重写，绑定应还在", w, f)
+	}
+	a.fuseDeleteNamed("工位")
+	undo := a.hudUndo
+	oldApp(same)
+	if w, f := reload(); w != "" || f != "写代码" {
+		t.Fatal("删掉的不该还绑着", w, f)
+	}
+	undo()
+	oldApp(same)
+	if w, _ := reload(); w != "工位" {
+		t.Fatal("撤销删除应连用途一起回来", w)
+	}
+	oldApp(func(s []map[string]any) []map[string]any { return s[1:] }) // 在旧版里删掉了「工位」
+	if w, f := reload(); w != "" || f != "写代码" {
+		t.Fatal("组合没了就当没派", w, f)
+	}
+	a.fuseAssignRole(fuseRoleFlow, "")
+	if w, f := reload(); w != "" || f != "" || fileThere(fuseRolesPath()) {
+		t.Fatal("取消后不该再有", w, f)
+	}
+
+	a.fuseAssignRole(fuseRoleWork, "写代码") // 只有组合里记着用途（还没有单独那份）
+	_ = os.Remove(fuseRolesPath())
+	if w, _ := reload(); w != "写代码" || !fileThere(fuseRolesPath()) {
+		t.Fatal("应接过来并补上单独那份", w)
+	}
+	_ = os.WriteFile(fuseRolesPath(), []byte("{坏的"), 0o600)
+	if w, _ := reload(); w != "写代码" {
+		t.Fatal("单独那份坏了就照组合里的", w)
+	}
+
+	_ = os.Mkdir(fuseSetsPath()+".tmp", 0o700) // 组合写不成：两份都不变
+	if a.fuseAssignRole(fuseRoleWork, "") || a.hudKind != "warn" {
+		t.Fatal("没写成要说")
+	}
+	if w, _ := reload(); w != "写代码" {
+		t.Fatal("没写成就不该改用途", w)
 	}
 }

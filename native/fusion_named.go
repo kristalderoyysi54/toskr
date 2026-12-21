@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,7 +23,7 @@ import (
 type fuseNamedSet struct {
 	Name   string
 	Titles []string `json:",omitempty"` // 与 Set.Members 逐项对应；存时暂时不在的成员为空
-	Roles  []string `json:",omitempty"` // 派给它的用途（fuseRole*），可以兼任：记在组合身上，改名、覆盖都不断
+	Roles  []string `json:",omitempty"` // 派给它的用途（fuseRole*），可以兼任：记在组合身上，改名、覆盖都不断。磁盘上以 fusion-roles.json 为准
 	Set    fuseSet
 }
 
@@ -63,11 +64,67 @@ func fuseWriteSets(path string, sets []*fuseNamedSet) error {
 	return os.Rename(path+".tmp", path)
 }
 
+// 用途另存一份在 fusion-roles.json：旧版应用不认识 Roles，它重写 fusion-sets.json 时会把这个字段丢掉（用途 → 组合名）。
+type fuseRoleFile struct {
+	Version int               `json:"version"`
+	Roles   map[string]string `json:"roles"`
+}
+
+const fuseRoleVersion = 1
+
+func fuseRolesPath() string {
+	return filepath.Join(filepath.Dir(fuseRestorePath()), "fusion-roles.json")
+}
+
+// fuseReadRoles：按 fusion-roles.json 改写 sets 的用途。没有这份文件（或坏了）时沿用组合里记的，found = false。
+// 文件里记着、却没有那个名字的组合：用途仍照组合里记的（改名改到一半崩溃时两份会差一个名字）。
+func fuseReadRoles(path string, sets []*fuseNamedSet) (found bool) {
+	raw, err := os.ReadFile(path)
+	var file fuseRoleFile
+	if err != nil || json.Unmarshal(raw, &file) != nil || file.Version < 1 {
+		return false
+	}
+	named := func(name string) int {
+		return slices.IndexFunc(sets, func(s *fuseNamedSet) bool { return strings.EqualFold(s.Name, name) })
+	}
+	for _, s := range sets {
+		s.Roles = slices.DeleteFunc(s.Roles, func(r string) bool { name, ok := file.Roles[r]; return !ok || named(name) >= 0 })
+	}
+	for _, r := range slices.Sorted(maps.Keys(file.Roles)) {
+		if i := named(file.Roles[r]); i >= 0 {
+			sets[i].Roles = append(sets[i].Roles, r)
+		}
+	}
+	return true
+}
+
+func fuseWriteRoles(path string, sets []*fuseNamedSet) error {
+	file := fuseRoleFile{Version: fuseRoleVersion, Roles: map[string]string{}}
+	for _, s := range sets {
+		for _, r := range s.Roles {
+			file.Roles[r] = s.Name
+		}
+	}
+	if len(file.Roles) == 0 {
+		if err := os.Remove(path); !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	raw, _ := json.Marshal(file)
+	return fuseReplaceFile(path, raw)
+}
+
 func (a *app) fuseNamedSets() []*fuseNamedSet {
 	if a.namedSets == nil {
 		a.namedSets = fuseReadSets(fuseSetsPath())
 		if a.namedSets == nil {
 			a.namedSets = []*fuseNamedSet{}
+		}
+		if !fuseReadRoles(fuseRolesPath(), a.namedSets) && slices.ContainsFunc(a.namedSets, func(s *fuseNamedSet) bool { return len(s.Roles) > 0 }) {
+			if err := fuseWriteRoles(fuseRolesPath(), a.namedSets); err != nil { // 只记在组合里的：补上单独那份
+				diag.Push("融合: 组合用途没写成: %v", err)
+			}
 		}
 	}
 	return a.namedSets
@@ -79,7 +136,14 @@ func (a *app) fuseNamedIndex(name string) int {
 }
 
 func (a *app) fuseCommitSets(sets []*fuseNamedSet, what string) bool {
-	if err := fuseWriteSets(fuseSetsPath(), sets); err != nil {
+	old := a.fuseNamedSets()
+	err := fuseWriteRoles(fuseRolesPath(), sets)
+	if err == nil {
+		if err = fuseWriteSets(fuseSetsPath(), sets); err != nil {
+			_ = fuseWriteRoles(fuseRolesPath(), old) // 组合没写成：用途也退回去
+		}
+	}
+	if err != nil {
 		diag.Push("融合: 命名组合没写成（%s）: %v", what, err)
 		a.showHUD("warn", trAs("未能保存组合", "Could not save the set"))
 		return false

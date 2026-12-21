@@ -168,7 +168,7 @@ func (a *app) longDiscarded(le *longEditor) {
 
 // reopenLongEditor：撤销关闭——同一张图在原来那块屏重开，标注（含撤销历史）与裁剪原样带回。
 func (a *app) reopenLongEditor(old *longEditor) {
-	le := openLongEditorFn(a, old.d.img, old.d.sx, old.display, old.origin)
+	le := old.origin.pin.edited(openLongEditorFn(a, old.d.img, old.d.sx, old.display, old.origin))
 	le.d.ed.hist, le.crop, le.cropRatio = old.d.ed.hist, old.crop, old.cropRatio
 	if le.win != nil {
 		le.win.Invalidate()
@@ -770,7 +770,7 @@ func (a *app) pinEdit(p *pinWin) *longEditor {
 	b := p.win.Bounds()
 	d := mygo.Screen.DisplayNearestPoint(mygo.Point{X: b.X + b.Width/2, Y: b.Y + b.Height/2})
 	disp := shot.Rect{X: float64(d.Bounds.X), Y: float64(d.Bounds.Y), W: float64(d.Bounds.Width), H: float64(d.Bounds.Height)}
-	return a.openLongEditor(p.img, float64(p.img.Rect.Dx())/p.w, disp, longOrigin{pin: p})
+	return p.edited(a.openLongEditor(p.img, float64(p.img.Rect.Dx())/p.w, disp, longOrigin{pin: p}))
 }
 
 // pinReplace：标注后的图换进钉图（保留原图供「还原原图」），按原像素密度换算窗口大小。

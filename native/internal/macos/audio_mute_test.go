@@ -74,12 +74,12 @@ func TestMuteRestore(t *testing.T) {
 func TestMuteOutputRecord(t *testing.T) {
 	o := &fakeOutput{id: 7, uid: "扬声器", muted: map[uint32]bool{7: false}}
 	saved := false
-	if _, err := MuteOutput(o, func(m MuteRecord) { saved = m.ByUs && o.sets == 0 }); err != nil || !saved {
+	if _, err := MuteOutput(o, func(m MuteRecord) error { saved = m.ByUs && o.sets == 0; return nil }); err != nil || !saved {
 		t.Fatalf("应在静音之前记下来: %v err=%v", saved, err)
 	}
 
 	hdmi := &fakeOutput{id: 9, uid: "HDMI", muted: map[uint32]bool{}}
-	m, err := MuteOutput(hdmi, func(MuteRecord) { t.Fatal("没有静音开关不该记账") })
+	m, err := MuteOutput(hdmi, func(MuteRecord) error { t.Fatal("没有静音开关不该记账"); return nil })
 	if !errors.Is(err, ErrNoMute) || m.ByUs || hdmi.sets != 0 {
 		t.Fatalf("没有静音开关: %+v err=%v", m, err)
 	}
@@ -90,6 +90,11 @@ func TestMuteOutputRecord(t *testing.T) {
 	stuck := &fakeOutput{id: 7, uid: "扬声器", muted: map[uint32]bool{7: false}, setErr: errors.New("忙")}
 	if m, err := MuteOutput(stuck, nil); err == nil || m.ByUs {
 		t.Fatalf("改不动应报错: %+v err=%v", m, err)
+	}
+
+	full := &fakeOutput{id: 7, uid: "扬声器", muted: map[uint32]bool{7: false}}
+	if m, err := MuteOutput(full, func(MuteRecord) error { return errors.New("磁盘满了") }); err == nil || m.ByUs || full.sets != 0 || full.muted[7] {
+		t.Fatalf("记不下来就不该静音: %+v err=%v 动了 %d 次", m, err, full.sets)
 	}
 }
 

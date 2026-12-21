@@ -618,3 +618,60 @@ func TestFocusEndBubbleShot(t *testing.T) {
 	}
 	langEN.Store(false)
 }
+
+// 专注那边藏到一半、放回到一半、切回到一半时换手：接手的工作台要重新藏好，在工作台上谁都不能露出来；切回后全部放回、账本清空。
+// Claude 只在社交名单里，工作台自己的名单不管它。
+func TestFocusHandOverMidway(t *testing.T) {
+	setup := func(t *testing.T) (*app, *fakeFuseHost, store.Task) {
+		a, h, _, task := lockTestApp(t)
+		a.patchSettings(func(s *store.Settings) { s.PrivateApps = []string{bossChat} })
+		return a, h, task
+	}
+	check := func(t *testing.T, a *app, h *fakeFuseHost) {
+		t.Helper()
+		if a.fuse == nil || a.fuse.named != "上班" || !h.hiddenApps[43] || !h.hiddenApps[44] || a.flock != nil {
+			t.Fatalf("应在工作台上、都藏着：%v 锁=%v", h.hiddenApps, a.flock)
+		}
+		if es := fuseReadHides(fuseHidePath()); len(es[fuseHideBoss]) != 2 || es[fuseHideFocus] != nil || len(a.hides.doing) != 0 {
+			t.Fatal("都应记在工作台名下", es, a.hides.doing)
+		}
+		a.fuseBossKey()
+		focusFreed(t, a, h)
+	}
+	t.Run("专注还没藏好就切去工作台，专注随即结束", func(t *testing.T) {
+		a, h, task := setup(t)
+		h.hideStuck = map[int32]int{43: 1}
+		run := hideMidway(t, func() {
+			a.fuseBossKey()
+			a.focusUnlockWith(a.flock, nil, func(string) {}, focusUp)
+		})
+		a.startFocus(task)
+		run()
+		check(t, a, h)
+	})
+	t.Run("专注正在放回时切去工作台", func(t *testing.T) {
+		a, h, task := setup(t)
+		a.startFocus(task)
+		h.hideStuck = map[int32]int{44: 1} // Claude 已经放出来，Chat 还没
+		run := hideMidway(t, func() {
+			if h.hiddenApps[43] {
+				t.Fatal("准备：Claude 应已放出来")
+			}
+			a.fuseBossKey()
+		})
+		a.endFocus(focusUp)
+		run()
+		check(t, a, h)
+	})
+	t.Run("工作台正在切回时又掉头", func(t *testing.T) {
+		a, h, task := setup(t)
+		a.startFocus(task)
+		a.fuseBossKey()
+		a.endFocus(focusUp) // Claude 转到工作台名下
+		h.hideStuck = map[int32]int{44: 1}
+		run := hideMidway(t, a.fuseBossKey)
+		a.fuseBossKey()
+		run()
+		check(t, a, h)
+	})
+}

@@ -170,6 +170,8 @@ func (a *app) focusUnlockWith(l *focusLock, now map[string]string, say func(stri
 		say(a.focusEndText(l, why, n, vague))
 		if !b.away { // 正在切回：按新的现场重来
 			a.fuseBossBack()
+		} else if left := a.fuseHideLeft(fuseHideBoss); len(left) > 0 { // 专注那边还没藏好就停手了：由工作台接着藏
+			a.fuseHideApps(fuseHideBoss, left, a.fuseBossHid(b))
 		}
 		return
 	}

@@ -454,3 +454,51 @@ func TestBossSettings(t *testing.T) {
 		}
 	}
 }
+
+// 静音记不下来就不静音：崩溃后没有人会去还原。别的照常切换。写到一半崩溃时，原来那份记录还在。
+func TestBossMuteNotSaved(t *testing.T) {
+	a, h, audio, _ := bossTestApp(t)
+	if err := os.Mkdir(fuseMutePath()+".tmp", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a.fuseBossKey()
+	if audio.sets != 0 || audio.muted || fileThere(fuseMutePath()) || a.hudText != "未能静音" || !h.hiddenApps[43] || a.fuse.named != "上班" {
+		t.Fatalf("应不静音、提示、照常切换：动了 %d 次 %q", audio.sets, a.hudText)
+	}
+	a.fuseBossKey()
+	if audio.sets != 0 || a.boss != nil {
+		t.Fatal("没静过就不该还原")
+	}
+
+	_ = os.Remove(fuseMutePath() + ".tmp")
+	if err := fuseSaveMute(macos.MuteRecord{Device: 7, UID: "扬声器", ByUs: true}); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Mkdir(fuseMutePath()+".tmp", 0o700)
+	if err := fuseSaveMute(macos.MuteRecord{Device: 9, UID: "别的", ByUs: true}); err == nil {
+		t.Fatal("应报错")
+	}
+	audio.muted = true
+	if fuseMuteRecover(); audio.muted {
+		t.Fatal("原来那份记录应还在、还能还原")
+	}
+}
+
+// 没开融合、面板里开着现场抽屉时切过去：抽屉不能留在工作台的面板上；切到一半掉头也一样。
+func TestBossClosesSceneDrawer(t *testing.T) {
+	a, _, _, _ := bossTestApp(t)
+	a.fuseExit("测试")
+	a.sceneViewOpen()
+	if a.shelf.view == nil {
+		t.Fatal("准备：抽屉应开着")
+	}
+	a.fuseBossKey()
+	if a.shelf.view != nil || a.fuse == nil {
+		t.Fatal("抽屉应收起")
+	}
+	a.boss.away, a.shelf.view = false, &sceneView{}
+	a.fuseBossKey()
+	if a.shelf.view != nil {
+		t.Fatal("掉头再切过去也应收起")
+	}
+}

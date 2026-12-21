@@ -97,6 +97,7 @@ func (a *app) fuseClearWay() {
 func (a *app) fuseBossGo(b *fuseBoss) {
 	live, start := b.next(a, true), fuseNow()
 	h, f, st := a.fuseDragHost(), a.fuse, a.store.Settings()
+	a.shelf.view = nil // 开着的快照抽屉不带到工作台的面板上
 	a.fuseBossMute(b)
 
 	ns := a.fuseRoleSet(fuseRoleWork)
@@ -107,7 +108,7 @@ func (a *app) fuseBossGo(b *fuseBoss) {
 	inWork := func(bundle string) bool {
 		return ns != nil && slices.ContainsFunc(ns.Set.Members, func(m fuseMember) bool { return m.Bundle == bundle })
 	}
-	hide := slices.DeleteFunc(slices.Clone(st.PrivateApps), inWork) // 工作组合里正在用的不藏
+	hide := slices.DeleteFunc(slices.Concat(st.PrivateApps, a.fuseHideLeft(fuseHideBoss)), inWork) // 工作组合里正在用的不藏；切回、专注放回到一半的重新藏好
 
 	work := fuseWorkArea(fuseCursor())
 	b.kept, b.grown = nil, false
@@ -120,15 +121,7 @@ func (a *app) fuseBossGo(b *fuseBoss) {
 		}
 	}
 	b.opened = b.kept == nil && ns != nil
-	n := a.fuseHideApps(fuseHideBoss, hide, func(failed []string) {
-		if !live() {
-			return
-		}
-		if len(failed) > 0 { // 不说是哪个应用：这时候屏幕正被人看着
-			a.showHUD("warn", trAs("有应用没能隐藏", "Some apps could not be hidden"))
-		}
-		a.fuseBossFocus() // 隐藏最前面的应用时，系统会自己挑一个置前
-	})
+	n := a.fuseHideApps(fuseHideBoss, hide, a.fuseBossHid(b))
 	b.pins = append(b.pins, a.hideAllPins()...)
 	diag.Push("秒切工作台: 切过去，工作组合=%v 沿用现在的融合=%v 隐藏应用 %d 个 钉图 %d 张", ns != nil, b.kept != nil, n, len(b.pins))
 
@@ -161,6 +154,20 @@ func (a *app) fuseBossGo(b *fuseBoss) {
 			diag.Push("秒切工作台: 工作组合已打开=%v 用时 %dms", a.fuse != nil, fuseNow().Sub(start).Milliseconds())
 		})
 	})
+}
+
+// fuseBossHid：这一程里隐藏完应用之后做的。
+func (a *app) fuseBossHid(b *fuseBoss) func(failed []string) {
+	n := b.turn
+	return func(failed []string) {
+		if a.boss != b || b.turn != n {
+			return
+		}
+		if len(failed) > 0 { // 不说是哪个应用：这时候屏幕正被人看着
+			a.showHUD("warn", trAs("有应用没能隐藏", "Some apps could not be hidden"))
+		}
+		a.fuseBossFocus() // 隐藏最前面的应用时，系统会自己挑一个置前
+	}
 }
 
 // bossKeeps：切到工作台时不用退出这份融合——开着的就是工作组合、没混进别的窗口和笔记；没指定工作组合时，里面没有要藏的应用。
@@ -265,17 +272,26 @@ func (a *app) fuseBossFront(sc *fuseScene) {
 func fuseMutePath() string { return filepath.Join(filepath.Dir(fuseRestorePath()), "fusion-mute.json") }
 
 // fuseSaveMute：不是我们静的就删掉记录。
-func fuseSaveMute(m macos.MuteRecord) {
+func fuseSaveMute(m macos.MuteRecord) error {
 	err := error(nil)
 	if m.ByUs {
 		raw, _ := json.Marshal(m)
-		err = os.WriteFile(fuseMutePath(), raw, 0o600)
+		err = fuseReplaceFile(fuseMutePath(), raw)
 	} else if err = os.Remove(fuseMutePath()); errors.Is(err, os.ErrNotExist) {
 		err = nil
 	}
 	if err != nil {
 		diag.Push("秒切工作台: 静音记录没写成: %v", err)
 	}
+	return err
+}
+
+// fuseReplaceFile：整份换掉 path。先写旁边的临时文件再改名，写到一半崩溃时原来那份还在。
+func fuseReplaceFile(path string, raw []byte) error {
+	if err := os.WriteFile(path+".tmp", raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
 }
 
 func (a *app) fuseBossMute(b *fuseBoss) {
@@ -286,7 +302,7 @@ func (a *app) fuseBossMute(b *fuseBoss) {
 	if err == nil {
 		return
 	}
-	fuseSaveMute(b.mute)
+	_ = fuseSaveMute(b.mute)
 	diag.Push("秒切工作台: 没静音: %v", err)
 	if errors.Is(err, macos.ErrNoMute) {
 		a.showHUD("warn", trAs("当前输出设备无法静音", "This output device can't be muted"))
@@ -303,7 +319,7 @@ func fuseUnmute(m macos.MuteRecord) {
 	did, err := m.Restore(fuseAudio)
 	diag.Push("秒切工作台: 还原声音=%v err=%v", did, err)
 	if err == nil {
-		fuseSaveMute(macos.MuteRecord{})
+		_ = fuseSaveMute(macos.MuteRecord{})
 	}
 }
 

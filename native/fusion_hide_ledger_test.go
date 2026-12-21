@@ -4,6 +4,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 )
 
 // hookHideHost：每次请应用隐藏之前先调 before。
@@ -154,3 +155,111 @@ func TestFuseHideBadFile(t *testing.T) {
 }
 
 var _ fuseHost = hookHideHost{}
+
+// hideMidway：后台步骤改成排队；下一次隐藏 / 显示做到一半（请求已发出、应用还没照办）时，在界面线程上插进 event。
+// 返回 run：把排着的步骤都做完，并确认 event 真的插进去过。
+func hideMidway(t *testing.T, event func()) (run func()) {
+	t.Helper()
+	var queue []func()
+	oldAsync, oldSleep, done := fuseAsync, fuseSleep, false
+	fuseAsync = func(fn func()) { queue = append(queue, fn) }
+	fuseSleep = func(time.Duration) {
+		if !done {
+			done = true
+			event()
+		}
+	}
+	t.Cleanup(func() { fuseAsync, fuseSleep = oldAsync, oldSleep })
+	return func() {
+		t.Helper()
+		for n := 0; len(queue) > 0; n++ {
+			if n > 10_000 {
+				t.Fatal("后台步骤停不下来")
+			}
+			fn := queue[0]
+			queue = queue[1:]
+			fn()
+		}
+		fuseAsync, fuseSleep = oldAsync, oldSleep
+		if !done {
+			t.Fatal("没有插进去")
+		}
+	}
+}
+
+// 正在放出来的应用又被另一项功能藏起：这时系统说它还隐藏着，不能当成用户自己藏的，否则再也不会显示。
+func TestFuseHideWhileShowing(t *testing.T) {
+	a, h := hideTestApp(t)
+	a.fuseHideApps(fuseHideBoss, []string{hideCursor}, nil)
+	h.hideStuck = map[int32]int{42: 1}
+	run := hideMidway(t, func() { a.fuseHideApps(fuseHideFocus, []string{hideCursor}, nil) })
+	a.fuseShowApps(fuseHideBoss, nil)
+	run()
+	if !h.hiddenApps[42] || a.hides.scopes[fuseHideBoss] != nil || len(a.hides.doing) != 0 {
+		t.Fatal("专注应藏着它", h.hiddenApps, a.hides.scopes)
+	}
+	a.fuseShowApps(fuseHideFocus, nil)
+	if h.hiddenApps[42] {
+		t.Fatal("专注放手后应显示")
+	}
+}
+
+// 进程启动时刻读不出来（0）：认不准就不动。藏的时候不藏、算没藏成；放的时候不放、记录留着，读得出来了再放。
+func TestFuseHideUnknownStart(t *testing.T) {
+	a, h := hideTestApp(t)
+	good := fuseProcStart
+	blind := func(pid int32) int64 {
+		if pid == 42 {
+			return 0
+		}
+		return good(pid)
+	}
+	fuseProcStart = blind
+	var failed []string
+	if n := a.fuseHideApps(fuseHideBoss, []string{hideCursor, hideClaude}, func(f []string) { failed = f }); n != 1 || h.hiddenApps[42] || !h.hiddenApps[43] || !slices.Equal(failed, []string{hideCursor}) {
+		t.Fatal("读不到启动时刻的不藏，要报出来", n, h.hiddenApps, failed)
+	}
+	if es := a.hides.scopes[fuseHideBoss]; len(es) != 1 || es[0].PID != 43 {
+		t.Fatal("没藏的不该记账", es)
+	}
+	a.fuseShowApps(fuseHideBoss, nil)
+
+	fuseProcStart = good // 藏的时候读得到，放的时候读不到
+	a.fuseHideApps(fuseHideBoss, []string{hideCursor, hideClaude}, nil)
+	fuseProcStart = blind
+	shown := false
+	a.fuseShowApps(fuseHideBoss, func() { shown = true })
+	if left := fuseReadHides(fuseHidePath())[fuseHideBoss]; !shown || !h.hiddenApps[42] || h.hiddenApps[43] || len(left) != 1 || left[0].PID != 42 {
+		t.Fatal("认不准的不该动，记录留着", h.hiddenApps, left)
+	}
+	a.fuseHideQuit()
+	if left := fuseReadHides(fuseHidePath())[fuseHideBoss]; !h.hiddenApps[42] || len(left) != 1 {
+		t.Fatal("退出时也一样", h.hiddenApps, left)
+	}
+	fuseProcStart = good
+	a.fuseShowApps(fuseHideBoss, nil)
+	if h.hiddenApps[42] || fileThere(fuseHidePath()) {
+		t.Fatal("读得出来了就放")
+	}
+}
+
+// 账本里记的启动时刻是 0：现在读到的也是 0 不算对得上；启动流程照走。应用退出后记录销掉。
+func TestFuseHideZeroStartNotMatched(t *testing.T) {
+	a, h := hideTestApp(t)
+	fuseProcStart = func(int32) int64 { return 0 }
+	h.setHidden(42, true)
+	raw := `{"boss":[{"pid":42,"bundle":"` + hideCursor + `"}]}`
+	if err := os.WriteFile(fuseHidePath(), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	next := false
+	a.fuseHideRecover(func() { next = true })
+	if !next || !h.hiddenApps[42] || len(fuseReadHides(fuseHidePath())[fuseHideBoss]) != 1 {
+		t.Fatal("两头都是 0 不能当成同一个进程", next, h.hiddenApps)
+	}
+	delete(h.wins, 7) // Cursor 退出了
+	a.fuseShowApps(fuseHideBoss, nil)
+	if fileThere(fuseHidePath()) {
+		t.Fatal("进程没了，记录应销掉")
+	}
+}

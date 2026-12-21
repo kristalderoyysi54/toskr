@@ -33,8 +33,22 @@ type pinWin struct {
 	win      *mygo.Window
 	frame    pinFrame // 拖动 / 缩放读写的窗口框（即 win；测试换成假窗口）
 	closing  bool
-	rs       pinResize // 拖动中：平移或缩放把手与起点
-	closeReq bool      // 双击关闭，留到下一帧执行
+	rs       pinResize     // 拖动中：平移或缩放把手与起点
+	closeReq bool          // 双击关闭，留到下一帧执行
+	editors  []*longEditor // 开过的标注窗（关了的 closed）
+}
+
+// editing：有标注窗开着，✓ 时要写回这张钉图。
+func (p *pinWin) editing() bool {
+	return slices.ContainsFunc(p.editors, func(le *longEditor) bool { return !le.closed })
+}
+
+// edited：标注窗 le 是从这张钉图打开的（p 可为 nil）。
+func (p *pinWin) edited(le *longEditor) *longEditor {
+	if p != nil {
+		p.editors = append(slices.DeleteFunc(p.editors, func(x *longEditor) bool { return x.closed }), le)
+	}
+	return le
 }
 
 type pinFrame interface {

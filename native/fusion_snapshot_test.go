@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/macos"
+	"github.com/toskr/native/internal/shot"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -499,5 +500,253 @@ func TestSceneAppShownByUser(t *testing.T) {
 	a.sceneOpen(a.sceneCards()[0].ID)
 	if a.fuse == nil || h.hiddenApps[43] {
 		t.Fatal("恢复后应显示")
+	}
+}
+
+// 删掉卡片后正在放出它的应用：这时不能打开、封存、再删别的现场（按过秒切工作台也一样），放完才行；账本里不留没人认的记录。
+func TestSceneDeleteMidway(t *testing.T) {
+	setup := func(t *testing.T) (a *app, h *fakeFuseHost, chat, old string) {
+		a, h = sceneTestApp(t)
+		a.sceneSeal() // Cursor、Claude、钉图
+		fuseAddWin(a, h, 9, 44, "Chat", fuseWinC)
+		a.fuseEnterTarget()
+		fuseTicks(a, fuseSettleTicks)
+		a.sceneSeal()
+		if len(a.sceneCards()) != 2 || !slices.Equal(sceneLedger(), []string{bossChat, bossClaude, bossCursor}) {
+			t.Fatal("准备：两张卡片", sceneLedger())
+		}
+		return a, h, a.sceneCards()[0].ID, a.sceneCards()[1].ID
+	}
+	t.Run("马上动别的现场", func(t *testing.T) {
+		a, h, chat, old := setup(t)
+		h.hideStuck = map[int32]int{43: 1}
+		run := hideMidway(t, func() {
+			a.sceneStop() // 别处整组换窗口时会调：停的是封存和恢复，停不了它
+			for what, try := range map[string]func(){"打开": func() { a.sceneOpen(chat) }, "封存": a.sceneSeal, "删除": func() { a.sceneDelete(chat) }} {
+				a.hudText = ""
+				try()
+				if a.hudText != "请稍后再试" || a.fuse != nil || len(a.sceneCards()) != 1 {
+					t.Errorf("还没放完时不该能%s：%q", what, a.hudText)
+				}
+			}
+		})
+		a.sceneDelete(old)
+		run()
+		if h.hiddenApps[42] || h.hiddenApps[43] || !h.hiddenApps[44] || !slices.Equal(sceneLedger(), []string{bossChat}) {
+			t.Fatal("被删的应放完并销账", h.hiddenApps, sceneLedger())
+		}
+		a.sceneOpen(chat)
+		if a.fuse == nil || !slices.Equal(fuseIDs(a.fuse), []uint32{9}) || fileThere(fuseHidePath()) {
+			t.Fatal("放完之后应能打开", a.hudText)
+		}
+	})
+	t.Run("被同一作用域的下一次顶掉", func(t *testing.T) {
+		a, h, chat, old := setup(t)
+		h.hideStuck = map[int32]int{43: 1}
+		run := hideMidway(t, func() {
+			a.fuseHideApps(fuseHideScene, []string{bossChat}, nil)
+			a.hudText = ""
+			a.sceneOpen(chat)
+			if a.hudText != "请稍后再试" {
+				t.Errorf("补放之前也要拦着：%q", a.hudText)
+			}
+		})
+		a.sceneDelete(old)
+		run()
+		if h.hiddenApps[42] || h.hiddenApps[43] || !h.hiddenApps[44] || !slices.Equal(sceneLedger(), []string{bossChat}) || a.shelf.freeing {
+			t.Fatal("应补放并销账", h.hiddenApps, sceneLedger())
+		}
+	})
+}
+
+// 封存后应用还没藏完就点恢复：先拦下，藏完后能恢复，提示不串。藏到一半去了工作台：那边的提示不被这边顶掉。
+func TestSceneSealMidway(t *testing.T) {
+	a, h := sceneTestApp(t)
+	h.hideStuck = map[int32]int{42: 1}
+	run := hideMidway(t, func() {
+		if len(a.sceneCards()) != 1 || !a.shelf.busy {
+			t.Fatal("准备：应正在藏", a.shelf.busy)
+		}
+		a.sceneOpen(a.sceneCards()[0].ID)
+		if a.hudText != "请稍后再试" || a.fuse != nil {
+			t.Errorf("藏完之前不该恢复：%q", a.hudText)
+		}
+	})
+	a.sceneSeal()
+	run()
+	if a.shelf.busy || !h.hiddenApps[42] || !h.hiddenApps[43] || !slices.Equal(sceneLedger(), []string{bossClaude, bossCursor}) {
+		t.Fatal("应照常藏完", a.shelf.busy, h.hiddenApps)
+	}
+	a.sceneOpen(a.sceneCards()[0].ID)
+	if a.fuse == nil || h.hiddenApps[42] || h.hiddenApps[43] || !strings.HasPrefix(a.hudText, "已恢复「") || fileThere(fuseHidePath()) {
+		t.Fatal("藏完后应能恢复", a.hudText, h.hiddenApps)
+	}
+
+	a, h = sceneTestApp(t)
+	a.patchSettings(func(s *store.Settings) { s.PrivateApps = []string{bossChat} })
+	fuseAddWin(a, h, 9, 44, "Chat", fuseWinC)
+	fuseAudio.(*fakeAudio).can = false
+	h.hideStuck = map[int32]int{42: 99}
+	run = hideMidway(t, a.fuseBossKey)
+	a.sceneSeal()
+	run()
+	if a.boss == nil || a.shelf.busy || a.hudText != "当前输出设备无法静音" {
+		t.Fatalf("旧的一程不该再出提示：%q", a.hudText)
+	}
+}
+
+// 钉图正在标注：封存、以及恢复别的现场（会先封存当前的）都先不动并提醒；标注写回之后再封存，存的是标注后的图。
+func TestScenePinAnnotating(t *testing.T) {
+	defer setLanguage("zh", nil)
+	a, h := sceneTestApp(t)
+	a.sceneSeal()
+	first := a.sceneCards()[0].ID
+	fuseAddWin(a, h, 9, 44, "Chat", fuseWinC)
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseSettleTicks)
+	img := image.NewRGBA(image.Rect(0, 0, 60, 40))
+	a.pinAdd(&pinWin{img: img, w: 60, h: 40, factor: 1, alpha: 100}, scenePinAt)
+	p, f := a.pins[0], a.fuse
+	le := p.edited(&longEditor{origin: longOrigin{pin: p}})
+	for lang, want := range map[string]string{"zh": "钉图正在标注，请先完成或关闭标注窗", "en": "Finish or close the pin you're annotating first"} {
+		setLanguage(lang, nil)
+		for what, try := range map[string]func(){"封存": a.sceneSeal, "恢复": func() { a.sceneOpen(first) }} {
+			a.hudText = ""
+			try()
+			if a.hudText != want || a.fuse != f || len(a.pins) != 1 || p.closing || len(a.sceneCards()) != 1 || a.shelf.busy {
+				t.Fatalf("标注时不该%s：%q", what, a.hudText)
+			}
+		}
+	}
+	setLanguage("zh", nil)
+
+	done := image.NewRGBA(image.Rect(0, 0, 60, 40))
+	done.Set(3, 4, color.RGBA{G: 200, A: 255})
+	le.close()
+	a.pinReplace(p, done)
+	a.sceneSeal()
+	if a.fuse != nil || len(a.sceneCards()) != 2 {
+		t.Fatal("标注完应能封存", a.hudText)
+	}
+	a.sceneOpen(a.sceneCards()[0].ID)
+	if len(a.pins) != 1 || a.pins[0].img.RGBAAt(3, 4) != (color.RGBA{G: 200, A: 255}) {
+		t.Fatal("存的应是标注后的图")
+	}
+
+	// 后台取标题的那一会儿打开了标注窗；没存就关掉、又撤销重开的也算
+	p = a.pins[0]
+	old := openLongEditorFn
+	openLongEditorFn = func(_ *app, img *image.RGBA, _ float64, _ shot.Rect, o longOrigin) *longEditor {
+		return &longEditor{d: &shotDisplay{img: img}, origin: o}
+	}
+	t.Cleanup(func() { openLongEditorFn = old })
+	var queue []func()
+	async := fuseAsync
+	fuseAsync = func(fn func()) { queue = append(queue, fn) }
+	a.sceneSeal()
+	a.reopenLongEditor(&longEditor{d: &shotDisplay{img: p.img}, origin: longOrigin{pin: p}, closed: true})
+	for len(queue) > 0 {
+		fn := queue[0]
+		queue = queue[1:]
+		fn()
+	}
+	fuseAsync = async
+	if a.fuse == nil || len(a.pins) != 1 || !strings.Contains(a.hudText, "正在标注") || a.shelf.busy {
+		t.Fatal("动窗口之前要再看一次", a.hudText)
+	}
+}
+
+// 封存了的现场不算「上次融合」：开着「启动时恢复上次融合」也不会照它再打开一份。没存成、恢复了别的现场时照旧。
+func TestSceneNotReopenedAtLaunch(t *testing.T) {
+	a, _ := sceneTestApp(t)
+	a.patchSettings(func(s *store.Settings) { s.FuseRestoreOnLaunch = true })
+	if err := os.Mkdir(scenePath()+".tmp", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fuseTicks(a, fuseSettleTicks)
+	a.sceneSeal()
+	if !fileThere(fuseSetPath()) {
+		t.Fatal("没封存成：上次融合不该清掉")
+	}
+	_ = os.Remove(scenePath() + ".tmp")
+	a.sceneSeal()
+	if fileThere(fuseSetPath()) || len(a.fuseLastSet().Members) != 0 {
+		t.Fatal("封存后不该还留着上次融合")
+	}
+	a.lastSet = nil // 像重新启动
+	a.shelf = sceneShelf{}
+	a.fuseRecoverAtStart()
+	if a.fuse != nil || a.batch != nil || len(a.sceneCards()) != 1 {
+		t.Fatal("启动时不该再打开已封存的现场")
+	}
+	a.sceneOpen(a.sceneCards()[0].ID)
+	if set := fuseReadSet(fuseSetPath()); a.fuse == nil || len(set.Members) != 2 {
+		t.Fatalf("恢复出来的就是上次融合：%+v", set.Members)
+	}
+}
+
+// 没人引用的钉图：每次写成之后清掉，不等下次启动。留着坏文件时，它写成之前就有的先不删；坏文件解得开了就把卡片找回来。
+func TestSceneSweep(t *testing.T) {
+	a, h := sceneTestApp(t)
+	orphan := func(name string, at time.Time) string {
+		path := filepath.Join(scenePinDir(), name)
+		_ = os.MkdirAll(scenePinDir(), 0o700)
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Chtimes(path, at, at)
+		return path
+	}
+	x := orphan("X.bin", time.Now())
+	a.sceneSeal()
+	if fileThere(x) || len(scenePinFiles()) != 1 {
+		t.Fatal("封存成功后应清掉，自己的留着", scenePinFiles())
+	}
+	x = orphan("X.bin", time.Now())
+	a.sceneDelete(a.sceneCards()[0].ID)
+	if len(scenePinFiles()) != 0 {
+		t.Fatal("删掉最后一张后应全部清掉", scenePinFiles())
+	}
+	a.hudUndo()
+	if len(a.sceneCards()) != 1 || len(scenePinFiles()) != 1 {
+		t.Fatal("撤销删除后钉图应在", scenePinFiles())
+	}
+
+	good, _ := os.ReadFile(scenePath()) // 解不开的坏文件：里面引用着哪几张不知道
+	if err := os.WriteFile(scenePath(), []byte("TSK1 坏的"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pin := scenePinFiles()[0]
+	a.shelf = sceneShelf{}
+	a.sceneCards()
+	bad, err := os.Stat(sceneBadPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	x = orphan("X.bin", bad.ModTime().Add(time.Second))
+	a.target = macos.FrontApp{PID: 42, BundleID: bossCursor, Name: "Cursor"}
+	h.setHidden(42, false)
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseSettleTicks)
+	a.sceneSeal()
+	if fileThere(x) || !slices.Equal(scenePinFiles(), []string{pin}) {
+		t.Fatal("只删坏文件之后才有的", scenePinFiles())
+	}
+	a.shelf = sceneShelf{}
+	if a.sceneCards(); len(scenePinFiles()) != 1 {
+		t.Fatal("还解不开就继续留着")
+	}
+
+	if err := os.WriteFile(sceneBadPath(), good, 0o600); err != nil { // 密钥找回来了
+		t.Fatal(err)
+	}
+	x = orphan("X.bin", time.Unix(1, 0))
+	a.shelf = sceneShelf{}
+	if cards := a.sceneCards(); len(cards) != 2 || len(cards[1].Pins) != 1 || fileThere(sceneBadPath()) || !slices.Equal(scenePinFiles(), []string{pin}) {
+		t.Fatal("应找回卡片、删掉坏文件、清掉没人引用的", len(cards), scenePinFiles())
+	}
+	a.shelf = sceneShelf{}
+	if len(a.sceneCards()) != 2 {
+		t.Fatal("找回的应已写盘")
 	}
 }

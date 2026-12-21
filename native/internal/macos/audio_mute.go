@@ -31,8 +31,9 @@ type MuteRecord struct {
 	ByUs     bool   `json:"byUs,omitempty"`
 }
 
-// MuteOutput 把默认输出设备静音。本来就静音的不动。save 在真正静音之前调（先落盘，崩溃后才还原得回来），可为 nil。
-func MuteOutput(o AudioOutput, save func(MuteRecord)) (MuteRecord, error) {
+// MuteOutput 把默认输出设备静音。本来就静音的不动。save 在真正静音之前调（先落盘，崩溃后才还原得回来），可为 nil；
+// 它报错就不静音了：没记下来的静音，崩溃后没有人会去还原。
+func MuteOutput(o AudioOutput, save func(MuteRecord) error) (MuteRecord, error) {
 	id, uid, err := o.Default()
 	if err != nil {
 		return MuteRecord{}, err
@@ -46,7 +47,9 @@ func MuteOutput(o AudioOutput, save func(MuteRecord)) (MuteRecord, error) {
 		return m, nil
 	}
 	if save != nil {
-		save(m)
+		if err := save(m); err != nil {
+			return MuteRecord{}, err
+		}
 	}
 	if err := o.SetMuted(id, true); err != nil {
 		return MuteRecord{}, err

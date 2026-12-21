@@ -37,8 +37,15 @@ func (e *fuseHidden) same(o *fuseHidden) bool { return e.PID == o.PID && e.Start
 // fuseHides：账本在内存里的那份。scopes 只在界面线程读写。
 type fuseHides struct {
 	scopes map[string][]*fuseHidden
+	doing  map[string]*fuseHideJob   // 各作用域正在做、还没确认的那一次；只在界面线程读写
 	gen    map[string]*atomic.Uint32 // 每个作用域最近一次隐藏 / 显示的编号：后来的让前一次停手
 	mu     sync.Mutex                // 隐藏 / 显示在后台一次做一批，不交错
+}
+
+// fuseHideJob：一次隐藏 / 显示涉及的几条。被顶掉时它们可能没藏好、或放出来一半，由接手的那次重新藏（fuseHideLeft）。
+type fuseHideJob struct {
+	show bool
+	es   []*fuseHidden
 }
 
 const (
@@ -106,6 +113,39 @@ func (a *app) fuseHideNext(scope string) (live func() bool) {
 	return func() bool { return g.Load() == n }
 }
 
+// fuseHideBegin：同 fuseHideNext，另记下这一次涉及哪几条；做完（live 还是 true 时）由调用方从 doing 里去掉。
+func (a *app) fuseHideBegin(scope string, job *fuseHideJob) (live func() bool) {
+	if a.hides.doing == nil {
+		a.hides.doing = map[string]*fuseHideJob{}
+	}
+	if a.hides.doing[scope] = job; len(job.es) == 0 {
+		delete(a.hides.doing, scope)
+	}
+	return a.fuseHideNext(scope)
+}
+
+// fuseHideLeft：scope 名下还没做完的那几个应用（包标识）：正在藏的没藏好，或正在放的放出来一半。
+func (a *app) fuseHideLeft(scope string) (bundles []string) {
+	if job := a.hides.doing[scope]; job != nil {
+		for _, e := range job.es {
+			if slices.ContainsFunc(a.hides.scopes[scope], e.same) && !slices.Contains(bundles, e.Bundle) {
+				bundles = append(bundles, e.Bundle)
+			}
+		}
+	}
+	return bundles
+}
+
+// fuseHideShowing：e 那个应用正被某个作用域放出来，系统可能还没照办。
+func (a *app) fuseHideShowing(e *fuseHidden) bool {
+	for _, job := range a.hides.doing {
+		if job.show && slices.ContainsFunc(job.es, e.same) {
+			return true
+		}
+	}
+	return false
+}
+
 // fuseHideDone：应用已经是要的样子了。系统的 hide / unhide 成功时也可能返回 false，不看返回值；
 // 只认隐藏状态和屏上的窗口列表。进程不在了算完成。
 func fuseHideDone(h fuseHost, pid int32, hide bool) bool {
@@ -144,13 +184,15 @@ func (a *app) fuseHideRun(h fuseHost, pids []int32, hide bool, live func() bool)
 }
 
 // fuseHideApps：隐藏 bundles 里正在运行的应用，记在 scope 名下。先记账再隐藏。
-// then 在界面线程上得到没隐藏成的应用（包标识）。返回要隐藏几个。界面线程。
+// then 在界面线程上得到没隐藏成的应用（包标识）；读不到启动时刻的不藏，也算没成。返回要隐藏几个。界面线程。
 func (a *app) fuseHideApps(scope string, bundles []string, then func(failed []string)) int {
 	h, self := a.fuseDragHost(), int32(a.sys.SelfPID())
 	if a.hides.scopes == nil {
 		a.hides.scopes = map[string][]*fuseHidden{}
 	}
 	var pids []int32
+	var unsure []string
+	job := &fuseHideJob{}
 	owner := map[int32]string{}
 	for _, b := range bundles {
 		for _, pid := range h.Running(b) {
@@ -158,7 +200,16 @@ func (a *app) fuseHideApps(scope string, bundles []string, then func(failed []st
 			if !ok || pid == self || owner[pid] != "" {
 				continue
 			}
-			e := &fuseHidden{PID: pid, Bundle: b, Start: fuseProcStart(pid), WasHidden: hidden}
+			e := &fuseHidden{PID: pid, Bundle: b, Start: fuseProcStart(pid)}
+			if e.Start <= 0 { // 之后认不出还是不是它，藏了就不敢再放出来
+				diag.Push("隐藏应用（%s）: %s 的启动时刻读不出来，没有藏它", scope, b)
+				if !hidden {
+					unsure = append(unsure, b)
+				}
+				continue
+			}
+			hidden = hidden && !a.fuseHideShowing(e) // 别处正放它出来：算没隐藏，否则这边放手时会当成用户自己藏的、一直不显示
+			e.WasHidden = hidden
 			if scope != fuseHideScene && !hidden { // 封存过、用户又自己叫了出来：现场不再藏着它，否则这边放手时会转记回去、一直不显示
 				a.fuseHideDrop(fuseHideScene, e.same)
 			}
@@ -166,12 +217,13 @@ func (a *app) fuseHideApps(scope string, bundles []string, then func(failed []st
 				a.hides.scopes[scope] = append(a.hides.scopes[scope], e)
 			}
 			pids, owner[pid] = append(pids, pid), b
+			job.es = append(job.es, e)
 		}
 	}
-	live := a.fuseHideNext(scope)
+	live := a.fuseHideBegin(scope, job)
 	if len(pids) == 0 {
 		if then != nil {
-			then(nil)
+			then(unsure)
 		}
 		return 0
 	}
@@ -180,7 +232,10 @@ func (a *app) fuseHideApps(scope string, bundles []string, then func(failed []st
 	fuseAsync(func() {
 		left := a.fuseHideRun(h, pids, true, live)
 		a.onMain(func() {
-			var failed []string
+			if live() {
+				delete(a.hides.doing, scope)
+			}
+			failed := unsure
 			for _, pid := range left {
 				failed = append(failed, owner[pid])
 			}
@@ -195,40 +250,52 @@ func (a *app) fuseHideApps(scope string, bundles []string, then func(failed []st
 
 // fuseShowApps：把 scope 名下我们隐藏的应用显示回来，显示完（或到时限）从账本里去掉，再调 then。界面线程。
 func (a *app) fuseShowApps(scope string, then func()) {
-	a.fuseShowSome(scope, func(string) bool { return true }, then)
-}
-
-// fuseShowSome：同 fuseShowApps，只显示 pick 选中的应用（包标识），其余照旧藏着、留在账本里——几张现场快照共用一个作用域。界面线程。
-func (a *app) fuseShowSome(scope string, pick func(bundle string) bool, then func()) {
-	h, live := a.fuseDragHost(), a.fuseHideNext(scope)
-	var mine []*fuseHidden
-	for _, e := range a.hides.scopes[scope] {
-		if pick(e.Bundle) {
-			mine = append(mine, e)
-		}
-	}
-	var pids []int32
-	for _, e := range mine {
-		if a.fuseHideKept(scope, e) || !fuseHideOurs(h, e) {
-			continue
-		}
-		pids = append(pids, e.PID)
-	}
-	finish := func() {
-		if !live() { // 显示到一半又要隐藏：账本归后来的那次
-			return
-		}
-		if len(mine) == 0 {
-			return
-		}
-		a.fuseHideDrop(scope, func(e *fuseHidden) bool { return slices.Contains(mine, e) })
-		a.fuseSaveHides()
-	}
-	if len(pids) == 0 {
-		finish()
+	a.fuseShowSome(scope, func(string) bool { return true }, func(bool) {
 		if then != nil {
 			then()
 		}
+	})
+}
+
+// fuseShowSome：同 fuseShowApps，只显示 pick 选中的应用（包标识），其余照旧藏着、留在账本里——几张现场快照共用一个作用域。
+// then 得到 done：false = 途中被同一作用域的下一次顶掉了，账没销。界面线程。
+func (a *app) fuseShowSome(scope string, pick func(bundle string) bool, then func(done bool)) {
+	h := a.fuseDragHost()
+	var gone []*fuseHidden // 做完要销的账
+	var pids []int32
+	job := &fuseHideJob{show: true}
+	for _, e := range a.hides.scopes[scope] {
+		if !pick(e.Bundle) {
+			continue
+		}
+		if !a.fuseHideKept(scope, e) {
+			ours, unsure := fuseHideWho(h, e)
+			if unsure {
+				diag.Push("显示隐藏的应用（%s）: 认不准 %s 还是不是当初那个进程，不动它，记录留着", scope, e.Bundle)
+				continue
+			}
+			if ours {
+				job.es, pids = append(job.es, e), append(pids, e.PID)
+			}
+		}
+		gone = append(gone, e)
+	}
+	live := a.fuseHideBegin(scope, job)
+	finish := func() {
+		done := live() // 显示到一半又要隐藏：账本归后来的那次
+		if done {
+			delete(a.hides.doing, scope)
+			if len(gone) > 0 {
+				a.fuseHideDrop(scope, func(e *fuseHidden) bool { return slices.Contains(gone, e) })
+				a.fuseSaveHides()
+			}
+		}
+		if then != nil {
+			then(done)
+		}
+	}
+	if len(pids) == 0 {
+		finish()
 		return
 	}
 	fuseAsync(func() {
@@ -236,9 +303,6 @@ func (a *app) fuseShowSome(scope string, pick func(bundle string) bool, then fun
 		a.onMain(func() {
 			diag.Push("显示隐藏的应用（%s）%d 个，没照办 %d 个", scope, len(pids), len(left))
 			finish()
-			if then != nil {
-				then()
-			}
 		})
 	})
 }
@@ -266,9 +330,17 @@ func (a *app) fuseHideKept(scope string, e *fuseHidden) bool {
 	return false
 }
 
-// fuseHideOurs：e 是我们隐藏的，而且那个进程还是当初那个。
-func fuseHideOurs(h fuseHost, e *fuseHidden) bool {
-	return !e.WasHidden && slices.Contains(h.Running(e.Bundle), e.PID) && fuseProcStart(e.PID) == e.Start
+// fuseHideWho：ours = e 是我们隐藏的，而且那个进程还是当初那个。启动时刻有一头读不出来（0）时认不准：进程号可能已经给了
+// 别的进程，不能去动它，也不能当它没了——unsure，记录留着下次再认。
+func fuseHideWho(h fuseHost, e *fuseHidden) (ours, unsure bool) {
+	if e.WasHidden || !slices.Contains(h.Running(e.Bundle), e.PID) {
+		return false, false
+	}
+	now := fuseProcStart(e.PID)
+	if e.Start <= 0 || now <= 0 {
+		return false, true
+	}
+	return now == e.Start, false
 }
 
 // fuseHideMerge：把 es 并进 all。两个作用域都藏过的：有一处记着「原本没隐藏」就要显示。
@@ -283,9 +355,17 @@ func fuseHideMerge(all, es []*fuseHidden) []*fuseHidden {
 	return all
 }
 
-// fuseHideMove：把 from 名下的转到 to 名下，应用照旧藏着，由 to 放手时显示。to 不能正在显示。界面线程。
+// fuseHideMove：把 from 名下的转到 to 名下，由 to 放手时显示。from 正在做的停手，没做完的那几个也记到 to 名下：
+// 调用方接着要么重新藏一遍（fuseHideLeft），要么全部放出来。界面线程。
 func (a *app) fuseHideMove(from, to string) {
-	a.fuseHideNext(from) // 正在做的停手
+	job := a.hides.doing[from]
+	a.fuseHideBegin(from, &fuseHideJob{})
+	if job != nil {
+		if on := a.hides.doing[to]; on != nil {
+			job = &fuseHideJob{show: on.show, es: slices.Concat(on.es, job.es)}
+		}
+		a.hides.doing[to] = job
+	}
 	if es := a.hides.scopes[from]; len(es) > 0 {
 		a.hides.scopes[to] = fuseHideMerge(a.hides.scopes[to], es)
 		delete(a.hides.scopes, from)
@@ -313,12 +393,15 @@ func (a *app) fuseHideRecover(then func()) {
 
 // fuseHideQuit：退出应用时把藏着的都显示回来。界面线程停在这里等，最多 0.3 秒；没确认显示的留在账本里，下次启动再显示。
 func (a *app) fuseHideQuit() {
-	var todo []*fuseHidden
+	var todo, keep []*fuseHidden
 	for scope, es := range a.hides.scopes {
-		a.fuseHideNext(scope) // 后台正在做的停手
+		a.fuseHideBegin(scope, &fuseHideJob{}) // 后台正在做的停手
 		for _, e := range es {
-			if fuseHideOurs(fuseSys, e) && !slices.ContainsFunc(todo, e.same) {
+			switch ours, unsure := fuseHideWho(fuseSys, e); {
+			case ours && !slices.ContainsFunc(todo, e.same):
 				todo = append(todo, e)
+			case unsure && !slices.ContainsFunc(keep, e.same):
+				keep = append(keep, e)
 			}
 		}
 	}
@@ -336,9 +419,9 @@ func (a *app) fuseHideQuit() {
 		fuseSleep(30 * time.Millisecond)
 	}
 	a.hides.scopes = nil
-	if len(todo) > 0 {
-		a.hides.scopes = map[string][]*fuseHidden{fuseHideBoss: todo}
+	if left := slices.Concat(todo, keep); len(left) > 0 {
+		a.hides.scopes = map[string][]*fuseHidden{fuseHideBoss: left}
 	}
 	a.fuseSaveHides()
-	diag.Push("退出应用: 显示隐藏的应用 %d 个，没确认 %d 个", n, len(todo))
+	diag.Push("退出应用: 显示隐藏的应用 %d 个，没确认 %d 个，认不准的 %d 个", n, len(todo), len(keep))
 }

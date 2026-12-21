@@ -45,13 +45,14 @@ type sceneCard struct {
 
 // sceneShelf：封存着的全部现场。只在界面线程读写。
 type sceneShelf struct {
-	cards  []*sceneCard // 新的在前
-	loaded bool
-	err    error      // 文件在但读不了（没有密钥、磁盘出错）：不往上写，免得盖掉
-	bad    bool       // 文件解不开，已改名留着
-	view   *sceneView // 面板里开着快照抽屉（fusion_snapshot_view.go）
-	busy   bool       // 正在封存或恢复
-	turn   int
+	cards   []*sceneCard // 新的在前
+	loaded  bool
+	err     error      // 文件在但读不了（没有密钥、磁盘出错）：不往上写，免得盖掉
+	bad     bool       // 文件解不开，已改名留着
+	view    *sceneView // 面板里开着快照抽屉（fusion_snapshot_view.go）
+	busy    bool       // 正在封存或恢复
+	turn    int
+	freeing bool // 删掉的卡片正在放出它藏的应用。不归 turn 管：sceneStop 停不了它，放完才能动别的现场
 }
 
 func scenePath() string   { return filepath.Join(filepath.Dir(fuseRestorePath()), "fusion-scenes.bin") }
@@ -65,38 +66,69 @@ func (a *app) sceneCards() []*sceneCard {
 		return s.cards
 	}
 	s.loaded = true
-	raw, err := os.ReadFile(scenePath())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err == nil {
-		_, open := a.store.SceneCodec()
-		if raw, err = open(raw); err == nil {
-			if err = json.Unmarshal(raw, &s.cards); err != nil {
-				err = store.ErrCorrupt
-			}
-		}
-	}
-	switch {
+	var err error
+	switch s.cards, err = a.sceneRead(scenePath()); {
+	case errors.Is(err, os.ErrNotExist):
 	case errors.Is(err, store.ErrCorrupt):
-		s.cards, s.bad = nil, true
-		diag.Push("现场: 快照文件解不开，改名留着: %v", os.Rename(scenePath(), scenePath()+".bad"))
+		s.bad = true
+		diag.Push("现场: 快照文件解不开，改名留着: %v", os.Rename(scenePath(), sceneBadPath()))
+		return nil // 刚改的名：不用马上再试一遍
 	case err != nil:
 		s.err = err
 		diag.Push("现场: 快照文件读不了: %v", err)
-	default:
-		s.cards = slices.DeleteFunc(s.cards, func(x *sceneCard) bool {
-			return x == nil || x.ID == "" || x.Scene == nil || x.Scene.Cur < 0 || x.Scene.Cur >= len(x.Scene.Wins) || len(x.Scene.Set.Members) > len(x.Scene.Wins)
-		})
-		sceneSweep(s.cards)
+		return nil
 	}
+	a.sceneRescue()
+	sceneSweep(s.cards)
 	return s.cards
 }
 
-// sceneSweep：删掉没有卡片引用的钉图文件（存到一半崩溃留下的）。
+func (a *app) sceneRead(path string) ([]*sceneCard, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	_, open := a.store.SceneCodec()
+	if raw, err = open(raw); err != nil {
+		return nil, err
+	}
+	var cards []*sceneCard
+	if json.Unmarshal(raw, &cards) != nil {
+		return nil, store.ErrCorrupt
+	}
+	return slices.DeleteFunc(cards, func(x *sceneCard) bool {
+		return x == nil || x.ID == "" || x.Scene == nil || x.Scene.Cur < 0 || x.Scene.Cur >= len(x.Scene.Wins) || len(x.Scene.Set.Members) > len(x.Scene.Wins)
+	}), nil
+}
+
+func sceneBadPath() string { return scenePath() + ".bad" }
+
+// sceneRescue：上次解不开、改名留着的那份现在解得开了（密钥找回来了）：里面的卡片并回来，坏文件删掉。
+func (a *app) sceneRescue() {
+	old, err := a.sceneRead(sceneBadPath())
+	if err != nil {
+		return
+	}
+	cards := slices.Clone(a.shelf.cards)
+	for _, x := range old {
+		if !slices.ContainsFunc(cards, func(y *sceneCard) bool { return y.ID == x.ID }) {
+			cards = append(cards, x)
+		}
+	}
+	if err = a.sceneCommit(cards); err == nil {
+		err = os.Remove(sceneBadPath())
+	}
+	diag.Push("现场: 留着的坏文件解开了，找回 %d 张卡片: %v", len(old), err)
+}
+
+// sceneSweep：删掉没有卡片引用的钉图文件（存到一半崩溃、坏文件里的卡片留下的）。
+// 还留着坏文件时，它写成之前就有的钉图可能是它引用的，不删；那之后的与它无关。
 func sceneSweep(cards []*sceneCard) {
-	if _, err := os.Stat(scenePath() + ".bad"); err == nil {
-		return // 留着的坏文件还引用着它们
+	var keep time.Time
+	if st, err := os.Stat(sceneBadPath()); err == nil {
+		keep = st.ModTime()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return
 	}
 	used := map[string]bool{}
 	for _, x := range cards {
@@ -106,12 +138,16 @@ func sceneSweep(cards []*sceneCard) {
 	}
 	files, _ := os.ReadDir(scenePinDir())
 	for _, f := range files {
-		if !used[f.Name()] {
+		if used[f.Name()] {
+			continue
+		}
+		if st, err := f.Info(); err == nil && st.ModTime().After(keep) {
 			_ = os.Remove(filepath.Join(scenePinDir(), f.Name()))
 		}
 	}
 }
 
+// sceneCommit：写盘并换掉内存里的，然后清掉没人引用的钉图（调用方先写好新卡片的钉图再来）。
 func (a *app) sceneCommit(cards []*sceneCard) error {
 	if a.shelf.err != nil {
 		return a.shelf.err
@@ -121,6 +157,7 @@ func (a *app) sceneCommit(cards []*sceneCard) error {
 			return err
 		}
 		a.shelf.cards = nil
+		sceneSweep(nil)
 		return nil
 	}
 	raw, err := json.Marshal(cards)
@@ -131,13 +168,11 @@ func (a *app) sceneCommit(cards []*sceneCard) error {
 	if raw, err = seal(raw); err != nil {
 		return err
 	}
-	if err = os.WriteFile(scenePath()+".tmp", raw, 0o600); err != nil {
-		return err
-	}
-	if err = os.Rename(scenePath()+".tmp", scenePath()); err != nil {
+	if err = fuseReplaceFile(scenePath(), raw); err != nil {
 		return err
 	}
 	a.shelf.cards = cards
+	sceneSweep(cards)
 	return nil
 }
 
@@ -206,7 +241,7 @@ func (a *app) sceneReady() bool {
 		why = trAs("先切回原来的窗口，再用现场快照", "Switch back first, then use scenes")
 	case a.fuseSwapped():
 		why = trAs("专注结束后再用现场快照", "Scenes are available after focus ends")
-	case a.shelf.busy:
+	case a.shelf.busy, a.shelf.freeing, a.hides.doing[fuseHideScene] != nil: // 最后一种：上一程被停手了，应用还在藏 / 放的途中
 		why = trAs("请稍后再试", "Try again in a moment")
 	case a.deliverBusy:
 		why = trAs("请先完成当前发送", "Finish the current send first")
@@ -215,6 +250,15 @@ func (a *app) sceneReady() bool {
 	}
 	a.showHUD("info", why)
 	return false
+}
+
+// scenePinEditing：有钉图开着标注窗。封存会关掉钉图，标注完成时就没有地方写回了：先不动，提醒用户。
+func (a *app) scenePinEditing() bool {
+	if !slices.ContainsFunc(a.pins, (*pinWin).editing) {
+		return false
+	}
+	a.showHUD("info", trAs("钉图正在标注，请先完成或关闭标注窗", "Finish or close the pin you're annotating first"))
+	return true
 }
 
 // sceneNext 开始新的一程；返回的函数在被 sceneStop 或下一程顶掉后变成 false。
@@ -244,6 +288,9 @@ func (a *app) sceneSeal() {
 		none()
 		return
 	}
+	if a.scenePinEditing() {
+		return
+	}
 	h, live := a.fuseDragHost(), a.sceneNext()
 	fuseAsync(func() {
 		titles := sceneTitles(h)
@@ -259,6 +306,9 @@ func (a *app) sceneSeal() {
 				a.sceneStop()
 				a.sceneReady()
 				return
+			case a.scenePinEditing(): // 取标题的时候打开了标注窗
+				a.sceneStop()
+				return
 			}
 			card, pins := a.sceneTake(titles)
 			if card == nil {
@@ -266,14 +316,17 @@ func (a *app) sceneSeal() {
 				return
 			}
 			reopen := a.shelf.view != nil && a.fuse.prevShown // 从抽屉里封存、面板还会留在屏上：接着看抽屉
-			a.sceneLeave("封存现场", pins)
+			live := a.sceneLeave("封存现场", pins)
 			a.showHUD("ok", fmt.Sprintf(trAs("已封存现场：%s", "Set aside: %s"), card.Name)) // 先弹：有应用没藏成时由后一条顶掉
 			n := a.fuseHideApps(fuseHideScene, card.bundles(), func(failed []string) {
+				if !live() { // 藏到一半去了工作台：那边的提示不能被这条顶掉
+					return
+				}
+				a.shelf.busy = false // 都藏好才能恢复：恢复会让没藏完的停手
 				if len(failed) > 0 {
 					a.showHUD("warn", fmt.Sprintf(trAs("%s 没能隐藏", "Could not hide %s"), a.focusNames(failed)))
 				}
 			})
-			a.shelf.busy = false
 			diag.Push("现场: 封存，窗口 %d 个 笔记 %d 条 钉图 %d 张 隐藏应用 %d 个，共 %d 张卡片", len(card.Scene.Set.Members), card.notes(), len(card.Pins), n, len(a.shelf.cards)) // 名字、标题是用户内容：不进日志
 			if reopen {
 				a.sceneViewOpen()
@@ -330,7 +383,10 @@ func sceneName(sc *fuseScene, now time.Time) string {
 func (a *app) sceneLeave(why string, pins []*pinWin) (live func() bool) {
 	a.fuseClearWay()
 	live = a.sceneNext() // fuseClearWay 会让上一程停手
-	a.fuseExit(why)
+	fused := a.fuse != nil
+	if a.fuseExit(why); fused {
+		a.fuseSaveSet(fuseSet{}) // 已经收进卡片：不再当「上次融合」，否则下次启动会照它再打开一份
+	}
 	for _, p := range pins {
 		a.closePin(p)
 	}
@@ -365,7 +421,7 @@ func (x *sceneCard) notes() int { return len(x.noteIDs()) }
 // sceneOpen：恢复一张卡片。融合开着时先把当前现场封存成新卡片。所有检查都在动窗口之前做完。
 func (a *app) sceneOpen(id string) {
 	i := a.sceneIndex(id)
-	if i < 0 || !a.sceneReady() {
+	if i < 0 || !a.sceneReady() || a.fuse != nil && a.scenePinEditing() { // 开着的融合会先封存
 		return
 	}
 	card, h := a.sceneCards()[i], a.fuseDragHost()
@@ -413,6 +469,10 @@ func (a *app) sceneSwitch(card *sceneCard, imgs []*image.RGBA, titles map[uint32
 	var hide []string
 	var pins []*pinWin
 	if a.fuse != nil {
+		if a.scenePinEditing() { // 读钉图的时候打开了标注窗
+			a.sceneStop()
+			return
+		}
 		var cur *sceneCard
 		if cur, pins = a.sceneTake(titles); cur == nil {
 			a.sceneStop()
@@ -428,7 +488,7 @@ func (a *app) sceneSwitch(card *sceneCard, imgs []*image.RGBA, titles map[uint32
 		if !live() {
 			return
 		}
-		a.fuseShowSome(fuseHideScene, func(b string) bool { return slices.Contains(want, b) }, func() {
+		a.fuseShowSome(fuseHideScene, func(b string) bool { return slices.Contains(want, b) }, func(bool) {
 			a.fuseWhenFree(fuseBossTries, live, func() {
 				if a.fuse != nil || a.deliverBusy { // 等的时候用户另开了融合，或者一直在发送
 					a.sceneKept()
@@ -522,6 +582,37 @@ func (a *app) sceneRename(id, name string) string {
 	return ""
 }
 
+// sceneFree：放出没有卡片要藏着的应用并销账。放完之前不能动别的现场（sceneReady）：同一个作用域里后一次会让前一次停手，
+// 卡片已经没了，留下的记录再没有人会去放。万一还是被顶掉，等那一次做完再放一遍。
+func (a *app) sceneFree() {
+	a.shelf.freeing = true
+	a.fuseShowSome(fuseHideScene, func(b string) bool {
+		return !slices.ContainsFunc(a.sceneCards(), func(x *sceneCard) bool { return slices.Contains(x.bundles(), b) })
+	}, func(done bool) {
+		if done {
+			a.shelf.freeing = false
+			return
+		}
+		diag.Push("现场: 放出应用的途中被顶掉，稍后再放")
+		a.sceneFreeAgain()
+	})
+}
+
+func (a *app) sceneFreeAgain() {
+	fuseAsync(func() {
+		fuseSleep(fuseSceneWait)
+		a.onMain(func() {
+			switch {
+			case a.quitting:
+			case a.hides.doing[fuseHideScene] != nil:
+				a.sceneFreeAgain()
+			default:
+				a.sceneFree()
+			}
+		})
+	})
+}
+
 // sceneDelete：删掉一张卡片和它的钉图文件，放出只有它还藏着的应用；气泡里可撤销（应用不再藏回去）。
 func (a *app) sceneDelete(id string) {
 	i := a.sceneIndex(id)
@@ -541,13 +632,7 @@ func (a *app) sceneDelete(id string) {
 		return
 	}
 	sceneDropPins(gone.Pins)
-	only := slices.DeleteFunc(gone.bundles(), func(b string) bool {
-		return slices.ContainsFunc(cards, func(x *sceneCard) bool { return slices.Contains(x.bundles(), b) })
-	})
-	mine := func(b string) bool { return slices.Contains(only, b) }
-	if slices.ContainsFunc(a.hides.scopes[fuseHideScene], func(e *fuseHidden) bool { return mine(e.Bundle) }) {
-		a.fuseShowSome(fuseHideScene, mine, nil)
-	}
+	a.sceneFree()
 	diag.Push("现场: 删除一张卡片（钉图 %d 张），还剩 %d 张", len(gone.Pins), len(cards))
 	a.showHUDUndo("info", fmt.Sprintf(trAs("已删除现场「%s」", "Deleted “%s”"), gone.Name), func() {
 		if a.sceneIndex(gone.ID) >= 0 {
