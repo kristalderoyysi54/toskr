@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,26 +21,35 @@ import (
 	"github.com/toskr/native/internal/store"
 )
 
-// 应用更新（同 Tauri updater.ts silentUpdateFlow + 设置「关于」）：启动 8 秒后检查一次，之后每 30 分钟；
-// 自动安装开着就后台下载、下次启动生效；否则右上角气泡「发现新版本 · 点击查看」并在标题栏亮「更新」。
+// 应用更新（同 Tauri updater.ts silentUpdateFlow + 设置「关于」）：启动 8 秒后检查一次，之后按设置的间隔；
+// 自动下载开着就后台下载、重启后生效（标题栏亮「重启更新」，空闲自动重启见 update_restart.go）；
+// 否则右上角气泡「发现新版本 · 点击查看」并在标题栏亮「更新」。
 // 同一版本只处理一次。手动检查走设置页：发现新版先给「下载并安装」，完成后自动重启。
 
 const (
 	repoURL         = "https://github.com/kristalderoyysi54/toskr"
 	updateFirstWait = 8 * time.Second
-	updateEvery     = 30 * time.Minute
+	updateTick      = time.Minute      // 多久看一次该不该检查、能不能重启
+	updateRetry     = 30 * time.Minute // 检查或自动下载失败（如没网）后最多隔这么久再试
+	updateDLTries   = 3                // 同一版本自动下载最多试几次，之后等用户自己点「更新」
 )
 
 type updateState struct {
 	avail       *mygo.Update // 已发现、尚未安装的新版本
-	handled     string       // 已处理过的版本（静默检查去重）
+	handled     string       // 已提醒过的版本（静默检查去重）
+	fetched     string       // 自动下载过的版本（下载中 / 成功 / 试够次数，不再下载）
+	failed      string       // 自动下载失败过的版本
+	fails       int          // failed 失败了几次
+	ready       string       // 已下载好、重启就换上的版本
+	stuck       string       // 自动重启过却没换上的版本（update_restart.go）
+	waitWhy     string       // 上次没自动重启的原因（同一原因只记一行日志）
+	idleBoot    bool         // 这个进程是空闲自动重启带起来的（update_restart.go）
 	checking    bool
 	installing  bool
 	progress    int   // 0–100
 	dlDone      int64 // 本次下载已下 / 总字节（mygo 的进度回调；增量包失败改下整包时总数会变、从 0 重来）
 	dlTotal     int64
 	dlFellBack  bool // 增量包没用上，正在下完整包
-	installed   bool
 	pendingOpen bool // 新版本气泡可点：点了打开更新对话框
 	dialogOpen  bool // 面板内更新对话框（同 Tauri UpdateDialog）
 
@@ -73,54 +83,107 @@ var (
 func (a *app) startUpdateChecks() {
 	go func() {
 		time.Sleep(updateFirstWait)
+		var last time.Time
 		if a.checkWhatsNew() { // 刚更新过：先给「新版本内容」气泡，第一次更新检查顺延一轮，不让两条气泡互相顶掉
-			time.Sleep(updateEvery)
+			last = time.Now()
 		}
-		for {
-			a.silentUpdate()
-			time.Sleep(updateEvery)
+		for ok := true; ; time.Sleep(updateTick) { // 短步看设置：改了间隔马上生效
+			if updateDue(a.store.Settings(), last, time.Now(), ok) {
+				last, ok = time.Now(), a.silentUpdate()
+			}
+			a.autoRestart()
 		}
 	}()
 }
 
-// silentUpdate 在后台 goroutine 里调用。
-func (a *app) silentUpdate() {
+// updateDue：该不该检查了。按墙上时间算：电脑睡着的时间也算进间隔。
+func updateDue(st store.Settings, last, now time.Time, ok bool) bool {
+	every := st.UpdateEvery()
+	if !ok {
+		every = min(every, updateRetry)
+	}
+	gone := now.Round(0).Sub(last.Round(0))
+	return st.AutoCheckOn() && (gone >= every || gone < 0) // 小于 0：系统时间被往回调过
+}
+
+// updReady：发现的新版本已经下载好，重启就换上。
+func (a *app) updReady() bool { return a.upd.avail != nil && a.upd.avail.Version == a.upd.ready }
+
+// updRetrying：自动下载失败过，还会自动再试。
+func (a *app) updRetrying() bool {
+	st, up := a.store.Settings(), a.upd.avail
+	return st.AutoCheckOn() && st.AutoInstallUpdate && up != nil && up.Version == a.upd.failed && a.upd.fetched == ""
+}
+
+// silentUpdate 在后台 goroutine 里调用；没查成、没下成（如没网）返回 false，早点再试。
+func (a *app) silentUpdate() bool {
 	st := a.store.Settings()
 	if !st.AutoCheckOn() || !updaterEnabled() {
-		return
+		return true
 	}
 	up, err := updaterCheck(context.Background())
-	if err != nil || up == nil {
-		if err != nil {
-			diag.Push("更新: 静默检查失败 %v", err)
-		}
-		return
+	if err != nil {
+		diag.Push("更新: 静默检查失败 %v", err)
+		return false
 	}
-	done := make(chan bool, 1)
+	if up == nil {
+		return true
+	}
+	done, later := make(chan bool, 1), false
 	a.onMain(func() {
+		if st.AutoInstallUpdate { // 提醒过的版本照样下载：可能是提醒之后才打开的自动下载
+			later = a.upd.dialogOpen && a.updRetrying() // 正看着更新对话框：过一会儿再试，免得把它收走
+			dup := later || up.Version == a.upd.fetched || a.upd.installing
+			if !dup {
+				a.upd.fetched, a.upd.handled = up.Version, up.Version
+				a.upd.avail, a.upd.dialogOpen = nil, false // 下载途中先收起「更新」，免得再点出一份下载
+				a.updateMsg = fmt.Sprintf(trAs("正在下载 v%s…", "Downloading v%s…"), up.Version)
+				a.redrawSettings()
+			}
+			done <- dup
+			return
+		}
 		dup := up.Version == a.upd.handled
 		a.upd.handled = up.Version
-		if !dup && !st.AutoInstallUpdate && up.Version == a.skippedVersion() { // 跳过的版本不提醒（自动安装不受影响）
+		if !dup && up.Version == a.skippedVersion() { // 跳过的版本不提醒（自动下载不受影响）
 			diag.Push("更新: v%s 已跳过，不提醒", up.Version)
 			dup = true
 		}
 		done <- dup
 	})
 	if <-done {
-		return
+		return !later
 	}
 	diag.Push("更新: 发现 v%s auto=%v", up.Version, st.AutoInstallUpdate)
 	if st.AutoInstallUpdate {
 		err := updateInstall(context.Background(), up, nil)
 		a.onMain(func() {
+			a.updateMsg = ""
+			a.upd.avail = up // 标题栏按钮：下载好了是「重启更新」，没下成是「更新」，可以自己点
+			a.loadNotes(up.Version)
+			a.redrawSettings()
 			if err != nil {
+				if up.Version != a.upd.failed {
+					a.upd.failed, a.upd.fails = up.Version, 0
+				}
+				a.upd.fails++
+				diag.Push("更新: v%s 第 %d 次自动下载失败 %v", up.Version, a.upd.fails, err)
+				if a.upd.fails < updateDLTries { // 会自动再试：不打扰，「关于」里写着
+					a.upd.fetched = ""
+					return
+				}
 				a.showHUD("warn", tr("自动更新失败：")+errText(err))
 				return
 			}
-			a.upd.installed = true
-			a.showHUD("ok", fmt.Sprintf(tr("已更新到 v%s · 重启应用后生效"), up.Version))
+			diag.Push("更新: v%s 已下载，重启后生效", up.Version)
+			a.upd.ready = up.Version
+			msg := tr("已更新到 v%s · 重启应用后生效")
+			if a.store.Settings().AutoRestartUpdate {
+				msg = trAs("v%s 已下载 · 空闲时自动重启", "v%s downloaded · restarts when idle")
+			}
+			a.showHUD("ok", fmt.Sprintf(msg, up.Version))
 		})
-		return
+		return err == nil
 	}
 	a.onMain(func() {
 		a.upd.avail = up
@@ -128,6 +191,7 @@ func (a *app) silentUpdate() {
 		a.showHUD("info", fmt.Sprintf(tr("发现新版本 v%s · 点击查看"), up.Version))
 		a.upd.pendingOpen, a.upd.newsPending = true, false // hudOpen 点气泡时打开更新对话框
 	})
+	return true
 }
 
 // openUpdate：标题栏「更新」/ 新版本气泡 → 面板内更新对话框（同 Tauri setUpdateDialogOpen）。
@@ -171,10 +235,15 @@ func (a *app) checkUpdate() {
 	}()
 }
 
-// installUpdate：下载并安装，完成后自动重启（同 Tauri「n% · 完成后自动重启」）。
+// installUpdate：下载并安装，完成后自动重启（同 Tauri「n% · 完成后自动重启」）；已经自动下载好的直接重启。
 func (a *app) installUpdate() {
 	up := a.upd.avail
 	if up == nil || a.upd.installing {
+		return
+	}
+	if a.updReady() {
+		diag.Push("更新: v%s 已就绪，重启", up.Version)
+		relaunch()
 		return
 	}
 	a.upd.installing, a.upd.progress = true, 0
@@ -207,20 +276,25 @@ func (a *app) installUpdate() {
 	}()
 }
 
-// updatePill：有新版本时标题栏亮「更新」（同 Tauri 头部 ArrowUpCircle 胶囊），无更新不占位。
+// updatePill：有新版本时标题栏亮「更新」（同 Tauri 头部 ArrowUpCircle 胶囊），已下载好的亮「重启更新」；
+// 无更新、或设置里关掉了「更新按钮」时不占位。
 func (a *app) updatePill(c *ui.Context, k tokens) {
-	if a.upd.avail == nil {
+	if a.upd.avail == nil || a.store.Settings().UpdateButtonOff {
 		return
+	}
+	label, icon := tr("更新"), "circle-arrow-up"
+	if a.updReady() {
+		label, icon = trAs("重启更新", "Restart to update"), "refresh-cw"
 	}
 	p := stok(c).primary
 	b := ui.Row(c).Height(20).Padding(0, 8).Gap(4).Radius(10).Background(p.Alpha(0.1)).Border(1, p.Alpha(0.4)).AlignItems(ui.Center).
-		Role(ui.RoleButton).Label(tr("更新")).Key("update-pill")
+		Role(ui.RoleButton).Label(label).Key("update-pill")
 	if b.Hovered() {
 		b.Background(p.Alpha(0.15))
 	}
 	b.Children(func() {
-		licon(c, "circle-arrow-up", 12, p)
-		text(c, tr("更新"), 10, 14, 500, p)
+		licon(c, icon, 12, p)
+		text(c, label, 10, 14, 500, p).SingleLine()
 	})
 	if b.Clicked() {
 		a.openUpdate()
@@ -238,7 +312,11 @@ func (a *app) aboutRows(c *ui.Context, s settingsTokens) []setSection {
 	hint := cmpOr(a.updateMsg, tr("原生界面"))
 	if up := a.upd.avail; up != nil && !a.upd.installing && !strings.HasPrefix(a.updateMsg, tr("安装失败：")) {
 		hint = fmt.Sprintf(tr("发现新版本 v%s"), up.Version) // 后台静默发现时 updateMsg 为空
-		if size := a.updSizeText(false); size != "" {
+		if a.updReady() {
+			hint = fmt.Sprintf(trAs("v%s 已下载，重启后生效", "v%s downloaded. Restart to apply"), up.Version)
+		} else if a.updRetrying() {
+			hint = fmt.Sprintf(trAs("v%s 没下载成，稍后自动再试", "v%s didn't download. Toskr will try again soon"), up.Version)
+		} else if size := a.updSizeText(false); size != "" {
 			hint += " · " + size
 		}
 	}
@@ -247,7 +325,11 @@ func (a *app) aboutRows(c *ui.Context, s settingsTokens) []setSection {
 		case a.upd.installing:
 			text(c, cmpOr(a.updBytesText(), fmt.Sprintf("%d%%", a.upd.progress))+tr(" · 完成后自动重启"), 11, 16, 400, tok(c).muted).FontFeatures("tnum")
 		case a.upd.avail != nil:
-			if button(c, s, "下载并安装") {
+			label := "下载并安装"
+			if a.updReady() {
+				label = trAs("重启并更新", "Restart and update")
+			}
+			if button(c, s, label) {
 				a.installUpdate()
 			}
 		default:
@@ -268,22 +350,49 @@ func (a *app) aboutRows(c *ui.Context, s settingsTokens) []setSection {
 			}
 		}})
 	}
-	auto, inst := st.AutoCheckOn(), st.AutoInstallUpdate
-	rows = append(rows,
-		setRow{title: tr("自动检查更新"), control: func() {
-			if toggle(c, s, &auto) {
-				save(func(x *store.Settings) { x.AutoCheckUpdate = &auto })
+	rows = append(rows, a.linkRow(c, s, "更新日志", "所有版本", repoURL+"/releases"))
+	pill, auto, inst, restart := !st.UpdateButtonOff, st.AutoCheckOn(), st.AutoInstallUpdate, st.AutoInstallUpdate && st.AutoRestartUpdate
+	upd := []setRow{
+		{title: trAs("更新按钮", "Update button"), hint: trAs("有新版本时显示在面板标题栏", "Shown in the panel header when there's a new version"), control: func() {
+			if toggle(c, s, &pill) {
+				save(func(x *store.Settings) { x.UpdateButtonOff = !pill })
 			}
 		}},
-		setRow{title: tr("自动安装更新"), hint: tr("下次启动时生效"), control: func() {
+		{title: trAs("自动更新", "Automatic updates"), hint: trAs("在后台检查新版本", "Checks for new versions in the background"),
+			tip: trAs("关闭后，只在你点「检查更新」时检查", "When off, Toskr only checks when you click “Check for updates”"), control: func() {
+				if toggle(c, s, &auto) {
+					save(func(x *store.Settings) { x.AutoCheckUpdate = &auto })
+				}
+			}},
+		{title: trAs("检查更新间隔", "Check every"), hint: trAs("启动时也会检查", "Also checks at launch"), hidden: !auto, control: func() {
+			i := max(0, slices.Index(store.UpdateIntervals, st.UpdateEveryMin))
+			if segmented(c, tok(c), &i, trAs("30 分钟", "30 min"), trAs("1 小时", "1 hour"), trAs("6 小时", "6 hours"), trAs("24 小时", "24 hours")) {
+				save(func(x *store.Settings) { x.UpdateEveryMin = store.UpdateIntervals[i] })
+			}
+		}},
+		{title: trAs("自动下载更新", "Download updates automatically"), hint: trAs("重启 Toskr 后生效", "Takes effect after Toskr restarts"), hidden: !auto, control: func() {
 			if toggle(c, s, &inst) {
-				save(func(x *store.Settings) { x.AutoInstallUpdate = inst })
+				save(func(x *store.Settings) { x.AutoInstallUpdate, x.AutoRestartUpdate = inst, x.AutoRestartUpdate && inst })
+				if inst {
+					go a.silentUpdate() // 已经提醒过的新版本现在就下载，不等下一次检查
+				}
 			}
 		}},
-		a.linkRow(c, s, "更新日志", "所有版本", repoURL+"/releases"),
-	)
+		{title: trAs("自动重启更新", "Restart automatically"), hint: trAs("下载好后，空闲 5 分钟时重启", "Once downloaded, restarts after 5 idle minutes"), hidden: !auto,
+			tip: trAs("会同时打开「自动下载更新」。融合或专注开着、还有窗口没关或内容没提交时，先不重启", "Also turns on automatic downloads. Toskr waits while fusion or focus is on, a window is open, or something isn't submitted"), control: func() {
+				if toggle(c, s, &restart) {
+					save(func(x *store.Settings) {
+						x.AutoRestartUpdate, x.AutoInstallUpdate = restart, x.AutoInstallUpdate || restart
+					})
+					if restart && !inst {
+						go a.silentUpdate()
+					}
+				}
+			}},
+	}
 	return []setSection{
 		{title: tr("关于"), rows: rows},
+		{title: tr("软件更新"), rows: upd},
 		{title: tr("链接"), rows: []setRow{a.linkRow(c, s, "项目主页", "GitHub", repoURL), a.linkRow(c, s, "报告 Bug", "提 Issue", repoURL+"/issues/new"), a.privacyRow(c, s)}},
 	}
 }
@@ -467,7 +576,7 @@ func (a *app) updateDialog(c *ui.Context, k tokens) {
 						ui.Column(c).Grow(1).Basis(0).Gap(1).Children(func() {
 							text(c, title, 13, 18, 600, k.fg)
 							text(c, sub, 11, 16, 400, k.muted).Wrap()
-							if size := a.updSizeText(true); size != "" && !news {
+							if size := a.updSizeText(true); size != "" && !news && !a.updReady() {
 								ui.Row(c).Gap(4).AlignItems(ui.Center).Key("update-size").Children(func() {
 									licon(c, "download", 11, k.muted)
 									text(c, size, 11, 16, 400, k.muted).FontFeatures("tnum")
@@ -516,14 +625,18 @@ func (a *app) updateDialog(c *ui.Context, k tokens) {
 						})
 						return
 					}
-					if updPrimary(c, k, fmt.Sprintf(tr("下载并安装 v%s"), up.Version), p) {
+					label := tr("下载并安装 v%s")
+					if a.updReady() {
+						label = trAs("重启并更新到 v%s", "Restart and update to v%s")
+					}
+					if updPrimary(c, k, fmt.Sprintf(label, up.Version), p) {
 						act = a.installUpdate
 					}
 					ui.Row(c).Gap(14).Justify(ui.Center).Children(func() {
 						if updLink(c, k, "update-later", tr("稍后")) {
 							act = closeIt
 						}
-						if updLink(c, k, "update-skip", tr("跳过此版本")) {
+						if !a.updReady() && updLink(c, k, "update-skip", tr("跳过此版本")) { // 已下载好的退出时就会换上，跳不过
 							v := up.Version
 							act = func() { a.skipUpdate(v) }
 						}

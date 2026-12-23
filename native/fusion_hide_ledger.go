@@ -40,6 +40,7 @@ type fuseHides struct {
 	doing  map[string]*fuseHideJob   // 各作用域正在做、还没确认的那一次；只在界面线程读写
 	gen    map[string]*atomic.Uint32 // 每个作用域最近一次隐藏 / 显示的编号：后来的让前一次停手
 	mu     sync.Mutex                // 隐藏 / 显示在后台一次做一批，不交错
+	stay   bool                      // 正在空闲自动重启（update_restart.go）：封存的现场藏着的应用，退出时不放、启动后接着藏
 }
 
 // fuseHideJob：一次隐藏 / 显示涉及的几条。被顶掉时它们可能没藏好、或放出来一半，由接手的那次重新藏（fuseHideLeft）。
@@ -373,26 +374,58 @@ func (a *app) fuseHideMove(from, to string) {
 	}
 }
 
+// fuseHideOnlyScene：只有封存的现场藏着应用，而且都已经藏好、没有正在放的。
+func (a *app) fuseHideOnlyScene() bool {
+	return len(a.hides.scopes) == 1 && len(a.hides.scopes[fuseHideScene]) > 0 && len(a.hides.doing) == 0 && !a.shelf.freeing
+}
+
 // fuseHideRecover：上次没来得及显示回来的（崩溃、被强杀）现在显示，完了再调 then。
+// 空闲自动重启之后，封存的现场藏着的接着藏；已经没有卡片引用的照样显示，不然再没有人会去放它。
 func (a *app) fuseHideRecover(then func()) {
 	scopes := fuseReadHides(fuseHidePath())
+	stay := a.hides.stay
+	a.hides.stay = false
 	if len(scopes) == 0 {
 		then()
 		return
 	}
 	n := 0
-	var all []*fuseHidden
-	for _, es := range scopes {
+	var all, kept []*fuseHidden
+	for scope, es := range scopes {
+		if stay && scope == fuseHideScene {
+			cards := a.sceneCards()
+			for _, e := range es {
+				if slices.ContainsFunc(cards, func(x *sceneCard) bool { return slices.Contains(x.bundles(), e.Bundle) }) {
+					kept = append(kept, e)
+				}
+			}
+			es = slices.DeleteFunc(es, func(e *fuseHidden) bool { return slices.Contains(kept, e) })
+		}
 		all = fuseHideMerge(all, es)
 		n += len(es)
 	}
-	diag.Push("隐藏账本: 上次留下 %d 条，显示回来", n)
-	a.hides.scopes = map[string][]*fuseHidden{fuseHideBoss: all}
+	diag.Push("隐藏账本: 上次留下的 %d 条显示回来，%d 条接着藏", n, len(kept))
+	a.hides.scopes = map[string][]*fuseHidden{}
+	if len(all) > 0 {
+		a.hides.scopes[fuseHideBoss] = all
+	}
+	if len(kept) > 0 {
+		a.hides.scopes[fuseHideScene] = kept
+	}
 	a.fuseShowApps(fuseHideBoss, then)
 }
 
 // fuseHideQuit：退出应用时把藏着的都显示回来。界面线程停在这里等，最多 0.3 秒；没确认显示的留在账本里，下次启动再显示。
+// 空闲自动重启时，封存的现场藏着的不放：账本写好留给下一个进程。没写成的话它认不出这些应用，照旧全部显示。
 func (a *app) fuseHideQuit() {
+	if a.hides.stay && a.fuseHideOnlyScene() {
+		err := fuseWriteHides(fuseHidePath(), a.hides.scopes)
+		if err == nil {
+			diag.Push("退出应用: 空闲自动重启，现场藏着的应用 %d 个不放", len(a.hides.scopes[fuseHideScene]))
+			return
+		}
+		diag.Push("退出应用: 隐藏账本没写成，照旧显示: %v", err)
+	}
 	var todo, keep []*fuseHidden
 	for scope, es := range a.hides.scopes {
 		a.fuseHideBegin(scope, &fuseHideJob{}) // 后台正在做的停手

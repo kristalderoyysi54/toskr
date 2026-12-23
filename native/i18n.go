@@ -231,8 +231,6 @@ func init() { // 应用更新（updater.go）
 		"自动更新失败：": "Auto-update failed: ", "此构建未启用自动更新（开发构建或安装位置不可写）": "Updates are off for this build (dev build or install location not writable)",
 		"检查失败：": "Check failed: ", "已是最新版本": "You're up to date", "发现新版本 v%s": "New version v%s", "安装失败：": "Install failed: ",
 		"下载并安装": "Download and install", "检查中…": "Checking…", "本次更新内容": "What's new",
-		"自动检查更新": "Check for updates automatically",
-		"自动安装更新": "Install updates automatically", "下次启动时生效": "Takes effect the next time Toskr opens",
 		"更新日志": "Release notes", "所有版本": "All versions", "链接": "Links", "项目主页": "Homepage", "报告 Bug": "Report a bug", "提 Issue": "Open an issue",
 	} {
 		if _, ok := en[k]; !ok {
