@@ -62,7 +62,7 @@ var cmdAlias = map[string]string{
 	"shade-all":         "防窥 遮住 模糊 fangkui fk mengshang blur",
 	"scene-seal":        "快照 保存现场 fengcun fc scene",
 	"scene-open":        "恢复现场 封存 xianchang xc kuaizhao scene",
-	"offwork":           "下班 倒计时 shougong xiaban xb",
+	"offwork":           "下班 午饭 吃饭 倒计时 shougong xiaban xb wufan",
 	"daily":             "日报 总结 ribao rb report",
 	"progress":          "回复进度 汇报 jindu jd progress",
 	"pin":               "图钉 钉住 固定 zhankai pin",

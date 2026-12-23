@@ -13,8 +13,9 @@ func init() {
 	lucide["mouse-pointer-2"] = `<path d="m4 4 7.07 17 2.51-7.39L21 11.07z"/>`
 	lucide["screen-share"] = `<path d="M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="m17 8 5-5"/><path d="M17 3h5v5"/>`
 	lucide["picture-in-picture-2"] = `<path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"/><rect width="10" height="7" x="12" y="13" rx="2"/>` // 面板菜单「收成小窗」（lucide 经典写法）
-	// 设置 › 融合 ›「下班」：上班、下班（lucide 经典写法）
+	// 设置 › 融合 ›「下班」：上班、中午下班（lucide-react v0.438.0，路径逐字搬运）、晚上下班（lucide 经典写法）
 	lucide["briefcase"] = `<rect width="20" height="14" x="2" y="7" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>`
+	lucide["utensils"] = `<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>`
 	lucide["home"] = `<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>`
 	// 自绘（不是 lucide）：截图「马赛克」工具与遮法里的马赛克选项，4×4 黑白棋盘格（用户 2026-12-11 从 7 个候选里选定）。
 	lucide["mosaic"] = `<rect width="18" height="18" x="3" y="3" rx="2"/><path fill="currentColor" stroke="none" d="M3 7.5V5a2 2 0 0 1 2-2h2.5v4.5zM12 3h4.5v4.5H12zM7.5 7.5H12V12H7.5zM16.5 7.5H21V12h-4.5zM3 12h4.5v4.5H3zM12 12h4.5v4.5H12zM7.5 16.5H12V21H7.5zM16.5 16.5H21V19a2 2 0 0 1-2 2h-2.5z"/>`

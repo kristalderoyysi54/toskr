@@ -197,7 +197,7 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 				t.AccessHidden(true)
 				hover = fuseSpineTip{label: tip, y: float32(y) + float32(cell)/2}
 				if icon == offworkIcon {
-					hover.more = offworkDayText(a.now())
+					hover.more = a.offworkMore(day)
 				}
 			})
 		}
@@ -379,7 +379,11 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 	if clock {
 		y += 4
 		f.offworkAt = offworkSpot{y + cell/2, cell / 2}
-		button(offworkIcon, trAs("下班", "Wrap up"), day.leftText(), 0, a.offworkToggle)
+		label := trAs("下班", "Wrap up")
+		if day.lunch {
+			label = trAs("午饭", "Lunch")
+		}
+		button(offworkIcon, label, day.leftText(), 0, a.offworkToggle)
 	}
 	if folder != "" {
 		divider(folderGap)

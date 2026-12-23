@@ -132,10 +132,10 @@ func TestOffworkToday(t *testing.T) {
 	}
 	a.patchSettings(func(s *store.Settings) { s.WorkOn = true })
 	o, ok := a.offworkToday()
-	if !ok || o.left != 84*time.Minute || o.leftText() != "还有 1 小时 24 分" {
+	if !ok || o.left != 84*time.Minute || o.leftText() != "离下班还有 1 小时 24 分" {
 		t.Fatal(ok, o.left, o.leftText())
 	}
-	if f := o.frac(); f < .15 || f > .16 { // 84 / 540
+	if f := o.frac(); f < .21 || f > .22 { // 84 / 390，从午饭算起
 		t.Fatal("剩下的比例", f)
 	}
 	now = day(2026, 12, 22, 9, 29)
@@ -161,5 +161,50 @@ func TestOffworkToday(t *testing.T) {
 	a.patchSettings(func(s *store.Settings) { s.WorkEnd = "09:00" })
 	if _, ok = a.offworkToday(); ok {
 		t.Fatal("下班比上班早，不算")
+	}
+}
+
+// 下班分两次：上午倒数到午饭，到点换成倒数到晚上，圆环重新满圈。午饭不在上下班之间时只有晚上这一次。
+func TestOffworkLunch(t *testing.T) {
+	defer setLanguage("zh", nil)
+	setTestRegion(t, "zh-CN")
+	a, _ := testApp(t)
+	var now time.Time
+	a.clock = func() time.Time { return now }
+	a.patchSettings(func(s *store.Settings) { s.WorkOn = true })
+	const today = "周二，离元旦还有 10 天"
+	for _, c := range []struct {
+		h, m       int
+		set        string // 设置里的午饭时间
+		lunch      bool
+		left, more string
+		frac       float32
+	}{
+		{9, 30, "", true, "离午饭还有 2 小时 30 分", "离下班还有 9 小时", 1},
+		{10, 36, "", true, "离午饭还有 1 小时 24 分", "离下班还有 7 小时 54 分", 84. / 150},
+		{11, 59, "", true, "离午饭还有 1 分钟", "离下班还有 6 小时 31 分", 1. / 150},
+		{12, 0, "", false, "离下班还有 6 小时 30 分", today, 1},
+		{17, 6, "", false, "离下班还有 1 小时 24 分", today, 84. / 390},
+		{19, 0, "", false, "已过下班时间 30 分钟", today, 0},
+		{10, 36, "11:06", true, "离午饭还有 30 分钟", "离下班还有 7 小时 54 分", 30. / 96},
+		{10, 36, "09:30", false, "离下班还有 7 小时 54 分", today, 474. / 540},
+		{10, 36, "18:30", false, "离下班还有 7 小时 54 分", today, 474. / 540},
+		{10, 36, "乱写", true, "离午饭还有 1 小时 24 分", "离下班还有 7 小时 54 分", 84. / 150},
+	} {
+		now = day(2026, 12, 22, c.h, c.m)
+		a.patchSettings(func(s *store.Settings) { s.WorkLunch = c.set })
+		o, ok := a.offworkToday()
+		if !ok || o.lunch != c.lunch || o.leftText() != c.left || a.offworkMore(o) != c.more {
+			t.Errorf("%02d:%02d 午饭 %q：午饭=%v %q / %q", c.h, c.m, c.set, o.lunch, o.leftText(), a.offworkMore(o))
+		}
+		if f := o.frac(); f < c.frac-.001 || f > c.frac+.001 {
+			t.Errorf("%02d:%02d 午饭 %q：剩下的比例 %v，应为 %v", c.h, c.m, c.set, f, c.frac)
+		}
+	}
+	setLanguage("en", nil)
+	now = day(2026, 12, 22, 10, 36)
+	a.patchSettings(func(s *store.Settings) { s.WorkLunch = "" })
+	if o, _ := a.offworkToday(); o.leftText() != "1h 24m to lunch" || a.offworkMore(o) != "7h 54m to go" {
+		t.Error("英文", o.leftText(), a.offworkMore(o))
 	}
 }

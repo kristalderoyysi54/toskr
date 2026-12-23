@@ -125,8 +125,8 @@ func (d *offworkTest) gone(rect mygo.Rectangle, why string) {
 func TestOffworkCell(t *testing.T) {
 	d := offworkApp(t)
 	f := d.fuse
-	d.hover("还有 1 小时 24 分")
-	if f.spineTip.label != "还有 1 小时 24 分" || f.spineTip.more != "周二，离元旦还有 10 天" {
+	d.hover("离下班还有 1 小时 24 分")
+	if f.spineTip.label != "离下班还有 1 小时 24 分" || f.spineTip.more != "周二，离元旦还有 10 天" {
 		t.Fatalf("悬停提示：%+v", f.spineTip)
 	}
 	settled(d.frame, false)
@@ -134,15 +134,15 @@ func TestOffworkCell(t *testing.T) {
 		t.Fatal("外框没画第二行", d.frame.Texts())
 	}
 
-	mustClick(t, d.spine, "还有 1 小时 24 分")
+	mustClick(t, d.spine, "离下班还有 1 小时 24 分")
 	rect := d.shown(true, "点格子")
 	if f.spineTip.label != "" {
 		t.Fatal("卡片开着时不该再有提示")
 	}
-	mustClick(t, d.spine, "还有 1 小时 24 分")
+	mustClick(t, d.spine, "离下班还有 1 小时 24 分")
 	d.gone(rect, "再点一次")
 
-	mustClick(t, d.spine, "还有 1 小时 24 分")
+	mustClick(t, d.spine, "离下班还有 1 小时 24 分")
 	d.away()
 	d.fuseOffworkTick(f)
 	*d.tick = d.tick.Add(scenePopGrace / 2)
@@ -153,15 +153,15 @@ func TestOffworkCell(t *testing.T) {
 	d.gone(rect, "移开够久")
 
 	d.cell()
-	mustClick(t, d.spine, "还有 1 小时 24 分")
+	mustClick(t, d.spine, "离下班还有 1 小时 24 分")
 	d.spine.Key(0, ui.KeyEscape)
 	d.gone(rect, "侧脊里按 Esc")
-	mustClick(t, d.spine, "还有 1 小时 24 分")
+	mustClick(t, d.spine, "离下班还有 1 小时 24 分")
 	settled(d.frame, false)
 	d.frame.Key(0, ui.KeyEscape)
 	d.gone(rect, "外框里按 Esc")
 
-	mustClick(t, d.spine, "还有 1 小时 24 分")
+	mustClick(t, d.spine, "离下班还有 1 小时 24 分")
 	d.scenePopToggle(110, 24, false)
 	if f.scenePop == nil {
 		t.Fatal("「现场」浮层没打开")
@@ -294,6 +294,124 @@ func TestOffworkDue(t *testing.T) {
 	}
 }
 
+// 午饭到点：只出气泡，不出收工卡；同样启动时已经过点的不弹、正忙时等忙完，晚过半小时作废。之后晚上那次照旧。
+func TestOffworkLunchDue(t *testing.T) {
+	d := offworkApp(t)
+	at := func(h, m int) {
+		*d.now = day(2026, 12, 22, h, m)
+		d.offworkTick()
+	}
+	rang := func(want bool, why string) {
+		t.Helper()
+		if got := d.hudKind == "due" && d.hudText == "12:00，该吃饭了"; got != want {
+			t.Fatalf("%s：午饭气泡=%v（%q）", why, got, d.hudText)
+		}
+		if d.hudActLabel != "" || d.fuse.offwork != nil {
+			t.Fatal(why, "：午饭不封存、不出收工卡", d.hudActLabel)
+		}
+		d.hudKind, d.hudText = "", ""
+	}
+	evening := func(why string) {
+		t.Helper()
+		at(18, 30)
+		d.shown(true, why)
+		if !d.frame.HasText("18:30，该下班了") {
+			t.Fatal(why, d.frame.Texts())
+		}
+		d.offworkDismiss(d.fuse)
+	}
+	at(12, 5)
+	rang(false, "启动时已经过点")
+	at(11, 59)
+	rang(false, "还没到")
+	at(12, 0)
+	rang(true, "到点")
+	at(12, 1)
+	rang(false, "一天只弹一次")
+	evening("午饭之后")
+
+	// 正忙：等忙完；忙过半小时就算了，不耽误晚上那次
+	at(11, 59)
+	d.deliverBusy = true
+	at(12, 0)
+	at(12, 29)
+	rang(false, "正在发送")
+	d.deliverBusy = false
+	at(12, 30)
+	rang(true, "忙完了")
+	at(11, 59)
+	d.deliverBusy = true
+	at(12, 0)
+	at(12, 31)
+	d.deliverBusy = false
+	at(12, 32)
+	rang(false, "太晚")
+	evening("午饭作废之后")
+
+	// 从上午睡到下班以后：只提醒下班
+	at(11, 59)
+	at(18, 40)
+	if d.hudText != "" || !d.fuse.offwork.shown() {
+		t.Fatal("醒来只该出收工卡", d.hudText)
+	}
+	d.offworkDismiss(d.fuse)
+
+	// 没点掉的半小时后自己收；这期间换成了别的气泡就不动它
+	at(11, 59)
+	at(12, 0)
+	gen := d.hudGen
+	at(12, 29)
+	if d.hudGen != gen {
+		t.Fatal("还没到半小时")
+	}
+	at(12, 30)
+	if d.hudGen == gen {
+		t.Fatal("半小时后应收掉")
+	}
+	at(11, 59)
+	at(12, 0)
+	d.showHUD("ok", "别的")
+	gen = d.hudGen
+	at(12, 40)
+	if d.hudGen != gen {
+		t.Fatal("收掉了别的气泡")
+	}
+
+	// 12 小时制
+	defer clock12.Store(clock12.Load())
+	defer setLanguage("zh", nil)
+	clock12.Store(true)
+	noon := offwork{end: day(2026, 12, 22, 12, 0), lunch: true}
+	if got := offworkTitle(noon); got != "12:00，该吃饭了" {
+		t.Fatal(got)
+	}
+	setLanguage("en", nil)
+	if got := offworkTitle(noon); got != "12:00 PM. Time for lunch" {
+		t.Fatal(got)
+	}
+}
+
+// 上午那一格写「午饭」，悬停两行分别是离午饭、离下班；点开仍是收工卡，请半天假也能封存。
+func TestOffworkLunchCell(t *testing.T) {
+	d := offworkApp(t)
+	*d.now = day(2026, 12, 22, 10, 36)
+	settled(d.spine, false)
+	if !d.spine.HasText("午饭") || d.spine.HasText("下班") {
+		t.Fatal("上午应写午饭", d.spine.Texts())
+	}
+	d.cell()
+	d.hover("离午饭还有 1 小时 24 分")
+	if tip := d.fuse.spineTip; tip.label != "离午饭还有 1 小时 24 分" || tip.more != "离下班还有 7 小时 54 分" {
+		t.Fatalf("悬停提示：%+v", tip)
+	}
+	mustClick(t, d.spine, "离午饭还有 1 小时 24 分")
+	d.shown(true, "上午点开")
+	d.shownLabel("封存，明早 9:30 叫我")
+	if !d.frame.HasText("离午饭还有 1 小时 24 分") || !d.frame.HasText("周二，离元旦还有 10 天") {
+		t.Fatal("卡片标题", d.frame.Texts())
+	}
+}
+
 // 自动弹出的卡片：面板展开、总览打开、前台换成别的应用时先藏起，回来再露；过了零点收掉。
 func TestOffworkStay(t *testing.T) {
 	d := offworkApp(t)
@@ -390,7 +508,7 @@ func TestOffworkUnfinished(t *testing.T) {
 	if len(left) != 2 || left[0].slot != other || left[0].state != fuseAsk || left[1].state != fuseRun {
 		t.Fatalf("%+v", left)
 	}
-	mustClick(t, d.spine, "还有 1 小时 24 分")
+	mustClick(t, d.spine, "离下班还有 1 小时 24 分")
 	d.shown(true, "打开")
 	for _, s := range []string{"等你确认", "4 分钟", "还在跑", "12 分钟"} {
 		if !d.frame.HasText(s) {
@@ -503,7 +621,7 @@ func TestOffworkPrivate(t *testing.T) {
 	}
 	d.ai(s.ID, "claude:a", fuseAsk, 4*time.Minute)
 	d.patchSettings(func(st *store.Settings) { st.PrivateApps = []string{s.Bundle} })
-	mustClick(t, d.spine, "还有 1 小时 24 分")
+	mustClick(t, d.spine, "离下班还有 1 小时 24 分")
 	settled(d.frame, false)
 	d.shownLabel("切到 私密窗口，等你确认")
 }
@@ -524,12 +642,29 @@ func TestOffworkShots(t *testing.T) {
 		}
 		if dir != "" { // 悬停提示和侧脊
 			settled(d.spine, false)
-			label := map[string]string{"zh": "还有 1 小时 24 分", "en": "1h 24m to go"}[lang]
+			label := map[string]string{"zh": "离下班还有 1 小时 24 分", "en": "1h 24m to go"}[lang]
 			d.hover(label)
 			flowShot(t, d.frame, "offwork-tip-"+lang)
 			for _, dark := range []bool{false, true} {
 				settled(d.spine, dark)
 				save(t, filepath.Join(dir, "offwork-spine-"+lang+map[bool]string{false: "-light", true: "-dark"}[dark]+".png"), d.spine.Image())
+			}
+		}
+		if dir != "" { // 上午：格子写「午饭」；到点的气泡
+			*d.now = day(2026, 12, 22, 10, 36)
+			settled(d.spine, false)
+			d.cell()
+			d.hover(map[string]string{"zh": "离午饭还有 1 小时 24 分", "en": "1h 24m to lunch"}[lang])
+			flowShot(t, d.frame, "offwork-lunch-tip-"+lang)
+			for _, dark := range []bool{false, true} {
+				settled(d.spine, dark)
+				save(t, filepath.Join(dir, "offwork-lunch-spine-"+lang+map[bool]string{false: "-light", true: "-dark"}[dark]+".png"), d.spine.Image())
+			}
+			d.offworkDue(offwork{end: day(2026, 12, 22, 12, 0), lunch: true})
+			for _, dark := range []bool{false, true} {
+				hv := ui.NewTester(d.hudView, hudW, hudH)
+				settled(hv, dark)
+				save(t, filepath.Join(dir, "offwork-lunch-hud-"+lang+map[bool]string{false: "-light", true: "-dark"}[dark]+".png"), hv.Image())
 			}
 		}
 		*d.now = day(2026, 12, 22, 18, 30)
@@ -561,18 +696,19 @@ func TestOffworkShots(t *testing.T) {
 	}
 }
 
-// 设置里的一节：打开后出两个时间；下班不比上班晚时提示。
+// 设置里的一节：打开后出三个时间，各存各的；下班不比上班晚、午饭不在上下班之间时写明。
 func TestOffworkSettings(t *testing.T) {
 	agentTestHome(t)
 	defer setLanguage("zh", nil)
 	a, _ := testApp(t)
 	a.bark.loaded = true
 	a.openSettingsState()
+	width := 1040
 	page := func(name string) *ui.Tester {
 		var set *ui.Tester
 		for _, dark := range []bool{true, false} {
 			a.setJump = "融合"
-			set = ui.NewTester(a.settingsView, 1040, 1700)
+			set = ui.NewTester(a.settingsView, width, 1700)
 			settled(set, dark)
 			if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" {
 				save(t, filepath.Join(dir, name+map[bool]string{false: "-light", true: "-dark"}[dark]+".png"), set.Image())
@@ -586,14 +722,51 @@ func TestOffworkSettings(t *testing.T) {
 	}
 	a.patchSettings(func(s *store.Settings) { s.WorkOn = true })
 	set = page("set-offwork")
-	if !set.HasText("上班") || set.HasText("下班要晚于上班，不然倒计时不出现") {
-		t.Fatal("打开后有两个时间", set.Texts())
+	const bad, noLunch = "下班要晚于上班，不然倒计时不出现", "中午的时间不在上下班之间，只倒数到晚上"
+	if !set.HasText("上班") || !set.HasText("中午下班") || !set.HasText("晚上下班") || set.HasText(bad) || set.HasText(noLunch) {
+		t.Fatal("打开后有三个时间", set.Texts())
+	}
+	for _, c := range []struct {
+		label, hour string
+		get         func(store.Settings) string
+		want        string
+	}{
+		{"上班", "9", func(s store.Settings) string { return s.WorkStart }, "10:30"},
+		{"中午下班", "12", func(s store.Settings) string { return s.WorkLunch }, "13:00"},
+		{"晚上下班", "6", func(s store.Settings) string { return s.WorkEnd }, "19:30"},
+	} {
+		name, _ := set.Find(c.label)
+		r, ok := set.Find(c.hour)
+		if !ok || r.X < name.X || r.X > name.X+240 || r.Y < name.Y-8 || r.Y > name.Y+8 {
+			t.Fatalf("%s 右边没有 %q：%+v %+v", c.label, c.hour, name, r)
+		}
+		set.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		set.Key(0, ui.KeyUp)
+		settled(set, false)
+		if got := c.get(a.store.Settings()); got != c.want {
+			t.Fatalf("%s 往上拨一小时存成 %q，应为 %q", c.label, got, c.want)
+		}
+	}
+	a.patchSettings(func(s *store.Settings) { s.WorkStart, s.WorkLunch, s.WorkEnd = "", "20:00", "" })
+	if set = page("set-offwork-nolunch"); !set.HasText(noLunch) || set.HasText(bad) {
+		t.Fatal("应写明中午这次不算", set.Texts())
 	}
 	a.patchSettings(func(s *store.Settings) { s.WorkEnd = "09:00" })
-	if set = page("set-offwork-bad"); !set.HasText("下班要晚于上班，不然倒计时不出现") {
+	if set = page("set-offwork-bad"); !set.HasText(bad) || set.HasText(noLunch) {
 		t.Fatal("应提示时间不对", set.Texts())
 	}
-	setLanguage("en", nil)
-	a.patchSettings(func(s *store.Settings) { s.WorkEnd = "" })
-	page("set-offwork-en")
+	a.patchSettings(func(s *store.Settings) { s.WorkLunch, s.WorkEnd = "", "" })
+	for _, width = range []int{1040, 860, 760, 660, 560} { // 各种宽度下标签都不截断
+		setLanguage("zh", nil)
+		set = page("set-offwork-" + itoa(width))
+		for _, label := range []string{"上班", "中午下班", "晚上下班"} {
+			if r, _ := set.Find(label); r.W < 48 {
+				t.Errorf("窗口宽 %d：%q 只剩 %v 宽", width, label, r.W)
+			}
+		}
+		setLanguage("en", nil)
+		page("set-offwork-en-" + itoa(width))
+	}
+	a.patchSettings(func(s *store.Settings) { s.WorkLunch = "20:00" })
+	page("set-offwork-en-nolunch-560")
 }

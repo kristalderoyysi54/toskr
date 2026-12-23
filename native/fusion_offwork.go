@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -13,6 +14,7 @@ import (
 
 // 下班倒计时和收工卡（用户 2026-12-22）。侧脊多一格圆环，停上去看还有多久下班、离放假几天；到点在格子旁边弹出收工卡：
 // 哪些 AI 还没完、一个按钮把现场封存，下个工作日上班时提醒恢复。时间怎么算见 offwork.go。
+// 午饭到点只出气泡：吃完还回来，不封存（用户 2026-12-23 把下班分成中午和晚上两次）。
 //
 // 卡片和「现场」浮层（fusion_scene_pop.go）一样画在外框上、落在舞台的洞里：露着的时候它的矩形加进外框接鼠标的区域，
 // 藏起、关掉时立即撤回。自己点开的指针移开就收；到点弹出的一直留着，直到关掉、点了哪个按钮、或者换了一天。
@@ -24,6 +26,7 @@ const (
 	offworkCellMin = 20               // 右栏每格比这还矮时不出这一格
 	offworkSoon    = 15 * time.Minute // 最后这么久圆环换成琥珀色
 	offworkLate    = 2 * time.Hour    // 过点超过这么久（睡眠、一直在共享屏幕）就不提醒了
+	offworkLunch   = 30 * time.Minute // 午饭的提醒只管这么久：再晚就不弹了，弹着没点的也收掉
 
 	offworkW    = 286
 	offworkPad  = 14
@@ -50,8 +53,10 @@ func (m *fuseOffwork) shown() bool { return m != nil && !m.hidden }
 
 // offworkState：到点提醒走到哪一步。只在界面线程读写。
 type offworkState struct {
-	armed time.Time // 见过「还没到」的那个下班时刻。跨过它才提醒：启动时已经过点的不提醒
-	held  string    // 到点了但正忙，推后着
+	armed   time.Time // 见过「还没到」的那个时刻（午饭或下班）。跨过它才提醒：启动时已经过点的不提醒
+	held    string    // 到点了但正忙，推后着
+	lunch   int       // 午饭气泡的代次（hudGen）；0 = 没弹过
+	lunchAt time.Time // 它什么时候弹出的
 }
 
 // —— 到点 ——
@@ -73,22 +78,33 @@ func (a *app) busyWhy() string {
 	return ""
 }
 
-// offworkTick：每 30 秒看一次到没到下班时间；到了但正忙时等忙完。
+// offworkTick：每 30 秒看一次到没到午饭、下班时间；到了但正忙时等忙完。
 func (a *app) offworkTick() {
 	w := &a.work
+	if w.lunch > 0 && w.lunch == a.hudGen && a.now().Sub(w.lunchAt) >= offworkLunch {
+		a.dismissHUD() // 吃完回来不该还挂着
+	}
 	o, ok := a.offworkToday()
+	late, name := offworkLate, ""
+	if ok && w.armed.Equal(o.start) { // 跨过了午饭，倒计时已经换成下班
+		if o.left > 0 {
+			o, late, name = offwork{end: o.start, left: o.start.Sub(a.now()), lunch: true}, offworkLunch, "午饭"
+		} else {
+			w.armed = o.end // 一觉睡到下班以后：只提醒下班
+		}
+	}
 	switch {
 	case !ok:
 		w.armed = time.Time{}
 	case o.left > 0:
-		w.armed = o.end
+		w.armed, w.held = o.end, ""
 	case w.armed.IsZero():
-	case !w.armed.Equal(o.end) || -o.left > offworkLate: // 过点后才改的时间，或者太晚了
+	case !w.armed.Equal(o.end) || -o.left > late: // 过点后才改的时间，或者太晚了
 		w.armed = time.Time{}
 	default:
 		why := a.busyWhy()
 		if why != w.held && why != "" {
-			diag.Push("下班: 到点了，%s，先不弹", why)
+			diag.Push("下班: %s到点了，%s，先不弹", name, why)
 		}
 		if w.held = why; why == "" {
 			w.armed = time.Time{}
@@ -97,8 +113,14 @@ func (a *app) offworkTick() {
 	}
 }
 
-// offworkDue：到点了。融合开着、出得了浮层时弹收工卡，不然出气泡。
+// offworkDue：到点了。午饭出气泡；下班时融合开着、出得了浮层就弹收工卡，不然也出气泡。
 func (a *app) offworkDue(o offwork) {
+	if o.lunch {
+		diag.Push("下班: 午饭到点，出气泡")
+		a.showHUDForce("due", offworkTitle(o))
+		a.work.lunch, a.work.lunchAt = a.hudGen, a.now()
+		return
+	}
 	f := a.fuse
 	if f != nil && a.offworkOpen(f, true) {
 		diag.Push("下班: 到点，弹出收工卡，没完的 AI %d 个", len(f.unfinished()))
@@ -113,17 +135,31 @@ func (a *app) offworkDue(o offwork) {
 	}
 }
 
-// offworkTitle：「18:30，该下班了」；还没到点时写还有多久。
+// offworkTitle：「12:00，该吃饭了」「18:30，该下班了」；还没到点时写还有多久。
 func offworkTitle(o offwork) string {
-	if o.left > 0 {
+	at := clockText(o.end, "15:04")
+	switch {
+	case o.left > 0:
 		return o.leftText()
+	case o.lunch: // 12 小时制写成「下午12:00」，午饭不用分上下午
+		return fmt.Sprintf(trAs("%s，该吃饭了", "%s. Time for lunch"), strings.TrimLeft(at, "上下午"))
 	}
-	return fmt.Sprintf(trAs("%s，该下班了", "%s. Time to go home"), clockText(o.end, "15:04"))
+	return fmt.Sprintf(trAs("%s，该下班了", "%s. Time to go home"), at)
+}
+
+// offworkMore：悬停提示的第二行。上午写离下班还有多久，过了午饭写今天周几、离放假几天。
+func (a *app) offworkMore(o offwork) string {
+	now := a.now()
+	if !o.lunch {
+		return offworkDayText(now)
+	}
+	_, _, end := workHours(a.store.Settings(), now)
+	return offwork{end: end, left: end.Sub(now)}.leftText()
 }
 
 // offworkWake：下个工作日的上班时间。
 func (a *app) offworkWake() time.Time {
-	start, _ := workHours(a.store.Settings(), nextWorkday(a.now()))
+	start, _, _ := workHours(a.store.Settings(), nextWorkday(a.now()))
 	return start
 }
 

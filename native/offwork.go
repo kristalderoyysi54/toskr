@@ -12,7 +12,7 @@ import (
 	"github.com/toskr/native/internal/store"
 )
 
-// 下班倒计时用到的时间：今天几点上下班、今天上不上班、下一个工作日、离放假还有几天。
+// 下班倒计时用到的时间：今天几点上班、吃午饭、下班，今天上不上班、下一个工作日、离放假还有几天。
 // 格子和收工卡见 fusion_offwork.go。
 
 // holiday 是一次法定假期，首尾两天都放假。月日写成 101、1007。
@@ -118,11 +118,12 @@ func nextHoliday(t time.Time) (h holiday, days int, ok bool) {
 
 const (
 	workStartDefault = "09:30"
+	workLunchDefault = "12:00"
 	workEndDefault   = "18:30"
 )
 
-// workHours：day 那天几点上班、几点下班。设置里的写法认不出时按默认。
-func workHours(st store.Settings, day time.Time) (start, end time.Time) {
+// workHours：day 那天几点上班、几点吃午饭、几点下班。设置里的写法认不出时按默认。
+func workHours(st store.Settings, day time.Time) (start, lunch, end time.Time) {
 	at := func(s, def string) time.Time {
 		h, m, ok := parseHM(s)
 		if !ok {
@@ -130,35 +131,49 @@ func workHours(st store.Settings, day time.Time) (start, end time.Time) {
 		}
 		return time.Date(day.Year(), day.Month(), day.Day(), h, m, 0, 0, day.Location())
 	}
-	return at(st.WorkStart, workStartDefault), at(st.WorkEnd, workEndDefault)
+	return at(st.WorkStart, workStartDefault), at(st.WorkLunch, workLunchDefault), at(st.WorkEnd, workEndDefault)
 }
 
-// offwork 是今天的倒计时。
+// offwork 是今天的倒计时。下班分两次（用户 2026-12-23）：上午倒数到午饭，过了午饭倒数到晚上下班。
 type offwork struct {
-	start, end time.Time
-	left       time.Duration // 离下班还有多久；不大于 0 = 已经过点
+	start, end time.Time     // 正在倒数的这一段
+	left       time.Duration // 离 end 还有多久；不大于 0 = 已经过点
+	lunch      bool          // end 是午饭
 }
 
 // offworkToday：今天的倒计时。没打开、今天不上班、还没到上班时间、下班不比上班晚时 ok 为 false。
+// 午饭不在上下班之间时没有这一段，从上班一直倒数到下班。
 func (a *app) offworkToday() (o offwork, ok bool) {
 	st, now := a.store.Settings(), a.now()
 	if !st.WorkOn || !workday(now) {
 		return o, false
 	}
-	o.start, o.end = workHours(st, now)
+	start, lunch, end := workHours(st, now)
+	o.start, o.end = start, end
+	if lunch.After(start) && lunch.Before(end) {
+		if o.lunch = now.Before(lunch); o.lunch {
+			o.end = lunch
+		} else {
+			o.start = lunch
+		}
+	}
 	o.left = o.end.Sub(now)
-	return o, o.end.After(o.start) && !now.Before(o.start)
+	return o, end.After(start) && !now.Before(start)
 }
 
-// frac：剩下的时间占一整天的多少。
+// frac：剩下的时间占这一段的多少。
 func (o offwork) frac() float32 {
 	return float32(min(max(float64(o.left)/float64(o.end.Sub(o.start)), 0), 1))
 }
 
-// leftText：「还有 1 小时 24 分」；过点后写过了多久。
+// leftText：「离午饭还有 1 小时 24 分」「离下班还有 …」；过了下班时间写过了多久。
 func (o offwork) leftText() string {
 	if o.left > 0 {
-		return fmt.Sprintf(trAs("还有 %s", "%s to go"), minutesLabel(int((o.left+time.Minute-1)/time.Minute)))
+		say := trAs("离下班还有 %s", "%s to go")
+		if o.lunch {
+			say = trAs("离午饭还有 %s", "%s to lunch")
+		}
+		return fmt.Sprintf(say, minutesLabel(int((o.left+time.Minute-1)/time.Minute)))
 	}
 	if m := int(-o.left / time.Minute); m > 0 {
 		return fmt.Sprintf(trAs("已过下班时间 %s", "%s past your day"), minutesLabel(m))

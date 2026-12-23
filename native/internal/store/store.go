@@ -197,10 +197,11 @@ type Settings struct {
 	// 融合里全部蒙上的快捷键（同 FuseNextKey：nil = 默认，"" = 用户清掉了）
 	ShadeOff bool    `json:"shadeOff,omitempty"`
 	ShadeKey *string `json:"shadeKey,omitempty"`
-	// 下班倒计时和收工卡（offwork.go，默认关）：上下班时刻（"09:30" 这样，空 = 9:30 / 18:30）；
+	// 下班倒计时和收工卡（offwork.go，默认关）：上班、午饭、下班的时刻（"09:30" 这样，空 = 9:30 / 12:00 / 18:30；午饭不在上下班之间就不算）；
 	// 日报的时间条不记了（开着下班倒计时才记，worklog.go）；「回一句进度」的全局快捷键（空 = 不注册）
 	WorkOn      bool   `json:"workOn,omitempty"`
 	WorkStart   string `json:"workStart,omitempty"`
+	WorkLunch   string `json:"workLunch,omitempty"`
 	WorkEnd     string `json:"workEnd,omitempty"`
 	WorkLogOff  bool   `json:"workLogOff,omitempty"`
 	ProgressKey string `json:"progressKey,omitempty"`
@@ -427,7 +428,7 @@ func evaluationDefaults() Settings {
 // SchemaVersion：数据文件的格式版本。两种身份（迭代期 / 正式版）可能读写同一份数据，而反序列化会丢掉不认识的字段——
 // 旧版本一保存，新版本写的字段就没了。所以读到比自己新的版本一律只读（ErrNewer）。
 // 给持久化的结构体增删字段时把它 +1（schema_test.go 的字段指纹会在忘了改时失败）。
-const SchemaVersion = 39
+const SchemaVersion = 40
 
 type snapshot struct {
 	Version      int            `json:"version"`
