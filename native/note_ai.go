@@ -120,16 +120,13 @@ func (a *app) aiConfig(purpose string) ai.Config {
 }
 
 func (a *app) aiFailed(err error) {
-	if errors.Is(err, ai.ErrNoKey) {
-		a.showHUD("info", tr("请先在 设置 → AI 中配置密钥"))
+	if msg, act, _ := aiNeed(err); msg != "" { // 没配好：说明缺哪一步，按钮直接带过去
+		a.showHUD("warn", msg)
+		a.hudOfferAction(act, "settings-2", a.openAISettings)
 		return
 	}
 	if errors.Is(err, errAIDeclined) {
 		a.showHUD("info", errText(err))
-		return
-	}
-	if errors.Is(err, ai.ErrDisabled) {
-		a.showHUD("info", tr("AI 智能未启用：在 设置 → 更多功能 → AI 里打开"))
 		return
 	}
 	a.showHUD("warn", errText(err))

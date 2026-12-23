@@ -164,14 +164,14 @@ func (a *app) dailyView(c *ui.Context) {
 				text(c, trAs("时间条只有你看得到", "Only you see the time bar"), 11, 16, 400, k.muted).SingleLine().Shrink(0)
 			} else if st := a.store.Settings(); !workLogOn(st) {
 				b := ui.Row(c).Height(26).Padding(0, 7).Gap(5).Radius(rr(7)).AlignItems(ui.Center).Shrink(0).Key("daily-bar-on").Role(ui.RoleButton).Label(trAs("打开时间条", "Turn on the time bar"))
-				tipOf(c, b, trAs("今天写代码、开会、聊天各用了多久，只有你看得到。在设置的「下班」一节里打开，之后开始记", "See how long you spent on code, meetings and chat. Only you see it. Turn it on under Workday in Settings; it starts counting from then"))
+				tipOf(c, b, trAs("今天写代码、开会、聊天各用了多久，只有你看得到。点一下去设置里打开，之后开始记", "See how long you spent on code, meetings and chat. Only you see it. Click to turn it on in Settings; it starts counting from then"))
 				ink := hoverLink(b, k)
 				b.Children(func() {
 					licon(c, "clock", 12, ink)
 					text(c, trAs("打开时间条", "Turn on the time bar"), 11, 16, 400, ink).SingleLine()
 				})
 				if b.Clicked() {
-					act = func() { a.setJump = "融合"; a.openSettings() }
+					act = func() { a.openSettingsRow("融合", trAs("下班倒计时", "Workday countdown"), true) }
 				}
 			}
 			if ghostIconButton(c, k, "daily-again", "refresh-cw", trAs("按今天的记录重新整理", "Rebuild from today's records"), 26, 13, false, true).Clicked() && d.reading == 0 {

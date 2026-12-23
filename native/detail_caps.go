@@ -66,9 +66,10 @@ func (a *app) detailCapsView(c *ui.Context, k tokens, n store.Note, w, room floa
 			off.Children(func() { text(c, tr("不再提示"), 10, 14, 400, col).SingleLine() })
 			if off.Clicked() {
 				a.patchSettings(func(s *store.Settings) { s.DetailTipsOff = true })
-				a.showHUDUndo("ok", tr("已关闭能力提示 · 设置 → 窗口与外观可重开"), func() {
+				a.showHUDUndo("ok", trAs("已关闭能力提示", "Tips off"), func() {
 					a.patchSettings(func(s *store.Settings) { s.DetailTipsOff = false })
 				})
+				a.hudOfferAction(trAs("去设置", "Settings"), "settings-2", func() { a.openSettingsRow("通用", tr("详情窗能力提示"), false) })
 			}
 		})
 		for i := 0; i < len(caps); i += cols {
@@ -128,7 +129,6 @@ func init() { // 能力卡与极简标题栏新增文案的英文（已有的键
 		"一稿多投": "Send to several", "发到多个应用，对比回复": "Fan out, compare replies",
 		"化名保护": "Aliases", "发出替换、收回恢复": "Masked out, restored back",
 		"划选": "Select", "发送 ▾": "Send ▾",
-		"已关闭能力提示 · 设置 → 窗口与外观可重开": "Tips off · turn back on in Settings → Window & theme",
 		"在正文里划选一段文字":              "Select some text in the note",
 		"划选要保护的词，再点工具条上的面具":       "Select a word to protect, then tap the mask in the toolbar",
 		"添加标签": "Add tag", "标签": "Tags", "更多操作": "More actions",

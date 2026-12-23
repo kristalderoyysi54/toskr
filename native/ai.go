@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -103,10 +102,7 @@ func (a *app) runAI(n store.Note, act aiAction) {
 			cancel()
 			a.aiBusy, a.aiCancel = "", nil
 			if err != nil {
-				if errors.Is(err, ai.ErrNoKey) {
-					a.openSettings()
-				}
-				a.showHUD("warn", errText(err))
+				a.aiFailed(err)
 				return
 			}
 			_, _, _ = a.store.Add(store.Note{Section: n.Section, Text: out + tail, SourceApp: "AI · " + tr(act.label)})

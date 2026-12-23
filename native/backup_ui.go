@@ -104,7 +104,8 @@ func (a *app) exportBackup() {
 
 // openBackup：校验选中的备份。设了密码又不能用本机密钥打开的，先问密码，输错就地重试。
 func (a *app) openBackup(path string) {
-	p, err := a.store.InspectBackup(path)
+	inspect := func(pw string) (*store.Preview, error) { return a.store.InspectBackupWith(path, pw) }
+	p, err := inspect("")
 	if !errors.Is(err, store.ErrBackupPassword) {
 		if err != nil {
 			a.showHUD("warn", tr("备份无法使用：")+errText(err))
@@ -113,16 +114,26 @@ func (a *app) openBackup(path string) {
 		importPreview = p
 		return
 	}
+	askOpenPassword(trAs("这份备份来自别的电脑，或本机的钥匙串重置过。", "This backup is from another Mac, or this Mac's Keychain was reset."), inspect, func(p *store.Preview) {
+		if p != nil {
+			importPreview = p
+		}
+		a.invalidateAll()
+	})
+}
+
+// askOpenPassword：问备份密码，打开了交给 done；取消则交 nil。
+func askOpenPassword(body string, inspect func(pw string) (*store.Preview, error), done func(*store.Preview)) {
 	var pw string
-	openSheet(confirmSpec{icon: "lock", title: trAs("输入备份密码", "Enter the backup password"),
-		body: trAs("这份备份来自别的电脑，或本机的钥匙串重置过。", "This backup is from another Mac, or this Mac's Keychain was reset."),
-		ok:   trAs("打开备份", "Open backup"),
+	var got *store.Preview
+	openSheet(confirmSpec{icon: "lock", title: trAs("输入备份密码", "Enter the backup password"), body: body,
+		ok: trAs("打开备份", "Open backup"),
 		form: func(c *ui.Context, k tokens) (changed, submit bool) {
 			in := passField(c, k, &pw, trAs("密码", "Password")).AutoFocus()
 			return in.Changed(), in.Submitted()
 		},
 		try: func() string {
-			got, err := a.store.InspectBackupWith(path, pw)
+			p, err := inspect(pw)
 			switch {
 			case errors.Is(err, store.ErrBackupPassword):
 				return trAs("请输入密码", "Enter the password")
@@ -131,9 +142,9 @@ func (a *app) openBackup(path string) {
 			case err != nil:
 				return tr("备份无法使用：") + errText(err)
 			}
-			importPreview = got
+			got = p
 			return ""
-		}}, func(bool) { pw = ""; a.invalidateAll() })
+		}}, func(bool) { pw = ""; done(got) })
 }
 
 // askReplaceBackup：整份恢复前确认，可以同时带回模板、化名、共享密钥和规则（本机还没有这些时默认勾上）。
@@ -146,7 +157,7 @@ func (a *app) askReplaceBackup(p *store.Preview) {
 			{label: trAs("备份时间", "Backup"), value: clockText(p.Manifest.CreatedAt, "2006-01-02 15:04")},
 			{label: tr("内容"), value: trn("笔记 %d · 任务 %d · 账单 %d · 秘文 %d", n["notes"], n["tasks"], n["bills"], n["secrets"])},
 		},
-		note: trAs("恢复前会先存一个恢复点，可以退回。", "A recovery point is saved first, so you can go back."),
+		note: trAs("恢复前会先存一个恢复点，可以退回。", "A restore point is saved first, so you can go back."),
 		ok:   tr("整份恢复")}
 	if p.HasOwnContent() {
 		s.form = func(c *ui.Context, k tokens) (changed, submit bool) {

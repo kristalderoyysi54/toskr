@@ -192,7 +192,7 @@ func (s *Store) InspectBackupWith(path, password string) (*Preview, error) {
 	plain, err := Open(key, PurposeBackup, files["data.sealed"])
 	if err != nil {
 		if man.Keys == nil {
-			return nil, errBackupOtherMac
+			return nil, ErrBackupOtherMac
 		}
 		return nil, err
 	}

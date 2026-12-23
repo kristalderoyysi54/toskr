@@ -177,8 +177,7 @@ func (a *app) fuseMatchPrompt(c *ui.Context, k tokens, d *fuseMatchDraft) {
 	if !st.AIOn() || strings.TrimSpace(st.AIModel) == "" {
 		fuseTip(c, k, trAs("请先启用 AI 并选择模型。", "Enable AI and choose a model first."))
 		if wideButton(c, stok(c), "settings-2", trAs("打开 AI 设置", "Open AI settings")) {
-			a.openSettings()
-			a.setJump = "AI 智能"
+			a.openAISettings()
 		}
 		return
 	}

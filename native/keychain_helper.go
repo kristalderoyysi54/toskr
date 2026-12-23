@@ -190,11 +190,11 @@ func helperDataKey(path string, fresh bool, gen func() ([]byte, error)) ([]byte,
 	case st == 0:
 		return key, nil
 	case st == errSecUserCanceled:
-		return nil, errors.New(brand("已取消钥匙串授权：Toskr Native 需要读取数据密钥才能打开加密数据，请重新打开并点「始终允许」"))
+		return nil, keyRefused{errors.New(brand("已取消钥匙串授权：Toskr Native 需要读取数据密钥才能打开加密数据，请重新打开并点「始终允许」"))}
 	case st != errSecItemNotFound:
-		return nil, fmt.Errorf(brand("无法访问钥匙串（%d）：请解锁或允许 Toskr Native 密钥服务后重试"), st)
+		return nil, keyRefused{fmt.Errorf(brand("无法访问钥匙串（%d）：请解锁或允许 Toskr Native 密钥服务后重试"), st)}
 	case !fresh:
-		return nil, errors.New("钥匙串里没有数据密钥，但数据文件已存在：拒绝新建密钥覆盖")
+		return nil, errKeyMissing
 	}
 	if key, err = gen(); err != nil {
 		return nil, err

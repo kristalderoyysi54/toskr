@@ -34,9 +34,10 @@ type Request struct {
 var Authorize func(Request) error
 
 var (
-	ErrNoKey       = errors.New("未配置 AI 密钥（设置 → AI）")
+	ErrNoKey       = errors.New("还没填 AI 密钥（设置 › AI 智能）")
+	ErrNoModel     = errors.New("还没选 AI 模型（设置 › AI 智能）")
 	ErrBadEndpoint = errors.New("AI 地址必须是 https（本机 http://localhost 除外）")
-	ErrDisabled    = errors.New("AI 智能未启用（设置 → AI）")
+	ErrDisabled    = errors.New("AI 还没打开（设置 › AI 智能）")
 	ErrRedirect    = errors.New("AI 服务要求跳转到别的地址，已停止发送")
 	ErrIdle        = errors.New("60 秒没有收到内容")
 	ErrConnect     = errors.New("连不上 AI 服务，检查地址或网络")
@@ -136,7 +137,11 @@ func (c Config) validate() (string, error) {
 	if err := c.keyErr(); err != nil {
 		return "", err
 	}
-	return c.url("chat/completions")
+	u, err := c.url("chat/completions")
+	if err == nil && strings.TrimSpace(c.Model) == "" {
+		err = ErrNoModel
+	}
+	return u, err
 }
 
 // Local：Base URL 指向本机（localhost / 127.0.0.1 / ::1）。

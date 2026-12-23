@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"strings"
 
@@ -28,11 +29,21 @@ type confirmSpec struct {
 	facts       []confirmFact
 	note        string // 底部补充说明（小字）
 	ok          string // 确认按钮文字
+	cancel      string // 取消按钮文字，空 = 取消
 
 	form   func(c *ui.Context, k tokens) (changed, submit bool) // 说明下面的输入区；submit = 在输入框里按了 ⏎
 	try    func() string                                        // 点确认时先做，返回错误就写在输入区下面、窗口不关
 	link   string                                               // 左下角的文字链接，点了关窗并执行 onLink
 	onLink func()
+
+	links []confirmLink // 有它时改成竖排：主按钮占满一行，这些排在下面，最右是 cancel
+	err   string        // 一打开就写着的错误（上一步没做成又回到这里）
+}
+
+type confirmLink struct {
+	label string
+	run   func() // 在关窗以后执行
+	stay  bool   // 执行后不关窗
 }
 
 // String：确认窗上全部文字（测试断言用）。
@@ -155,6 +166,8 @@ func confirmView(c *ui.Context, cw *confirmWin) {
 					text(c, cw.err, 11, 16, 500, k.danger).Wrap()
 				}
 			})
+		} else if msg := cmpOr(cw.err, s.err); msg != "" {
+			text(c, msg, 11, 16, 500, k.danger).Wrap()
 		}
 		if s.note != "" {
 			ui.Row(c).Gap(6).AlignItems(ui.Start).Children(func() {
@@ -162,13 +175,17 @@ func confirmView(c *ui.Context, cw *confirmWin) {
 				text(c, s.note, 11, 16, 400, k.muted).Wrap().Grow(1).Basis(0)
 			})
 		}
+		if len(s.links) > 0 {
+			confirmStack(c, k, cw, tone)
+			return
+		}
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(4, 0, 0, 0).Children(func() {
 			if s.link != "" && linkButton(c, k, "cf-link", s.link) {
 				cw.finish(false)
 				s.onLink()
 			}
 			ui.Box(c).Grow(1)
-			if confirmButton(c, k, "cf-cancel", tr("取消"), "esc", false, tone) {
+			if confirmButton(c, k, "cf-cancel", cmpOr(s.cancel, tr("取消")), "esc", false, tone) {
 				cw.finish(false)
 			}
 			hint := "⏎"
@@ -192,6 +209,32 @@ func confirmView(c *ui.Context, cw *confirmWin) {
 		}
 		c.Invalidate()
 	}
+}
+
+// confirmStack：主按钮占满一行，其余出路是下面的文字链接。
+func confirmStack(c *ui.Context, k tokens, cw *confirmWin, tone ui.Color) {
+	ui.Column(c).FillWidth().Gap(8).Padding(4, 0, 0, 0).Children(func() {
+		if updPrimary(c, k, cw.spec.ok, tone) {
+			cw.accept()
+		}
+		ui.Row(c).Margin(0, -6).Gap(4).AlignItems(ui.Center).Children(func() { // 文字与主按钮左右对齐
+			for i, l := range cw.spec.links {
+				if !linkButton(c, k, fmt.Sprintf("cf-link-%d", i), l.label) {
+					continue
+				}
+				if l.stay {
+					l.run()
+					continue
+				}
+				cw.answer = func(bool) { l.run() } // 选了别的出路，不算取消
+				cw.finish(false)
+			}
+			ui.Spacer(c)
+			if linkButton(c, k, "cf-cancel", cmpOr(cw.spec.cancel, tr("取消"))) {
+				cw.finish(false)
+			}
+		})
+	})
 }
 
 // confirmFacts：关键信息表（用途 / 地址 / 命中类别）；长值单行截断，悬停看全文。

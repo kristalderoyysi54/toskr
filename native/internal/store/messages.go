@@ -332,6 +332,19 @@ func (s *Store) MessageToTask(id, mode string, dueAt time.Time) (result, taskID 
 	return result, taskID
 }
 
+// UndoMessageTask 撤销 MessageToTask：删掉刚建的任务，消息回到 before 的状态。
+func (s *Store) UndoMessageTask(before Message, taskID string) {
+	_ = s.mutate(func() bool {
+		s.tasks = slices.DeleteFunc(s.tasks, func(t Task) bool { return t.ID == taskID })
+		for i := range s.messages {
+			if m := &s.messages[i]; m.ID == before.ID {
+				m.Status, m.LinkedTaskID = before.Status, before.LinkedTaskID
+			}
+		}
+		return true
+	})
+}
+
 // NormalizeMessageRules 同 Tauri normalizeMessageWatchRules：去重、截断，三组全空的规则丢弃。
 func NormalizeMessageRules(in []MessageRule) []MessageRule {
 	clip := func(s string, n int) string {

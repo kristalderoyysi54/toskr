@@ -360,7 +360,7 @@ func TestAboutRowsManualInstallAndLinks(t *testing.T) {
 	a.openSettingsAt(99, 1) // 夹紧到最后一页「帮助与更新」→ 子页「关于」
 	v := ui.NewTester(a.settingsView, 1040, 2400)
 	v.Frame()
-	for _, s := range []string{"检查更新", "更新按钮", "自动更新", "检查更新间隔", "自动下载更新", "自动重启更新", "更新日志", "项目主页", "报告 Bug"} {
+	for _, s := range []string{"检查更新", "更新按钮", "自动更新", "检查更新间隔", "自动下载更新", "自动重启更新", "更新日志", "项目主页", "报告问题", "隐私与安全", "还没检查过更新"} {
 		if !v.HasText(s) {
 			t.Fatalf("缺 %q %v", s, v.Texts())
 		}
@@ -380,11 +380,11 @@ func TestAboutRowsManualInstallAndLinks(t *testing.T) {
 	if *installs != 1 {
 		t.Fatal("应安装一次")
 	}
-	if err := v.Click("提 Issue"); err != nil {
+	if err := v.Click("报告问题"); err != nil {
 		t.Fatal(err)
 	}
-	if opened != repoURL+"/issues/new" {
-		t.Fatalf("%q", opened)
+	if opened != repoURL+"/issues/new?template=bug_report.md" || a.hudText != "诊断信息已复制，粘贴到正文里" {
+		t.Fatalf("%q %q", opened, a.hudText)
 	}
 }
 

@@ -186,8 +186,7 @@ func (a *app) fuseAnswerStart(c *ui.Context, k tokens, r *store.FusionRule) {
 		if !st.AIOn() || strings.TrimSpace(st.AIModel) == "" {
 			fuseTip(c, k, trAs("先启用 AI，或返回使用本地示例。", "Enable AI or go back to use local examples."))
 			if wideButton(c, s, "settings-2", trAs("打开 AI 设置", "Open AI settings")) {
-				a.openSettings()
-				a.setJump = "AI 智能"
+				a.openAISettings()
 			}
 			return
 		}

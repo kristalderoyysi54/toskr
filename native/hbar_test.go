@@ -151,7 +151,7 @@ func TestBarSecretAndMessages(t *testing.T) {
 	a.noteSub = subMessages
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("没有待处理消息") {
+	if !tt.HasText("还没开始监听") || !tt.HasText("去开启") {
 		t.Fatalf("消息横栏空态 %v", tt.Texts())
 	}
 }

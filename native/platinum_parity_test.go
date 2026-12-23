@@ -38,7 +38,7 @@ func TestPlatinumShowsWhatDefaultShows(t *testing.T) {
 			if err := a.store.ReloadFromDisk(); err != nil || !a.store.Newer() {
 				t.Fatalf("夹具没做成「更新版本写入」%v", err)
 			}
-		}, []string{"数据只读：由更新版本的 Toskr 写入"}},
+		}, []string{"数据只读：由更新版本的 Toskr 写入", "检查更新"}},
 		{"有新版本", func(a *app) { a.upd.avail = &mygo.Update{Version: "9.9.9"} }, []string{"更新"}},
 		{"等确认回车", func(a *app) { a.enterAsk = a.store.Notes() }, []string{"粘贴并回车", "仅粘贴"}},
 		{"回复检查", func(a *app) {

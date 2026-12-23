@@ -34,7 +34,10 @@ type imCtl struct {
 	formOpen   bool
 	form       [4]string // 规则名、群、发送者、关键词
 	ticking    bool
-	stopping   bool // 正在关闭自动接入（结束调试进程、重开 IM）
+	stopping   bool   // 正在关闭自动接入（结束调试进程、重开 IM）
+	lost       string // 断开的原因（重新接入、关掉或换目标时清空）
+	early      error  // 接入收尾前就断开的错误
+	pageTick   bool
 }
 
 // redrawSettings：后台结果经 panelUpdate 回到主线程只重绘面板，设置窗要单独刷新。
@@ -136,6 +139,7 @@ func (a *app) setIMManual(on bool) {
 	if !on {
 		b.Stop()
 		a.im.mode = ""
+		a.imRemember("")
 		a.showHUD("info", tr("手动监听已关闭"))
 		return
 	}
@@ -143,7 +147,8 @@ func (a *app) setIMManual(on bool) {
 		a.showHUD("warn", fmt.Sprintf(tr("切换失败：%s"), truncateRunes(errText(err), 100)))
 		return
 	}
-	a.im.mode = "http"
+	a.im.mode, a.im.lost, a.im.lastErr = "http", "", ""
+	a.imRemember("http")
 	a.showHUD("ok", tr("已开启接收，复制脚本后手动粘贴"))
 }
 
@@ -165,10 +170,11 @@ func (a *app) setIMAuto(on bool) {
 		a.detectIM()
 		return
 	}
-	a.im.busy = true
+	a.im.busy, a.im.early = true, nil
 	if !on {
 		cancel, cmd, prof := a.im.cancel, a.im.cmd, *p
 		a.im.mode, a.im.cancel, a.im.cmd, a.im.stopping = "", nil, nil, true
+		a.imRemember("")
 		a.showHUD("info", tr("已关闭自动接入，正在恢复 IM 软件正常启动"))
 		go func() {
 			imStopAuto(cancel, cmd, prof.BundleID)
@@ -180,7 +186,7 @@ func (a *app) setIMAuto(on bool) {
 	a.showHUD("ok", tr("正在重启 IM 软件接入监听，约 10 秒"))
 	go func() {
 		cancel, cmd, err := imStartAuto(b, prof, rules, func(err error) {
-			a.panelUpdate(func() { a.im.lastErr = err.Error(); a.redrawSettings() })
+			a.panelUpdate(func() { a.imDropped(err) })
 		})
 		a.panelUpdate(func() {
 			a.im.busy = false
@@ -190,9 +196,14 @@ func (a *app) setIMAuto(on bool) {
 				a.showHUD("warn", fmt.Sprintf(tr("切换失败：%s"), truncateRunes(errText(err), 100)))
 				return
 			}
-			a.im.mode, a.im.cancel, a.im.cmd, a.im.lastErr = "cdp", cancel, cmd, ""
+			a.im.mode, a.im.cancel, a.im.cmd, a.im.lastErr, a.im.lost = "cdp", cancel, cmd, "", ""
 			if !a.store.Settings().MessagesEnabled { // 启动要十来秒，期间关掉了功能：收掉，不留着调试模式的 IM 继续收
 				go a.shutdownIM()()
+				return
+			}
+			a.imRemember("cdp")
+			if a.im.early != nil {
+				a.imDropped(a.im.early)
 			}
 		})
 	}()
@@ -248,13 +259,14 @@ func (a *app) shutdownIM() func() {
 	if p := a.store.Settings().IMProfile; p != nil {
 		bundle = p.BundleID
 	}
-	b, mode, cancel, cmd := a.im.bridge, a.im.mode, a.im.cancel, a.im.cmd
-	a.im.mode, a.im.cancel, a.im.cmd = "", nil, nil
+	b, cancel, cmd := a.im.bridge, a.im.cancel, a.im.cmd
+	debug := a.im.mode == "cdp" || a.imCmdAlive(bundle)
+	a.im.mode, a.im.cancel, a.im.cmd, a.im.lost = "", nil, nil, ""
 	return func() {
 		if b != nil {
 			b.Stop()
 		}
-		if mode == "cdp" {
+		if debug {
 			imStopAuto(cancel, cmd, bundle)
 		}
 	}
@@ -280,7 +292,7 @@ func (a *app) setIMProfile(p *store.IMProfile) {
 	cur := a.store.Settings()
 	cur.IMProfile = p
 	_ = a.store.SetSettings(cur)
-	a.im.candidates = nil
+	a.im.candidates, a.im.lost, a.im.lastErr = nil, "", ""
 	if p != nil {
 		a.showHUD("ok", fmt.Sprintf(tr("已选择监听目标：%s"), p.AppName))
 	} else {
@@ -358,9 +370,17 @@ func (a *app) messageWatchSections(c *ui.Context, k tokens, s settingsTokens, st
 	var target []setRow
 	if p := st.IMProfile; p != nil {
 		target = []setRow{{title: fmt.Sprintf(tr("当前目标：%s"), p.AppName), hint: p.BundleID, control: func() {
-			if button(c, s, "更换") && a.im.mode == "" {
-				a.setIMProfile(nil)
+			busy := a.im.mode != "" || a.im.busy
+			box := ui.Row(c)
+			if busy {
+				box.Opacity(0.5)
+				tipOf(c, box, trAs("先停止当前监听", "Stop the current watch first"))
 			}
+			box.Children(func() {
+				if button(c, s, "更换") && !busy {
+					a.setIMProfile(nil)
+				}
+			})
 		}}}
 	} else {
 		target = []setRow{{title: tr("先选择要监听的 IM"), control: func() {
@@ -394,7 +414,7 @@ func (a *app) messageWatchSections(c *ui.Context, k tokens, s settingsTokens, st
 	}
 	out := []setSection{{title: tr("监听目标"), rows: target}}
 	if st.IMProfile != nil {
-		out = append(out, setSection{title: tr("接入方式（二选一）"), rows: a.imTransportRows(c, k, s)})
+		out = append(out, setSection{title: trAs("接入方式", "Connection"), rows: a.imWayRows(), body: func() { a.imWayCards(c, k, s) }})
 	}
 	out = append(out, setSection{title: tr("收哪些消息"), rows: a.imRuleRows(c, k, s, st)})
 	ledger := []setRow{
@@ -406,75 +426,6 @@ func (a *app) messageWatchSections(c *ui.Context, k tokens, s settingsTokens, st
 		}},
 	}
 	return append(out, setSection{title: tr("数据存储"), rows: ledger})
-}
-
-func (a *app) imTransportRows(c *ui.Context, k tokens, s settingsTokens) []setRow {
-	mode := a.im.mode
-	autoHint := tr("会重启 IM，请先保存工作")
-	if mode == "http" {
-		autoHint = tr("手动模式运行中；先关闭手动监听再切换")
-	}
-	manualHint := tr("不重启 IM，要手动粘贴一段脚本")
-	if mode == "cdp" {
-		manualHint = tr("自动接入运行中；先关闭自动接入再切换")
-	}
-	rows := []setRow{{title: tr("自动接入（实验功能）"), hint: autoHint, control: func() {
-		on := mode == "cdp"
-		if toggle(c, s, &on) && mode != "http" {
-			a.setIMAuto(on)
-		}
-	}}}
-	if mode != "http" {
-		rows = append(rows, setRow{title: tr("调试端口风险"), hint: tr("开着时，本机其他程序有可能读到 IM 会话")})
-	}
-	rows = append(rows, setRow{title: tr("手动模式（备选）"), hint: manualHint, control: func() {
-		on := mode == "http"
-		if toggle(c, s, &on) && mode != "cdp" && !a.im.busy {
-			a.setIMManual(on)
-		}
-	}})
-	if mode == "http" {
-		rows = append(rows, setRow{title: tr("安装 DevTools 只读桥"), hint: tr("IM 重启后要再做一次"), tip: tr("打开开发者工具可能把当前会话标为已读"), control: func() {
-			if button(c, s, "复制脚本") {
-				a.copyIMScript()
-			}
-		}})
-	}
-	st := a.imBridge().Status()
-	connected := st.Connected(time.Now().UnixMilli())
-	state := tr("未开启")
-	switch {
-	case mode == "cdp" && connected:
-		state = tr("已自动接入")
-	case a.im.stopping:
-		state = tr("正在断开…")
-	case mode == "cdp" || a.im.busy:
-		state = tr("正在接入…")
-	case mode == "http" && connected:
-		state = tr("手动桥已连接")
-	case mode == "http":
-		state = tr("等待粘贴脚本")
-	}
-	var meta []string
-	if mode != "" {
-		state += trn(" · 已完整落盘 %d 条", st.Accepted)
-	}
-	if st.LastAcceptedAtMs > 0 {
-		meta = append(meta, tr("最近捕获：")+clockText(time.UnixMilli(st.LastAcceptedAtMs), "2006/1/2 15:04:05"))
-	}
-	if e := cmpOr(st.LastError, a.im.lastErr); e != "" {
-		meta = append(meta, fmt.Sprintf(tr("最近错误：%s"), trMsg(e)))
-	}
-	return append(rows, setRow{title: state, hint: strings.Join(meta, "\n"), control: func() {
-		col := k.muted.Alpha(0.4)
-		switch {
-		case connected:
-			col = k.ok
-		case mode != "":
-			col = k.amberBar
-		}
-		ui.Box(c).Size(6, 6).Radius(3).Background(col)
-	}})
 }
 
 func (a *app) imRuleRows(c *ui.Context, k tokens, s settingsTokens, st store.Settings) []setRow {
@@ -548,7 +499,8 @@ func (a *app) setMessagesEnabled(on bool) {
 		a.replayIMLedger()
 		return
 	}
-	if a.im.mode != "" {
+	a.imRemember("")
+	if a.im.mode != "" || a.im.lost != "" {
 		go a.shutdownIM()()
 	}
 	if a.noteSub == subMessages {

@@ -52,8 +52,9 @@ func TestSnippetSource(t *testing.T) {
 // 编辑区：试用预览把示例材料套进模板；插入 {内容}；AI 助手生成后「采用到编辑区」。
 func TestTemplateEditorPreviewAndAssistant(t *testing.T) {
 	a, _ := testApp(t)
-	orig := aiRewrite
-	t.Cleanup(func() { aiRewrite = orig })
+	orig, key := aiRewrite, aiKey
+	t.Cleanup(func() { aiRewrite, aiKey = orig, key })
+	aiKey = func() string { return "k" }
 	aiRewrite = func(context.Context, ai.Config, string, string) (string, error) {
 		return `{"label":"排查","text":"请排查：{内容}"}`, nil
 	}

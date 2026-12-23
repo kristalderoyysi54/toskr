@@ -33,7 +33,7 @@ func (a *app) locateMessage(m store.Message) {
 		}
 	}
 	if bundle == "" {
-		a.showHUD("warn", tr("不知道这条消息来自哪个应用，先在设置里选择监听目标"))
+		a.hudGoSettings("warn", trAs("不知道这条消息来自哪个应用", "Can't tell which app this message came from"), trAs("选监听目标", "Pick the app"), "消息监听", tr("监听目标"), true)
 		return
 	}
 	pids := locateRunning(bundle)

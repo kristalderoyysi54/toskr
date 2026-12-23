@@ -17,6 +17,9 @@ var (
 	path   string
 	recent []Entry // 最近事件（内存环，设置 → 诊断页显示）
 	onPush func()  // 新事件回调（诊断页实时刷新）
+
+	failDay string // failN 是哪一天的
+	failN   int    // 那天记了几次失败（share.go）
 )
 
 // Entry 是一条诊断事件。
@@ -46,6 +49,7 @@ func Path() string { mu.Lock(); defer mu.Unlock(); return path }
 
 func remember(e Entry) {
 	recent = append(recent, e)
+	countFail(e)
 	if len(recent) > keep {
 		recent = append(recent[:0:0], recent[len(recent)-keep:]...)
 	}
@@ -56,21 +60,25 @@ func Init(dir string) {
 	mu.Lock()
 	defer mu.Unlock()
 	path = filepath.Join(dir, "toskr-diag.log")
-	recent = nil
+	recent, failDay, failN = nil, "", 0
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return
 	}
-	if len(raw) > 64<<10 {
-		raw = raw[len(raw)-64<<10:]
-	}
+	left := len(raw)
 	for _, line := range strings.Split(string(raw), "\n") {
+		older := left > 64<<10 // 更早的只数今天的失败次数
+		left -= len(line) + 1
 		ms, msg, ok := strings.Cut(line, " ")
 		v, err := strconv.ParseInt(ms, 10, 64)
 		if !ok || err != nil || v < 1e12 {
 			continue
 		}
-		remember(Entry{time.UnixMilli(v), msg})
+		if e := (Entry{time.UnixMilli(v), msg}); older {
+			countFail(e)
+		} else {
+			remember(e)
+		}
 	}
 }
 

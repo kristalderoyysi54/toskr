@@ -144,7 +144,7 @@ func TestErrTextTranslatesWrapped(t *testing.T) {
 	for in, want := range map[string]string{
 		"AI 返回 500：boom": "AI returned 500: boom",
 		"AI 返回 404":      "AI returned 404",
-		"恢复点写入失败，已中止导入：数据密钥不可用": "Couldn't write a recovery point, so the import was stopped: The data key is unavailable",
+		"恢复点写入失败，已中止导入：数据密钥不可用": "Couldn't write a restore point, so the import was stopped: The data key is unavailable",
 		"缺少 JSON 必填字段：a、b":      "Missing required JSON fields: a, b",
 		"permission denied":     "permission denied",
 		"我的笔记":                  "我的笔记",

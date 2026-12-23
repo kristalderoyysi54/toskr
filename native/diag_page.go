@@ -48,9 +48,6 @@ func (a *app) diagSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 			if v, ok := miniSegmented(c, k, f, [][2]string{{"all", "全部"}, {"capture", "捕获"}, {"delivery", "发送"}}); ok {
 				a.diagFilter = v
 			}
-			if button(c, s, "打开日志文件") {
-				_ = exec.Command("/usr/bin/open", "-R", diag.Path()).Start()
-			}
 		})
 	}, below: func() {
 		ui.Column(c).Padding(8).Radius(12).Background(s.card).Border(1, s.cardBorder).Key("diag-list").Children(func() {
@@ -64,8 +61,25 @@ func (a *app) diagSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 			}
 		})
 	}}}
-	return []setSection{{title: tr("诊断"), rows: rows}}
+	return []setSection{
+		{key: "diag-card", rows: []setRow{ // 有 body：rows 只供搜索
+			{title: trAs("复制诊断信息", "Copy diagnostics"), control: func() {
+				if button(c, s, "复制") {
+					a.copyDiag()
+					a.showHUD("ok", trAs("诊断信息已复制", "Diagnostics copied"))
+				}
+			}},
+			{title: tr("打开日志文件"), control: func() {
+				if button(c, s, trAs("打开", "Open")) {
+					openLogFile()
+				}
+			}},
+		}, body: func() { a.diagCard(c, k, s) }},
+		{title: tr("诊断"), rows: rows},
+	}
 }
+
+var openLogFile = func() { _ = exec.Command("/usr/bin/open", "-R", diag.Path()).Start() } // 测试替换
 
 var screenAllowed, listenAllowed = macos.ScreenCaptureAllowed, macos.ListenAuthorized // 测试替换
 

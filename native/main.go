@@ -52,51 +52,80 @@ func main() {
 			mygo.App.Quit()
 			return
 		}
-		var err error
-		if a, err = start(); err != nil {
-			diag.Push("启动失败: %v", err) // 弹窗之外日志里也留一行：用户只截弹窗时，诊断日志能对上原因
-			_, _ = mygo.Dialog.Message(mygo.MessageOptions{Title: appName() + tr(" 无法启动"), Message: errText(err)})
-			mygo.App.Quit()
+		dir, missing, err := openDataDir()
+		if err != nil {
+			startFailed(err)
+			return
 		}
+		var open func(string)
+		open = func(old string) { // old：刚救回来时，旧文件挪去的文件夹
+			st, key, err := openStore(dir)
+			if err != nil {
+				if r := newRescue(dir, key, err); r != nil && missing == "" { // 认得的原因给出路（rescue_ui.go）
+					diag.Push("启动失败，等用户选: %v", err)
+					r.reopen = open
+					r.ask("")
+					return
+				}
+				startFailed(err)
+				return
+			}
+			if a = start(st, missing); old != "" {
+				a.rescued(old)
+			}
+		}
+		open("")
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func start() (*app, error) {
+func startFailed(err error) {
+	diag.Push("启动失败: %v", err) // 弹窗之外日志里也留一行：用户只截弹窗时，诊断日志能对上原因
+	_, _ = mygo.Dialog.Message(mygo.MessageOptions{Title: appName() + tr(" 无法启动"), Message: errText(err)})
+	mygo.App.Quit()
+}
+
+// openDataDir 定下这次用哪个数据目录并占住写者锁，只做一次。missing：指针指向的自定义目录没接上。
+func openDataDir() (dir, missing string, err error) {
 	if err := os.MkdirAll(dataDir(), 0o700); err != nil {
-		return nil, err
+		return "", "", err
 	}
 	diag.Init(dataDir()) // 诊断日志与目录指针始终在默认目录
 	diag.Push("启动 v%s pid=%d", mygo.App.Version(), os.Getpid())
 	diag.CaptureCrash()
-	dir, missing := activeDataDir()
+	dir, missing = activeDataDir()
 	if missing != "" {
 		diag.Push("自定义数据目录不可用: %s，本次使用默认目录", missing)
 	} else if dir != dataDir() {
 		diag.Push("数据目录: %s", dir)
 	}
-	_, err := lockDataDir(dir)              // 两种身份可能指到同一份数据：同一时刻只让一个进程打开
+	_, err = lockDataDir(dir)               // 两种身份可能指到同一份数据：同一时刻只让一个进程打开
 	for i := 0; err != nil && i < 15; i++ { // 自己重启时上一个进程可能还没退干净：等最多 3 秒
 		time.Sleep(200 * time.Millisecond)
 		_, err = lockDataDir(dir)
 	}
 	if err != nil {
 		diag.Push("数据目录被占用: %v", err)
-		return nil, err
 	}
+	return dir, missing, err
+}
+
+// openStore 取密钥、读数据。读不开时把密钥一起带回去，恢复点要用它。
+func openStore(dir string) (*store.Store, []byte, error) {
 	_, statErr := os.Stat(filepath.Join(dir, store.DataFile))
 	fresh := errors.Is(statErr, os.ErrNotExist)
 	store.ReleaseDefaults = released()
 	key, err := dataKey(fresh)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	st, err := store.OpenDir(dir, key)
-	if err != nil {
-		return nil, err
-	}
+	return st, key, err
+}
+
+func start(st *store.Store, missing string) *app {
 	if missing != "" { // 自定义目录没接上：默认目录只读打开，不让两份数据分叉（设置里可明确改用默认目录）
 		st.SetHold(store.ErrDirMissing)
 	}
@@ -231,6 +260,7 @@ func start() (*app, error) {
 	})
 
 	a.replayIMLedger()
+	time.AfterFunc(4*time.Second, func() { a.onMain(a.imRemindStopped) }) // 等面板和启动时的提示先出来
 	a.registerHotkeys()
 	a.setUpTray()
 	a.startBackground()
@@ -245,6 +275,9 @@ func start() (*app, error) {
 	if adopted != nil {
 		kind, msg := adoptSummary(adopted)
 		a.showHUDForce(kind, msg)
+		if kind == "warn" {
+			a.hudOfferAction(trAs("看诊断", "Diagnostics"), "settings-2", func() { a.openSettingsRow("诊断", "", false) })
+		}
 	}
 	if adoptErr != nil { // 旧数据没接上：面板顶部常驻横幅（带重试），并立刻唤出面板让用户看到
 		a.adoptErr = adoptReason(adoptErr)
@@ -260,5 +293,5 @@ func start() (*app, error) {
 	a.fuseHideRecover(a.fuseRecoverAtStart) // 先把上次藏着的应用显示回来，窗口归位和恢复上次融合才认得到它们
 	a.runFuseCheckIfAsked()
 	a.watchMemProbe()
-	return a, nil
+	return a
 }

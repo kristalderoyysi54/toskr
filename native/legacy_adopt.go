@@ -78,7 +78,7 @@ func legacyDirCustom(dir string) bool {
 func adoptSummary(rep *store.TauriReport) (kind, msg string) {
 	bad := len(rep.Check.Mismatch) + len(rep.Check.Lost) + rep.MediaMissing
 	if bad > 0 {
-		return "warn", trn("已升级到新版；有 %d 项内容没能原样带过来，旧版数据仍完整保留（详见 设置 → 诊断）", bad)
+		return "warn", trn("已升级到新版；有 %d 项内容没能原样带过来，旧版数据仍完整保留", bad)
 	}
 	return "ok", trn("已升级到新版，数据都在（%d 条内容）", rep.Notes)
 }
@@ -88,7 +88,7 @@ func adoptReason(err error) string {
 	if strings.Contains(err.Error(), "打不开") {
 		return errText(err)
 	}
-	return tr("旧版的数据文件读不出来（详情见 设置 → 诊断）")
+	return tr("旧版的数据文件读不出来（详情见 设置 › 诊断）")
 }
 
 // retryAdopt：横幅「重试」。

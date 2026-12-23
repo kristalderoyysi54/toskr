@@ -64,16 +64,12 @@ func (a *app) restartBusy() string {
 		return "融合开着"
 	case a.focus != nil, a.flock != nil:
 		return "正在专注"
-	case a.deliverBusy, len(a.pending) > 0, len(a.enterAsk) > 0:
-		return "正在发送或等用户确认"
-	case a.aiBusy != "", a.aiReviewing != nil, a.taskAIBusy, a.taskAIDraft != nil, a.msgDraftBusy != "":
-		return "AI 正在处理"
-	case a.shot != nil, a.longCap.Load() != nil:
-		return "正在截图"
-	case len(a.draftImgs) > 0, strings.TrimSpace(a.taskDraft) != "", a.secretDraft != "", a.headRename != "", a.billForm.open:
-		return "有没提交的内容"
+	case a.unsavedWork() != "":
+		return a.unsavedWork()
 	case a.tourOpen, a.lesson != nil:
 		return "教程开着"
+	case a.im.mode != "", a.im.busy: // 退出会断开监听，还会把 IM 重启一次
+		return "消息监听开着"
 	case a.panel != nil && a.panel.IsFocused():
 		return "键盘在面板里"
 	}
@@ -84,6 +80,25 @@ func (a *app) restartBusy() string {
 		if w != a.panel && w != a.hud && w.IsVisible() {
 			return "还有窗口开着"
 		}
+	}
+	return ""
+}
+
+// unsavedWork：现在重启会丢掉的内容；用户自己点了更新时只看这几样（finishInstall）。空 = 没有。
+func (a *app) unsavedWork() string {
+	switch {
+	case a.deliverBusy, len(a.pending) > 0, len(a.enterAsk) > 0:
+		return "正在发送或等用户确认"
+	case a.aiBusy != "", a.aiReviewing != nil, a.taskAIBusy, a.taskAIDraft != nil, a.msgDraftBusy != "":
+		return "AI 正在处理"
+	case a.shot != nil, a.longCap.Load() != nil:
+		return "正在截图"
+	case a.longOpen > 0:
+		return "标注窗开着"
+	case len(a.draftImgs) > 0, strings.TrimSpace(a.taskDraft) != "", a.secretDraft != "", a.headRename != "", a.billForm.open:
+		return "有没提交的内容"
+	case a.detail.edit && a.detail.id != "":
+		return "正在编辑卡片"
 	}
 	return ""
 }

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -180,10 +179,7 @@ func (a *app) startAIReview(n store.Note, act aiAction) {
 			}
 			if err != nil {
 				rv.dead = true
-				if errors.Is(err, ai.ErrNoKey) {
-					a.openSettings()
-				}
-				a.showHUD("warn", errText(err))
+				a.aiFailed(err)
 				a.invalidateAll()
 				return
 			}

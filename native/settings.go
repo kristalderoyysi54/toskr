@@ -431,7 +431,7 @@ func (a *app) settingsView(c *ui.Context) {
 				{title: tr("封存当前现场"), hint: trAs("收起窗口、笔记和钉图，之后点卡片恢复", "Puts away windows, notes and pins until you restore them"), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyScene]) }},
 			}},
 			{title: tr("面板内快捷键"), rows: []setRow{
-				{title: tr("面板内快捷键"), hint: trn("%d 项 · 面板里长按 ⌥ 也能速查", len(settingsShortcuts())), control: func() {
+				{title: tr("面板内快捷键"), hint: trn("%d 项 · 面板里长按 ⌥ 也能速查", len(a.settingsShortcuts())), control: func() {
 					label := "展开"
 					if a.setShortcutsOpen {
 						label = "收起"
@@ -444,7 +444,7 @@ func (a *app) settingsView(c *ui.Context) {
 						return
 					}
 					ui.Column(c).Gap(6).Margin(6, 0, 0, 0).Children(func() {
-						for _, r := range settingsShortcuts() {
+						for _, r := range a.settingsShortcuts() {
 							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 								text(c, tr(r.full), 12, 17, 400, k.fg).SingleLine().Grow(1).Basis(0)
 								keycap(c, k, r.key, 0)
@@ -656,10 +656,10 @@ func (a *app) settingsView(c *ui.Context) {
 				{title: tr("苹果提醒事项"), rows: a.remindersSettings(c, k, s, st)},
 			},
 		}, featureDomainSections(st, func() []setSection { return a.messageWatchSections(c, k, s, st) }, func() []setSection { return a.secretSections(c, k, s, st) })...)},
-		{label: "数据与备份", icon: "database", sections: [][]setSection{a.dataSections(c, k, s)}},
+		{label: "数据与备份", icon: "database", warn: a.backupStale(), sections: [][]setSection{a.dataSections(c, k, s)}},
 		{label: "权限", icon: "shield-check", sections: [][]setSection{a.permissionSections(c, k, s, st)}},
 		// 同 Tauri settingsChildSections("outcome")：使用概览 · 关于 · 诊断
-		{label: "帮助与更新", icon: "info", subs: []string{"使用概览", "关于", "诊断"}, sections: [][]setSection{
+		{label: "帮助与更新", icon: "info", warn: a.updStaleText(), subs: []string{"使用概览", "关于", "诊断"}, sections: [][]setSection{
 			append(a.outcomeSections(c, k, s, st), a.learningSection(c, s, st)),
 			a.aboutRows(c, s),
 			a.diagSections(c, k, s),
@@ -720,8 +720,11 @@ func (a *app) dataSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 			hint += trn(" · %d 张图片校验失败，将跳过", p.MissingMedia)
 		}
 		backup = append(backup, setRow{title: tr("待导入的备份"), hint: hint, control: func() {
-			ui.Row(c).Gap(6).Children(func() {
-				if !legacy && button(c, s, "整份恢复") {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				if linkButton(c, k, "import-cancel", tr("取消")) {
+					importPreview = nil
+				}
+				if !legacy && linkButton(c, k, "import-replace", tr("整份恢复")) {
 					a.askReplaceBackup(p)
 				}
 				if button(c, s, "合并导入") {
@@ -734,38 +737,14 @@ func (a *app) dataSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 						a.recovery = a.store.RecoveryPoints()
 					}
 				}
-				if button(c, s, "取消") {
-					importPreview = nil
-				}
 			})
 		}})
-	}
-	var points []setRow
-	for i := len(a.recovery) - 1; i >= 0; i-- {
-		p := a.recovery[i]
-		points = append(points, setRow{title: recoveryLabel(p), control: func() {
-			if button(c, s, "恢复到此") {
-				if err := a.store.RestoreRecoveryPoint(p); err != nil {
-					a.showHUD("warn", tr("恢复失败：")+errText(err))
-				} else {
-					if _, _, missing := a.store.MediaStats(); missing > 0 {
-						a.showHUD("warn", trn("已恢复，有 %d 张图片找不到了", missing))
-					} else {
-						a.showHUD("ok", tr("已恢复（恢复前的数据也存了一个恢复点）"))
-					}
-					a.recovery = a.store.RecoveryPoints()
-				}
-			}
-		}})
-	}
-	if len(points) == 0 {
-		points = []setRow{{title: tr("暂无恢复点")}}
 	}
 	health := cmpOr(a.health, tr("只报告，不改数据"))
 	return []setSection{
 		{title: tr("备份与导入"), rows: backup},
 		{title: tr("定期自动备份"), rows: a.autoBackupRows(c, k, s)},
-		{title: tr("恢复点"), rows: points},
+		{title: tr("恢复点"), rows: a.recoveryRows(c, k, s)},
 		{title: tr("维护"), rows: []setRow{{title: tr("数据健康检查"), hint: health, control: func() {
 			if button(c, s, "检查") {
 				h := a.store.CheckHealth()
@@ -773,19 +752,6 @@ func (a *app) dataSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 			}
 		}}}},
 	}
-}
-
-func recoveryLabel(path string) string {
-	base := filepath.Base(path) // pre-launch-<13位毫秒>-<tag>.bak
-	parts := strings.SplitN(strings.TrimSuffix(strings.TrimPrefix(base, "pre-launch-"), ".bak"), "-", 2)
-	var ms int64
-	_, _ = fmt.Sscan(parts[0], &ms)
-	tag := map[string]string{"launch": "启动", "pre-import": "导入前", "pre-restore": "恢复前"}
-	label := clockText(time.UnixMilli(ms), "01-02 15:04:05")
-	if len(parts) == 2 {
-		label += " · " + tr(cmpOr(tag[parts[1]], parts[1]))
-	}
-	return label
 }
 
 func cmpOr(a, b string) string {
@@ -855,23 +821,7 @@ func (a *app) secretSections(c *ui.Context, k tokens, s settingsTokens, st store
 	}
 	var keys []setRow
 	for _, key := range st.SecretKeys {
-		hint := tr("创建于 ") + key.CreatedAt.Format("2006-01-02")
-		if key.Note != "" {
-			hint = key.Note + " · " + hint
-		}
-		if key.ID == st.SecretDefaultKeyID {
-			hint = tr("默认 · ") + hint
-		}
-		keys = append(keys, setRow{title: cmpOr(key.Label, tr("未命名密钥")), hint: hint, control: func() {
-			ui.Row(c).Gap(6).Children(func() {
-				if key.ID != st.SecretDefaultKeyID && button(c, s, "设为默认") {
-					save(func(x *store.Settings) { x.SecretDefaultKeyID = key.ID })
-				}
-				if button(c, s, "删除") {
-					a.confirmRemoveSecretKey(key)
-				}
-			})
-		}})
+		keys = append(keys, a.secretKeyRow(c, k, s, st, key))
 	}
 	keys = append(keys, setRow{title: tr("添加共享密钥"), hint: tr("和对方用同一个暗号"), below: func() {
 		ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
@@ -879,19 +829,7 @@ func (a *app) secretSections(c *ui.Context, k tokens, s settingsTokens, st store
 			textField(c, k, s, &a.newKeyPass, 200, trAs("共享密钥", "Shared key"), true)
 			textField(c, k, s, &a.newKeyNote, 160, tr("备注（可选）"), false)
 			if button(c, s, "添加") {
-				if strings.TrimSpace(a.newKeyPass) == "" {
-					a.showHUD("ok", tr("密钥不能为空"))
-					return
-				}
-				key := store.SecretKey{ID: fmt.Sprintf("k%d", time.Now().UnixNano()), Label: strings.TrimSpace(a.newKeyLabel),
-					Passphrase: a.newKeyPass, Note: strings.TrimSpace(a.newKeyNote), CreatedAt: time.Now()}
-				save(func(x *store.Settings) {
-					x.SecretKeys = append(x.SecretKeys, key)
-					if x.SecretDefaultKeyID == "" {
-						x.SecretDefaultKeyID = key.ID
-					}
-				})
-				a.newKeyLabel, a.newKeyPass, a.newKeyNote = "", "", ""
+				a.addSecretKey()
 			}
 		})
 	}})
@@ -1073,8 +1011,9 @@ func shotHint(st store.Settings) string {
 	return tr("需要「屏幕录制」权限")
 }
 
-var secretKeyAsk = func(title, msg string) bool { // 测试替换；Dialog.Message 阻塞，调用方在后台 goroutine
-	return confirmAsk(confirmSpec{icon: "key-round", danger: true, title: title, body: msg, ok: tr("删除")})
+var secretKeyAsk = func(title, msg string, copyKey func()) bool { // 测试替换；阻塞，调用方在后台 goroutine
+	return confirmAsk(confirmSpec{icon: "key-round", danger: true, title: title, body: msg, ok: tr("删除"),
+		link: trAs("先复制密钥", "Copy key first"), onLink: copyKey})
 }
 
 // confirmRemoveSecretKey 同 Tauri removeKey：先说明会锁住几条秘文，确认后删；默认密钥被删则改用剩下的第一把。
@@ -1092,7 +1031,7 @@ func (a *app) confirmRemoveSecretKey(key store.SecretKey) {
 	}
 	win := a.settingsWin // 先取出：确认框开着时换配色会重建设置窗
 	go func() {
-		if !secretKeyAsk(tr("删除秘文密钥"), msg) {
+		if !secretKeyAsk(tr("删除秘文密钥"), msg, func() { a.copySecretKey(key) }) {
 			return
 		}
 		do := func() {

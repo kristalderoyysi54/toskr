@@ -12,6 +12,12 @@ import (
 
 const keyName = "data-key-v1"
 
+// errKeyMissing：数据文件在，密钥却没了（钥匙串重置过，或换了电脑）。
+var errKeyMissing = errors.New("钥匙串里没有数据密钥，但数据文件已存在：拒绝新建密钥覆盖")
+
+// keyRefused：密钥可能还在，只是这次没读到（取消了授权、钥匙串锁着），再试一次可能就好。
+type keyRefused struct{ error }
+
 // dataKey 从钥匙串取 32 字节数据密钥；首次运行生成。钥匙串不可用时显式失败，
 // 绝不退回明文或临时密钥（否则下次启动解不开、表现为数据丢失）。
 //
@@ -35,10 +41,10 @@ func dataKey(fresh bool) ([]byte, error) {
 		return key, nil
 	}
 	if err != nil && !errors.Is(err, mygo.ErrSecretNotFound) {
-		return nil, err
+		return nil, keyRefused{err}
 	}
 	if !fresh {
-		return nil, errors.New("钥匙串里没有数据密钥，但数据文件已存在：拒绝新建密钥覆盖")
+		return nil, errKeyMissing
 	}
 	if key, err = gen(); err != nil {
 		return nil, err

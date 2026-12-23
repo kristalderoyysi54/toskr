@@ -80,6 +80,7 @@ func (a *app) ptSettingsShell(c *ui.Context, k tokens, s settingsTokens, pages [
 						b.Children(func() {
 							licon(c, p.icon, 16, col)
 							text(c, tr(p.label), 12, 17, w, col)
+							navDot(c, k, p)
 						})
 						if b.Clicked() {
 							a.setPage, a.setSub, a.setQuery = i, 0, ""
@@ -172,7 +173,7 @@ func ptSection(c *ui.Context, k tokens, s settingsTokens, sec setSection) {
 			}
 			for i, r := range visible {
 				row := ui.Column(c).Padding(10, 14)
-				r.show(row)
+				r.show(c, row)
 				if i < len(visible)-1 {
 					row.BorderWidth(0, 0, 1, 0).BorderColor(ui.Transparent)
 				}
@@ -189,7 +190,16 @@ func ptSection(c *ui.Context, k tokens, s settingsTokens, sec setSection) {
 							if r.badge != "" {
 								label += fmt.Sprintf(tr("（%s）"), r.badge)
 							}
-							tightText(c, label, 13, 18, w, ptBlack)
+							if r.dot != "" {
+								dotTitle(c, k, r, ptBlack)
+							} else if r.warn {
+								ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+									tightText(c, label, 13, 18, w, ptBlack)
+									ui.Box(c).Size(6, 6).Radius(3).Background(k.amberText)
+								})
+							} else {
+								tightText(c, label, 13, 18, w, ptBlack)
+							}
 							if r.hint != "" {
 								text(c, r.hint, 11, 16, 400, ptMuted).Wrap()
 							}

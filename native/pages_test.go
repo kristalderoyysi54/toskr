@@ -285,7 +285,7 @@ func TestSecretSealCardRevealAndCaptureRoute(t *testing.T) {
 	tt.Frame()
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
-	if len(a.secrets) != 3 || !tt.HasText("服务器密码改了") || !tt.HasText("无匹配密钥 · 点击重试") || !tt.HasText("收到") {
+	if len(a.secrets) != 3 || !tt.HasText("服务器密码改了") || !tt.HasText("没有匹配的密钥 · 添加密钥") || !tt.HasText("收到") {
 		t.Fatalf("捕获后 %d 张卡 %v", len(a.secrets), tt.Texts())
 	}
 	if _, r := a.store.AddSecret(store.Secret{Text: in}); r != "duplicate" {

@@ -208,7 +208,6 @@ func init() { // 模板来源 / 试用预览 / AI 模板助手（templates_ai.go
 		"选中内容会替换 {内容}。": "The selection replaces {内容}.", "试用预览": "Try preview",
 		"仅在本地组合文本，不调用 AI 或发送。留空时使用下面的示例。": "Combines text locally only — no AI, nothing is sent. Leave empty to use the sample below.",
 		"示例材料": "Sample material", "组合全文": "Combined text", "描述你的想法": "Describe your idea", "继续调整这份建议": "Keep refining this suggestion",
-		"请先在“更多功能 → AI 智能”中配置并启用，或直接手动编辑。": "Set up and enable AI in More → AI first, or edit manually.",
 		"使用当前 AI · ": "Using current AI · ", "试试：": "Try:", "排查问题": "Debug report", "整理周报": "Weekly report", "润色消息": "Polish message",
 		"生成模板建议": "Generate template", "正在生成…": "Generating…", "生成调整建议": "Generate revision", "取消生成": "Cancel",
 		"仅提交想法与当前模板；示例材料留在本地。":   "Only your idea and the current template are sent; sample material stays local.",
@@ -226,11 +225,11 @@ func init() { // 模板来源 / 试用预览 / AI 模板助手（templates_ai.go
 
 func init() { // 应用更新（updater.go）
 	for k, v := range map[string]string{
-		"更新": "Update", "软件更新": "Software update", "发现新版本可用": "A new version is available", "更新内容": "What's new", "常规改进与问题修复。": "General improvements and fixes.", "立即下载": "Download now", "还没有发布原生版更新，当前即最新": "No native release published yet — you're up to date", "发现新版本 v%s · 点击查看": "New version v%s · click to view", "已更新到 v%s · 重启应用后生效": "Updated to v%s · restart to apply",
+		"更新": "Update", "软件更新": "Software update", "发现新版本可用": "A new version is available", "更新内容": "What's new", "常规改进与问题修复。": "General improvements and fixes.", "立即下载": "Download now", "发现新版本 v%s · 点击查看": "New version v%s · click to view", "已更新到 v%s · 重启应用后生效": "Updated to v%s · restart to apply",
 		"自动更新失败：": "Auto-update failed: ", "此构建未启用自动更新（开发构建或安装位置不可写）": "Updates are off for this build (dev build or install location not writable)",
-		"检查失败：": "Check failed: ", "已是最新版本": "You're up to date", "发现新版本 v%s": "New version v%s", "安装失败：": "Install failed: ",
-		"下载并安装": "Download and install", "检查中…": "Checking…", "本次更新内容": "What's new",
-		"更新日志": "Release notes", "所有版本": "All versions", "链接": "Links", "项目主页": "Homepage", "报告 Bug": "Report a bug", "提 Issue": "Open an issue",
+		"发现新版本 v%s": "New version v%s", "安装失败：": "Install failed: ",
+		"下载并安装": "Download and install", "检查中…": "Checking…",
+		"更新日志": "Release notes", "项目主页": "Homepage",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v
@@ -550,10 +549,10 @@ func init() { // 正式版接续旧版数据（legacy_adopt.go）
 
 func init() { // 旧版数据没接上时的横幅与提示（legacy_adopt.go）
 	for k, v := range map[string]string{
-		"已升级到新版；有 %d 项内容没能原样带过来，旧版数据仍完整保留（详见 设置 → 诊断）": "Upgraded; %d {item|items} could not be carried over as-is. Your old data is kept intact (see Settings → Diagnostics)",
+		"已升级到新版；有 %d 项内容没能原样带过来，旧版数据仍完整保留": "Upgraded; %d {item|items} could not be carried over as-is. Your old data is kept intact",
 		"还是没接上：": "Still not connected: ", "旧版的数据还没显示出来": "Your data from the previous version isn't showing yet",
 		"数据没有丢，仍完整保存在原处。原因：": "Nothing is lost; it is still stored where it was. Reason: ", "重试": "Retry",
-		"旧版的数据文件读不出来（详情见 设置 → 诊断）": "The previous version's data file can't be read (details in Settings → Diagnostics)",
+		"旧版的数据文件读不出来（详情见 设置 › 诊断）": "The previous version's data file can't be read (details in Settings › Diagnostics)",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

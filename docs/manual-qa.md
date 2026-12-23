@@ -97,6 +97,12 @@
 79. 重新打开的窗口：① 融合里的 Cursor 关掉窗口（不退出）再新开一扇 → 气泡「Cursor 重新打开了」，点「放回融合」回到原来的格子 ② 退出 Cursor 再打开、一次开出两扇 → 同一条气泡，放回的是标题最像原来的那扇 ③ 不点气泡，从融合菜单「暂时不在的应用」里选「放回 Cursor」
 80. 鼠标动作核对按钮名（Claude、Codex、浏览器各一次）：① 选位置时点在一个按钮上 → 目标卡写出按钮名和「（按钮）」，第二行是坐标 ② 不改动直接命中 → 照常点击 ③ 让那个位置换成别的按钮再命中 → 不点，命中卡写「位置上现在是「…」，没有点击」 ④ 点在没有名字的地方 → 写「没有按钮名，点击前只核对窗口」
 81. 规则的提示：① 启用区域提醒后切到别的应用 → 气泡「已暂停监听 · 切回 X 继续」，只说一次 ② 断网后触发一条带手机推送的规则 → 气泡说没发出，点「设备设置」直接滚到那一行 ③ 记一下菜单栏录屏紫点亮多久
+82. 消息监听断开：① 自动接入后退出 IM → 气泡「消息监听断开了」，点「重新接入」能接上 ② 断开着重启 Toskr → 约 4 秒后提醒一次，再重启不再提醒 ③ 粘贴脚本的方式关掉 IM → 90 秒后只有消息页变成断开，不弹气泡
+83. 更新下载：① 点「下载并安装」→「后台下载」，标题栏胶囊写着百分比，再点回到弹窗 ② 下载中点「取消」→ 真的停下，能再次下载 ③ 开着标注窗等它下载完 → 不重启，气泡「重启后生效」，点「重启更新」才重启 ④ 断网点「检查更新」→ 写没连上，按钮变「重试」
+84. 诊断：① 设置 › 诊断点「复制诊断信息」，粘到文本编辑里通读一遍：没有用户名、文件夹名、应用里的内容和网址 ② 点「报告问题」→ 先复制，再打开 GitHub 新建问题页（模板要推送后才有）
+85. 备份位置失效：把自动备份指到外置盘后推出 → 立即备份一次，设置 › 数据写明原因和上次成功的时间；选新位置后马上备份
+86. 教程和权限：没给辅助功能授权时开始教程 → 停在授权那步时顶部不再有第二条横幅；退出教程后横幅回来；输入监控那步点「重启 Toskr」能重启并接着走
+87. 数据打不开（只用另外的包标识和数据目录试，别拿自己的数据试）：① 数据文件截掉一半 → 「数据文件坏了」，用恢复点打开后笔记还在，`old-data-…` 里有坏文件 ② 钥匙串授权点「拒绝」→「没读到数据密钥」，点「重试」会再弹系统授权 ③ 删掉钥匙串里的数据密钥 →「这台电脑的密钥不在了」，用带密码的备份能恢复；「重新开始」先再问一次 ④ 选备份的系统窗口出现在最前面，能选中文件
 
 ## 发版后
 
@@ -261,6 +267,21 @@ AI、最近发送与统计
 - 窗口自己偏开又回来时外框不动、真挪走才淡出；下一个应用跳过全屏和别的桌面 — `TestFuseDriftBack` `TestFuseAppMovesWindow` `TestFuseStepSkipsAway`
 - 关了又开、重启开几扇时放回原来的位置；点击前核对按钮名 — `TestFuseReopened` `TestFuseRestartPicksByTitle` `TestFusePointerName`
 - 侧脊笔记格两行标题、发送结果、暂存角标；跳到融合设置时滚到那一行 — `TestFuseSpineNoteFaces` `TestFuseSettingsJumpToRow`
+
+消息、秘文与设置（12-23 清单第 8 批）
+- 监听断开的提示、重启后提醒一次、脚本方式只改页面、接入方式两张卡 — `TestIMDropped` `TestIMDroppedWhileStarting` `TestIMScriptQuiet` `TestMessageNote` `TestMessagePageState` `TestIMWayCards`
+- 消息转任务可撤销，恢复待处理不删任务 — `TestMessageTaskUndo`
+- 秘文密钥表单和菜单、触发键说明 — `TestSecretKeyForm` `TestSecretKeyMenu` `TestTriggerKeyWording`
+- 设置搜索能找到页和分组，没配 AI 的提示带入口，没有过期的设置路径 — `TestSettingsSearchFindsPages` `TestAIMissingHints` `TestNoStaleSettingsPath`
+- 检查更新的结果和时间、连不上 7 天出小点 — `TestUpdateCheckResultShown`
+- 后台下载、取消、有没存的内容时不重启 — `TestDownloadInBackgroundAndCancel` `TestInstallWaitsForUnsavedWork`
+- 备份状态行 — `TestBackupStatusRow`
+- 诊断信息脱敏、今天失败次数、上次崩溃 — `TestDiagReportHidesNames` `TestShareHidesNames` `TestFailedTodayAndLastCrash`
+- 右键菜单设置的预览、拖动、分区恢复默认 — `TestMenuPreviewMatchesMenu` `TestMenuSettingsDragResetPreview`
+- 恢复点和现在的差别、恢复前确认 — `TestRecoveryPointDetail`
+- 教程停在授权那步时不出横幅 — `TestCoachOwnsPermissionPrompt` `TestRehearsalPauseSkip`
+- 数据打不开的三种出路，旧文件保留，中途失败退回原样 — `TestRescueDamagedFile` `TestRescueKeyRefused` `TestRescueKeyMissing` `TestRescueFromPoint` `TestRescueFromBackupNewKey` `TestRescueEmptyAndRollback`
+- 由更新版本写入的横幅能检查更新 — `TestNewerBannerChecksUpdate`
 
 融合规则与应用状态
 

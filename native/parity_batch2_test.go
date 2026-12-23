@@ -46,7 +46,7 @@ func TestRemoveSecretKeyConfirms(t *testing.T) {
 	}
 	asked, answer := make(chan string), make(chan bool) // 确认框在后台协程里弹
 	old := secretKeyAsk
-	secretKeyAsk = func(_, msg string) bool { asked <- msg; return <-answer }
+	secretKeyAsk = func(_, msg string, _ func()) bool { asked <- msg; return <-answer }
 	t.Cleanup(func() { secretKeyAsk = old })
 	a.confirmRemoveSecretKey(st.SecretKeys[0])
 	if msg := <-asked; !strings.Contains(msg, "有 1 条秘文用「小明」") {

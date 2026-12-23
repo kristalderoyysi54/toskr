@@ -35,7 +35,6 @@ func init() {
 		"在「捕获 › 划词捕获」里改":        "Change it in Capture › Selection capture",
 		"备份文件是加密的":              "The backup file is encrypted",
 		"恢复点":                   "Restore points",
-		"打开开发者工具可能把当前会话标为已读":    "Opening developer tools may mark the current conversation as read",
 		"加入当前应用前，要先在那个应用里唤出过面板": "Before adding the current app, open the panel in that app once",
 		"钉住时始终打开":               "Always open while pinned",
 		"%s 用不了，可能被别的应用占用":      "%s isn't available; another app may be using it",

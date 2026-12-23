@@ -46,8 +46,11 @@ type updateState struct {
 	idleBoot    bool         // 这个进程是空闲自动重启带起来的（update_restart.go）
 	checking    bool
 	installing  bool
-	progress    int   // 0–100
-	dlDone      int64 // 本次下载已下 / 总字节（mygo 的进度回调；增量包失败改下整包时总数会变、从 0 重来）
+	cancel      context.CancelFunc // 停止正在进行的下载
+	canceled    bool               // 点过「取消」，等下载停下来
+	check       updCheck           // 上次检查更新的结果（update_check.go）
+	progress    int                // 0–100
+	dlDone      int64              // 本次下载已下 / 总字节（mygo 的进度回调；增量包失败改下整包时总数会变、从 0 重来）
 	dlTotal     int64
 	dlFellBack  bool // 增量包没用上，正在下完整包
 	pendingOpen bool // 新版本气泡可点：点了打开更新对话框
@@ -122,6 +125,7 @@ func (a *app) silentUpdate() bool {
 		return true
 	}
 	up, err := updaterCheck(context.Background())
+	a.onMain(func() { a.noteCheck(checkErr(err)) })
 	if err != nil {
 		diag.Push("更新: 静默检查失败 %v", err)
 		return false
@@ -212,30 +216,37 @@ func (a *app) checkUpdate() {
 	if a.upd.checking || a.upd.installing {
 		return
 	}
-	a.upd.checking, a.updateMsg = true, tr("检查中…")
+	a.upd.checking, a.updateMsg = true, ""
 	go func() {
 		up, err := updaterCheck(context.Background())
 		a.onMain(func() {
 			a.upd.checking = false
-			switch {
-			case errors.Is(err, mygo.ErrUpdatesDisabled):
+			if errors.Is(err, mygo.ErrUpdatesDisabled) {
 				a.updateMsg = tr("此构建未启用自动更新（开发构建或安装位置不可写）")
-			case err != nil && strings.Contains(err.Error(), "no release is published"): // mygo internal/update.ErrNotPublished
-				a.upd.avail, a.updateMsg = nil, tr("还没有发布原生版更新，当前即最新")
-			case err != nil:
-				a.updateMsg = tr("检查失败：") + errText(err)
-			case up == nil:
-				a.upd.avail, a.updateMsg = nil, tr("已是最新版本")
-			default:
-				a.upd.avail, a.updateMsg = up, fmt.Sprintf(tr("发现新版本 v%s"), up.Version)
+				a.redrawSettings()
+				return
+			}
+			err = checkErr(err)
+			if err != nil {
+				diag.Push("更新: 手动检查失败 %v", err)
+			} else if a.upd.avail = up; up != nil {
 				a.loadNotes(up.Version)
 			}
-			a.redrawSettings()
+			a.noteCheck(err)
 		})
 	}()
 }
 
-// installUpdate：下载并安装，完成后自动重启（同 Tauri「n% · 完成后自动重启」）；已经自动下载好的直接重启。
+// checkErr：还没有发布过原生版也算查成（当前就是最新）。
+func checkErr(err error) error {
+	if err != nil && strings.Contains(err.Error(), "no release is published") { // mygo internal/update.ErrNotPublished
+		return nil
+	}
+	return err
+}
+
+// installUpdate：下载并安装，完成后自动重启（同 Tauri「n% · 完成后自动重启」），有没存的内容时改亮「重启更新」（finishInstall）；
+// 已经下载好的直接重启。
 func (a *app) installUpdate() {
 	up := a.upd.avail
 	if up == nil || a.upd.installing {
@@ -248,8 +259,11 @@ func (a *app) installUpdate() {
 	}
 	a.upd.installing, a.upd.progress = true, 0
 	a.upd.dlDone, a.upd.dlTotal, a.upd.dlFellBack = 0, 0, false
+	ctx, cancel := context.WithCancel(context.Background())
+	a.upd.cancel, a.upd.canceled, a.updateMsg = cancel, false, ""
 	go func() {
-		err := updateInstall(context.Background(), up, func(done, total int64) {
+		defer cancel()
+		err := updateInstall(ctx, up, func(done, total int64) {
 			if total > 0 {
 				a.onMain(func() {
 					if a.upd.dlTotal > 0 && total != a.upd.dlTotal && !a.upd.dlFellBack {
@@ -261,29 +275,20 @@ func (a *app) installUpdate() {
 				})
 			}
 		})
-		a.onMain(func() {
-			a.upd.installing = false
-			if err != nil {
-				diag.Push("更新: 安装失败 %v", err)
-				a.updateMsg = tr("安装失败：") + errText(err)
-				a.showHUD("warn", a.updateMsg)
-				a.redrawSettings()
-				return
-			}
-			diag.Push("更新: v%s 已就绪，重启", up.Version)
-			relaunch()
-		})
+		a.onMain(func() { a.finishInstall(up.Version, err) })
 	}()
 }
 
 // updatePill：有新版本时标题栏亮「更新」（同 Tauri 头部 ArrowUpCircle 胶囊），已下载好的亮「重启更新」；
-// 无更新、或设置里关掉了「更新按钮」时不占位。
+// 无更新、或设置里关掉了「更新按钮」时不占位。用户自己点的下载收到后台时一直写着进度，点它再打开。
 func (a *app) updatePill(c *ui.Context, k tokens) {
-	if a.upd.avail == nil || a.store.Settings().UpdateButtonOff {
+	if a.upd.avail == nil || a.store.Settings().UpdateButtonOff && !a.upd.installing {
 		return
 	}
 	label, icon := tr("更新"), "circle-arrow-up"
-	if a.updReady() {
+	if a.upd.installing {
+		label, icon = fmt.Sprintf(trAs("下载中 %d%%", "Downloading %d%%"), a.upd.progress), "download"
+	} else if a.updReady() {
 		label, icon = trAs("重启更新", "Restart to update"), "refresh-cw"
 	}
 	p := stok(c).primary
@@ -294,14 +299,14 @@ func (a *app) updatePill(c *ui.Context, k tokens) {
 	}
 	b.Children(func() {
 		licon(c, icon, 12, p)
-		text(c, label, 10, 14, 500, p).SingleLine()
+		text(c, label, 10, 14, 500, p).SingleLine().FontFeatures("tnum")
 	})
 	if b.Clicked() {
 		a.openUpdate()
 	}
 }
 
-// aboutRows：设置「关于」+「链接」（同 Tauri SettingsView About）。
+// aboutRows：设置「关于」——版本卡（update_check.go）+「软件更新」。
 func (a *app) aboutRows(c *ui.Context, s settingsTokens) []setSection {
 	st := a.store.Settings()
 	save := func(fn func(*store.Settings)) {
@@ -309,48 +314,6 @@ func (a *app) aboutRows(c *ui.Context, s settingsTokens) []setSection {
 		fn(&cur)
 		_ = a.store.SetSettings(cur)
 	}
-	hint := cmpOr(a.updateMsg, tr("原生界面"))
-	if up := a.upd.avail; up != nil && !a.upd.installing && !strings.HasPrefix(a.updateMsg, tr("安装失败：")) {
-		hint = fmt.Sprintf(tr("发现新版本 v%s"), up.Version) // 后台静默发现时 updateMsg 为空
-		if a.updReady() {
-			hint = fmt.Sprintf(trAs("v%s 已下载，重启后生效", "v%s downloaded. Restart to apply"), up.Version)
-		} else if a.updRetrying() {
-			hint = fmt.Sprintf(trAs("v%s 没下载成，稍后自动再试", "v%s didn't download. Toskr will try again soon"), up.Version)
-		} else if size := a.updSizeText(false); size != "" {
-			hint += " · " + size
-		}
-	}
-	ver := setRow{title: appName() + " " + mygo.App.Version(), hint: hint, control: func() {
-		switch {
-		case a.upd.installing:
-			text(c, cmpOr(a.updBytesText(), fmt.Sprintf("%d%%", a.upd.progress))+tr(" · 完成后自动重启"), 11, 16, 400, tok(c).muted).FontFeatures("tnum")
-		case a.upd.avail != nil:
-			label := "下载并安装"
-			if a.updReady() {
-				label = trAs("重启并更新", "Restart and update")
-			}
-			if button(c, s, label) {
-				a.installUpdate()
-			}
-		default:
-			label := "检查更新"
-			if a.upd.checking {
-				label = "检查中…"
-			}
-			if button(c, s, label) {
-				a.checkUpdate()
-			}
-		}
-	}}
-	rows := []setRow{ver}
-	if a.upd.avail != nil {
-		rows = append(rows, setRow{title: tr("本次更新内容"), hint: a.notesHint(), control: func() {
-			if button(c, s, "查看") {
-				a.openUpdate()
-			}
-		}})
-	}
-	rows = append(rows, a.linkRow(c, s, "更新日志", "所有版本", repoURL+"/releases"))
 	pill, auto, inst, restart := !st.UpdateButtonOff, st.AutoCheckOn(), st.AutoInstallUpdate, st.AutoInstallUpdate && st.AutoRestartUpdate
 	upd := []setRow{
 		{title: trAs("更新按钮", "Update button"), hint: trAs("有新版本时显示在面板标题栏", "Shown in the panel header when there's a new version"), control: func() {
@@ -390,10 +353,10 @@ func (a *app) aboutRows(c *ui.Context, s settingsTokens) []setSection {
 				}
 			}},
 	}
+	k := tok(c)
 	return []setSection{
-		{title: tr("关于"), rows: rows},
+		{key: "about", rows: a.aboutSearchRows(c, s), body: func() { a.versionCard(c, k, s) }},
 		{title: tr("软件更新"), rows: upd},
-		{title: tr("链接"), rows: []setRow{a.linkRow(c, s, "项目主页", "GitHub", repoURL), a.linkRow(c, s, "报告 Bug", "提 Issue", repoURL+"/issues/new"), a.privacyRow(c, s)}},
 	}
 }
 
@@ -407,7 +370,7 @@ var privacyFacts = [][2]string{
 	{"clipboard-list", "剪贴板历史可在「捕获」里关闭"},
 }
 
-// privacyRow：关于页「链接」里的「隐私与安全」——设置行里不讲实现，想知道的人在这里一处看完，点开才展开。
+// privacyRow：设置搜索里的「隐私与安全」一行；关于页里它是版本卡底部的文字链接。设置行里不讲实现，点开才展开。
 func (a *app) privacyRow(c *ui.Context, s settingsTokens) setRow {
 	label := "查看"
 	if a.aboutPrivacy {
@@ -420,26 +383,21 @@ func (a *app) privacyRow(c *ui.Context, s settingsTokens) setRow {
 	}}
 	if a.aboutPrivacy {
 		r.below = func() {
-			k := tok(c)
-			ui.Column(c).Gap(8).Padding(2, 0, 4, 0).Children(func() {
-				for _, f := range privacyFacts {
-					ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-						licon(c, f[0], 14, k.muted)
-						text(c, tr(f[1]), 12, 18, 400, k.fg).Wrap()
-					})
-				}
-			})
+			ui.Column(c).Padding(2, 0, 4, 0).Children(func() { privacyList(c, tok(c)) })
 		}
 	}
 	return r
 }
 
-func (a *app) linkRow(c *ui.Context, s settingsTokens, title, value, url string) setRow {
-	return setRow{title: tr(title), control: func() {
-		if button(c, s, value) {
-			openLink(url)
+func privacyList(c *ui.Context, k tokens) {
+	ui.Column(c).Gap(8).Children(func() {
+		for _, f := range privacyFacts {
+			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+				licon(c, f[0], 14, k.muted)
+				text(c, tr(f[1]), 12, 18, 400, k.fg).Wrap()
+			})
 		}
-	}}
+	})
 }
 
 // notesHint：设置「本次更新内容」的一行摘要。
@@ -513,7 +471,7 @@ func updMD(o *markdown.Options, k tokens, link ui.Color, older bool) *markdown.O
 }
 
 // updateDialog（对比稿 C · 时间线）：标题与「从 vA 更新到 vB」→ 各版本说明串成时间线（最新实心点）→
-// 全宽「下载并安装」+ 稍后 · 跳过此版本 · 在 GitHub 查看。下载中不可取消，点遮罩 / 稍后关闭。
+// 全宽「下载并安装」+ 稍后 · 跳过此版本 · 在 GitHub 查看。下载中底部是进度 + 后台下载 · 取消，点遮罩 = 后台下载。
 func (a *app) updateDialog(c *ui.Context, k tokens) {
 	up := a.upd.avail
 	news := a.upd.newsOpen && len(a.upd.news) > 0
@@ -530,7 +488,7 @@ func (a *app) updateDialog(c *ui.Context, k tokens) {
 	closeIt := func() {
 		if news {
 			a.upd.newsOpen = false
-		} else if !a.upd.installing {
+		} else {
 			a.upd.dialogOpen = false
 		}
 	}
@@ -613,15 +571,19 @@ func (a *app) updateDialog(c *ui.Context, k tokens) {
 					}
 					if a.upd.installing {
 						ui.Row(c).Children(func() {
-							label := tr("下载中，完成后自动重启")
-							if a.upd.dlFellBack {
-								label = tr("增量包不可用，改下完整包")
-							}
-							text(c, label, 11, 16, 400, k.muted).Grow(1)
+							text(c, a.downloadText(), 11, 16, 400, k.muted).Grow(1)
 							text(c, cmpOr(a.updBytesText(), fmt.Sprintf("%d%%", a.upd.progress)), 11, 16, 400, k.muted).FontFeatures("tnum")
 						})
 						ui.Box(c).Height(4).Radius(2).Background(k.track).Children(func() {
 							ui.Box(c).Absolute().Left(0).Top(0).Height(4).Width((dw - 32) * float32(a.upd.progress) / 100).Radius(2).Background(p)
+						})
+						ui.Row(c).Gap(14).Justify(ui.Center).Children(func() {
+							if updLink(c, k, "update-bg", trAs("后台下载", "Download in background")) {
+								act = closeIt
+							}
+							if !a.upd.canceled && updLink(c, k, "update-cancel", tr("取消")) {
+								act = a.cancelInstall
+							}
 						})
 						return
 					}

@@ -134,14 +134,15 @@ func (a *app) snipCancelAI() {
 func (a *app) snipAssistant(c *ui.Context, k tokens, s settingsTokens) {
 	u := &a.snip
 	st := a.store.Settings()
-	ready := st.AIOn() && strings.TrimSpace(st.AIModel) != ""
+	missing, _, _ := a.aiMissing()
+	ready := missing == ""
 	ui.Column(c).Gap(8).Padding(10).Radius(rr(10)).Border(1, k.inputBorder).Key("snip-ai").Children(func() {
 		title := tr("描述你的想法")
 		if u.cand != nil {
 			title = tr("继续调整这份建议")
 		}
 		text(c, title, 12, 17, 500, k.fg)
-		hint := tr("请先在“更多功能 → AI 智能”中配置并启用，或直接手动编辑。")
+		hint := trAs("AI 还没配好，也可以直接手动编辑", "AI isn't set up yet. You can also edit by hand")
 		if ready {
 			hint = tr("使用当前 AI · ") + strings.TrimSpace(st.AIModel)
 		}
@@ -165,7 +166,11 @@ func (a *app) snipAssistant(c *ui.Context, k tokens, s settingsTokens) {
 			case u.cand != nil || strings.TrimSpace(a.snipText) != "":
 				label = tr("生成调整建议")
 			}
-			if button(c, s, label) && ready && !u.busy {
+			if !ready {
+				if button(c, s, trAs("打开 AI 设置", "Open AI settings")) {
+					a.openAISettings()
+				}
+			} else if button(c, s, label) && !u.busy {
 				a.snipGenerate()
 			}
 			if u.busy && button(c, s, "取消生成") {

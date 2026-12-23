@@ -159,6 +159,7 @@ func (a *app) messagesPage(c *ui.Context, k tokens) {
 		if a.msgFilter == "done" && counts["done"] > 0 && a.iconButton(c, k, "trash-2", 22, 13, tr("清空已处理")) {
 			a.clearDoneMessages()
 		}
+		a.imPill(c, k)
 	})
 	fi := slices.IndexFunc(msgFilters, func(f struct{ value, label string }) bool { return f.value == a.msgFilter })
 	swapKey, swap := "msg-list-"+itoa(fi), a.swapTransition("msg-list", fi)
@@ -167,11 +168,20 @@ func (a *app) messagesPage(c *ui.Context, k tokens) {
 		rules[r.ID] = r.Name
 	}
 	if a.hbar() { // 横栏（同 Tauri MessagePage horizontal）：消息卡改横排瓷砖串
-		empty := map[string]string{"new": tr("没有待处理消息"), "waiting": tr("没有等待回复的消息"), "done": tr("还没有已处理消息")}[a.msgFilter]
-		if q := strings.TrimSpace(a.query); q != "" {
-			empty = fmt.Sprintf(tr("没有匹配「%s」的消息"), q)
+		title, hint, act := a.messagesEmpty()
+		if len(view) == 0 && act != "" {
+			ui.Row(c).Grow(1).Padding(24, stripPadX+4).Gap(12).AlignItems(ui.Start).Key("msg-off").Children(func() {
+				ui.Column(c).Gap(2).Children(func() {
+					text(c, title, 13, 18, 500, k.fg)
+					text(c, hint, 11, 16, 400, k.muted)
+				})
+				if primaryButton(c, k, "msg-on", act) {
+					a.openIMSettings()
+				}
+			})
+			return
 		}
-		a.strip(c, k, swapKey, &a.bar.msgs, len(view), -1, nil, "", empty, func(i int, h float32) {
+		a.strip(c, k, swapKey, &a.bar.msgs, len(view), -1, nil, "", title, func(i int, h float32) {
 			ui.Scroll(c).Width(h * 16 / 17 * 1.25).FillHeight().Scrollbars(false).Key("msgtile-" + view[i].ID).Transition(a.rowMove("strip-msg", view[i].ID)).Children(func() {
 				a.messageCard(c, k, view[i], view, reasonLabels(view[i], rules))
 			})
@@ -182,15 +192,15 @@ func (a *app) messagesPage(c *ui.Context, k tokens) {
 		ui.Scroll(c).Grow(1).Scrollbars(false).Children(func() {
 			ui.Column(c).Padding(4, 12, 12, 12).Gap(8).Children(func() {
 				if len(view) == 0 {
-					title := map[string]string{"new": tr("没有待处理消息"), "waiting": tr("没有等待回复的消息"), "done": tr("还没有已处理消息")}[a.msgFilter]
-					if strings.TrimSpace(a.query) != "" {
-						title = fmt.Sprintf(tr("没有匹配「%s」的消息"), strings.TrimSpace(a.query))
-					}
-					hint := ""
-					if len(a.messages) == 0 {
-						hint = tr("开启只读监听后，@你、关注的人或组合规则命中的群消息会出现在这里。")
-					}
+					title, hint, act := a.messagesEmpty()
 					a.emptyState(c, k, "messages-square", title, hint)
+					if act != "" {
+						ui.Row(c).Margin(-28, 0, 0, 0).Justify(ui.Center).Children(func() {
+							if primaryButton(c, k, "msg-on", act) {
+								a.openIMSettings()
+							}
+						})
+					}
 					return
 				}
 				for _, m := range view {
@@ -450,25 +460,17 @@ func (a *app) messageActions(c *ui.Context, k tokens, m store.Message) {
 		btn := func(icon, tip string) ui.Element {
 			return floatIconButton(c, k, "ma-"+icon, icon, tip, icon == "trash-2", false)
 		}
-		if (strings.TrimSpace(m.Text) != "" || len(m.Images) > 0) && btn("send", tr("发送到对话")).Clicked() {
-			n := store.Note{ID: m.ID, Text: m.Text, Attachments: m.Images} // 图文消息连图一起发
-			if strings.TrimSpace(m.Text) == "" {
-				n = store.Note{ID: m.ID, Kind: "image", ImageFile: m.Images[0], Attachments: m.Images[1:]}
-			}
+		if n, ok := messageNote(m); ok && btn("send", tr("发送到对话")).Clicked() {
 			a.send([]store.Note{n})
 		}
 		if btn("maximize-2", tr("放大阅读（空格 / 双击卡片）")).Clicked() {
 			a.openMessageDetail(m)
 		}
-		if done {
-			if btn("rotate-ccw", tr("恢复为待处理")).Clicked() {
-				a.store.SetMessagesStatus([]string{m.ID}, "new")
-				a.showHUD("ok", tr("已恢复为待处理"))
-			}
-		} else if btn("check", tr("标记已处理")).Clicked() {
-			prev := m.Status
-			a.store.SetMessagesStatus([]string{m.ID}, "done")
-			a.showHUDStep("ok", tr("已标记处理"), func() { a.store.SetMessagesStatus([]string{m.ID}, prev) })
+		if m.Status != "new" && btn("rotate-ccw", tr("恢复为待处理")).Clicked() {
+			a.setMessageStatus(m, "new", tr("已恢复为待处理"))
+		}
+		if !done && btn("check", tr("标记已处理")).Clicked() {
+			a.setMessageStatus(m, "done", tr("已标记处理"))
 		}
 		btn("alarm-clock", tr("提醒我")).Menu(func(menu *ui.Menu) {
 			a.presetMenu(menu, func(at time.Time) { a.messageToTask(m, "reminder", at) })
@@ -502,12 +504,24 @@ func (a *app) messageActions(c *ui.Context, k tokens, m store.Message) {
 }
 
 func (a *app) messageToTask(m store.Message, mode string, due time.Time) {
-	switch res, _ := a.store.MessageToTask(m.ID, mode, due); res {
-	case "existing":
-		a.showHUD("warn", tr("这条消息已经关联任务"))
-	case "added":
+	res, id := a.store.MessageToTask(m.ID, mode, due)
+	switch {
+	case res == "added":
 		msg := map[string]string{"waiting": tr("已加入等待回复"), "reminder": tr("已创建提醒"), "task": tr("已转为任务")}[mode]
-		a.showHUD("ok", msg)
+		a.showHUDUndo("ok", msg, func() { a.store.UndoMessageTask(m, id) })
+	case res == "existing" && mode == "waiting":
+		a.setMessageStatus(m, "waiting", tr("已加入等待回复"))
+	case res == "existing" && mode == "reminder":
+		t, _ := a.taskByID(id)
+		if t.Status == "done" { // 做完的任务不会再提醒：重新打开它
+			next := t
+			next.Status, next.CompletedAt = "todo", time.Time{}
+			_ = a.store.UpdateTask(next)
+		}
+		a.moveTasksTo([]store.Task{t}, due, fmt.Sprintf(trAs("提醒改到 %s", "Reminder moved to %s"), dueLabel(due, a.now())))
+	case res == "existing":
+		a.showHUD("info", trAs("已经转过任务", "Already a task"))
+		a.hudOfferAction(trAs("查看任务", "View task"), "list-todo", func() { a.focusTask(id) })
 	}
 }
 
@@ -572,7 +586,7 @@ func init() {
 	for zh, e := range map[string]string{
 		"消息": "Messages", "待处理": "To do", "等待回复": "Awaiting reply", "已处理": "Done", "恢复": "Restore",
 		"没有待处理消息": "No messages to handle", "没有等待回复的消息": "No messages awaiting reply", "还没有已处理消息": "No handled messages yet",
-		"没有匹配「%s」的消息": "No messages match “%s”", "开启只读监听后，@你、关注的人或组合规则命中的群消息会出现在这里。": "Once read-only watching is on, group messages that @you, come from people you follow, or match your rules show up here.",
+		"没有匹配「%s」的消息": "No messages match “%s”", 
 		"@我": "@me", "特别关注": "Following", "组合规则": "Rule", "已选 %d": "%d selected", "删除所选消息": "Delete selected messages", "取消选择": "Clear selection",
 		"已恢复 %d 条为待处理": "Restored %d to to-do", "已处理 %d 条消息": "Handled %d {message|messages}", "已删除 %d 条消息": "Deleted %d {message|messages}",
 		"清空已处理": "Clear handled", "已清空 %d 条已处理消息": "Cleared %d handled {message|messages}", "未知发送者": "Unknown sender", "非文本消息": "Non-text message",
@@ -582,13 +596,12 @@ func init() {
 		"发送到对话": "Send to chat", "恢复为待处理": "Restore to to-do", "已恢复为待处理": "Restored to to-do", "标记已处理": "Mark handled", "已标记处理": "Marked handled",
 		"提醒我": "Remind me", "定位原会话": "Locate conversation", "更多消息操作": "More actions", "转为任务": "Convert to task",
 		"生成 AI 回复草稿": "Draft AI reply", "AI 草稿生成中…": "Drafting…", "删除消息": "Delete message", "已删除这条消息": "Message deleted",
-		"这条消息已经关联任务": "This message already has a task", "已加入等待回复": "Added to awaiting reply", "已创建提醒": "Reminder created", "已转为任务": "Converted to task",
+		"已加入等待回复": "Added to awaiting reply", "已创建提醒": "Reminder created", "已转为任务": "Converted to task",
 		"回复草稿已生成；不会自动发送到IM": "Reply draft ready; it won't be sent automatically", "已捕获IM关注消息": "Captured a watched IM message",
 		"消息监听（实验）": "Message watch (experimental)", "只读，不标已读、不发消息": "Read-only; never marks as read or sends messages",
-		"消息监听": "Message watch", "监听目标": "Watch target", "接入方式（二选一）": "Connection (pick one)", "收哪些消息": "Which messages", "数据存储": "Storage",
+		"消息监听": "Message watch", "监听目标": "Watch target", "收哪些消息": "Which messages", "数据存储": "Storage",
 		"先选择要监听的 IM": "Pick the IM to watch first",
-		"自动接入（实验功能）": "Auto connect (experimental)", "手动模式（备选）": "Manual mode (fallback)", "安装 DevTools 只读桥": "Install DevTools read-only bridge",
-		"未开启": "Off", "已自动接入": "Auto-connected", "正在接入…": "Connecting…", "手动桥已连接": "Manual bridge connected", "等待粘贴脚本": "Waiting for the script",
+		"正在接入…": "Connecting…", "等待粘贴脚本": "Waiting for the script",
 		"添加规则": "Add rule", "新规则": "New rule", "保存规则": "Save rule",
 	} {
 		if _, ok := en[zh]; !ok {
@@ -599,25 +612,22 @@ func init() {
 
 // messageMenu：卡片右键菜单，与悬停浮钮同一组操作（悬停浮钮只露常用的，右键全列）。
 func (a *app) messageMenu(menu *ui.Menu, m store.Message) {
-	if strings.TrimSpace(m.Text) != "" {
-		if menu.Item(tr("发送到对话")).Chosen() {
-			a.send([]store.Note{{ID: m.ID, Text: m.Text}})
-		}
-		if menu.Item(tr("复制正文")).Chosen() {
-			a.copyPrivate(m.Text)
-			a.showHUD("ok", tr("已复制"))
-		}
+	n, ok := messageNote(m)
+	if ok && menu.Item(tr("发送到对话")).Chosen() {
+		a.send([]store.Note{n})
+	}
+	if strings.TrimSpace(m.Text) != "" && menu.Item(tr("复制正文")).Chosen() {
+		a.copyPrivate(m.Text)
+		a.showHUD("ok", tr("已复制"))
+	}
+	if ok {
 		menu.Separator()
 	}
-	if m.Done() {
-		if menu.Item(tr("恢复为待处理")).Chosen() {
-			a.store.SetMessagesStatus([]string{m.ID}, "new")
-			a.showHUD("ok", tr("已恢复为待处理"))
-		}
-	} else if menu.Item(tr("标记已处理")).Chosen() {
-		prev := m.Status
-		a.store.SetMessagesStatus([]string{m.ID}, "done")
-		a.showHUDStep("ok", tr("已标记处理"), func() { a.store.SetMessagesStatus([]string{m.ID}, prev) })
+	if m.Status != "new" && menu.Item(tr("恢复为待处理")).Chosen() {
+		a.setMessageStatus(m, "new", tr("已恢复为待处理"))
+	}
+	if !m.Done() && menu.Item(tr("标记已处理")).Chosen() {
+		a.setMessageStatus(m, "done", tr("已标记处理"))
 	}
 	menu.Submenu(tr("提醒我"), func(sm *ui.Menu) {
 		a.presetMenu(sm, func(at time.Time) { a.messageToTask(m, "reminder", at) })

@@ -27,7 +27,7 @@ const (
 var (
 	ErrBackupPassword      = errors.New("需要输入备份密码")
 	ErrBackupWrongPassword = errors.New("备份密码不对")
-	errBackupOtherMac      = errors.New("这份备份没设密码，只能在导出它的电脑上打开")
+	ErrBackupOtherMac      = errors.New("这份备份没设密码，只能在导出它的电脑上打开")
 	errBackupKeyLost       = errors.New("备份密码读不出来了，请在设置里重新设置")
 )
 

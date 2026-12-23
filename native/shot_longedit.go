@@ -102,7 +102,9 @@ func (a *app) openLongEditor(img *image.RGBA, scale float64, display shot.Rect, 
 		X: int(display.X + (display.W-winW)/2), Y: int(display.Y + (display.H-winH)/2),
 		Content: ui.View(func(c *ui.Context) { a.longEditorView(c, le) }),
 	})
+	a.longOpen++
 	le.win.OnClosed(func() { // 标题栏关闭：同 Esc（close() 先置 closed，出图 / Esc 关窗不会再走这里）
+		a.longOpen--
 		if !le.closed {
 			le.closed = true
 			a.longDiscarded(le)

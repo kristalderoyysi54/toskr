@@ -99,7 +99,7 @@ func (a *app) setSectionColor(s store.Section, col string) {
 	st := a.store.Settings()
 	diag.Push("分组颜色: %s → %q（卡片彩色通栏=%v 方案=%s）", s.ID, col, !st.CardTintOff, cmpOr(st.ColorScheme, "default"))
 	if col != "" && st.CardTintOff { // 通栏不跟分组色：告诉用户在哪打开
-		a.showHUD("info", tr("「卡片彩色通栏」已关闭，可在 设置 → 窗口与外观 打开"))
+		a.hudGoSettings("info", trAs("「卡片彩色通栏」关着，颜色显示不出来", "“Colored card header” is off, so the color won't show"), trAs("去打开", "Turn on"), "通用", tr("卡片彩色通栏"), true)
 	}
 }
 
@@ -107,7 +107,6 @@ func init() {
 	for k, v := range map[string]string{
 		"分组颜色…": "Group color…", "分组颜色": "Group color", "无颜色": "No color", "无": "None",
 		"红": "Red", "橙": "Orange", "黄": "Yellow", "绿": "Green", "青": "Teal", "蓝": "Blue", "紫": "Purple", "粉": "Pink", "灰": "Gray", "（当前）": " (current)",
-		"「卡片彩色通栏」已关闭，可在 设置 → 窗口与外观 打开": "“Colored card header” is off. Turn it on in Settings → Window & theme",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

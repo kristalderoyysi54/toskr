@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -251,7 +252,11 @@ func (a *app) runAutoBackup(manual bool, now time.Time) {
 	fail := func(err error) {
 		backupFailAt.Store(now.UnixNano())
 		diag.Push("自动备份失败: %v", err)
-		onUI(func() { a.showHUDForce("warn", tr("自动备份失败：")+errText(err)) })
+		onUI(func() {
+			a.backup.why = backupWhy(err)
+			a.showHUDForce("warn", tr("自动备份失败：")+a.backup.why)
+			a.redrawSettings()
+		})
 	}
 	if !filepath.IsAbs(dir) {
 		fail(errors.New(tr("备份目录必须是绝对路径")))
@@ -272,6 +277,11 @@ func (a *app) runAutoBackup(manual bool, now time.Time) {
 	cur.AutoBackupAt = now
 	_ = a.store.SetSettings(cur)
 	diag.Push("自动备份完成 笔记=%d 媒体=%d 清理旧备份=%d 目录=%s", man.Counts["notes"], len(man.Media), pruned, dir)
+	names, _ := store.AutoBackups(dir)
+	onUI(func() {
+		a.backup = backupState{dir: dir, n: len(names)}
+		a.redrawSettings()
+	})
 	if manual {
 		msg := fmt.Sprintf(tr("已备份 %d 条笔记、%d 个媒体"), man.Counts["notes"], len(man.Media))
 		if pruned > 0 {
@@ -279,6 +289,106 @@ func (a *app) runAutoBackup(manual bool, now time.Time) {
 		}
 		onUI(func() { a.showHUD("ok", msg) })
 	}
+}
+
+// backupState：自动备份那一行要写的情况。失败原因只在内存里：重启 2 分钟后会重新跑一次。
+type backupState struct {
+	why string // 最近一次失败的原因，空 = 没失败
+	dir string // n 是哪个目录里的
+	n   int    // 那里有几份
+}
+
+const backupStaleDays = 3 // 这么多天没备份成，左栏出琥珀小点
+
+func backupWhy(err error) string {
+	switch {
+	case errors.Is(err, os.ErrPermission):
+		return trAs("没有写入权限", "No permission to write there")
+	case errors.Is(err, syscall.ENOSPC):
+		return trAs("磁盘空间不够", "Not enough disk space")
+	case errors.Is(err, syscall.EROFS):
+		return trAs("那里只能读、不能写", "That location is read-only")
+	case errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+		return trAs("找不到备份位置", "Backup location not found")
+	}
+	return errText(err)
+}
+
+// backupStale：备份一直失败，且超过 3 天没成功（或从没成功过）；返回悬停说明，空 = 没事。
+func (a *app) backupStale() string {
+	st := a.store.Settings()
+	if st.AutoBackupOff || a.backup.why == "" || !st.AutoBackupAt.IsZero() && a.clock().Sub(st.AutoBackupAt) < backupStaleDays*24*time.Hour {
+		return ""
+	}
+	return trAs("自动备份一直没成功", "Automatic backup keeps failing")
+}
+
+// countBackups：备份位置里有几份，放后台数（可能在外置盘或网盘上）。
+func (a *app) countBackups() {
+	dir := a.autoBackupDir()
+	if a.backup.dir == dir {
+		return
+	}
+	a.backup.dir, a.backup.n = dir, 0
+	go func() {
+		names, _ := store.AutoBackups(dir)
+		a.onMain(func() {
+			if a.backup.dir == dir {
+				a.backup.n = len(names)
+				a.redrawSettings()
+			}
+		})
+	}()
+}
+
+// pickBackupDir：选备份位置；上次失败过就马上在新位置备份一次。
+func (a *app) pickBackupDir() {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.settingsWin, Title: tr("选择备份位置"), Directory: true, CreateDirectories: true})
+	if err != nil || len(paths) == 0 {
+		return
+	}
+	cur := a.store.Settings()
+	cur.AutoBackupDir = paths[0]
+	_ = a.store.SetSettings(cur)
+	if a.backup.why != "" {
+		go a.runAutoBackup(true, time.Now())
+	}
+}
+
+// backupStatusRow：备份正常 / 失败 + 原因，一直写着，不只靠那几秒的气泡。
+func (a *app) backupStatusRow(c *ui.Context, k tokens, s settingsTokens, st store.Settings) setRow {
+	now := a.clock()
+	r := setRow{title: tr("尚未备份"), hint: tr("启动 2 分钟后自动执行")}
+	act := tr("立即备份")
+	if !st.AutoBackupAt.IsZero() {
+		r.title, r.dot, r.hint = trAs("备份正常", "Backed up"), "ok", shortDay(st.AutoBackupAt, now)
+		if a.backup.n > 0 {
+			r.hint += trn(" · 共 %d 份", a.backup.n)
+		}
+	}
+	failed := a.backup.why != ""
+	if failed {
+		r.title, r.dot, r.hint, act = trAs("备份失败", "Backup failed"), "bad", a.backup.why, tr("重试")
+		if !st.AutoBackupAt.IsZero() {
+			r.hint += fmt.Sprintf(trAs(" · 上次成功是 %s", " · Last backup %s"), shortDay(st.AutoBackupAt, now))
+		}
+	}
+	r.control = func() {
+		a.countBackups()
+		busy := autoBackupRunning.Load()
+		if busy {
+			act = tr("备份中…")
+		}
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			if failed && linkButton(c, k, "backup-move", trAs("换位置…", "Change location…")) {
+				a.pickBackupDir()
+			}
+			if button(c, s, act) && !busy {
+				go a.runAutoBackup(true, time.Now())
+			}
+		})
+	}
+	return r
 }
 
 func (a *app) autoBackupRows(c *ui.Context, k tokens, s settingsTokens) []setRow {
@@ -298,20 +408,8 @@ func (a *app) autoBackupRows(c *ui.Context, k tokens, s settingsTokens) []setRow
 	if !on {
 		return rows
 	}
-	last, lastHint := tr("尚未备份"), tr("启动 2 分钟后自动执行")
-	if !st.AutoBackupAt.IsZero() {
-		last, lastHint = clockText(st.AutoBackupAt, "2006-01-02 15:04"), ""
-	}
 	rows = append(rows,
-		setRow{title: tr("上次备份") + tr("：") + last, hint: lastHint, control: func() {
-			label := "立即备份"
-			if autoBackupRunning.Load() {
-				label = "备份中…"
-			}
-			if button(c, s, label) && !autoBackupRunning.Load() {
-				go a.runAutoBackup(true, time.Now())
-			}
-		}},
+		a.backupStatusRow(c, k, s, st),
 		setRow{title: tr("备份位置"), hint: shortHome(a.autoBackupDir()), tip: a.autoBackupDir(), control: func() {
 			ui.Row(c).Gap(6).Children(func() {
 				if st.AutoBackupDir != "" && button(c, s, "恢复默认") {
@@ -320,12 +418,7 @@ func (a *app) autoBackupRows(c *ui.Context, k tokens, s settingsTokens) []setRow
 					_ = a.store.SetSettings(cur)
 				}
 				if button(c, s, "选择…") {
-					paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.settingsWin, Title: tr("选择备份位置"), Directory: true, CreateDirectories: true})
-					if err == nil && len(paths) > 0 {
-						cur := a.store.Settings()
-						cur.AutoBackupDir = paths[0]
-						_ = a.store.SetSettings(cur)
-					}
+					a.pickBackupDir()
 				}
 			})
 		}},

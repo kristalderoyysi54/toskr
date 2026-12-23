@@ -150,7 +150,11 @@ func (a *app) parseTaskDraftAI(text string) {
 	fallback := func(err error) {
 		a.store.AddTask(store.Task{Text: text})
 		a.aiFailed(err)
+		act, label, icon := a.hudAct, a.hudActLabel, a.hudActIcon
 		a.showHUD("warn", fmt.Sprintf(tr("%s · 已按原文创建任务"), truncateRunes(a.hudText, 60)))
+		if act != nil {
+			a.hudOfferAction(label, icon, act)
+		}
 	}
 	if cfg.Off { // 未配置密钥由请求本身报 ErrNoKey，同样走回退
 		fallback(ai.ErrDisabled)

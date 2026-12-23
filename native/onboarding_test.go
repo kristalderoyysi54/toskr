@@ -191,13 +191,56 @@ func TestRehearsalPauseSkip(t *testing.T) {
 	tt.Frame()
 	tt.Advance(time.Second) // 等行的增删平移播完再点（动画途中下面的行还压在原位置上）
 	mustClick(t, tt, "稍后继续")
-	if !tt.HasText("教程已暂停") || a.onboarding().RehearsalStatus != store.RehearsalPaused {
+	if !tt.HasText("教程停在第 1 步") || a.onboarding().RehearsalStatus != store.RehearsalPaused {
 		t.Fatal(tt.Texts())
 	}
-	mustClick(t, tt, "继续教程")
+	flowShot(t, tt, "coach-paused")
+	mustClick(t, tt, "继续")
 	mustClick(t, tt, "退出")
 	if a.onboarding().RehearsalStatus != store.RehearsalSkipped || tt.HasText("上手教程") || !tt.HasText("已有笔记") {
 		t.Fatal(tt.Texts())
+	}
+}
+
+// 教程停在权限那步时只有教程卡在说，不出横幅；换到别的页、或走到后面的步骤，横幅照常。
+func TestCoachOwnsPermissionPrompt(t *testing.T) {
+	for _, scheme := range []string{"", "platinum"} {
+		a, tt := testApp(t, "已有笔记")
+		a.patchSettings(func(x *store.Settings) { x.ColorScheme = scheme })
+		a.permAX = false
+		banner := func() bool { tt.Frame(); tt.Advance(time.Second); tt.Frame(); return tt.HasText("需要「辅助功能」权限") }
+		if !banner() {
+			t.Fatal(scheme, "没开教程时应有横幅")
+		}
+		a.startRehearsal("start")
+		if banner() || !tt.HasText("允许辅助功能") {
+			t.Fatal(scheme, "教程卡已经在说，不该再有横幅", tt.Texts())
+		}
+		a.page = pageTasks
+		if !banner() {
+			t.Fatal(scheme, "任务页看不到教程卡，横幅应在")
+		}
+		a.page = pageNotes
+		a.permAX, a.permNoAuth, a.tapStarted = true, 2, time.Now().Add(-time.Minute)
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		if tt.HasText("键盘事件被系统拦截") || !tt.HasText("重启 Toskr") || !tt.HasText("重置授权") {
+			t.Fatal(scheme, tt.Texts())
+		}
+		flowShot(t, tt, "coach-restart"+scheme)
+		a.transitionOnboarding(store.OnboardingEvent{Type: "permissionsReady"})
+		tt.Frame()
+		if !tt.HasText("键盘事件被系统拦截") {
+			t.Fatal(scheme, "走过权限这步之后出问题，横幅应在")
+		}
+		a.transitionOnboarding(store.OnboardingEvent{Type: "pause"})
+		tt.Frame()
+		tt.Advance(time.Second)
+		mustClick(t, tt, "不再显示")
+		if tt.HasText("教程停在") || a.coachVisible() {
+			t.Fatal(scheme, tt.Texts())
+		}
 	}
 }
 

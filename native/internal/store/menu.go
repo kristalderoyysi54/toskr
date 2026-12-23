@@ -96,6 +96,50 @@ func PartitionMenu(cfg []MenuItem, clipboard bool) map[string][]string {
 	return out
 }
 
+// PlaceMenuItem 把 id 挪到同一分区里 over 的位置（拖动换位）；跨区不动。
+func PlaceMenuItem(cfg []MenuItem, id, over string) []MenuItem {
+	cfg = NormalizeMenu(cfg)
+	if MenuGroupOf(id) != MenuGroupOf(over) {
+		return cfg
+	}
+	at := func(want string) (n int) { // want 在本区里排第几
+		for _, x := range cfg {
+			if x.ID == want {
+				break
+			}
+			if MenuGroupOf(x.ID) == MenuGroupOf(id) {
+				n++
+			}
+		}
+		return n
+	}
+	from, to := at(id), at(over)
+	for ; from < to; from++ {
+		cfg = MoveMenuItem(cfg, id, 1)
+	}
+	for ; from > to; from-- {
+		cfg = MoveMenuItem(cfg, id, -1)
+	}
+	return cfg
+}
+
+// ResetMenuGroup：只把一个分区的开关和顺序恢复默认，别的分区不动。
+func ResetMenuGroup(cfg []MenuItem, group string) []MenuItem {
+	cfg = NormalizeMenu(cfg)
+	var def []MenuItem
+	for _, x := range DefaultMenu() {
+		if MenuGroupOf(x.ID) == group {
+			def = append(def, x)
+		}
+	}
+	for i, x := range cfg {
+		if MenuGroupOf(x.ID) == group {
+			cfg[i], def = def[0], def[1:]
+		}
+	}
+	return cfg
+}
+
 // MoveMenuItem 在同一分区内与相邻项交换（dir = -1 上移 / 1 下移）；越界或跨区不动。
 func MoveMenuItem(cfg []MenuItem, id string, dir int) []MenuItem {
 	cfg = NormalizeMenu(cfg)

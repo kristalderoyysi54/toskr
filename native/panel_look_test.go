@@ -34,7 +34,7 @@ func TestBannerShots(t *testing.T) {
 		}
 		shotLD(t, a, tt, "banner-stuck"+theme)
 		a.permNoAuth, a.permAX = 0, true
-		a.adoptErr = "旧版的数据文件读不出来（详情见 设置 → 诊断）"
+		a.adoptErr = "旧版的数据文件读不出来（详情见 设置 › 诊断）"
 		settled(tt, false)
 		shotLD(t, a, tt, "banner-adopt"+theme)
 	}

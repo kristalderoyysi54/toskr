@@ -22,11 +22,11 @@ func (a *app) secretsPage(c *ui.Context, k tokens) {
 	if a.hbar() { // 横栏（同 Tauri SecretPage horizontal）：输入区收作左列，卡片改横排瓷砖串
 		ui.Row(c).Grow(1).Basis(0).AlignItems(ui.Stretch).Children(func() {
 			ui.Scroll(c).Width(320).Scrollbars(false).Children(func() { a.secretComposer(c, k, st) })
-			empty := tr("还没有秘文——选中密文，连按两次 ⇧ Shift")
-			if a.query != "" {
-				empty = tr("没有匹配的秘文")
+			title, hint := a.secretsEmpty()
+			if hint != "" {
+				title += trAs("——", ". ") + hint
 			}
-			a.strip(c, k, "strip-secret", &a.bar.secret, len(a.secrets), -1, nil, "", empty, func(i int, h float32) {
+			a.strip(c, k, "strip-secret", &a.bar.secret, len(a.secrets), -1, nil, "", title, func(i int, h float32) {
 				ui.Scroll(c).Width(h*16/17).FillHeight().Scrollbars(false).Key("sectile-" + a.secrets[i].ID).Transition(a.rowMove("strip-secret", a.secrets[i].ID)).Children(func() {
 					a.secretCard(c, k, st, a.secrets[i])
 				})
@@ -41,8 +41,8 @@ func (a *app) secretsPage(c *ui.Context, k tokens) {
 	ui.Scroll(c).Grow(1).Scrollbars(false).Children(func() {
 		ui.Column(c).Padding(10, 12).Gap(8).Children(func() {
 			if len(a.secrets) == 0 {
-				key := modifierLabels[max(0, slices.Index(modifierNames, st.TriggerModifier))]
-				a.emptyState(c, k, "lock", tr("还没有秘文"), fmt.Sprintf(tr("选中对方发来的密文，连按两次 %s"), key))
+				title, hint := a.secretsEmpty()
+				a.emptyState(c, k, "lock", title, hint)
 				return
 			}
 			for _, s := range a.secrets {
@@ -56,13 +56,18 @@ func (a *app) secretsPage(c *ui.Context, k tokens) {
 	}
 }
 
+func (a *app) secretsEmpty() (title, hint string) {
+	if strings.TrimSpace(a.query) != "" {
+		return tr("没有匹配的秘文"), ""
+	}
+	return tr("还没有秘文"), fmt.Sprintf(tr("选中对方发来的密文，连按两次 %s"), a.captureKeyLabel())
+}
+
 func (a *app) secretComposer(c *ui.Context, k tokens, st store.Settings) {
 	s := stok(c)
 	box := ui.Column(c).Padding(10, 12).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(s.asideBorder)
 	if len(st.SecretKeys) == 0 {
-		box.Children(func() {
-			text(c, tr("先去 设置 → 秘文 添加共享密钥"), 11, 16, 400, k.muted).Wrap()
-		})
+		box.Children(func() { a.secretKeyForm(c, k, trAs("和对方约一个暗号", "Agree on a shared key")) })
 		return
 	}
 	if !slices.ContainsFunc(st.SecretKeys, func(x store.SecretKey) bool { return x.ID == a.secretKeyID }) {
@@ -227,6 +232,9 @@ func (a *app) secretCard(c *ui.Context, k tokens, st store.Settings, sec store.S
 			}
 			licon(c, icon, 12, k.muted)
 			label := sec.KeyLabel
+			if i := slices.IndexFunc(st.SecretKeys, func(x store.SecretKey) bool { return x.ID == sec.KeyID }); i >= 0 {
+				label = st.SecretKeys[i].Label // 改过名字的按新名字写
+			}
 			if label == "" {
 				label = tr("未匹配密钥")
 				if sec.KeyID != "" {
@@ -281,7 +289,7 @@ func (a *app) secretCard(c *ui.Context, k tokens, st store.Settings, sec store.S
 							}
 						case sec.KeyID == "":
 							licon(c, "key-round", 12, k.muted)
-							text(c, tr("无匹配密钥 · 点击重试"), 11, 16, 400, k.muted)
+							text(c, trAs("没有匹配的密钥 · 添加密钥", "No matching key · Add key"), 11, 16, 400, k.muted)
 						default:
 							licon(c, "lock", 12, k.muted)
 							text(c, tr("点击解密查看"), 11, 16, 400, k.muted)
@@ -293,9 +301,14 @@ func (a *app) secretCard(c *ui.Context, k tokens, st store.Settings, sec store.S
 		if body.Clicked() {
 			if revealed {
 				a.remask(sec.ID)
+			} else if len(st.SecretKeys) == 0 {
+				a.addKeyForCard(sec.ID)
 			} else {
 				a.openSecretCard(sec, st)
 			}
+		}
+		if a.secretUI.cardFor == sec.ID && len(st.SecretKeys) > 0 && !revealed {
+			ui.Column(c).Padding(2, 12, 6, 12).Children(func() { a.secretKeyForm(c, k, "") })
 		}
 		if revealed && st.SecretRevealMs > 0 {
 			left := float32(time.Until(a.revealed[sec.ID])) / float32(time.Duration(st.SecretRevealMs)*time.Millisecond)
@@ -336,7 +349,8 @@ func (a *app) openSecretCard(sec store.Secret, st store.Settings) {
 		a.panelUpdate(func() {
 			delete(a.secretOpening, sec.ID)
 			if res.Status != "plaintext" {
-				a.showHUD("warn", tr("无匹配密钥，去 设置 → 秘文 添加后可解密"))
+				a.showHUD("warn", trAs("没有匹配的密钥", "No matching key"))
+				a.addKeyForCard(sec.ID) // 就在这张卡里添加
 				return
 			}
 			a.secretPlain[sec.ID] = res.Plaintext
@@ -402,6 +416,7 @@ func (a *app) captureSecret(text, sourceApp string) bool {
 			a.showHUD("duplicate", tr("这条秘文已在秘文页"))
 		case res.Status != "plaintext":
 			a.showHUD("warn", tr("识别到密文，但没有匹配的密钥"))
+			a.hudOfferAction(trAs("添加密钥", "Add key"), "key-round", func() { a.openSecretsFor(sec.ID) })
 		default:
 			a.secretPlain[sec.ID] = res.Plaintext // 捕获即解密：直接显现，开始倒计时
 			a.revealed[sec.ID] = time.Now().Add(time.Duration(st.SecretRevealMs) * time.Millisecond)

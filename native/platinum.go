@@ -131,7 +131,7 @@ func (a *app) platinumPanel(c *ui.Context, k tokens) {
 				a.topFlipMark(c) // 展开区、横幅展开收起时，下面的专注胶囊与内容井同一节奏平移（同默认布局，见 topPush）
 				a.topBannersBegin()
 				a.ptTargetBar(c, k)
-				if st := a.permState(); st == "ax" || st == "stuck" {
+				if st := a.permState(); (st == "ax" || st == "stuck") && !a.coachAsksPerm() {
 					ui.Column(c).Margin(6, -12, -8, -12).Children(func() { a.permissionBanner(c, k) })
 				}
 				if a.store.Conflict() || a.adoptErr != "" || a.store.Newer() || a.dataDirMissing != "" && a.store.Held() != nil { // 同 conflictBanner 里会画的四种

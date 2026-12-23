@@ -221,8 +221,7 @@ func textOpItems(m *ui.Menu, run func(label string, apply func(string) (string, 
 func (a *app) aiItems(m *ui.Menu, run func(aiAction)) {
 	if !a.store.Settings().AIOn() {
 		if m.Item(trAs("开启 AI 改写…", "Turn on AI rewriting…")).Chosen() {
-			a.setJump = "AI 智能"
-			a.openSettings()
+			a.openAISettings()
 		}
 		m.Separator()
 		return

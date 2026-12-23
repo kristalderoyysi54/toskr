@@ -99,7 +99,7 @@ func TestPinToggleSays(t *testing.T) {
 	press("点别处面板会收起", false)
 	press("面板会一直留着", true)
 	a.patchSettings(func(s *store.Settings) { s.KeepOnBlur = true })
-	press("设置里关了「失焦自动隐藏」，面板仍会留着", false)
+	press("「失焦自动隐藏」关着，面板仍会留着", false)
 }
 
 // 拾起的卡在换页、打开搜索时放下（打开详情要真窗口，在实机清单里），之后的 ↑↓ 不再改它的顺序。

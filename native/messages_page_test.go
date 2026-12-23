@@ -224,7 +224,7 @@ func TestMessageWatchSettings(t *testing.T) {
 		t.Fatalf("%v %v", err, set.Texts())
 	}
 	set.Frame()
-	if p := a.store.Settings().IMProfile; p == nil || p.BundleID != "com.example.im" || !set.HasText("当前目标：某 IM") || !set.HasText("自动接入（实验功能）") {
+	if p := a.store.Settings().IMProfile; p == nil || p.BundleID != "com.example.im" || !set.HasText("当前目标：某 IM") || !set.HasText("自动接入") {
 		t.Fatalf("%+v %v", p, set.Texts())
 	}
 	if !set.HasText("发布规则") || !set.HasText("收下 内容含「发布」 的消息") {

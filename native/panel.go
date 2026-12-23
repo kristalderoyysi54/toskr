@@ -713,7 +713,7 @@ func (a *app) togglePinned() {
 	case a.pinned:
 		a.showHUD("info", trAs("面板会一直留着", "The panel stays open"))
 	case a.store.Settings().KeepOnBlur:
-		a.showHUD("info", trAs("设置里关了「失焦自动隐藏」，面板仍会留着", "“Hide on blur” is off in Settings, so the panel still stays"))
+		a.hudGoSettings("info", trAs("「失焦自动隐藏」关着，面板仍会留着", "“Hide on blur” is off, so the panel still stays"), trAs("去设置", "Settings"), "通用", tr("失焦自动隐藏"), false)
 	default:
 		a.showHUD("info", trAs("点别处面板会收起", "The panel hides when you click elsewhere"))
 	}

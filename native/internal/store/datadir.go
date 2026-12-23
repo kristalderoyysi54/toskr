@@ -200,19 +200,24 @@ func IsAutoBackupName(name string) bool {
 	return err == nil
 }
 
-// PruneAutoBackups 删掉 dir 里超出 keep 份的最旧自动备份；别的文件一概不碰。
-func PruneAutoBackups(dir string, keep int) (int, error) {
+// AutoBackups 列出 dir 里的自动备份，旧的在前。
+func AutoBackups(dir string) (names []string, err error) {
 	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return 0, err
-	}
-	var names []string
 	for _, e := range entries {
 		if e.Type().IsRegular() && IsAutoBackupName(e.Name()) {
 			names = append(names, e.Name())
 		}
 	}
 	slices.Sort(names)
+	return names, err
+}
+
+// PruneAutoBackups 删掉 dir 里超出 keep 份的最旧自动备份；别的文件一概不碰。
+func PruneAutoBackups(dir string, keep int) (int, error) {
+	names, err := AutoBackups(dir)
+	if err != nil {
+		return 0, err
+	}
 	n := 0
 	for _, name := range names[:max(0, len(names)-max(1, keep))] {
 		if os.Remove(filepath.Join(dir, name)) == nil {

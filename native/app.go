@@ -75,6 +75,7 @@ type app struct {
 	pinsStowed                         []*pinWin                   // 用户收起的（shot_pinstow.go）
 	pinsGone                           []*gonePin                  // 刚关掉的，30 秒内可撤销
 	pinsGoneGen                        int
+	longOpen                           int                         // 开着几扇标注窗
 	longGone                           *longEditor                 // 没出图就关掉的标注窗：气泡「撤销」原样重开，30 秒后放掉整图引用
 	longCap                            atomic.Pointer[longCapture] // 进行中的长截屏（键盘 tap 读：Esc 取消）
 
@@ -344,6 +345,7 @@ type app struct {
 	setShortcutsOpen                       bool           // 设置「面板内快捷键」表展开
 	setAdvOpen                             advOpen        // 设置各子页签的「高级」折叠展开态（键见 advKey）
 	setJump                                string         // 设置窗下一帧要跳到的页名
+	setLit                                 *setLit        // 跳过去后要亮的那一行
 	lastClipID                             string         // 上一次外部复制入库的卡（连续复制两次置顶用）；剪贴协程写、主线程读，经 lastClipMu
 	lastClipAt                             time.Time
 	lastClipMu                             sync.Mutex
@@ -529,7 +531,8 @@ type app struct {
 	setSub                              int         // 分类内子页签
 	setQuery                            string      // 设置搜索
 	setSearch                           ui.Handle
-	newKeyLabel, newKeyPass, newKeyNote string // 设置「秘文」添加密钥的草稿
+	newKeyLabel, newKeyPass, newKeyNote string // 添加共享密钥的草稿（设置页、秘文页共用）
+	secretUI                            secretKeyUI
 
 	// 收下 / 收件箱归类 / 常用栏（keep_inbox.go）
 	inboxSug       map[string]fileSuggestion // 收件箱每条的建议分组（reload 时算好）
@@ -612,6 +615,11 @@ type app struct {
 	topWas         int
 	topBanners     int
 	aboutPrivacy   bool // 关于页「隐私与安全」展开
+	backup         backupState // 自动备份的情况（datadir.go）
+	menuSorts      map[string]*menuSort // 设置「右键菜单」各区的拖动状态
+	menuCard       string               // 预览哪种卡片：note / clip
+	rec            recoveryView // 设置「恢复点」：各份的内容和差异（recovery_ui.go）
+	diagSee        string // 诊断页「看看会复制什么」展开的全文
 	taskFlyAt      time.Time
 	kbFocus        bool // 当前焦点由键盘（方向键）移来：只有这时焦点行常显操作钮，鼠标点选的移走即隐藏
 }

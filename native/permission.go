@@ -119,7 +119,7 @@ func (a *app) restartApp() {
 
 func (a *app) permissionBanner(c *ui.Context, k tokens) {
 	state := a.permState()
-	if state == "ok" || state == "wait" {
+	if state == "ok" || state == "wait" || a.coachAsksPerm() {
 		return
 	}
 	if state == "stuck" {
@@ -131,11 +131,20 @@ func (a *app) permissionBanner(c *ui.Context, k tokens) {
 		return
 	}
 	a.banner(c, k, "perm-banner", topPerm, k.amberText, "shield-alert", tr("需要「辅助功能」权限"),
-		tr("双击 ⇧ Shift 捕获选中文本需要此权限。在系统设置里勾选 Toskr，授权后自动生效。"), "",
-		bannerAct{"打开辅助功能设置", func() {
-			macos.AXTrusted(true) // 系统会把本应用加进列表并弹提示
-			openPrivacy("Privacy_Accessibility")
-		}})
+		fmt.Sprintf(tr("双击 %s 捕获选中文本需要此权限。在系统设置里勾选 Toskr，授权后自动生效。"), a.captureKeyLabel()), "",
+		bannerAct{"打开辅助功能设置", askAccessibility})
+}
+
+// askAccessibility：横幅和教程卡共用。先让系统把本应用加进列表并弹提示，再打开设置。
+func askAccessibility() {
+	macos.AXTrusted(true)
+	openPrivacy("Privacy_Accessibility")
+}
+
+// coachAsksPerm：教程卡正停在权限这一步、用户看得见它——同一件事不再出横幅。别的步骤里权限出问题照常出横幅。
+func (a *app) coachAsksPerm() bool {
+	o := a.onboarding()
+	return o.RehearsalStatus == store.RehearsalActive && o.RehearsalStep == store.StepPermissions && a.page == pageNotes && len(a.pending) == 0
 }
 
 type bannerAct struct {
@@ -191,9 +200,10 @@ func bannerButton(c *ui.Context, s settingsTokens, label string) bool {
 // 内存里的修改不再落盘，用户选「另存副本后重新加载」或「直接重新加载」解除只读。
 func (a *app) conflictBanner(c *ui.Context, k tokens) {
 	a.adoptBanner(c, k)  // 旧版数据没接上的横幅与只读横幅同一位置（三种面板布局共用这个入口）
-	if a.store.Newer() { // 数据由更新版本写入：没有可点的出路，只有更新应用
+	if a.store.Newer() { // 数据由更新版本写入：只有更新应用才能解除
 		a.banner(c, k, "newer-banner", topNewer, k.danger, "triangle-alert", tr("数据只读：由更新版本的 Toskr 写入"),
-			tr("这个版本不认识其中的新内容，为免抹掉它们已停止保存。更新应用后恢复。"), "")
+			tr("这个版本不认识其中的新内容，为免抹掉它们已停止保存。更新应用后恢复。"), "",
+			bannerAct{"检查更新", func() { a.openSettingsRow("关于", "", false); a.checkUpdate() }})
 		return
 	}
 	if a.dataDirMissing != "" && a.store.Held() != nil {

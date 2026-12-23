@@ -36,7 +36,7 @@ func TestBackupPasswordOpensElsewhere(t *testing.T) {
 	}
 
 	dst, _ := OpenDir(t.TempDir(), otherKey)
-	if _, err := dst.InspectBackup(plainPath); !errors.Is(err, errBackupOtherMac) {
+	if _, err := dst.InspectBackup(plainPath); !errors.Is(err, ErrBackupOtherMac) {
 		t.Fatal("没设密码的备份在别的电脑上应说清楚打不开", err)
 	}
 	if _, err := dst.InspectBackup(path); !errors.Is(err, ErrBackupPassword) {

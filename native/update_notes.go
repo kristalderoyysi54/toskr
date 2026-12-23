@@ -377,7 +377,7 @@ func init() {
 		"下载并安装 v%s": "Download and install v%s", "稍后": "Later", "跳过此版本": "Skip this version", "在 GitHub 查看": "View on GitHub",
 		"增量下载 %s": "Delta update %s", "增量下载 %s（完整包 %s）": "Delta update %s (full %s)", "下载 %s": "Download %s", " · 完成后自动重启": " · restarts when done", "下载中，完成后自动重启": "Downloading. Restarts when done.", "增量包不可用，改下完整包": "Delta failed, getting full update",
 		"已跳过 v%s，有更新的版本时再提醒": "Skipped v%s. You'll be told about newer versions.", "跳过失败：": "Couldn't skip: ",
-		"本次更新内容": "What's new", "已更新到 v%s": "Updated to v%s", "从 v%s 更新而来，以下是新内容": "Updated from v%s. Here's what's new.",
+		"已更新到 v%s": "Updated to v%s", "从 v%s 更新而来，以下是新内容": "Updated from v%s. Here's what's new.",
 		"已更新到 v%s · 点击查看新内容": "Updated to v%s · Click to see what's new", "好的": "OK", "更新前": "Before update", "查看": "View", "更早的版本见 GitHub": "Earlier versions on GitHub",
 	} {
 		if _, ok := en[k]; !ok {

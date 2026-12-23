@@ -65,12 +65,14 @@ type setRow struct {
 	tip         string // 说明的悬停全文（说明只留一行，细节放这里）
 	control     func()
 	below       func()
-	foldBelow   bool   // below 是点开才出现的：出现时向下展开、收起时折回（foldTransition）
-	hidden      bool   // 条件行（如固定浅色方案下的「主题」）
-	icon        string // 有值时按 Tauri FeatureRow 画：左侧 32 图标格 + 加粗标题（功能开关、系统权限）
-	badge       string // 标题后的小标签（如「实验」）
-	warn        bool   // 标题后的琥珀小点（如同步失败）
-	reveal      *bool  // 从别处跳到这一行：为真时滚到看得见的地方，滚过就清掉
+	foldBelow   bool    // below 是点开才出现的：出现时向下展开、收起时折回（foldTransition）
+	hidden      bool    // 条件行（如固定浅色方案下的「主题」）
+	icon        string  // 有值时按 Tauri FeatureRow 画：左侧 32 图标格 + 加粗标题（功能开关、系统权限）
+	badge       string  // 标题后的小标签（如「实验」）
+	warn        bool    // 标题后的琥珀小点（如同步失败）
+	dot         string  // 标题前的状态点：ok 绿 / bad 红（自动备份）
+	reveal      *bool   // 从别处跳到这一行：为真时滚到看得见的地方，滚过就清掉
+	lit         *setLit // 正跳到这一行：滚过去、亮一下（settings_search.go）
 }
 
 type setSection struct {
@@ -88,9 +90,41 @@ type setPage struct {
 	label, icon string
 	subs        []string       // 子页签（为空则不显示）
 	sections    [][]setSection // 每个子页签一组分组
+	warn        string         // 左栏名字后面的琥珀小点；内容是悬停说明
 }
 
-func (r setRow) show(row ui.Element) {
+// navDot：这一页里有事要处理时，左栏名字后面的琥珀小点。
+func navDot(c *ui.Context, k tokens, p setPage) {
+	if p.warn != "" {
+		tipOf(c, ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(k.amberText).Key("nav-dot"), p.warn)
+	}
+}
+
+// dotTitle：标题前带状态点的行标题。
+func dotTitle(c *ui.Context, k tokens, r setRow, fg ui.Color) {
+	ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
+		col := k.ok
+		if r.dot == "bad" {
+			col = k.danger
+		}
+		ui.Box(c).Size(7, 7).Radius(3.5).Shrink(0).Background(col)
+		tightText(c, r.title, 13, 18, 400, fg)
+	})
+}
+
+func (r setRow) show(c *ui.Context, row ui.Element) {
+	if l := r.lit; l != nil && !l.done {
+		if l.at.IsZero() {
+			l.at = c.Now()
+		}
+		d := c.Now().Sub(l.at)
+		if d < rowJumpScroll { // 换页动画走完前一直对准
+			row.ScrollIntoView()
+		}
+		row.Background(stok(c).primary.Alpha(0.12))
+		l.done = d >= setLitFor
+		c.AnimationFrame()
+	}
 	if r.reveal != nil && *r.reveal {
 		row.ScrollIntoView()
 		*r.reveal = false
@@ -161,6 +195,7 @@ func (a *app) settingsShell(c *ui.Context, pages []setPage) {
 					b.Children(func() {
 						licon(c, p.icon, 16, col)
 						text(c, tr(p.label), 12, 17, w, col)
+						navDot(c, k, p)
 					})
 					if b.Clicked() {
 						a.setPage, a.setSub, a.setQuery = i, 0, ""
@@ -241,6 +276,7 @@ func visibleSection(sec setSection) bool {
 // drawSections 画一个子页签的分组：常改的直接画，advanced 的收进底部唯一的「高级」折叠——
 // 收起时折叠头列出里面有哪些分组，点开后原样画出。分组全隐藏时不出折叠头。
 func (a *app) drawSections(c *ui.Context, k tokens, key string, secs []setSection, st advStyle, draw func(int, setSection)) {
+	secs = a.litRows(key, secs)
 	var adv []int
 	var names []string
 	for i, sec := range secs {
@@ -293,36 +329,6 @@ func advancedHeader(c *ui.Context, key string, open bool, summary string, st adv
 	return b.Clicked()
 }
 
-func (a *app) searchResults(c *ui.Context, k tokens, s settingsTokens, pages []setPage) {
-	text(c, tr("搜索结果"), 15, 20, 600, k.fg)
-	found := false
-	ui.Column(c).Margin(16, 0, 0, 0).Gap(24).Children(func() {
-		for _, p := range pages {
-			for _, group := range p.sections {
-				for _, sec := range group {
-					var rows []setRow
-					for _, r := range sec.rows {
-						if r.matches(a.setQuery) {
-							rows = append(rows, r)
-						}
-					}
-					if len(rows) > 0 {
-						found = true
-						title := tr(p.label)
-						if sec.title != "" {
-							title += " · " + sec.title
-						}
-						settingsSection(c, k, s, setSection{title: title, rows: rows})
-					}
-				}
-			}
-		}
-		if !found {
-			text(c, tr("没有匹配的设置"), 12, 17, 400, k.muted)
-		}
-	})
-}
-
 // setLabelMinW：设置行标题列最少留这么宽（英文标题长，窗口拉窄时先让控件换行，不把说明挤成一列单词）。
 const setLabelMinW = 130
 
@@ -351,7 +357,7 @@ func settingsSection(c *ui.Context, k tokens, s settingsTokens, sec setSection) 
 		ui.Column(c).Radius(rr(14)).Background(s.card).Border(1, s.cardBorder).Children(func() {
 			for i, r := range rows {
 				row := ui.Column(c).Padding(10, 14).Radius(rr(10))
-				r.show(row)
+				r.show(c, row)
 				if r.icon != "" {
 					row.Padding(12, 14)
 				}
@@ -379,6 +385,8 @@ func settingsSection(c *ui.Context, k tokens, s settingsTokens, sec setSection) 
 										})
 									}
 								})
+							} else if r.dot != "" {
+								dotTitle(c, k, r, k.fg)
 							} else if r.warn {
 								ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 									tightText(c, r.title, 13, 18, 400, k.fg)

@@ -38,8 +38,8 @@ const (
 )
 
 // 面板内快捷键清单（单一来源）。每组里越常用的越靠前：速查层放不下时从组尾减。
-var panelShortcuts = []panelKey{
-	{"⇧⇧ Shift", "捕获选中文本 / 呼出面板", "捕获 / 呼出面板", "Capture / show panel", keysGlobal, onAll},
+var panelShortcuts = []panelKey{ // 第一行的键由 shortcutList 填
+	{"", "捕获选中文本 / 呼出面板", "捕获 / 呼出面板", "Capture / show panel", keysGlobal, onAll},
 	{"⌘K", "命令面板（动作 / 搜索卡片与任务）", "命令面板", "Commands", keysGlobal, onAll},
 	{"⌘← →", "切换顶部页签（⌃Tab 循环）", "切换页签", "Switch tabs", keysGlobal, onAll},
 	{"⌘Z", "撤销上一步操作", "撤销", "Undo", keysGlobal, onAll},
@@ -73,9 +73,17 @@ var panelShortcuts = []panelKey{
 	{"W", "详情窗切换选词模式（词/段点选，可发送选中片段）", "", "", keysPage, 0},
 }
 
+// shortcutList：清单第一行的键跟着「触发键」设置走，写成「⇧⇧ Shift」。
+func (a *app) shortcutList() []panelKey {
+	keys := slices.Clone(panelShortcuts)
+	sym, name, _ := strings.Cut(a.captureKeyLabel(), " ")
+	keys[0].key = sym + sym + " " + name
+	return keys
+}
+
 // settingsShortcuts：设置「快捷键」页列的那些。
-func settingsShortcuts() []panelKey {
-	return slices.DeleteFunc(slices.Clone(panelShortcuts), func(p panelKey) bool { return p.full == "" })
+func (a *app) settingsShortcuts() []panelKey {
+	return slices.DeleteFunc(a.shortcutList(), func(p panelKey) bool { return p.full == "" })
 }
 
 // keyRow / keyGroup：速查层里的一行、一组。
@@ -147,7 +155,7 @@ func (a *app) keyGroups() []keyGroup {
 	}
 	by := []keyGroup{{title: trAs("当前页", "This page")}, {title: tr("发送")}, {title: trAs("全局", "Everywhere")}}
 	here := a.keysHere()
-	for _, p := range panelShortcuts {
+	for _, p := range a.shortcutList() {
 		if p.on&here == 0 || a.fuse != nil && p.key == "⌘1-9" {
 			continue
 		}

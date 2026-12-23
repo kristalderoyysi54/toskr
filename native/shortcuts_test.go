@@ -53,7 +53,7 @@ func TestShortcutHelpAndQuickBadges(t *testing.T) {
 	a.setPage = 1
 	st := ui.NewTester(a.settingsView, 1040, 1400)
 	st.Frame()
-	if !st.HasText(fmt.Sprintf("%d 项 · 面板里长按 ⌥ 也能速查", len(settingsShortcuts()))) || st.HasText("撤销上一步操作") {
+	if !st.HasText(fmt.Sprintf("%d 项 · 面板里长按 ⌥ 也能速查", len(a.settingsShortcuts()))) || st.HasText("撤销上一步操作") {
 		t.Fatalf("设置表默认收起 %v", st.Texts())
 	}
 	if err := st.Click("展开"); err != nil {

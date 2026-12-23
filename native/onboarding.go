@@ -227,13 +227,16 @@ func (a *app) rehearsalCard(c *ui.Context, k tokens) {
 	}()
 	switch o.RehearsalStatus {
 	case store.RehearsalPaused:
-		coachBox(c, k, "rehearsal").Children(func() {
-			coachHead(c, k, "hourglass", tr("教程已暂停"), nil, nil)
-			ui.Row(c).Children(func() {
-				if btnOf(c, tr("继续教程")).Grow(1).Basis(0).Clicked() {
-					act = func() { a.transitionOnboarding(store.OnboardingEvent{Type: "resume"}) }
-				}
-			})
+		// 收成一行，不占着列表最上面；不想再看见就收掉，入口在设置里
+		ui.Row(c).MinHeight(32).Padding(4, 6, 4, 12).Gap(2).Radius(rr(10)).Background(k.track).AlignItems(ui.Center).Key("rehearsal").Children(func() {
+			text(c, fmt.Sprintf(trAs("教程停在第 %d 步", "Tutorial paused at step %d"), rehearsalStepNo(o.RehearsalStep)+1), 12, 17, 400, k.muted).SingleLine().Grow(1).Basis(0)
+			if linkButton(c, k, "rh-resume", tr("继续")) {
+				act = func() { a.transitionOnboarding(store.OnboardingEvent{Type: "resume"}) }
+			}
+			linkSep(c, k)
+			if linkButton(c, k, "rh-hide", trAs("不再显示", "Don't show")) {
+				act = a.quitRehearsal
+			}
 		})
 		return
 	case store.RehearsalActive:
@@ -243,32 +246,40 @@ func (a *app) rehearsalCard(c *ui.Context, k tokens) {
 	default:
 		return
 	}
-	cur := 0
-	switch o.RehearsalStep {
-	case store.StepTarget:
-		cur = 1
-	case store.StepFirewall, store.StepDelivery:
-		cur = 2
-	}
+	cur := rehearsalStepNo(o.RehearsalStep)
 	coachBox(c, k, "rehearsal").Children(func() {
 		coachHead(c, k, "keyboard", tr("上手教程"), func() { noEnterBadge(c, k) }, func() { // 出口集中在右上：暂停 · 退出
 			if linkButton(c, k, "rh-pause", tr("稍后继续")) {
 				act = func() {
 					a.transitionOnboarding(store.OnboardingEvent{Type: "pause"})
-					a.showHUD("info", tr("教程已暂停，可在「设置 → 帮助与更新」继续"))
+					a.hudGoSettings("info", trAs("教程已暂停", "Tutorial paused"), trAs("在哪继续", "Where to resume"), "使用概览", tr("上手课程"), false)
 				}
 			}
 			linkSep(c, k)
 			if linkButton(c, k, "rh-skip", tr("退出")) {
-				act = func() {
-					a.transitionOnboarding(store.OnboardingEvent{Type: "skip"})
-					a.showHUD("info", tr("已退出教程，可在「设置 → 帮助与更新」重新开始"))
-				}
+				act = a.quitRehearsal
 			}
 		})
 		stepDots(c, k, [3]string{"收进内容", "选择位置", "检查并粘贴"}, cur)
 		stepBody(c, k, func() { a.rehearsalStep(c, k, o, &act) })
 	})
+}
+
+// rehearsalStepNo：进度条上的第几步（从 0 数）。
+func rehearsalStepNo(step string) int {
+	switch step {
+	case store.StepTarget:
+		return 1
+	case store.StepFirewall, store.StepDelivery:
+		return 2
+	}
+	return 0
+}
+
+// quitRehearsal：收掉教程，告诉用户从哪重新开始。
+func (a *app) quitRehearsal() {
+	a.transitionOnboarding(store.OnboardingEvent{Type: "skip"})
+	a.hudGoSettings("info", trAs("已退出教程", "Tutorial exited"), trAs("在哪重新开始", "Where to restart"), "使用概览", tr("上手课程"), false)
 }
 
 func (a *app) rehearsalStep(c *ui.Context, k tokens, o store.OnboardingState, act *func()) {
@@ -285,7 +296,7 @@ func (a *app) rehearsalStep(c *ui.Context, k tokens, o store.OnboardingState, ac
 		case "accessibilityDenied":
 			stepTitle(c, k, tr("允许辅助功能"))
 			flow(c, k, "ax", vi("settings-2", "系统设置"), vi("shield-check", "辅助功能"), vi("toskr", "打开 Toskr"))
-			btn(tr("打开辅助功能设置"), func() { openPrivacy("Privacy_Accessibility") })
+			btn(tr("打开辅助功能设置"), askAccessibility)
 		case "tapUnavailable":
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Spinner(c).Size(12, 12)
@@ -299,13 +310,17 @@ func (a *app) rehearsalStep(c *ui.Context, k tokens, o store.OnboardingState, ac
 			text(c, tr("允许输入监控"), 12, 17, 500, k.danger)
 			flow(c, k, "im", vi("settings-2", "系统设置"), vi("keyboard", "输入监控"), vi("toskr", "打开 Toskr"))
 			ui.Row(c).Gap(6).Children(func() {
-				if btnOf(c, tr("重置输入监控授权")).Grow(1).Basis(0).Clicked() {
+				if btnOf(c, tr("重置授权")).Grow(1).Basis(0).Clicked() {
 					*act = a.resetInputMonitoring
 				}
-				if btnOf(c, tr("打开输入监控设置")).Grow(1).Basis(0).Clicked() {
+				if btnOf(c, tr("打开设置")).Grow(1).Basis(0).Clicked() {
 					*act = func() { openPrivacy("Privacy_ListenEvent") }
 				}
 			})
+			text(c, trAs("勾选后要重启才生效，重启后接着这一步", "Takes effect after a restart. You'll resume at this step"), 11, 16, 400, k.muted).Wrap()
+			if primaryButton(c, k, "rh-restart", trAs("重启 Toskr", "Restart Toskr")) {
+				*act = a.restartApp
+			}
 		default:
 			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 				licon(c, "shield-check", 14, k.ok)
@@ -1038,7 +1053,6 @@ func init() { // 首启导览 / 安全发送演练 / 进阶课（onboarding.go�
 		"就粘贴到这里":         "Paste here",
 		"已完成":            "Completed",
 		"已清理 %d 张教程示例卡片": "Cleaned up %d tutorial sample {card|cards}",
-		"已退出教程，可在「设置 → 帮助与更新」重新开始": "Tutorial exited. Restart in Settings → Help & updates",
 		"已退出课程":         "Lesson exited",
 		"已退出课程，示例卡片已清理": "Lesson exited; sample cards cleaned up",
 		"帮我勾选":          "Select for me",
@@ -1050,7 +1064,6 @@ func init() { // 首启导览 / 安全发送演练 / 进阶课（onboarding.go�
 		"打开「文本编辑」等空白文档，按 ⌘ V 粘贴。":                   "Open a blank document (e.g. TextEdit) and press ⌘ V to paste.",
 		"打开「输入监控」，开启 Toskr。如果已经开启但仍无反应，可重置授权后重新开启。": "Open Input Monitoring and turn on Toskr. If it's on but nothing happens, reset the permission and turn it on again.",
 		"打开辅助功能设置":                                  "Open Accessibility",
-		"打开输入监控设置":                                  "Open Input Monitoring",
 		"把 AI 的回复收回来":                               "Capture the AI's reply",
 		"把散落各处的文字，一次安全地交给 AI":                       "Gather text from anywhere and hand it to AI safely, in one go",
 		"把示例文字收进 Toskr":                             "Capture the sample text into Toskr",
@@ -1063,8 +1076,6 @@ func init() { // 首启导览 / 安全发送演练 / 进阶课（onboarding.go�
 		"收进内容":                                      "Capture",
 		"放入两张示例卡片":                                  "Add two sample cards",
 		"放入示例卡片":                                    "Add samples",
-		"教程已暂停":                                     "Tutorial paused",
-		"教程已暂停，可在「设置 → 帮助与更新」继续":                    "Tutorial paused. Resume in Settings → Help & updates",
 		"文档":      "Docs",
 		"新手导览":    "Welcome tour",
 		"智能脱敏与还原": "Mask & restore",
@@ -1089,7 +1100,6 @@ func init() { // 首启导览 / 安全发送演练 / 进阶课（onboarding.go�
 		"稍后继续": "Later",
 		"第 %d 步，共 3 步 · 不会自动按回车": "Step %d of 3 · Never presses Return",
 		"继续":        "Continue",
-		"继续教程":      "Resume",
 		"继续检查并粘贴":   "Continue review",
 		"脱敏与还原课完成":  "Masking & restore lesson complete",
 		"花 1 分钟试一下": "Try it in 1 minute",
@@ -1102,7 +1112,7 @@ func init() { // 首启导览 / 安全发送演练 / 进阶课（onboarding.go�
 		"还没有可用的粘贴位置":                               "No paste target yet",
 		"还需要允许 Toskr 接收按键":                         "Toskr still needs to receive key presses",
 		"这段内容要粘贴到哪里？":                              "Where should this be pasted?",
-		"进度已保存在本机，可在「设置 → 帮助与更新」继续。":               "Progress is saved on this Mac. Resume in Settings → Help & updates.",
+		"进度已保存在本机，可在「设置 › 帮助与更新」继续。":               "Progress is saved on this Mac. Resume in Settings › Help & updates.",
 		"进阶 · %s":    "%s",
 		"进阶：合并发送":    "Advanced: Merge and send",
 		"进阶：智能脱敏与还原": "Advanced: Smart masking and restore",
@@ -1115,8 +1125,7 @@ func init() { // 首启导览 / 安全发送演练 / 进阶课（onboarding.go�
 		"重新复制示例":   "Copy again",
 		"重新练习":     "Practice again",
 		"重看导览":     "Replay tour",
-		"重置输入监控授权": "Reset Input Monitoring",
-		"随时可在「设置 → 帮助与更新」继续学习": "Continue anytime in Settings → Help & updates",
+		"随时可在「设置 › 帮助与更新」继续学习": "Continue anytime in Settings › Help & updates",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

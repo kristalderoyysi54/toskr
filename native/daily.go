@@ -384,8 +384,7 @@ func (a *app) dailyWrite() {
 	cfg := a.aiConfig(trAs("写日报", "Write the daily report"))
 	cfg.Subject = trAs("日报清单", "Report list")
 	if !a.dailyAIReady(cfg) {
-		a.openSettings()
-		a.setJump = "AI 智能"
+		a.openAISettings()
 		return
 	}
 	text := d.material()

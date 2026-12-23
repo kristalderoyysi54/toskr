@@ -113,7 +113,7 @@ func init() {
 		"这个版本不认识其中的新内容，为免抹掉它们已停止保存。更新应用后恢复。": "This version can't read some newer content, so saving is paused to avoid erasing it. Update the app to resume.",
 		"并入…": "Merge…", "并入": "Merge", "正在并入…": "Merging…", "并入正式版 Toskr？": "Merge into the release Toskr?",
 		"只补正式版没有的内容；正式版已有的、已删的都不动。": "Only adds what the release doesn't have; existing and deleted items there stay as they are.",
-		"并入前会在正式版留一个恢复点；这里的数据原样保留。": "A recovery point is written in the release first; data here is kept.",
+		"并入前会在正式版留一个恢复点；这里的数据原样保留。": "A restore point is written in the release first; data here is kept.",
 		"置顶的 %d 条 · 其余 %d 条不带":      "%d pinned · %d others left out", "新增 %d · 更新 %d": "%d new · %d updated", "其它": "Other", "新分组": "New groups",
 		"任务 %d · 账单 %d · 秘文 %d · 消息 %d": "%d {task|tasks} · %d {bill|bills} · %d {secret|secrets} · %d {message|messages}",
 		"先退出正式版 Toskr，再并入":              "Quit the release Toskr first", "正式版还没有数据：先打开一次正式版 Toskr": "The release has no data yet: open it once first",
