@@ -1,8 +1,9 @@
 #!/bin/bash
-# 生成 README 的两张介绍图（三屏介绍图 + 三步流程图，各有 深 / 浅 × 中 / 英 四个版本）和官网的分享封面。
+# 生成 README 的两张介绍图（三屏介绍图 + 三步流程图，各有 深 / 浅 × 中 / 英 四个版本）。
+# 官网的分享封面由 script/landing/tools/posters.sh 生成。
 #   1. native/readme_shots_test.go 把三屏原生界面渲染成带透明度的 3x 素材（panels/，不入库）
 #   2. showcase.html 按地址参数（view / theme / lang）把素材摆上舞台，无界面 Chrome 按 2x 截图
-#   3. cwebp 压成 webp（分享封面用 jpg：各平台的链接预览不一定认 webp）
+#   3. cwebp 压成 webp
 # 用法: ./script/readme-showcase/build.sh        （PANELS=0 跳过第 1 步，只重新合成）
 #   NATIVE_DIR=<另一份 native 目录>  工作区有没写完的改动时，从干净的 git worktree 渲染素材
 set -euo pipefail
@@ -33,6 +34,3 @@ for view in showcase flow; do
     done
   done
 done
-shot og 1200 630 "view=og&theme=dark&lang=zh"
-sips -s format jpeg -s formatOptions 88 -z 630 1200 out/og.png --out ../../site/og.jpg >/dev/null
-echo "→ site/og.jpg  $(($(stat -f %z ../../site/og.jpg) / 1024)) KB"

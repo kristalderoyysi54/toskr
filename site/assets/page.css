@@ -1,0 +1,199 @@
+@font-face{font-family:Rounded;src:url(rounded.woff2) format("woff2");font-weight:900;font-display:swap}
+:root{
+  --ink:#2f2a27;--ink-2:rgba(47,42,39,.78);--paper:#fff3e4;--cream:#fdebd9;--sage:#d4dec6;--orange:#fd8c2c;
+  --round:Rounded,"PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
+  --body:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",sans-serif;
+  --pad:clamp(20px,5.6vw,140px);
+}
+*{box-sizing:border-box}
+html{font-size:clamp(16px,.62vw + 8px,23px);scroll-behavior:smooth;-webkit-text-size-adjust:100%;background:#b9c9b2;scrollbar-width:thin;scrollbar-color:rgba(47,42,39,.55) transparent}
+body{margin:0;color:var(--ink);font:1rem/1.75 var(--body);-webkit-font-smoothing:antialiased;overflow-x:clip}
+a{color:inherit}
+h1,h2,h3,p,ul,ol,dl,dd,figure{margin:0;padding:0}
+ul,ol{list-style:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px;box-shadow:0 0 0 3px var(--paper);border-radius:12px}
+kbd{font:inherit;font-weight:600;white-space:nowrap}
+.skip{position:fixed;left:16px;top:-80px;z-index:20;background:var(--paper);border:3px solid var(--ink);border-radius:14px;padding:8px 16px}
+.skip:focus{top:16px}
+
+/* 画面：先垫一张静图，3D 准备好就盖上去 */
+#gl,#poster{position:fixed;inset:0;width:100%;height:100%;z-index:0}
+#gl{opacity:0;touch-action:pan-y pinch-zoom}
+#poster{background:url(p/hero.webp) center/cover;pointer-events:none}
+.gl #gl{opacity:1;transition:opacity .5s}
+.gl #poster{visibility:hidden;transition:visibility 0s .5s}
+
+/* 顶栏 */
+.top{position:fixed;inset:0 0 auto;z-index:10;display:flex;align-items:center;justify-content:space-between;padding:calc(18px + env(safe-area-inset-top)) var(--pad) 0;pointer-events:none}
+.top{transition:transform .25s}
+.top.away:not(:focus-within){transform:translateY(-120%)}
+.top>*{pointer-events:auto;background:var(--paper);border:3px solid var(--ink);border-radius:20px}
+.brand{display:flex;align-items:center;gap:10px;padding:5px 16px 5px 9px;text-decoration:none;font:900 1.42rem/1 var(--round)}
+.brand img{display:block;width:2.1rem;height:auto}
+.top nav{display:flex;align-items:center;gap:2px;padding:4px 5px 4px 8px;font-size:.89rem;font-weight:500}
+.top nav>a:not(.key),.top nav>button{padding:.35rem .7rem;border-radius:12px;text-decoration:none;white-space:nowrap}
+.top nav>a:not(.key):hover,.top nav>button:hover{background:var(--sage)}
+
+/* 键：所有按钮都是一颗键，按下去会变矮 */
+.key{display:inline-flex;align-items:center;justify-content:center;gap:.4em;min-height:3.05rem;padding:4px 1.3em 0;border:3px solid var(--ink);border-bottom-width:8px;border-radius:17px;background:var(--cream);color:var(--ink);font-weight:600;font-size:1rem;line-height:1.3;text-decoration:none;white-space:nowrap;transition:transform .12s,border-bottom-width .12s,margin-bottom .12s,background-color .15s;user-select:none;-webkit-user-select:none}
+.key:hover{background:#fff}
+.key.hot{background:var(--orange)}
+.key.hot:hover{background:#ff9d47}
+.key:active,.key[aria-pressed=true]{border-bottom-width:4px;margin-bottom:4px;transform:translateY(4px)}
+.key[aria-pressed=true]{background:var(--orange)}
+.key.small{min-height:2.35rem;padding:2px 1.05em 0;border-radius:14px;border-bottom-width:6px;font-size:.89rem}
+.key.small:active{border-bottom-width:3px;margin-bottom:3px;transform:translateY(3px)}
+.touch{display:none}
+@media (hover:none){.touch{display:inline}.mouse{display:none}}
+
+/* 各章：外层给滚动距离，里层钉在屏幕上 */
+main{position:relative;z-index:2;pointer-events:none}
+.ch{position:relative;height:240vh;height:240svh;pointer-events:none}
+#hero{height:150vh;height:150svh}
+#download{height:130vh;height:130svh}
+#check,#send,#more{height:260vh;height:260svh}
+.pin{position:sticky;top:0;height:100vh;height:100svh;padding:0 var(--pad);display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:30px}
+.right .pin{display:grid;align-content:center;justify-content:end;justify-items:start}
+.mid .pin{align-items:center;justify-content:space-between;padding-top:104px;padding-bottom:34px;text-align:center}
+h1,h2{font:900 clamp(38px,min(7.4vw,13.5vh),170px)/1.14 var(--round);letter-spacing:.005em;text-wrap:balance}
+h2{font-size:clamp(34px,min(5.3vw,10vh),124px)}
+#check h2{font-size:clamp(32px,min(4.5vw,9vh),108px)}
+.right h2{white-space:nowrap}
+/* 3D 出来之前是贴纸字，出来之后真字变透明，立体字正好盖在原位 */
+[data-t]{color:#fff0dc;-webkit-text-stroke:.15em var(--ink);paint-order:stroke fill}
+.gl [data-t]{color:transparent;-webkit-text-stroke:0}
+.gl [data-t]::selection{background:rgba(253,140,44,.45)}
+.card{pointer-events:auto;width:29.4rem;max-width:100%;background:var(--paper);border:3px solid var(--ink);border-radius:26px;padding:1.3rem 1.55rem 1.4rem;display:grid;gap:.95rem}
+.card p{text-wrap:pretty}
+.fine{font-size:.86rem;line-height:1.6;color:var(--ink-2)}
+.row{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:center}
+output{font-weight:600;font-size:.95rem}
+.mid .card{width:60rem;grid-template-columns:1fr auto;align-items:center;gap:14px 28px;text-align:left}
+.modes{flex-wrap:nowrap}
+#more .card{width:36.5rem;padding:14px}
+.gl .card{transition:opacity .35s,transform .5s cubic-bezier(.2,.8,.2,1);opacity:0;pointer-events:none;transform:translateY(18px)}
+.gl .on .card{opacity:1;pointer-events:auto;transform:none;transition-delay:.05s}
+.feats{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.feats button{display:block;width:100%;height:100%;text-align:left;padding:10px 14px 12px;border-radius:15px;transition:background-color .15s}
+.feats button:hover,.feats button.on{background:var(--sage)}
+.feats b{display:block;font-weight:700}
+.feats span{display:block;font-size:.86rem;line-height:1.6;color:var(--ink-2)}
+
+/* 松鼠说的话 */
+#say{position:fixed;left:0;top:0;z-index:1;display:none;pointer-events:none;font:900 20px/1.25 var(--round);text-align:center;will-change:transform}
+.gl #say{display:grid;place-items:center}
+#say span{display:block;width:5.4em;text-wrap:balance}
+#say svg{width:1em;height:1em;vertical-align:-.12em;fill:none;stroke:currentColor;stroke-width:3.6;stroke-linejoin:round}
+
+/* 页尾 */
+.foot{position:relative;z-index:3;background:var(--paper);border-top:3px solid var(--ink);padding:88px var(--pad) 34px}
+.wrap{display:grid;grid-template-columns:1.25fr .9fr 1.1fr;gap:48px;max-width:78rem;margin:0 auto}
+.foot h3{font:900 1.55rem/1.3 var(--round);margin-bottom:.4rem}
+.foot section{display:grid;gap:10px;align-content:start}
+.real{grid-template-columns:minmax(0,1fr) repeat(3,minmax(0,17.5rem));gap:28px;align-items:end;padding-bottom:88px}
+.real>div{align-self:start;display:grid;gap:10px}
+.real figure{display:grid;gap:12px}
+.real img{display:block;width:100%;height:auto;border:3px solid var(--ink);border-bottom-width:8px;border-radius:22px;background:#fdfdfd}
+.real figcaption{font-weight:600}
+.foot ol{counter-reset:n;display:grid;gap:10px}
+.foot ol li{counter-increment:n;padding-left:42px;position:relative}
+.foot ol li::before{content:counter(n);position:absolute;left:0;top:1px;width:28px;height:28px;border:2.5px solid var(--ink);border-bottom-width:5px;border-radius:9px;background:var(--orange);font:900 15px/21px var(--round);text-align:center}
+.foot ul{display:grid;gap:10px}
+.foot dt{font-weight:700}
+.foot dd+dt{margin-top:10px}
+.legal{display:flex;flex-wrap:wrap;gap:6px 24px;margin-top:56px;padding-top:22px;font-size:.86rem;border-top:2px solid rgba(47,42,39,.16)}
+
+/* 没有 WebGL：普通网页，每章一张同一场景的静图 */
+.flat #gl,.flat #poster{display:none}
+.flat .ch{height:auto!important} /* 几章的高度写在 id 上，不加压不住 */
+.flat .pin{position:relative;height:auto;min-height:100vh;min-height:100svh;padding-top:120px;padding-bottom:60px;background:center/cover no-repeat}
+.flat #hero .pin{background-image:url(p/hero.webp)}
+.flat #collect .pin{background-image:url(p/collect.webp)}
+.flat #arrange .pin{background-image:url(p/arrange.webp)}
+.flat #check .pin{background-image:url(p/check.webp)}
+.flat #send .pin{background-image:url(p/send.webp)}
+.flat #fusion .pin{background-image:url(p/fusion.webp)}
+.flat #more .pin{background-image:url(p/more.webp)}
+.flat #download .pin{background-image:url(p/download.webp)}
+.flat .row:has(output),.flat [data-do],.flat .modes,.flat #still{display:none}
+.flat .mid .card{grid-template-columns:1fr}
+
+/* 竖屏：标题在上、画面在中间、说明在下 */
+@media (max-aspect-ratio:1/1){
+  html{font-size:16px}
+  #poster{background-image:url(p/hero-tall.webp)}
+  .wide{display:none}
+  .pin,.mid .pin{justify-content:space-between;align-items:stretch;text-align:left;padding-top:calc(92px + env(safe-area-inset-top));padding-bottom:calc(18px + env(safe-area-inset-bottom));gap:12px}
+  .right .pin{display:flex;align-content:normal;justify-content:space-between}
+  .card,.mid .card,#more .card{width:100%}
+  .mid .card{grid-template-columns:1fr}
+  .right h2{white-space:normal}
+  h1{font-size:min(14.2vw,7vh)}
+  h2{font-size:min(11vw,5.6vh)}
+  #check h2{font-size:min(9.8vw,5.6vh)}
+  .top nav>button,.key.small{min-height:44px}
+  .card{padding:16px 18px 18px;border-radius:22px;gap:12px}
+  .modes .key{flex:1;padding:4px 8px 0}
+  #more .card{padding:8px}
+  .feats button{padding:8px 12px}
+  .feats span{display:none}
+  .feats .on span{display:block}
+  .feats li:has(.on){grid-column:1/-1;order:-1}
+  .flat .pin{background-position:50% 0;padding-bottom:28px}
+  .flat .feats span{display:block}
+  .flat #hero .pin{background-image:url(p/hero-tall.webp)}
+  .flat #collect .pin{background-image:url(p/collect-tall.webp)}
+  .flat #arrange .pin{background-image:url(p/arrange-tall.webp)}
+  .flat #check .pin{background-image:url(p/check-tall.webp)}
+  .flat #send .pin{background-image:url(p/send-tall.webp)}
+  .flat #fusion .pin{background-image:url(p/fusion-tall.webp)}
+  .flat #more .pin{background-image:url(p/more-tall.webp)}
+  .flat #download .pin{background-image:url(p/download-tall.webp)}
+  .wrap{grid-template-columns:1fr;gap:40px}
+  .foot{padding-top:48px}
+  .real{grid-template-columns:repeat(3,72vw);gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 calc(var(--pad)*-1);padding:0 var(--pad) 48px;scroll-padding:0 var(--pad)}
+  .real>div{grid-column:1/-1;position:sticky;left:0;width:calc(100vw - var(--pad)*2)}
+  .real figure{scroll-snap-align:start}
+}
+/* 矮窗口和手机横屏 */
+@media (max-height:640px) and (min-aspect-ratio:1/1){
+  html{font-size:15px}
+  .pin{gap:14px;padding-top:62px}
+  .mid .pin{padding-top:76px;padding-bottom:12px}
+  .card{padding:12px 20px 14px;gap:9px;max-width:47vw}
+  .mid .card{max-width:100%}
+}
+@media (max-width:900px) and (min-aspect-ratio:1/1){
+  html{font-size:14px}
+  .wide{display:none}
+  h1,h2,#check h2{font-size:min(5.6vw,11vh)}
+  .card,#more .card{max-width:46vw}
+  .mid .card{max-width:100%}
+  .feats span{display:none}
+  .feats .on span,.flat .feats span{display:block}
+  .feats button{padding:5px 12px}
+  #more .card{padding:7px}
+  /* 点开一项时卡片会变高，标题不能跟着动 */
+  #more .pin{justify-content:flex-start;padding-top:max(62px,20vh)}
+  .wrap{grid-template-columns:1fr 1fr}
+  .real{grid-template-columns:repeat(3,1fr)}
+  .real>div{grid-column:1/-1}
+}
+/* 手机横放 */
+@media (max-height:430px) and (min-aspect-ratio:1/1){
+  html{font-size:13px}
+  .top{padding-top:calc(10px + env(safe-area-inset-top))}
+  .pin,.mid .pin,#more .pin{padding-top:64px;padding-bottom:10px;gap:8px}
+  h1,h2,#check h2{font-size:min(5.6vw,9.6vh)}
+  .card{padding:9px 16px 11px;gap:7px;line-height:1.6}
+  .card,#more .card{max-width:48vw}
+  .mid .card{max-width:100%;gap:8px 18px}
+  .modes{gap:8px}
+  .modes .key{padding:4px .8em 0}
+}
+@media (max-height:345px) and (min-aspect-ratio:1/1){
+  .top{padding-top:6px}
+  .pin,.mid .pin,#more .pin{padding-top:54px;padding-bottom:4px;gap:6px}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition-duration:.01ms!important}}
