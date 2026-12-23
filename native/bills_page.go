@@ -85,6 +85,18 @@ func billsDueWithin(bills []store.Bill, now time.Time, days int) []store.Bill {
 	return out
 }
 
+// billsOverdue：过了还款日还没标记已还的卡，逾期最久的在前。
+func billsOverdue(bills []store.Bill, now time.Time) []store.Bill {
+	var out []store.Bill
+	for _, b := range bills {
+		if b.OverdueDays(now) > 0 {
+			out = append(out, b)
+		}
+	}
+	slices.SortStableFunc(out, compareBills)
+	return out
+}
+
 // compareBills：active 在前（到期早在前），暂停/取消垫底按名称。
 func compareBills(x, y store.Bill) int {
 	rx, ry := x.Status != "active", y.Status != "active"
@@ -180,7 +192,13 @@ func (a *app) billsPage(c *ui.Context, k tokens) {
 			if len(upcoming) > 0 {
 				sub = fmt.Sprintf(tr("未来 7 天有 %d 笔到期"), len(upcoming))
 			}
-			text(c, sub, 10, 14, 400, k.muted)
+			ui.Row(c).Children(func() {
+				if n := len(billsOverdue(a.bills, now)); n > 0 {
+					text(c, trn("%d 笔逾期", n), 10, 14, 500, k.danger).SingleLine().Shrink(0)
+					text(c, " · ", 10, 14, 400, k.muted).Shrink(0)
+				}
+				text(c, sub, 10, 14, 400, k.muted).SingleLine()
+			})
 		})
 		if v, ok := miniSegmented(c, k, a.billView, [][2]string{{"week", trAs("周", "Week")}, {"month", trAs("月", "Month")}}); ok {
 			a.billView = v
@@ -247,7 +265,7 @@ func (a *app) billsOnDay(day time.Time) []store.Bill {
 	return out
 }
 
-// billUpcomingSegs（C1）：即将到期按 今天（含逾期）/ 7 天内 / 30 天内 分段；选中日的账单即使在 30 天外也并进来。
+// billUpcomingSegs（C1）：即将到期按 已逾期 / 今天 / 7 天内 / 30 天内 分段；选中日的账单即使在 30 天外也并进来。
 func (a *app) billUpcomingSegs(now time.Time) []struct {
 	title string
 	items []store.Bill
@@ -255,8 +273,8 @@ func (a *app) billUpcomingSegs(now time.Time) []struct {
 	segs := []struct {
 		title string
 		items []store.Bill
-	}{{title: "今天"}, {title: "7 天内"}, {title: "30 天内"}}
-	list := billsDueWithin(a.bills, now, 30)
+	}{{title: "已逾期"}, {title: "今天"}, {title: "7 天内"}, {title: "30 天内"}}
+	list := append(billsOverdue(a.bills, now), billsDueWithin(a.bills, now, 30)...)
 	for _, b := range a.billsOnDay(a.billDay) {
 		if !slices.ContainsFunc(list, func(x store.Bill) bool { return x.ID == b.ID }) {
 			list = append(list, b)
@@ -267,12 +285,14 @@ func (a *app) billUpcomingSegs(now time.Time) []struct {
 	for _, b := range list {
 		d := int(math.Round(dayStart(b.NextDueAt).Sub(today).Hours() / 24))
 		switch {
-		case d <= 0:
+		case d < 0:
 			segs[0].items = append(segs[0].items, b)
-		case d < 7:
+		case d == 0:
 			segs[1].items = append(segs[1].items, b)
-		default:
+		case d < 7:
 			segs[2].items = append(segs[2].items, b)
+		default:
+			segs[3].items = append(segs[3].items, b)
 		}
 	}
 	return segs
@@ -282,7 +302,7 @@ func (a *app) billList(c *ui.Context, k tokens, cur string, now time.Time) {
 	defer func() { a.billJump = false }() // 选中日没有可滚到的行时也别留到下次
 	if a.billFilter != "all" {
 		segs := a.billUpcomingSegs(now)
-		if len(segs[0].items)+len(segs[1].items)+len(segs[2].items) == 0 {
+		if len(segs[0].items)+len(segs[1].items)+len(segs[2].items)+len(segs[3].items) == 0 {
 			text(c, tr("未来 30 天没有到期账单"), 11, 16, 400, k.muted).Padding(8, 0).TextAlign(ui.Center).FillWidth()
 			return
 		}
@@ -297,7 +317,10 @@ func (a *app) billList(c *ui.Context, k tokens, cur string, now time.Time) {
 						sum[billCur(b, cur)] += b.Amount
 					}
 					ui.Row(c).Padding(4, 6, 2, 6).Gap(6).Children(func() {
-						text(c, tr(g.title), 10, 14, 500, k.muted)
+						title := text(c, tr(g.title), 10, 14, 500, k.muted)
+						if g.title == "已逾期" {
+							title.TextColor(k.danger)
+						}
 						text(c, fmt.Sprintf(tr("%d 笔 · %s"), len(g.items), fmtCurTotals(sum, cur)), 10, 14, 400, k.muted.Alpha(0.8)).SingleLine()
 					})
 					ui.Column(c).Gap(2).Children(func() {
@@ -411,8 +434,15 @@ func (a *app) billRow(c *ui.Context, k tokens, b store.Bill, cur string, now tim
 				}
 				text(c, sub, 10, 14, 400, k.muted).SingleLine()
 			})
+			overdue := b.OverdueDays(now) > 0
 			if b.Kind == "creditCard" && !inactive && !paid && a.paying != b.ID {
-				if ghostIconButton(c, k, "bpay-"+b.ID, "check", tr("标记已还"), 20, 12, false, hovered).Clicked() {
+				pay := false
+				if overdue { // 逾期的不用悬停也看得到
+					pay = reviewBtn(c, k, "bpay-"+b.ID, tr("标记已还"))
+				} else {
+					pay = ghostIconButton(c, k, "bpay-"+b.ID, "check", tr("标记已还"), 20, 12, false, hovered).Clicked()
+				}
+				if pay {
 					a.paying, a.payAmount = b.ID, ""
 					if b.Amount != 0 {
 						a.payAmount = fmtAmount(b.Amount)
@@ -436,7 +466,7 @@ func (a *app) billRow(c *ui.Context, k tokens, b store.Bill, cur string, now tim
 				billChip(c, k, "btrial-"+b.ID, label, false)
 				return
 			}
-			if cardPeriodPending(b, now) && a.periodEdit != b.ID && billChip(c, k, "bperiod-"+b.ID, tr("填本期金额"), true) { // C4
+			if !overdue && cardPeriodPending(b, now) && a.periodEdit != b.ID && billChip(c, k, "bperiod-"+b.ID, tr("填本期金额"), true) { // C4
 				a.periodEdit, a.periodAmount = b.ID, ""
 				if b.Amount != 0 {
 					a.periodAmount = fmtAmount(b.Amount)
@@ -461,7 +491,7 @@ func (a *app) billRow(c *ui.Context, k tokens, b store.Bill, cur string, now tim
 			ui.Row(c).Margin(6, 0, 0, 32).Gap(6).AlignItems(ui.Center).Children(func() {
 				text(c, tr("本期实付"), 10, 14, 400, k.muted)
 				ui.Row(c).Width(80).Height(22).Padding(0, 6).Radius(rr(8)).Border(1, k.inputBorder).AlignItems(ui.Center).Children(func() {
-					ui.TextInputBase(c, &a.payAmount).Grow(1).Font(fontSans).FontSize(12).FixedLineHeight(17).TextColor(k.fg).Focus().
+					ui.TextInputBase(c, &a.payAmount).Grow(1).Font(fontSans).FontSize(12).FixedLineHeight(17).TextColor(k.fg).AutoFocus().
 						OnTextKey(func(key ui.TextKey) bool {
 							switch key.Key {
 							case ui.KeyEnter:
@@ -495,6 +525,22 @@ func (a *app) confirmPaid(c *ui.Context, b store.Bill, cur string) {
 	_ = a.store.MarkPaid(b.ID, v, a.now())
 	a.paying = ""
 	a.showHUD("ok", fmt.Sprintf(tr("「%s」本期已还 %s"), b.Name, money(cur, v)))
+	a.reload()
+}
+
+// markPaidNow：提醒气泡里的「标记已还」——按账单金额记一笔（可撤销）。提醒还挂着时可能已在别处还了，那时不重复记。
+func (a *app) markPaidNow(was store.Bill) {
+	i := slices.IndexFunc(a.store.Bills(), func(b store.Bill) bool { return b.ID == was.ID })
+	if i < 0 || !a.store.Bills()[i].NextDueAt.Equal(was.NextDueAt) {
+		return
+	}
+	before := a.store.Bills()[i]
+	_ = a.store.MarkPaid(before.ID, before.Amount, a.now())
+	a.showHUDUndo("ok", fmt.Sprintf(tr("「%s」本期已还 %s"), before.Name, money(billCur(before, a.store.Settings().Currency), before.Amount)), func() {
+		a.store.DeleteBill(before.ID) // 整条换回去：UpdateBill 会清掉提醒记录，撤销后当天又提醒一次
+		_ = a.store.RestoreBill(before)
+		a.reload()
+	})
 	a.reload()
 }
 

@@ -287,12 +287,56 @@ func (s *Store) WriteRecoveryPoint(tag string, now time.Time) (string, error) {
 	if err := atomicWrite(path, sealed); err != nil {
 		return "", err
 	}
+	if refs, err := snapshotMedia(plain); err == nil { // 写不成也没关系：回收前会补
+		_ = atomicWrite(path+recoveryMediaExt, []byte(strings.Join(refs, "\n")))
+	}
 	all := append(existing, path)
 	for len(all) > RecoveryKeep {
 		_ = os.Remove(all[0])
+		_ = os.Remove(all[0] + recoveryMediaExt)
 		all = all[1:]
 	}
 	return path, nil
+}
+
+// recoveryMediaExt：恢复点旁边的图片清单（一行一个媒体文件名）。恢复点只存数据，图还在媒体库里，
+// 回收时按清单留着，恢复回来才不缺图。
+const recoveryMediaExt = ".media"
+
+func snapshotMedia(plain []byte) ([]string, error) {
+	var sn snapshot
+	if err := json.Unmarshal(plain, &sn); err != nil {
+		return nil, ErrCorrupt
+	}
+	return mediaRefs(sn.Notes, sn.Bills, sn.Messages), nil
+}
+
+// addRecoveryMedia 把各恢复点引用的图片并进 used；没有清单的（旧版写的）解开一次补上。
+// 有恢复点一时读不到就返回 false：弄不清它要哪些图，这一轮不回收。解不开的恢复点本来就恢复不了，不管它。
+func (s *Store) addRecoveryMedia(used map[string]bool) bool {
+	for _, p := range s.RecoveryPoints() {
+		list, err := os.ReadFile(p + recoveryMediaExt)
+		if err != nil {
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				return false
+			}
+			plain, err := openRecovery(s.key, raw)
+			if err != nil {
+				continue
+			}
+			refs, err := snapshotMedia(plain)
+			if err != nil {
+				continue
+			}
+			list = []byte(strings.Join(refs, "\n"))
+			_ = atomicWrite(p+recoveryMediaExt, list)
+		}
+		for f := range strings.SplitSeq(string(list), "\n") {
+			used[f] = true
+		}
+	}
+	return true
 }
 
 // CompactRecoveryPoints：把此前未压缩的恢复点就地改存为压缩格式（内容不变，文件名不变），返回省下的字节数。
@@ -384,6 +428,7 @@ func (s *Store) CheckHealth() Health {
 			h.MissingMedia++
 		}
 	}
+	s.addRecoveryMedia(used)
 	entries, _ := os.ReadDir(s.mediaDir())
 	for _, e := range entries {
 		if mediaName.MatchString(e.Name()) && !used[e.Name()] {

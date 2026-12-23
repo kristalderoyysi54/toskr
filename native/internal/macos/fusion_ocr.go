@@ -215,7 +215,7 @@ func fusionRecognize(img uintptr, frame, crop Rect, exclude []Rect, state *Fusio
 			return nil, errFusionCapture
 		}
 		defer CFRelease(masked)
-		vision, readErr := ocrLines("", masked, 1, 1)
+		vision, readErr := ocrLines("", masked, 1, 1, false)
 		if !state.Paddle {
 			lines, err = vision, readErr
 		} else if readErr == nil && len(lines) == len(vision) {

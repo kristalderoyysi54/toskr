@@ -99,7 +99,7 @@ func (a *app) objectRow(c *ui.Context, k tokens, n store.Note) {
 		if idx >= 0 {
 			a.selected = idx
 		}
-		a.cardMenu(c, m, max(idx, 0), n)
+		a.cardMenu(c, m, idx, n)
 	})
 	box.Children(func() {
 		// 行间细分隔线：从正文起点画到右边距（同笔记页文件夹里的行），上下有底色的行不画
@@ -297,9 +297,8 @@ func (a *app) objectMeta(c *ui.Context, k tokens, n store.Note, show, secret boo
 			part()
 			text(c, fmt.Sprintf(tr("合并 %d 条"), n.MergedFrom), 11, 16, 400, k.muted).SingleLine().Shrink(0)
 		}
-		if secret {
+		if msg, left, timed := a.secretMeta(n); secret || timed { // 到点会删的都写：链接、长文、模糊的正文不打码，也一样会删
 			part()
-			msg, left, timed := a.secretMeta(n)
 			if timed { // 短保留倒计时（A4）：圆环代替盾牌
 				secretRing(c, k, left)
 			} else {

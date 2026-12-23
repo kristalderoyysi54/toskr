@@ -83,7 +83,7 @@ func (a *app) pfAliasHits() []pfAliasHit {
 	}
 	var out []pfAliasHit
 	for i, n := range p.preAlias {
-		if n.Kind == "secret" || n.Kind == "image" {
+		if _, ok := noteSendText(n); !ok || n.Kind == "secret" {
 			continue
 		}
 		for _, h := range core.AliasHits(n.Text, st.AliasEntities) {
@@ -106,7 +106,7 @@ func (a *app) pfReapply() {
 	slices.SortFunc(olds, func(x, y string) int { return len(y) - len(x) }) // 长的先换，免得短值切进长值
 	notes := slices.Clone(a.pending)
 	for i, n := range p.preAlias {
-		if n.Kind == "secret" || n.Kind == "image" {
+		if _, ok := noteSendText(n); !ok || n.Kind == "secret" {
 			continue
 		}
 		t := n.Text
@@ -219,12 +219,7 @@ func (a *app) pfText(note int) string {
 
 // pfAssembled：自动组装的最终文本（同 deliver 的 composePayload）。
 func (a *app) pfAssembled() string {
-	var texts []string
-	for _, n := range a.pending {
-		if n.Kind != "image" {
-			texts = append(texts, n.Text)
-		}
-	}
+	texts := sendTexts(a.pending)
 	if len(texts) == 0 {
 		return ""
 	}
@@ -257,7 +252,7 @@ func (a *app) pfScan() {
 		}
 	}
 	for i, n := range a.pending {
-		if n.Kind == "image" || p.edited {
+		if _, ok := noteSendText(n); !ok || p.edited {
 			continue
 		}
 		for _, f := range core.Scan(n.Text, rules) {
@@ -524,12 +519,7 @@ func (a *app) preflightBar(c *ui.Context) {
 	if both.needRaw == "" && ie.needRaw != "" && e.canSend {
 		both.needRaw, imgRaw = ie.needRaw, true
 	}
-	var texts []string
-	for _, n := range a.pending {
-		if n.Kind != "image" {
-			texts = append(texts, n.Text)
-		}
-	}
+	texts := sendTexts(a.pending)
 	tone := t.Warning
 	if len(p.items) == 0 {
 		tone = t.Accent

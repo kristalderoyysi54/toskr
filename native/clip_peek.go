@@ -836,8 +836,7 @@ func (a *app) cpSub(n store.Note, withApp bool) string {
 			parts = append(parts, m)
 		}
 	}
-	if len(a.secretFinds(n)) > 0 {
-		msg, _, _ := a.secretMeta(n)
+	if msg, _, timed := a.secretMeta(n); timed || len(a.secretFinds(n)) > 0 {
 		parts = append(parts, msg)
 	}
 	return strings.Join(parts, " · ")

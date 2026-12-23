@@ -1319,6 +1319,7 @@ var enFill = map[string]string{
 	"退出 Toskr Native":       "Quit Toskr Native",
 	"原生界面":                  "Native interface",
 	"已删除 · ":                "Deleted · ",
+	"已删除 1 张模糊的卡": "Deleted 1 blurred card",
 	"Toskr-笔记-":             "Toskr-Notes-",
 	"选择备份":                  "Choose backup",
 	"Toskr 备份":              "Toskr Backup",

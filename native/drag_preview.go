@@ -70,6 +70,10 @@ func cardDragOptions(ns []store.Note, dark bool) transfer.DragOptions {
 	first := ""
 	if len(ns) > 0 {
 		first = firstLine(ns[0].Text)
+		if n := ns[0]; n.Blur || liveApp != nil && liveApp.sectionBlurred(n.Section) { // 多选里混着模糊的卡：小卡不露它的正文
+			n.Blur = true
+			first = shownTitle(n)
+		}
 	}
 	key := dragPreviewKey{ids: strings.Join(noteIDs(ns), ","), dark: dark, text: first}
 	if dragPreviewCache.key != key || dragPreviewCache.img == nil {

@@ -22,7 +22,7 @@ func (a *app) queueKeys(c *ui.Context) {
 		if len(a.pending) > 0 { // 预检开着：⌘⏎ 提交预检（同 Tauri PreflightComposer），不重新发起
 			a.pfSubmit()
 		} else {
-			a.sendSelected()
+			a.sendFromList(a.keyNotes())
 		}
 	}
 	if c.Shortcut(ui.Cmd|ui.Alt, ui.KeyEnter) {
@@ -46,33 +46,34 @@ func (a *app) queueKeys(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyM) {
 		a.mergeChosen(c)
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyC) {
-		a.copyChosenAsList()
+	if c.Shortcut(ui.Cmd, ui.KeyC) { // 搜索框有焦点时由它先处理
+		a.copyAsList(a.keyNotes())
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyA) {
 		for _, n := range a.notes {
 			a.chosen.Add(n.ID)
 		}
 	}
-	if c.Shortcut(ui.Cmd|ui.Alt, ui.KeyRight) {
+	if a.page == pageNotes && c.Shortcut(ui.Cmd|ui.Alt, ui.KeyRight) {
 		a.stepSection(1)
 	}
-	if c.Shortcut(ui.Cmd|ui.Alt, ui.KeyLeft) {
+	if a.page == pageNotes && c.Shortcut(ui.Cmd|ui.Alt, ui.KeyLeft) {
 		a.stepSection(-1)
 	}
 	if c.Shortcut(0, ui.KeyDown) {
-		if a.focusList {
-			a.focusAt(a.selected + 1)
-		} else {
-			a.focusAt(0) // 尚无焦点：落到第一张（同 Tauri idx=-1 → navIds[0]）
-		}
+		a.moveFocus(c, 1)
 	}
 	if c.Shortcut(0, ui.KeyUp) {
-		if a.focusList {
-			a.focusAt(a.selected - 1)
-		} else {
-			a.focusAt(0)
+		a.moveFocus(c, -1)
+	}
+	if id := a.headOn(); id != "" { // 停在组头上：→ / ⏎ 展开并选中第一张，← 收起；卡片的键都不生效
+		if c.Shortcut(0, ui.KeyRight) || c.Shortcut(0, ui.KeyEnter) {
+			a.openGroupByKey(id)
 		}
+		if c.Shortcut(0, ui.KeyLeft) {
+			a.shutGroupByKey(id)
+		}
+		return
 	}
 	peeking := a.peekOn && len(a.peekFiles) > 1 // 悬停窥视多图时 ← / → 换张，不动列表选择
 	for _, step := range []struct {
@@ -146,14 +147,197 @@ func (a *app) focusAt(i int) {
 	if len(a.notes) == 0 {
 		return
 	}
-	a.focusList, a.kbFocus = true, true
-	a.choose(i)
+	a.focusList, a.kbFocus, a.kbReveal = true, true, true
+	a.selected = max(0, min(i, len(a.notes)-1))
+	a.kbPick.id, a.kbPick.at = a.notes[a.selected].ID, a.selected
 }
 
-func (a *app) choose(i int) {
-	a.selected = max(0, min(i, len(a.notes)-1))
-	if len(a.notes) > 0 {
-		a.list.ScrollIntoView(a.selected)
+// keepPick：列表重排后让键盘选中跟着原来那张走（上面插进新剪贴时不滑到旁边一张）；那张没了就留在原位置。
+func (a *app) keepPick() {
+	if !a.kbFocus || !a.focusList || a.kbPick.id == "" || a.kbPick.at != a.selected || len(a.notes) == 0 {
+		return
+	}
+	if i, ok := a.noteIdx[a.kbPick.id]; ok {
+		a.selected = i
+	}
+	a.selected = min(a.selected, len(a.notes)-1)
+	a.kbPick.id, a.kbPick.at = a.notes[a.selected].ID, a.selected
+}
+
+// keyNotes：⌘⏎ / ⌘C 作用的条目——有勾选只算勾选；没有时取键盘选中、正高亮着的那条。
+func (a *app) keyNotes() []store.Note {
+	if a.chosen.Len() > 0 {
+		return a.chosenNotes()
+	}
+	if !a.kbFocus {
+		return nil
+	}
+	return a.actionNotes()
+}
+
+// revealY：内容里 y 起、高 h 的一行不在可视区时，滚到刚好露出整行；top 是上面要让出的高度，下面留 8。
+func revealY(c *ui.Context, s *ui.ScrollState, y, h, view, top float32) {
+	switch {
+	case view <= 0:
+		return
+	case y-top < s.Y:
+		s.Y = max(0, y-top)
+	case y+h+8 > s.Y+view:
+		s.Y = y + h + 8 - view
+	default:
+		return
+	}
+	c.Invalidate()
+}
+
+// navStop 是笔记页 ↑↓ 的一站：组头（i = -1）或 a.notes 里的第 i 张。
+type navStop struct {
+	sec string
+	i   int
+}
+
+func (a *app) navStops() []navStop {
+	var out []navStop
+	i := 0
+	add := func(g noteGroup, open bool) {
+		out = append(out, navStop{g.sec.ID, -1})
+		if open {
+			for range g.open {
+				out = append(out, navStop{g.sec.ID, i})
+				i++
+			}
+		}
+	}
+	drawer := a.drawerMode() // 顺序同 reload 里的 a.notes：收件箱在底部抽屉里时排最后
+	for _, g := range a.noteGroups {
+		if !(drawer && g.sec.ID == store.SectionInbox) {
+			add(g, !a.secShut(g.sec))
+		}
+	}
+	if g, ok := a.inboxGroup(); ok && drawer && len(g.open)+len(g.done) > 0 {
+		add(g, a.inboxDrawerOpen())
+	}
+	return out
+}
+
+// headOn：键盘正停在哪个组头上（没有返回空）。
+func (a *app) headOn() string {
+	if a.focusList || a.page != pageNotes || a.hbar() {
+		return ""
+	}
+	return a.headFocus
+}
+
+func (a *app) focusHead(id string) {
+	a.headFocus, a.focusList, a.kbFocus, a.kbReveal = id, false, false, true
+}
+
+// moveFocus：↑↓。笔记页组头也停；剪贴图片墙换排。
+func (a *app) moveFocus(c *ui.Context, d int) {
+	if a.page == pageNotes && !a.hbar() {
+		stops := a.navStops()
+		head := a.headOn()
+		at := slices.IndexFunc(stops, func(s navStop) bool {
+			if head != "" {
+				return s.i < 0 && s.sec == head
+			}
+			return a.focusList && s.i == a.selected
+		})
+		if at < 0 && len(a.notes) == 0 && len(stops) > 0 { // 分组全收着：先停到第一个组头
+			a.focusHead(stops[0].sec)
+			return
+		}
+		if at >= 0 {
+			if s := stops[max(0, min(at+d, len(stops)-1))]; s.i < 0 {
+				a.focusHead(s.sec)
+			} else {
+				a.focusAt(s.i)
+			}
+			return
+		}
+	}
+	switch {
+	case !a.focusList: // 尚无焦点：落到第一张（同 Tauri idx=-1 → navIds[0]）
+		a.focusAt(0)
+	case a.page == pageClip && a.clipView == "image" && !a.hbar():
+		cols, _ := a.clipWall(c)
+		a.focusAt(wallStep(a.clipBandSizes(), cols, a.selected, d))
+	default:
+		a.focusAt(a.selected + d)
+	}
+}
+
+// clipBandSizes：a.notes 按分段各有几条。
+func (a *app) clipBandSizes() []int {
+	var out []int
+	last, bc := "", newBandClock(a.now())
+	for i, n := range a.notes {
+		if b := a.clipBandAt(n, bc); i == 0 || b != last {
+			out, last = append(out, 0), b
+		}
+		out[len(out)-1]++
+	}
+	return out
+}
+
+// wallStep：图片墙里从第 sel 张上移 / 下移一排（d = ±1），同一列；那一排没这么多张就落到最后一张，到头不动。
+func wallStep(bands []int, cols, sel, d int) int {
+	var rows [][2]int // 每排的起点与张数
+	start, cur := 0, 0
+	for _, n := range bands {
+		for i := 0; i < n; i += cols {
+			if sel >= start+i {
+				cur = len(rows)
+			}
+			rows = append(rows, [2]int{start + i, min(cols, n-i)})
+		}
+		start += n
+	}
+	next := cur + d
+	if next < 0 || next >= len(rows) {
+		return sel
+	}
+	return rows[next][0] + min(sel-rows[cur][0], rows[next][1]-1)
+}
+
+// openGroupByKey：展开这一组（其余收起，同点组头）并选中第一张。
+func (a *app) openGroupByKey(id string) {
+	a.kbEnter = id
+	i := slices.IndexFunc(a.noteGroups, func(g noteGroup) bool { return g.sec.ID == id })
+	switch {
+	case i < 0:
+	case id == store.SectionInbox && a.drawerMode():
+		a.setDrawerOpen(true)
+	case !a.secShut(a.noteGroups[i].sec):
+	case a.searching():
+		a.setSecShut(a.noteGroups[i].sec, false)
+	default:
+		a.openOnlySection(id) // 下一帧才展开，展开后由 commitFoldOnly 接着选中
+		return
+	}
+	a.kbEntered(id)
+}
+
+// kbEntered：键盘展开的分组已经打开，选中它的第一张；空分组停在组头上。
+func (a *app) kbEntered(id string) {
+	if a.kbEnter != id {
+		return
+	}
+	a.kbEnter = ""
+	if i := slices.IndexFunc(a.notes, func(n store.Note) bool { return n.Section == id }); i >= 0 {
+		a.focusAt(i)
+	} else {
+		a.focusHead(id)
+	}
+}
+
+func (a *app) shutGroupByKey(id string) {
+	if id == store.SectionInbox && a.drawerMode() {
+		a.setDrawerOpen(false)
+		return
+	}
+	if i := slices.IndexFunc(a.noteGroups, func(g noteGroup) bool { return g.sec.ID == id }); i >= 0 && !a.secShut(a.noteGroups[i].sec) {
+		a.setSecShut(a.noteGroups[i].sec, true)
 	}
 }
 
@@ -165,10 +349,18 @@ func (a *app) switchSection(id string) {
 	}
 }
 
+// stepSection：⌥⌘← / →——打开上一组 / 下一组，输入框的目标分组跟着换。「剪贴板」不在笔记页，跳过。
 func (a *app) stepSection(d int) {
-	secs := a.store.Sections()
+	secs := a.noteSections()
 	i := slices.IndexFunc(secs, func(s store.Section) bool { return s.ID == a.section })
-	a.switchSection(secs[(i+d+len(secs))%len(secs)].ID)
+	id := secs[(max(i, 0)+d+len(secs))%len(secs)].ID
+	if a.noteFilter != "" && a.noteFilter != doneFilter { // 正「只看此组」：换成只看那一组
+		a.pickNoteGroup(id)
+	}
+	a.switchSection(id)
+	if !a.hbar() {
+		a.openGroupByKey(id)
+	}
 }
 
 func sectionName(s store.Section) string {
@@ -207,7 +399,9 @@ func (a *app) cardMenu(c *ui.Context, m *ui.Menu, i int, n store.Note) {
 	// 同 Tauri NoteCard：被右键的卡本身在勾选集合里（≥2）才走批量；否则只作用于这一张，勾选集合保持不动
 	multi := a.chosen.Len() > 1 && a.chosen.Has(n.ID)
 	if !multi {
-		a.selected = i
+		if i >= 0 { // 折叠的「已完成」、收起分组的速览里那张不在可见列表里（-1）：不动键盘焦点
+			a.selected = i
+		}
 		a.menuTarget = &n
 		defer func() { a.menuTarget = nil }()
 	}
@@ -413,7 +607,7 @@ func (a *app) menuEntry(c *ui.Context, m *ui.Menu, id string, n store.Note, mult
 		}
 	case "edit":
 		if single && n.Kind != "image" && m.Item(tr("编辑")).Chosen() { // 同 Tauri：纯图片卡右键不给「编辑」（2026-08-27）；图文组合卡照常可编辑
-			a.startEdit()
+			a.editInDetail(n)
 		}
 	case "ocr":
 		if single && n.Kind == "image" && n.ImageFile != "" && m.Item(tr("识别文字 (OCR)")).Chosen() {

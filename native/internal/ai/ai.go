@@ -64,6 +64,24 @@ func send(req *http.Request) (*http.Response, error) {
 // MaxInput 是单次请求的正文上限（字符）；超出截断，避免误把整段日志发出去。
 const MaxInput = 12000
 
+// Split 把超过上限的正文切成「发出去的前段」和「原样留着的后段」，head + tail 恒等于 text：先找段落边界，再找换行，都没有就按上限切。
+// 前段末尾的空白归后段，改写结果去掉首尾空白后直接接上即可。
+func Split(text string) (head, tail string) {
+	r := []rune(text)
+	if len(r) <= MaxInput {
+		return text, ""
+	}
+	head = string(r[:MaxInput])
+	for _, sep := range []string{"\n\n", "\n"} {
+		if i := strings.LastIndex(head, sep); i >= len(head)/2 {
+			head = head[:i]
+			break
+		}
+	}
+	head = strings.TrimRight(head, " \t\r\n")
+	return head, text[len(head):]
+}
+
 type message struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`

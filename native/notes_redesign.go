@@ -69,7 +69,7 @@ func (a *app) hudOfferReplace(old, n store.Note) {
 		return // 隐身模式没弹气泡
 	}
 	a.hudFile = nil
-	a.hudReplaceTo = preview(cmpOr(strings.TrimSpace(old.Title), old.Text), 10)
+	a.hudReplaceTo = preview(cmpOr(strings.TrimSpace(old.Title), a.addedText(old)), 10)
 	a.hudReplace = func() { a.replaceSimilar(old.ID, n.ID) }
 	if a.hud != nil {
 		a.hud.SetSize(hudW, hudH+28)
@@ -317,6 +317,30 @@ func (a *app) blurBySection(ns []store.Note) {
 			ns[i].Blur = true
 		}
 	}
+}
+
+// shownTitle：卡片只写一行时的文字（常用方块、收件箱收起条、拖动小卡、⌘K、分组速览、侧脊）——标题，没有就正文首行。
+// 模糊的不露正文：没起标题写「已模糊」。n 须是显示用副本（分组默认模糊已合进 n.Blur），直接从库里取的先过 withBlur。
+func shownTitle(n store.Note) string {
+	t := strings.TrimSpace(n.Title)
+	if n.Blur {
+		return cmpOr(t, tr("已模糊"))
+	}
+	return cmpOr(t, cmpOr(firstLine(n.Text), cardTitle(n)))
+}
+
+// withBlur：直接从库里取的一张，合上所在分组的默认模糊。
+func (a *app) withBlur(n store.Note) store.Note {
+	n.Blur = n.Blur || a.sectionBlurred(n.Section)
+	return n
+}
+
+// addedText：「已捕获」气泡里的正文摘要；收进默认模糊的分组时不露正文。
+func (a *app) addedText(n store.Note) string {
+	if n = a.withBlur(n); n.Blur {
+		return shownTitle(n)
+	}
+	return preview(n.Text, 40)
 }
 
 func (a *app) sectionBlurred(id string) bool {

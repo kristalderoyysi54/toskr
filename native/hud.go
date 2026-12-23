@@ -206,13 +206,13 @@ func (a *app) showHUDForce(kind, text string) {
 		a.hudStreak = 1
 	}
 	if onScreen && a.hudKind != "" {
-		a.hudGhost, a.hudGhostAt = &hudBubble{kind: a.hudKind, text: a.hudText, actionable: a.hudActionable(), undo: a.hudUndo != nil, due: a.hudDue, file: a.hudFile, count: a.hudStreakOf(a.hudKind), src: a.hudSrc, tag: a.hudTag, resend: a.hudResendTo, replace: a.hudReplaceTo}, time.Time{}
+		a.hudGhost, a.hudGhostAt = &hudBubble{kind: a.hudKind, text: a.hudText, actionable: a.hudActionable(), undo: a.hudUndo != nil, due: a.hudDue, file: a.hudFile, count: a.hudStreakOf(a.hudKind), src: a.hudSrc, tag: a.hudTag, sub: a.hudSub, resend: a.hudResendTo, replace: a.hudReplaceTo}, time.Time{}
 	} else {
 		a.hudGhost, a.hudLogoAt = nil, time.Time{}
 	}
 	a.hudAt, a.hudLeaving = time.Time{}, false
 	a.hudKind, a.hudText, a.hudUndo, a.hudHover, a.hudTarget, a.hudDue = kind, text, nil, false, "", nil
-	a.hudSrc, a.hudTag, a.hudFile = "", "", nil
+	a.hudSrc, a.hudTag, a.hudSub, a.hudFile = "", "", "", nil
 	a.hudResend, a.hudResendTo = nil, ""
 	a.hudReplace, a.hudReplaceTo = nil, ""
 	a.hudAct, a.hudActLabel, a.hudActIcon = nil, "", ""
@@ -310,6 +310,7 @@ type hudBubble struct {
 	due        []string         // 任务到期气泡的任务（>1 为批量）：气泡里直接完成或稍后
 	src, tag   string           // 捕获气泡：来源应用 bundle、内容类型小标
 	file       []fileSuggestion // 捕获气泡：可直接归到的分组
+	sub        string           // 标题下的一行小字
 	resend     string           // 「添加到卡片」气泡：可改发到的目标应用名
 	replace    string           // 捕获气泡：几乎相同的旧卡预览（可用新内容替换它）
 	act        string           // 通用操作钮的文字（hud_action.go）
@@ -356,7 +357,7 @@ func (a *app) hudView(c *ui.Context) {
 	registerFonts()
 	c.Root().Background(ui.Transparent)
 	reduce := reduceMotion(c)
-	cur := hudBubble{kind: a.hudKind, text: a.hudText, actionable: a.hudActionable(), undo: a.hudUndo != nil, due: a.hudDue, file: a.hudFile, count: a.hudStreakOf(a.hudKind), src: a.hudSrc, tag: a.hudTag, resend: a.hudResendTo, replace: a.hudReplaceTo, act: a.hudActLabel}
+	cur := hudBubble{kind: a.hudKind, text: a.hudText, actionable: a.hudActionable(), undo: a.hudUndo != nil, due: a.hudDue, file: a.hudFile, count: a.hudStreakOf(a.hudKind), src: a.hudSrc, tag: a.hudTag, sub: a.hudSub, resend: a.hudResendTo, replace: a.hudReplaceTo, act: a.hudActLabel}
 	// 进场：opacity 0 → 1、y 10 → 0、scale 0.982 → 1（160ms ease-standard）；离场叠乘 opacity → 0、scale → 0.96
 	duration := 160 * time.Millisecond
 	if a.hudSide && !reduce {
@@ -502,6 +503,9 @@ func (a *app) hudBubbleView(c *ui.Context, b hudBubble, ghostMs float32) {
 						tightText(c, b.text, 10, 12.5, 400, ink.Alpha(0.55)).Grow(1).Basis(0)
 					})
 				}
+			}
+			if b.sub != "" {
+				tightText(c, b.sub, 10, 12.5, 400, ink.Alpha(0.55)).FillWidth()
 			}
 			if len(b.due) > 0 {
 				a.hudDueActions(c, ink, b.due, ghost)
@@ -823,6 +827,7 @@ func (a *app) hudDueAction(ids []string, action string, minutes int) {
 // hudOpen：点气泡本体查看——到期提醒去提醒页（单条打开该任务），捕获类定位到那张卡，其余唤出面板。
 func (a *app) hudOpen() {
 	due, target := a.hudDue, a.hudTarget
+	bill := a.hudKind == "due" && len(due) == 0 // 信用卡逾期
 	update := a.upd.pendingOpen && a.hudKind == "info"
 	news := a.upd.newsPending && a.hudKind == "info"
 	a.dismissHUD()
@@ -832,6 +837,10 @@ func (a *app) hudOpen() {
 	}
 	if update {
 		a.openUpdate()
+		return
+	}
+	if bill {
+		a.openBills()
 		return
 	}
 	if a.panel != nil {

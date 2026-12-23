@@ -74,10 +74,10 @@ func (a *app) fuseDropText(icon, raw string) bool {
 	}
 	diag.Push("融合: 拖文字到侧脊存笔记 %d 字符 dup=%v", len([]rune(body)), dup)
 	if dup {
-		a.showHUD("duplicate", preview(note.Text, 40))
+		a.hudDuplicate(note)
 	} else {
 		a.flashID, a.flashAt = note.ID, time.Time{}
-		a.showHUDUndo("added", preview(note.Text, 40), func() {
+		a.showHUDUndo("added", a.addedText(note), func() {
 			a.store.Delete(note.ID)
 			a.reload()
 		})

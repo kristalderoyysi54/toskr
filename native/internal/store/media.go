@@ -45,7 +45,6 @@ func (s *Store) LoadImage(name string) ([]byte, error) {
 	return Open(s.key, PurposeMedia, raw)
 }
 
-// GCMedia 删除不再被任何笔记引用的媒体文件，返回删除数量。
 // MediaStats：笔记与账单引用的媒体数、带图笔记数，以及其中文件已不在磁盘上的引用数（诊断用）。
 func (s *Store) MediaStats() (refs, notes, missing int) {
 	s.mu.Lock()
@@ -119,6 +118,7 @@ func mediaRefs(notes []Note, bills []Bill, msgs []Message) []string {
 	return out
 }
 
+// GCMedia 删除笔记和恢复点都不再引用的媒体文件，返回删除数量。
 func (s *Store) GCMedia() int {
 	s.mu.Lock()
 	if s.held != nil { // 只读时不删文件（删文件不经修改闸门）
@@ -130,6 +130,9 @@ func (s *Store) GCMedia() int {
 		used[f] = true
 	}
 	s.mu.Unlock()
+	if !s.addRecoveryMedia(used) {
+		return 0
+	}
 	entries, _ := os.ReadDir(s.mediaDir())
 	removed := 0
 	for _, e := range entries {

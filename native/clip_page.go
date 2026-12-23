@@ -145,7 +145,17 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 	// 切换器原地保留滑块动画，分段标签与卡片列按切换方向淡入 + 横移（clipSwapIn）
 	ui.Column(c).Grow(1).Children(func() {
 		a.clipStrips(c, k) // 暂停记录 / 采集中：滚动区外的细条，不动行的定高占位
-		ui.Scroll(c).Grow(1).Scrollbars(false).TrackScroll(&a.clipScroll).Children(func() {
+		sc := ui.Scroll(c).Grow(1).Scrollbars(false).TrackScroll(&a.clipScroll)
+		pick := "" // 键盘刚选中的：画到它时滚进可视区
+		if a.kbReveal && a.page == pageClip {
+			pick, a.kbReveal = a.focusID(), false
+		}
+		reveal := func(n store.Note, y, h float32) {
+			if n.ID == pick && pick != "" {
+				revealY(c, &a.clipScroll, y, h, sc.Bounds().H, 34) // 上面让出浮着的段名胶囊（clipStickyBand）
+			}
+		}
+		sc.Children(func() {
 			padR := clipPadR(k)
 			col := ui.Column(c).Padding(4, padR, 8, 14)
 			if bw := col.Bounds().W; bw > 0 { // 上一帧量到的内容宽：方格墙按它排列（主题的窗框、滚动条会占掉一部分面板宽）
@@ -187,6 +197,11 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 						continue
 					}
 					if a.clipView == "image" {
+						if cols, tile := a.clipWall(c); pick != "" {
+							for x, n := range list[i:j] {
+								reveal(n, y+float32(x/cols)*(tile+clipWallGap), tile)
+							}
+						}
 						y += a.clipGrid(c, k, list[i:j], band, y, vis)
 						a.clipBandSpans = append(a.clipBandSpans, clipBandSpan{band, y0, y, j - i})
 						i = j
@@ -209,6 +224,7 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 						h := a.clipCardH(layout) // 行定高：每帧算一次（此前每行都取一遍设置，2000 条时占一帧的两成）
 						for _, n := range list[i:j] {
 							lay := layout
+							reveal(n, y, h)
 							if !a.ahead.build(n.ID, y, h) && !a.chosen.Has(n.ID) {
 								skip += h + gap
 							} else {
@@ -261,6 +277,7 @@ func (a *app) toggleClipBand(label string) {
 	}
 	key := a.clipCollapseKey(label)
 	a.clipSrcCollapsed[key] = !a.clipSrcCollapsed[key]
+	a.reload() // 键盘用的列表跟着增减
 }
 
 // clipStickyBand：滚过某一段的段头后，列表左上角浮出这一段的小胶囊（折叠箭头 · 名称 · 条数），下一段的段头顶上来时被推走；
@@ -477,17 +494,14 @@ func (a *app) clipCard(c *ui.Context, k tokens, n store.Note, layout string) {
 		if idx >= 0 {
 			a.selected = idx
 		}
-		a.cardMenu(c, m, max(idx, 0), n)
+		a.cardMenu(c, m, idx, n)
 	})
 	isLink := n.Kind == "link"
 	box.Children(func() {
 		active := a.compactHover(c, box, n)
 		a.clipPeekHover(c, box, n, active, false) // 停留弹侧边速览（clip_peek.go）
 		a.clipPeekFocus(c, box, n, focused)
-		a.clipRow(c, k, n, hovered, isLink, active)
-		if n.Blur {
-			blurOverlay(c, k, 12)
-		}
+		a.clipRow(c, k, n, hovered, isLink, active, box.Pressed())
 		if hovered {
 			a.clipActions(c, k, n, isLink, 5)
 		}
@@ -611,8 +625,9 @@ func (a *app) clipDo(n store.Note, icon string) {
 }
 
 // clipRow 是紧凑密度的剪贴流水行（同 Tauri CompactRow 剪贴形态）：缩略图 + 首行（命名过的先标题、摘要淡色跟随，
-// 代码等宽）+ 尾部置顶图钉或相对时间；尾部元数据悬停时让位给操作钮。
-func (a *app) clipRow(c *ui.Context, k tokens, n store.Note, hovered, isLink, active bool) {
+// 代码等宽）+ 尾部置顶图钉或相对时间；尾部元数据悬停时让位给操作钮。含凭据的同舒适行打码，按住（pressed）显示原文；
+// 到点会删的，尾部时间换成剩余时间。
+func (a *app) clipRow(c *ui.Context, k tokens, n store.Note, hovered, isLink, active, pressed bool) {
 	if !(isLink && a.favicon(n.LinkIcon) != nil) {
 		a.sourceIcon(c, n, listIcon) // 来源图标与其他列表同尺寸（用户 2026-12-01 统一）
 	}
@@ -624,10 +639,11 @@ func (a *app) clipRow(c *ui.Context, k tokens, n store.Note, hovered, isLink, ac
 			ui.Box(c).Size(min(24*float32(n.ImageW)/float32(n.ImageH), 40), 24).Radius(4).Background(k.fg.Alpha(0.05))
 		}
 	}
-	line := firstLine(n.Text)
+	shown, _ := a.shownNote(n, pressed)
+	line := firstLine(shown.Text)
 	switch {
 	case n.Blur:
-		line = ""
+		line = shownTitle(n)
 	case n.Kind == "image": // 同 Tauri imageListLabel：真实备注优先，否则「图片 ×N」/「图片」
 		line = cardTitle(n)
 		if s := strings.TrimSpace(imageNoteText(n)); s != "" && !store.IsImagePlaceholder(s) {
@@ -640,7 +656,13 @@ func (a *app) clipRow(c *ui.Context, k tokens, n store.Note, hovered, isLink, ac
 		}
 	}
 	r := a.store.Settings().ListScale()
+	if n.Blur {
+		licon(c, "eye-off", 12, k.muted).Shrink(0)
+	}
 	a.marqueeLine(c, n.ID, active, func() ui.Element { // 悬停行文字溢出时跑马灯；正文可拖出（同 Tauri CompactRow）
+		if n.Blur {
+			return doneText(text(c, line, lsz(r, 11), lsz(r, 16), 500, k.muted), k, n)
+		}
 		if title := strings.TrimSpace(n.Title); title != "" && !n.Blur {
 			spans := []ui.Span{{Text: title, Weight: 500, Color: k.fg}}
 			if line != "" {
@@ -669,6 +691,14 @@ func (a *app) clipRow(c *ui.Context, k tokens, n store.Note, hovered, isLink, ac
 	}
 	if n.Kept {
 		liconFilled(c, "pin", 12, amber400)
+		return
+	}
+	if d, ok := a.secretDeadline(n); ok {
+		msg, left, _ := a.secretMeta(n)
+		tipOf(c, ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0).Label(msg).Children(func() {
+			secretRing(c, k, left)
+			text(c, fmt.Sprintf(tr("%d 分"), minutesLeft(d.Sub(a.now()))), 10, 14, 400, k.muted).FontFeatures("tnum")
+		}), msg)
 		return
 	}
 	text(c, ago(n.CreatedAt, a.now()), 10, 14, 400, k.muted)
@@ -716,14 +746,8 @@ func (a *app) clipOffState(c *ui.Context, k tokens) {
 // clipGrid：「图片」视图的方格墙（同 Tauri App.tsx images 视图 grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-1.5）：
 // 列数随面板宽度（常见 2～4 列），正方形瓷砖；视口外的行用等高占位。返回这段的高度。
 func (a *app) clipGrid(c *ui.Context, k tokens, notes []store.Note, band string, top float32, vis visWindow) float32 {
-	const gap, minW = float32(6), float32(104)
-	w, _ := c.Size()
-	inner := w - 28
-	if a.clipInnerW > 0 {
-		inner = a.clipInnerW
-	}
-	allCols := max(1, int((inner+gap)/(minW+gap))) // auto-fill：列宽按容器算，张数少也不拉宽
-	tile := (inner - gap*float32(allCols-1)) / float32(allCols)
+	const gap = clipWallGap
+	allCols, tile := a.clipWall(c)
 	rows := (len(notes) + allCols - 1) / allCols
 	ui.Column(c).Gap(gap).Key("grid-" + band).Transition(a.clipSwapIn(c)).Children(func() {
 		for r := 0; r < rows; r++ {
@@ -743,6 +767,20 @@ func (a *app) clipGrid(c *ui.Context, k tokens, notes []store.Note, band string,
 		}
 	})
 	return float32(rows)*(tile+gap) - gap
+}
+
+const clipWallGap = float32(6)
+
+// clipWall：图片墙几列、每格多大。
+func (a *app) clipWall(c *ui.Context) (cols int, tile float32) {
+	const gap, minW = clipWallGap, float32(104)
+	w, _ := c.Size()
+	inner := w - 28
+	if a.clipInnerW > 0 {
+		inner = a.clipInnerW
+	}
+	cols = max(1, int((inner+gap)/(minW+gap))) // auto-fill：列宽按容器算，张数少也不拉宽
+	return cols, (inner - gap*float32(cols-1)) / float32(cols)
 }
 
 // clipTile：图片网格瓷砖（同 Tauri NoteCard strip grid）——无通栏、正方形、p-1.5，图片区居中等比；
@@ -768,7 +806,7 @@ func (a *app) clipTile(c *ui.Context, k tokens, n store.Note, size float32, move
 		if idx >= 0 {
 			a.selected = idx
 		}
-		a.cardMenu(c, m, max(idx, 0), n)
+		a.cardMenu(c, m, idx, n)
 	})
 	box.Children(func() {
 		if files := n.MediaFiles(); len(files) > 1 { // 同 Tauri 网格瓷砖：多图并排 3 张 +N
@@ -794,7 +832,7 @@ func (a *app) clipTile(c *ui.Context, k tokens, n store.Note, size float32, move
 			}
 		})
 		if n.Blur {
-			blurOverlay(c, k, 20)
+			blurOverlay(c, k, 20).Bottom(26) // 只遮图：来源和尺寸照写
 		}
 		if hovered {
 			a.clipActions(c, k, n, false, -1, true)

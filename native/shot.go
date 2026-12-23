@@ -397,6 +397,10 @@ func (a *app) commitShot(d *shotDisplay, act shotAction, out *image.RGBA, place 
 	raw := buf.Bytes()
 	w, h := out.Rect.Dx(), out.Rect.Dy()
 	front, frontID := s.front, s.frontID
+	var keep *longEditor
+	if act == shotSaveAs { // 遮罩关了选区原图就没了：先留一份，保存面板里取消时能找回
+		keep = a.shotKeep(d)
+	}
 	a.endShot(act == shotSave || act == shotSection)
 	diag.Push("截图: 出图 %d×%d %s", w, h, act)
 	switch act {
@@ -404,7 +408,7 @@ func (a *app) commitShot(d *shotDisplay, act shotAction, out *image.RGBA, place 
 		a.pinShot(out, d.X+place.X, d.Y+place.Y, float64(w)/d.sx, float64(h)/d.sy)
 		return
 	case shotSaveAs:
-		go a.saveShotAs(raw)
+		go a.saveShotAs(raw, keep)
 		return
 	}
 	a.storeShot(raw, w, h, act, section, caption, front, frontID)
@@ -451,20 +455,47 @@ func (a *app) sectionName(id string) string {
 	return id
 }
 
-// saveShotAs：系统保存面板，默认桌面、「Toskr 截图 2026-10-31 14.05.03.png」。
-func (a *app) saveShotAs(raw []byte) {
+var saveShotDialog = func(o mygo.SaveDialogOptions) (string, error) { return mygo.Dialog.Save(o) } // 测试替换
+
+// shotSaveDirPath：上次另存为的文件夹（一行路径），下次保存面板直接打开那里。
+func shotSaveDirPath() string {
+	return filepath.Join(filepath.Dir(fuseRestorePath()), "shot-save-dir.txt")
+}
+
+func shotSaveDir() string {
+	if raw, err := os.ReadFile(shotSaveDirPath()); err == nil {
+		if fi, err := os.Stat(string(raw)); err == nil && fi.IsDir() {
+			return string(raw)
+		}
+	}
 	home, _ := os.UserHomeDir()
+	return filepath.Join(home, "Desktop")
+}
+
+// saveShotAs：系统保存面板，默认上次的文件夹（没有就是桌面）、「Toskr 截图 2026-10-31 14.05.03.png」。
+// keep 是出图前的样子（图、标注、裁剪）：取消或写入失败时气泡可「撤销」放回编辑窗；nil = 图还在别处（钉图），不用找回。
+func (a *app) saveShotAs(raw []byte, keep *longEditor) {
 	name := tr("Toskr 截图") + time.Now().Format(" 2006-01-02 15.04.05.png")
-	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{DefaultPath: filepath.Join(home, "Desktop", name),
+	path, err := saveShotDialog(mygo.SaveDialogOptions{DefaultPath: filepath.Join(shotSaveDir(), name),
 		CreateDirectories: true, Filters: []mygo.FileFilter{{Name: "PNG", Extensions: []string{"png"}}}})
 	if err != nil || path == "" {
+		if keep != nil {
+			diag.Push("截图另存为：没有选位置（可撤销）err=%v", err)
+			a.onMain(func() { a.longLost(keep, "info", tr("图片没有保存")) })
+		}
 		return
 	}
-	err = os.WriteFile(path, raw, 0o644)
-	a.panel.Update(func() {
+	if err = os.WriteFile(path, raw, 0o644); err == nil {
+		_ = os.WriteFile(shotSaveDirPath(), []byte(filepath.Dir(path)), 0o600)
+	}
+	a.onMain(func() {
 		if err != nil {
 			diag.Push("截图另存为失败：%v", err)
-			a.showHUD("warn", tr("保存失败，详情见诊断日志"))
+			if keep != nil {
+				a.longLost(keep, "warn", tr("保存失败，详情见诊断日志"))
+			} else {
+				a.showHUD("warn", tr("保存失败，详情见诊断日志"))
+			}
 			return
 		}
 		a.showHUD("ok", fmt.Sprintf(tr("已保存「%s」"), filepath.Base(path)))

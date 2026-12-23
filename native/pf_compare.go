@@ -145,12 +145,7 @@ func (a *app) closeLiveCompare() {
 
 // pfOriginalText：未经词典化名与隐私替换的自动组装文本（左栏）。
 func (a *app) pfOriginalText() string {
-	var texts []string
-	for _, n := range a.pf.preAlias {
-		if n.Kind != "image" {
-			texts = append(texts, n.Text)
-		}
-	}
+	texts := sendTexts(a.pf.preAlias)
 	if len(texts) == 0 {
 		return ""
 	}

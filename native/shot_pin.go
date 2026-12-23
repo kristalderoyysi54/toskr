@@ -361,7 +361,7 @@ func (a *app) pinMenu(c *ui.Context, m *ui.Menu, p *pinWin) {
 		}
 	})
 	if m.Item(tr("另存为图片…")).Chosen() {
-		go a.saveShotAs(p.png())
+		go a.saveShotAs(p.png(), nil)
 	}
 	if m.Item(tr("识别文字…")).Chosen() {
 		a.pinOCR(p)

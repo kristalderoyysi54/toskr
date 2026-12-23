@@ -403,7 +403,7 @@ func (a *app) stripNoteTile(c *ui.Context, k tokens, n store.Note, h float32, cl
 		if idx >= 0 {
 			a.selected = idx
 		}
-		a.cardMenu(c, m, max(idx, 0), n)
+		a.cardMenu(c, m, idx, n)
 	})
 	if !clip && !n.Done {
 		box.Drag(noteDrag{id: n.ID})
@@ -421,6 +421,9 @@ func (a *app) stripNoteTile(c *ui.Context, k tokens, n store.Note, h float32, cl
 			fg := k.cardHeadText
 			if !a.cardInlineInput(c, k, n) {
 				title := cmpOr(n.Title, cardTitle(n))
+				if n.Blur {
+					title = shownTitle(n)
+				}
 				tb := tipOf(c, ui.Column(c).Grow(1).Basis(0).Key("strip-title").Role(ui.RoleButton).Label(title), tr("点击重命名"))
 				tb.Children(func() {
 					text(c, title, 11, 15, 600, fg).SingleLine()
@@ -440,7 +443,8 @@ func (a *app) stripNoteTile(c *ui.Context, k tokens, n store.Note, h float32, cl
 			}
 		})
 		ui.Column(c).Grow(1).Basis(0).Margin(6, 8, 0, 8).Clip().Children(func() {
-			if n.Blur {
+			if n.Blur { // 只遮正文：标题、来源和时间照写
+				blurOverlay(c, k, 20)
 				return
 			}
 			switch {
@@ -471,9 +475,6 @@ func (a *app) stripNoteTile(c *ui.Context, k tokens, n store.Note, h float32, cl
 				text(c, right, 10, 14, 400, k.muted).SingleLine().Shrink(0).MaxWidth(150)
 			}
 		})
-		if n.Blur {
-			blurOverlay(c, k, 20)
-		}
 		if hovered || focused {
 			if clip {
 				a.clipActions(c, k, n, isLink, -1) // 同 Tauri：横栏剪贴卡不是网格瓷砖，给完整操作钮

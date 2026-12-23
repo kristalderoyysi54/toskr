@@ -98,6 +98,9 @@ func (a *app) commandItems(raw string) []cmdItem {
 			continue
 		}
 		hits++
+		if n = a.withBlur(n); n.Blur { // 正文里的词命中了也不露正文
+			label = shownTitle(n)
+		}
 		hint := tr("笔记")
 		if n.Section == store.SectionClipboard {
 			hint = tr("剪贴")
@@ -310,10 +313,17 @@ func (a *app) focusNote(n store.Note) {
 				_ = a.store.UpdateSection(s)
 			}
 		}
+		if page == pageClip { // 在折叠的分段里：先展开那一段
+			delete(a.clipSrcCollapsed, a.clipCollapseKey(a.clipBandAt(n, newBandClock(a.now()))))
+		}
 		a.reload()
 	}
 	if i, ok := a.noteIdx[n.ID]; ok {
 		a.focusAt(i)
+	} else if n.Done && page == pageNotes { // 在折叠的「已完成」里：展开它，滚到那一组，卡片闪一下
+		a.doneOpen[n.Section] = true
+		a.secReveal, a.secRevealAt = n.Section, time.Time{}
+		a.flashID, a.flashAt = n.ID, time.Time{}
 	}
 }
 
@@ -342,10 +352,36 @@ func (a *app) focusSection(s store.Section) {
 	}
 }
 
+// hoverHold：键盘在用列表时，停着不动的鼠标不改选中；鼠标真的动了才放开。
+type hoverHold struct {
+	seen, on bool
+	noted    bool // 已记下鼠标停在哪（按键回调里读不到位置，下一次画行时再记）
+	reveal   bool // 刚用键盘改过选中：滚进可视区
+	x, y     float32
+}
+
+func (h *hoverHold) hold() { h.seen, h.on, h.noted = true, true, false }
+
+func (h *hoverHold) free(c *ui.Context) bool {
+	x, y, _ := c.Root().PointerPosition()
+	switch {
+	case !h.on:
+	case !h.noted:
+		h.x, h.y, h.noted = x, y, true
+	case x != h.x || y != h.y:
+		h.on = false
+	}
+	return !h.on
+}
+
 // commandPalette 画命令面板浮层（遮罩点一下关闭）。
 func (a *app) commandPalette(c *ui.Context, k tokens) {
 	if !a.cmdOpen {
+		a.cmdHover = hoverHold{}
 		return
+	}
+	if !a.cmdHover.seen { // 列表常常正好弹在鼠标下面：没动鼠标之前不算悬停
+		a.cmdHover.hold()
 	}
 	items := a.commandItems(a.cmdQuery)
 	a.cmdCursor = max(0, min(a.cmdCursor, len(items)-1))
@@ -383,6 +419,8 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 				case ui.KeyEscape:
 					a.cmdOpen = false
 				case ui.KeyDown, ui.KeyUp:
+					a.cmdHover.hold()
+					a.cmdHover.reveal = true
 					if n := len(items); n > 0 {
 						d := 1
 						if key.Key == ui.KeyUp {
@@ -405,6 +443,8 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 			})
 			if a.cmdQuery != prev {
 				a.cmdCursor = 0
+				a.cmdHover.hold()
+				a.cmdHover.reveal = true
 			}
 			if !k.th.KeyHint(c, "Esc", k.fg) {
 				keycap(c, k, "Esc", 0)
@@ -431,8 +471,12 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 					}
 					row := ui.Row(c).Height(26).Padding(0, 8).Gap(8).Radius(rr(6)).AlignItems(ui.Center).Key("cmd-" + it.id).Role(ui.RoleButton).Label(it.label).
 						Transition(rowMove)
-					if row.Hovered() {
+					if a.cmdHover.free(c) && row.Hovered() {
 						a.cmdCursor = i
+					}
+					if a.cmdHover.reveal && i == a.cmdCursor {
+						a.cmdHover.reveal = false
+						row.ScrollIntoView()
 					}
 					fg, dim := k.fg, k.muted
 					if i == a.cmdCursor {

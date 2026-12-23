@@ -386,6 +386,28 @@ func imageNoteText(n store.Note) string {
 	return n.Text
 }
 
+// noteSendText：这张卡发送时贴出去的文字——图片卡是文字备注（「图片 W×H」这类占位标题不算），其余是正文；没有文字时 ok = false。
+// 化名、隐私检查、预检预览和投递都用它：看到的、查过的和发出去的是同一份。
+func noteSendText(n store.Note) (s string, ok bool) {
+	if n.Kind == "image" {
+		if t := strings.TrimSpace(imageNoteText(n)); t == "" || store.IsImagePlaceholder(t) {
+			return "", false
+		}
+	}
+	return n.Text, true
+}
+
+// sendTexts：这几张卡发送时贴出去的各段文字。
+func sendTexts(notes []store.Note) []string {
+	var out []string
+	for _, n := range notes {
+		if s, ok := noteSendText(n); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // saveImageNote：保存图片文字备注；清空时回到默认标题，卡面不至于空白。
 func (a *app) saveImageNote() {
 	n, ok := a.store.Note(a.detail.id)

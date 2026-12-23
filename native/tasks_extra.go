@@ -93,22 +93,34 @@ func toggleChip(c *ui.Context, k tokens, label string, on bool) bool {
 	return b.Clicked()
 }
 
-// taskFilterBar：搜索框 + 条件 chip。Esc 先清空关键词，再按一次关闭筛选栏。
+// taskFilterEsc：先清空关键词，再按一次关闭筛选栏（焦点不在搜索框时由 panelKeys 调）。
+func (a *app) taskFilterEsc() {
+	if a.taskFilter.query != "" {
+		a.taskFilter.query = ""
+	} else {
+		a.taskFilterOn, a.taskFilter = false, taskFilter{}
+	}
+}
+
+// taskFiltering：任务页正按条件筛选（列表只剩命中的）。
+func (a *app) taskFiltering() bool {
+	return a.taskSub == 1 && a.taskFilterOn && a.taskFilter.active()
+}
+
+// taskFilterBar：搜索框 + 条件 chip。
 func (a *app) taskFilterBar(c *ui.Context, k tokens, count int) {
 	ui.Column(c).Margin(6, 12, 0, 12).Gap(6).Children(func() {
 		ui.Row(c).Height(26).Padding(0, 10).Gap(6).Radius(999).Border(1, k.inputBorder).AlignItems(ui.Center).Children(func() {
 			licon(c, "search", 14, k.muted)
 			ui.TextInputBase(c, &a.taskFilter.query).Grow(1).Font(fontSans).FontSize(13).TextColor(k.fg).PlaceholderColor(k.muted).
-				Placeholder(tr("搜索标题、备注、检查项…")).Label(tr("搜索任务")).Focus().OnTextKey(func(key ui.TextKey) bool {
+				Placeholder(tr("搜索标题、备注、检查项…")).Label(tr("搜索任务")).AutoFocus().OnTextKey(func(key ui.TextKey) bool {
 				if key.Key != ui.KeyEscape {
 					return false
 				}
 				if key.Text() != "" {
 					key.SetText("")
-					a.taskFilter.query = ""
-				} else {
-					a.taskFilterOn, a.taskFilter = false, taskFilter{}
 				}
+				a.taskFilterEsc()
 				return true
 			})
 			if a.taskFilter.active() {

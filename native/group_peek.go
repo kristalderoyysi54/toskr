@@ -46,6 +46,7 @@ type groupPeek struct {
 	win                      *mygo.Window
 	focused                  bool      // 弹框取过焦点
 	menuAt                   time.Time // 行的右键菜单最近一次构建的时刻：菜单开着 / 刚选完时不收（选择下一帧才送达）
+	hover                    hoverHold // 用键盘选的时候，停着不动的鼠标不改选中
 	keyMove                  bool      // 刚用 ↑↓ 移过选中项：滚进可视区
 	ptrAt                    time.Time // 指针位置的记录时刻；prevX / prevY 是更早一帧的位置（滚动把分组头送到静止指针下不算悬停）
 	prevX, prevY, curX, curY float32
@@ -116,13 +117,6 @@ func (a *app) gpNotes() (store.Section, []store.Note) {
 		return g.sec, out
 	}
 	return store.Section{}, nil
-}
-
-func gpTitle(n store.Note) string {
-	if n.Blur {
-		return cmpOr(n.Title, cardTitle(n))
-	}
-	return cmpOr(n.Title, cmpOr(firstLine(n.Text), cardTitle(n)))
 }
 
 func gpHeight(rows int) int {
@@ -354,6 +348,7 @@ func (a *app) groupPeekView(c *ui.Context) {
 						a.closeGroupPeek("Esc", true)
 					case ui.KeyDown, ui.KeyUp:
 						if n := len(items); n > 0 {
+							p.hover.hold()
 							d := 1
 							if key.Key == ui.KeyUp {
 								d = -1
@@ -370,6 +365,7 @@ func (a *app) groupPeekView(c *ui.Context) {
 					return true
 				})
 				if p.query != prev {
+					p.hover.hold()
 					p.cursor = 0
 				}
 				text(c, capCount(len(items)), 10, 14, 500, k.muted).Font(fontMono)
@@ -381,10 +377,10 @@ func (a *app) groupPeekView(c *ui.Context) {
 						text(c, fmt.Sprintf(tr("「%s」里没有匹配的内容"), sec.Name), 11, 16, 400, k.muted).Padding(8, 6).SingleLine()
 					}
 					for i, n := range items {
-						title := gpTitle(n)
+						title := shownTitle(n)
 						row := ui.Row(c).Height(gpRowH).Padding(0, 6).Gap(7).Radius(rr(7)).AlignItems(ui.Center).Key("gp-" + n.ID).
 							Role(ui.RoleButton).Label(tr("发送：") + title) // 不挂悬停提示：底栏已写「↵ 发送」
-						if row.Hovered() {
+						if p.hover.free(c) && row.Hovered() {
 							p.cursor = i
 						}
 						if i == p.cursor {
@@ -408,7 +404,7 @@ func (a *app) groupPeekView(c *ui.Context) {
 							if idx >= 0 {
 								a.selected = idx
 							}
-							a.cardMenu(c, m, max(idx, 0), n)
+							a.cardMenu(c, m, idx, n)
 						})
 						a.clipPeekHover(c, row, n, row.Hovered(), true) // 停留弹与剪贴页同一张速览卡，接在弹框外侧（用户 2026-12-12）
 						if row.Clicked() {
@@ -525,7 +521,7 @@ func (a *app) gpRowHover(c *ui.Context, row ui.Element, n store.Note) bool {
 func (a *app) gpRowText(c *ui.Context, k tokens, n store.Note, active bool) {
 	title, line := compactText(n)
 	if n.Blur {
-		title, line = "", gpTitle(n)
+		title, line = "", shownTitle(n)
 	}
 	a.marqueeLine(c, n.ID, active, func() ui.Element {
 		if title == "" {

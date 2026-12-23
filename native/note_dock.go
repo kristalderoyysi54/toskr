@@ -343,7 +343,7 @@ func (a *app) dragMini(c *ui.Context, k tokens, n store.Note, rowW float32) {
 	const h = 34
 	w := min(float32(260), rowW-12)
 	x, y := float32(6), float32((dragRowH-h)/2)
-	title := cmpOr(strings.TrimSpace(n.Title), cmpOr(firstLine(n.Text), cardTitle(n)))
+	title := shownTitle(n)
 	cnt := len(a.dragNotes(n.ID))
 	ui.Row(c).Absolute().Left(x).Top(y).Size(w, h).Padding(0, 10).Gap(8).Radius(rr(10)).AlignItems(ui.Center).PassThrough().
 		Background(k.card).Border(1, stok(c).primary.Alpha(0.5)).Shadow(0, 10, 24, -8, k.floatShadowB).Shadow(0, 1, 3, 0, k.floatShadowA).

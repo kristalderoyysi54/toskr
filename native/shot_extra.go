@@ -102,7 +102,7 @@ var ocrImageCodes = func(img *image.RGBA, codes bool) ([]macos.OCRLine, []string
 	if err != nil {
 		return nil, nil, err
 	}
-	lines, err := macos.OCRLines(f.Name(), img.Rect.Dx(), img.Rect.Dy())
+	lines, err := macos.OCRLinesRunes(f.Name(), img.Rect.Dx(), img.Rect.Dy())
 	var qr []string
 	if codes {
 		qr, _ = detectBarcodes(f.Name()) // 找不到 / 失败都不影响文字识别

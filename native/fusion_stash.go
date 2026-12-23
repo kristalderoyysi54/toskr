@@ -380,10 +380,7 @@ func (a *app) fuseSpineTabs(f *fusion) (pinned, kept, docked, held []fuseSpineTa
 		if i := slices.IndexFunc(own, func(s *fuseSlot) bool { return idOf(s) == id }); i >= 0 {
 			t.s, t.title = own[i], own[i].Title
 		} else if n, ok := a.store.Note(id); ok {
-			t.title = n.Title
-			if t.title == "" {
-				t.title = preview(n.Text, 24)
-			}
+			t.title = preview(shownTitle(a.withBlur(n)), 24)
 		} else {
 			continue // 笔记删掉了
 		}
@@ -398,10 +395,7 @@ func (a *app) fuseSpineTabs(f *fusion) (pinned, kept, docked, held []fuseSpineTa
 			continue
 		}
 		keptIDs = append(keptIDs, n.ID)
-		t := fuseSpineTab{id: n.ID, kept: true, title: cmpOr(n.Title, preview(n.Text, 24))}
-		if n.Blur { // 模糊分组的：同列表，没起标题时不露正文
-			t.title = cmpOr(n.Title, cardTitle(n))
-		}
+		t := fuseSpineTab{id: n.ID, kept: true, title: preview(shownTitle(n), 24)}
 		if i := slices.IndexFunc(own, func(s *fuseSlot) bool { return idOf(s) == n.ID }); i >= 0 {
 			t.s, t.title = own[i], own[i].Title
 		}

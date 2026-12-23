@@ -191,16 +191,21 @@ func (a *app) copySecretOnce(n store.Note) bool {
 	return a.dropUsedSecrets([]string{n.ID}, "ok", tr("已复制"))
 }
 
-// secretMeta：行与速览里密钥那一项的文字——在倒计时的写「含密钥 · N 分后删除」，其余「含密钥 · 按住查看」。
+// secretMeta：行与速览里密钥那一项的文字——在倒计时的写「含密钥 · N 分后删除」（模糊的不写是什么，只写剩余时间），其余「含密钥 · 按住查看」。
 func (a *app) secretMeta(n store.Note) (string, float32, bool) {
 	d, ok := a.secretDeadline(n)
 	if !ok {
 		return tr("含密钥 · 按住查看"), 0, false
 	}
 	left := d.Sub(a.now())
-	m := max(int(math.Ceil(left.Minutes())), 1)
-	return fmt.Sprintf(tr("含密钥 · %d 分后删除"), m), float32(min(max(left.Seconds()/secretTTL.Seconds(), 0), 1)), true
+	msg := "含密钥 · %d 分后删除"
+	if n.Blur {
+		msg = "%d 分后删除"
+	}
+	return fmt.Sprintf(tr(msg), minutesLeft(left)), float32(min(max(left.Seconds()/secretTTL.Seconds(), 0), 1)), true
 }
+
+func minutesLeft(d time.Duration) int { return max(int(math.Ceil(d.Minutes())), 1) }
 
 // secretRing：剩余时间的小圆环（满圈 = 10 分钟），状态色只落在这一圈细线上。
 func secretRing(c *ui.Context, k tokens, frac float32) {
@@ -248,6 +253,7 @@ func init() {
 		"已删除 %d 条含密钥的剪贴（满 10 分钟）": "Deleted %d {clip|clips} with secrets (10 min passed)",
 		"含密钥的剪贴已删除":               "clip with secret deleted",
 		"含密钥 · %d 分后删除":           "Secret · deleted in %d min",
+		"%d 分后删除":                 "Deleted in %d min",
 		"含密钥的条目":                  "Clips with secrets",
 		"用一次就删":                   "Delete after use",
 		"10 分钟后删":                 "After 10 min",

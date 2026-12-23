@@ -741,7 +741,11 @@ func (a *app) dataSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 				if err := a.store.RestoreRecoveryPoint(p); err != nil {
 					a.showHUD("warn", tr("恢复失败：")+errText(err))
 				} else {
-					a.showHUD("ok", tr("已恢复（恢复前的数据也存了一个恢复点）"))
+					if _, _, missing := a.store.MediaStats(); missing > 0 {
+						a.showHUD("warn", trn("已恢复，有 %d 张图片找不到了", missing))
+					} else {
+						a.showHUD("ok", tr("已恢复（恢复前的数据也存了一个恢复点）"))
+					}
 					a.recovery = a.store.RecoveryPoints()
 				}
 			}

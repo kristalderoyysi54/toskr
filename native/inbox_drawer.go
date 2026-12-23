@@ -62,7 +62,7 @@ func (a *app) inboxPiles(open []store.Note) []inboxPile {
 		}
 		p := by[s.section]
 		if p == nil {
-			p = &inboxPile{top: preview(cmpOr(n.Title, cmpOr(firstLine(n.Text), cardTitle(n))), 24)}
+			p = &inboxPile{top: preview(shownTitle(n), 24)}
 			by[s.section] = p
 		}
 		p.ids = append(p.ids, n.ID)
@@ -116,7 +116,7 @@ func (a *app) inboxDrawerView(c *ui.Context, k tokens) {
 			Label(map[bool]string{true: tr("收起收件箱"), false: tr("展开收件箱")}[open]), tr("收件箱：还没归类的内容。把卡拖到这里放回收件箱"))
 		_, over := ui.DragOver[noteDrag](bar)
 		switch {
-		case over:
+		case over, a.headOn() == store.SectionInbox:
 			bar.Background(p.Alpha(0.12))
 		case bar.Hovered():
 			bar.Background(k.fg.Alpha(0.04))
@@ -137,7 +137,7 @@ func (a *app) inboxDrawerView(c *ui.Context, k tokens) {
 			}
 			if !open && len(g.open) > 0 { // 收起时露出最新一条，知道里面压着什么
 				n := g.open[0]
-				text(c, preview(cmpOr(n.Title, cmpOr(firstLine(n.Text), cardTitle(n))), 60), 11, 16, 400, k.muted).SingleLine().Grow(1).Basis(0)
+				text(c, preview(shownTitle(n), 60), 11, 16, 400, k.muted).SingleLine().Grow(1).Basis(0)
 			} else {
 				ui.Box(c).Grow(1)
 			}
@@ -186,6 +186,13 @@ func (a *app) inboxDrawerView(c *ui.Context, k tokens) {
 		}
 		ui.Column(c).Key("inbox-drawer-body").Transition(foldTransition).Children(func() {
 			ui.Box(c).Height(1).Margin(0, 10).Background(k.fg.Alpha(0.06))
+			rowsTop := float32(0) // 堆叠区的高度：键盘选中的行按它算位置
+			if len(piles) > 0 || sugN > 0 {
+				rowsTop = float32(len(piles))*drawerPileH + 6
+				if sugN > 0 {
+					rowsTop += drawerPileH
+				}
+			}
 			ui.Scroll(c).Height(min(content, limit)).FillWidth().Scrollbars(false).TrackScroll(&a.inboxScroll).Children(func() {
 				if len(piles) > 0 || sugN > 0 {
 					ui.Column(c).Padding(6, secPad+6, 0, secPad+6).Key("inbox-piles").Children(func() {
@@ -208,6 +215,10 @@ func (a *app) inboxDrawerView(c *ui.Context, k tokens) {
 					rowY := float32(secPad)
 					for i, n := range g.open {
 						a.rowFirst, a.rowSec, a.rowY, a.rowInView = i == 0, g.sec.ID, rowY, true
+						if a.kbReveal && n.ID == a.focusID() {
+							a.kbReveal = false
+							revealY(c, &a.inboxScroll, rowsTop+rowY, a.noteRowH(c, n), min(content, limit), 8)
+						}
 						a.noteCard(c, k, n)
 						rowY += a.noteRowH(c, n)
 					}

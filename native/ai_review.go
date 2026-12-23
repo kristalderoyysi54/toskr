@@ -31,7 +31,8 @@ type reviewSeg struct {
 type aiReview struct {
 	noteID  string
 	act     aiAction
-	orig    string
+	orig    string // 发去改写的原文
+	tail    string // 超过一次上限、没发出去的后半段：采纳时原样接回
 	buf     string // 已收到的结果
 	started time.Time
 	done    bool
@@ -71,7 +72,7 @@ func reviewSegments(old, new string) []reviewSeg {
 // result：按各块的决定拼出最终文本；待定的块按 pending 处理（1 = 当作采纳，2 = 当作还原）。
 func (r *aiReview) result(pending int) string {
 	if r.replace {
-		return r.buf
+		return r.buf + r.tail
 	}
 	var b strings.Builder
 	for _, s := range r.segs {
@@ -85,7 +86,15 @@ func (r *aiReview) result(pending int) string {
 			b.WriteString(s.new)
 		}
 	}
-	return strings.TrimRight(b.String(), "\n")
+	return strings.TrimRight(b.String(), "\n") + r.tail
+}
+
+// aiTailNote：只改了前一段时说明改到哪里；全改了返回空。
+func aiTailNote(head, tail string) string {
+	if tail == "" {
+		return ""
+	}
+	return fmt.Sprintf(tr("只改前 %d 字，后面 %d 字保持原样"), utf8.RuneCountInString(head), utf8.RuneCountInString(tail))
 }
 
 func (r *aiReview) changes() (total, decided int) {
@@ -139,11 +148,12 @@ func (a *app) startAIReview(n store.Note, act aiAction) {
 		openDetailFn(a, n)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	rv := &aiReview{noteID: n.ID, act: act, orig: n.Text, started: time.Now(), cancel: cancel}
+	head, tail := ai.Split(n.Text)
+	rv := &aiReview{noteID: n.ID, act: act, orig: head, tail: tail, started: time.Now(), cancel: cancel}
 	a.detail.review, a.detail.pick, a.detail.findOn = rv, false, false
 	a.aiBusy, a.aiCancel, a.aiReviewing = n.ID, cancel, rv
 	go func() {
-		out, err := aiRewriteStream(ctx, cfg, act.instruction, n.Text, func(d string) {
+		out, err := aiRewriteStream(ctx, cfg, act.instruction, head, func(d string) {
 			a.onMain(func() {
 				if !rv.dead && !rv.done {
 					rv.buf += d
@@ -151,7 +161,7 @@ func (a *app) startAIReview(n store.Note, act aiAction) {
 				}
 			})
 		})
-		diag.Push("AI: %s %d→%d 字 流式 err=%v", act.label, len([]rune(n.Text)), len([]rune(out)), err != nil)
+		diag.Push("AI: %s %d→%d 字 流式 err=%v", act.label, len([]rune(head)), len([]rune(out)), err != nil)
 		a.onMain(func() {
 			if ctx.Err() != nil || rv.dead { // 已取消：结果丢弃
 				return
@@ -310,6 +320,9 @@ func (a *app) reviewView(c *ui.Context, k tokens, n store.Note, rv *aiReview) {
 			}
 			text(c, status, 10, 14, 400, k.muted).SingleLine().Grow(1).Basis(0)
 		})
+		if s := aiTailNote(rv.orig, rv.tail); s != "" {
+			text(c, s, 11, 16, 400, k.amberText).Wrap()
+		}
 		switch {
 		case !rv.done: // 流式：边到边显示
 			body := rv.buf
@@ -415,8 +428,9 @@ func (a *app) runAIOnSelection(n store.Note, lo, hi int, sel string, act aiActio
 	ctx, cancel := context.WithCancel(context.Background())
 	a.aiBusy, a.aiCancel = n.ID, cancel
 	a.showHUD("info", tr("AI 处理选中内容…"))
+	head, tail := ai.Split(sel)
 	go func() {
-		out, err := aiRewrite(ctx, cfg, act.instruction, sel)
+		out, err := aiRewrite(ctx, cfg, act.instruction, head)
 		a.onMain(func() {
 			if ctx.Err() != nil {
 				return
@@ -433,8 +447,9 @@ func (a *app) runAIOnSelection(n store.Note, lo, hi int, sel string, act aiActio
 				a.showHUD("warn", tr("选中的内容已变化，没有替换"))
 				return
 			}
-			a.replaceDetailRange(cur, lo, hi, out)
+			a.replaceDetailRange(cur, lo, hi, out+tail)
 			a.showHUD("ok", tr("已处理选中内容 · ")+tr(act.label))
+			a.hudSub = aiTailNote(head, tail)
 		})
 	}()
 }

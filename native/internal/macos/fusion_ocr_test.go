@@ -94,7 +94,7 @@ func TestFusionOCRMemoryMask(t *testing.T) {
 	if masked == 0 {
 		t.Fatal("无法遮盖排除区")
 	}
-	raw, err := ocrLines("", masked, 1, 1)
+	raw, err := ocrLines("", masked, 1, 1, false)
 	CFRelease(masked)
 	if err != nil || len(raw) != 1 || !strings.Contains(raw[0].Text, "2121") {
 		t.Fatalf("Vision 在文字过滤前就不应看到排除内容 %v %v", raw, err)

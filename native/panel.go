@@ -163,6 +163,7 @@ func (a *app) panelView(c *ui.Context) {
 			return
 		}
 		a.panelVHandles(c, k)
+		a.verifySheet(c, k)
 		a.recentDrawer(c, k)
 		a.shortcutHelp(c, k)
 		a.preflightDialog(c)
@@ -441,7 +442,8 @@ func (a *app) searchRow(c *ui.Context, k tokens) {
 			ph = tr("搜索卡片、分组…")
 		}
 		if ui.TextInputBase(c, &a.query).Bind(&a.search).Grow(1).Font(fontSans).FontSize(12).Placeholder(ph).Focus().Changed() {
-			a.selected = 0
+			a.selected, a.kbPick.id = 0, ""
+			a.focusList, a.kbFocus = false, false // 结果换了：要再按 ↑↓ 选一条，⌘⏎ 才发
 			a.reload()
 		}
 		if strings.TrimSpace(a.query) != "" { // 命中计数（同 Tauri matchCount）
@@ -713,6 +715,8 @@ func (a *app) panelKeys(c *ui.Context) {
 			a.cancelEnterAsk()
 		case a.drawerOpen:
 			a.drawerOpen = false
+		case a.page == pageTasks && a.taskSub == 1 && a.taskFilterOn:
+			a.taskFilterEsc()
 		case a.searchOpen:
 			a.searchOpen = false
 			a.query = ""
@@ -774,6 +778,8 @@ func (a *app) switchPage(p int) {
 		a.closeClipPeek("换页", true)
 		a.prevPage, a.pageAt = a.page, time.Time{}
 		a.page, a.selected = p, 0
+		a.headFocus, a.kbPick.id = "", ""
+		a.focusList, a.kbFocus = false, false
 		a.chosen.Clear()
 		a.clearMsgChosen()
 		a.reload()

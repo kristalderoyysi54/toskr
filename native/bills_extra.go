@@ -100,7 +100,7 @@ func (a *app) billPeriodEditor(c *ui.Context, k tokens, b store.Bill, cur string
 	ui.Row(c).Margin(6, 0, 0, 32).Gap(6).AlignItems(ui.Center).Key("period-" + b.ID).Children(func() {
 		text(c, fmt.Sprintf(tr("%s账单金额"), monthName(b.NextDueAt.Month())), 10, 14, 400, k.muted)
 		ui.Row(c).Width(80).Height(22).Padding(0, 6).Radius(rr(8)).Border(1, k.inputBorder).AlignItems(ui.Center).Children(func() {
-			ui.TextInputBase(c, &a.periodAmount).Grow(1).Font(fontSans).FontSize(12).FixedLineHeight(17).TextColor(k.fg).Focus().Label(tr("本期账单金额")).
+			ui.TextInputBase(c, &a.periodAmount).Grow(1).Font(fontSans).FontSize(12).FixedLineHeight(17).TextColor(k.fg).AutoFocus().Label(tr("本期账单金额")).
 				OnTextKey(func(key ui.TextKey) bool {
 					switch key.Key {
 					case ui.KeyEnter:

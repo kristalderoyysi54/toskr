@@ -146,7 +146,11 @@ func (a *app) longDiscarded(le *longEditor) {
 		msg = tr("截图未保存，编辑窗已关闭")
 	}
 	diag.Push("标注窗未出图关闭 %d×%d 标注 %d（可撤销）", le.d.pxW, le.d.pxH, len(le.d.ed.hist.Shapes))
-	kind := "info"
+	a.longLost(le, "info", msg)
+}
+
+// longLost：图没存下来——气泡可「撤销」，把 le 里的图、标注、裁剪放回编辑窗。
+func (a *app) longLost(le *longEditor, kind, msg string) {
 	if a.store.Settings().Stealth { // 隐身只放行 warn：丢图是用户刚按出来的、要能撤回，不能被静默
 		kind = "warn"
 	}
@@ -247,7 +251,7 @@ func (a *app) longFinishNow(le *longEditor, act shotAction, section string) {
 		return
 	}
 	if act == shotSaveAs {
-		go a.saveShotAs(buf.Bytes())
+		go a.saveShotAs(buf.Bytes(), le)
 		return
 	}
 	a.storeShot(buf.Bytes(), out.Rect.Dx(), out.Rect.Dy(), act, section, caption, le.origin.front, le.origin.frontID)

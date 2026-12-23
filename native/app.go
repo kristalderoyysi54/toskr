@@ -88,7 +88,6 @@ type app struct {
 	clipScroll                  ui.ScrollState
 	selected                    int
 	chosen                      ui.Selection[string]
-	list                        ui.ListState
 	search                      ui.Handle
 	draft                       string
 	draftIn                     ui.Handle
@@ -239,6 +238,13 @@ type app struct {
 	pageAt                                   time.Time  // 旧页开始离场的帧时刻（零值 = 下一帧记下）
 	setScroll                                ui.ScrollState
 	focusList                                bool
+	headFocus                                string   // 笔记页：键盘停在哪个组头上（focusList 为假时才算，见 headOn）
+	kbEnter                                  string   // 正用键盘展开的分组：展开后选中它的第一张
+	kbReveal                                 bool     // 键盘刚移动过：下次画列表时把选中的滚进可视区
+	kbPick                                   struct { // 键盘选中的那张：列表上面插进新条目时跟着它走，不滑到旁边一张
+		id string
+		at int
+	}
 
 	clock func() time.Time // 可注入时钟（视觉对照测试固定在参照截图时刻）
 
@@ -300,6 +306,7 @@ type app struct {
 	clipInnerW                             float32 // 剪贴页内容区上一帧的可用宽（方格墙排列用）
 	cmdQuery                               string
 	cmdCursor                              int
+	cmdHover                               hoverHold
 	taskScroll                             ui.ScrollState // 任务页滚动（双击页签回到开头）
 	anchorID                               string         // ⇧点击范围选的锚点（上一次普通 / ⌘ 点击的卡）
 	fw                                     firewallUI     // 设置「发送前隐私检查」展开态与字段输入
@@ -431,6 +438,7 @@ type app struct {
 	hudHover         bool             // 光标在气泡上（关闭穿透、显出撤销）
 	hudDock          mygo.Rectangle   // 上次定位时的融合右栏，屏幕坐标
 	hudSide          bool             // 气泡贴在融合右栏左侧
+	hudSub           string           // 标题下的一行小字（「上次发送 3 天前」）；added / duplicate 用正文预览，不用它
 	hudTarget        string           // 点气泡查看时定位的卡片（捕获类）
 	hudSrc, hudTag   string           // 捕获气泡：来源应用 bundle（状态圆右下角叠小图标）与内容类型小标（图文 ×3 / 链接 / sql…）
 	hudDue           []string         // 任务到期气泡的任务
@@ -492,6 +500,7 @@ type app struct {
 	quickDragLast  string                    // 上一帧拖起的常用方块（拖到列表上下缘自动滚）
 	triageOn       bool                      // 收件箱「逐条整理」进行中
 	triageSkip     map[string]bool           // 逐条整理里按空格跳过的条目
+	triageShown    string                    // 逐条整理里点开看了正文的模糊卡
 	remindPick     string                    // 弹出「提醒我」浮层的剪贴卡
 	pasteFocus     pasteFocusCheck
 	deliverBusy    bool    // 有投递在进行（主线程读写；deliver 起、收尾清）
@@ -613,6 +622,10 @@ func (a *app) reload() {
 	if a.page == pageClip {
 		a.notes = a.clipsOf(all)
 		a.clipList = slices.Clone(a.notes)
+		if !a.hbar() { // 折叠的分段不参与 ↑↓、⌘1–9、⌘A，与笔记页一致；画段头用的 clipList 不变
+			bc := newBandClock(a.now())
+			a.notes = slices.DeleteFunc(a.notes, func(n store.Note) bool { return a.clipSrcCollapsed[a.clipCollapseKey(a.clipBandAt(n, bc))] })
+		}
 	} else {
 		// 笔记页：所有非剪贴板分组按顺序展开，键盘选择在扁平列表上移动
 		if a.noteFilter == doneFilter && !a.hbar() { // 「已完成」胶囊只在横栏有（同 Tauri：竖栏落回全部）
@@ -666,6 +679,7 @@ func (a *app) reload() {
 	for i, n := range a.notes {
 		a.noteIdx[n.ID] = i
 	}
+	a.keepPick()
 	a.selected = max(0, min(a.selected, len(a.notes)-1))
 	a.tasks = a.store.Tasks()
 	a.bills = a.store.Bills()
@@ -680,8 +694,9 @@ func (a *app) current() (store.Note, bool) {
 	return a.notes[a.selected], true
 }
 
-// chosenNotes 返回勾选的笔记（按列表顺序，同 Tauri orderedCheckedNotes）：没勾选就是空，
-// 不退回键盘焦点卡（⌘⏎ / ⌘C 无勾选时什么也不做）。右键菜单期间 menuTarget 把作用对象收窄到被右键的那张卡。
+// chosenNotes 返回勾选的全部笔记（按列表顺序，同 Tauri orderedCheckedNotes），收起的分组、已完成的、被搜索滤掉的也算——
+// 条上写几张就作用几张（没显示的张数写在批量条上，见 chosenHidden）。没勾选就是空，
+// 不退回键盘焦点卡（⌘⏎ / ⌘C 没勾选时用 keyNotes）。右键菜单期间 menuTarget 把作用对象收窄到被右键的那张卡。
 func (a *app) chosenNotes() []store.Note {
 	if a.menuTarget != nil {
 		return []store.Note{*a.menuTarget}
@@ -690,8 +705,8 @@ func (a *app) chosenNotes() []store.Note {
 	if a.page == pageClip { // 剪贴页按点选顺序（用户 2026-11-30 选 C2）
 		a.syncChosenOrder()
 		for _, id := range a.chosenOrder {
-			if i, ok := a.noteIdx[id]; ok && i < len(a.notes) && a.notes[i].ID == id {
-				out = append(out, a.notes[i])
+			if n, ok := a.store.Note(id); ok && n.Section == store.SectionClipboard {
+				out = append(out, n)
 			}
 		}
 		return out
@@ -701,7 +716,59 @@ func (a *app) chosenNotes() []store.Note {
 			out = append(out, n)
 		}
 	}
+	if len(out) == a.chosen.Len() {
+		return out
+	}
+	out = nil // 有没显示的：按不搜索、全展开时的顺序重排一遍
+	q, f := a.query, a.noteFilter
+	a.query, a.noteFilter = "", ""
+	groups := a.groups()
+	a.query, a.noteFilter = q, f
+	var inbox []store.Note
+	for _, g := range groups {
+		for _, n := range slices.Concat(g.open, g.done) {
+			switch {
+			case !a.chosen.Has(n.ID):
+			case g.sec.ID == store.SectionInbox && a.drawerMode(): // 收件箱在底部抽屉里，排最后
+				inbox = append(inbox, n)
+			default:
+				out = append(out, n)
+			}
+		}
+	}
+	return append(out, inbox...)
+}
+
+// chosenHidden：chosen 里此刻没显示的几张（收起的分组、收着的「已完成」、被搜索或视图滤掉的）。
+func (a *app) chosenHidden(chosen []store.Note) []store.Note {
+	shown := map[string]bool{}
+	if a.page == pageNotes {
+		for _, g := range a.noteGroups {
+			if a.secShut(g.sec) || !a.doneShown(g) || g.sec.ID == store.SectionInbox && a.drawerMode() && !a.inboxDrawerOpen() {
+				continue
+			}
+			for _, n := range g.done {
+				shown[n.ID] = true
+			}
+		}
+	}
+	var out []store.Note
+	for _, n := range chosen {
+		if _, ok := a.noteIdx[n.ID]; !ok && !shown[n.ID] {
+			out = append(out, n)
+		}
+	}
 	return out
+}
+
+// showAllChosen：清掉搜索词、分组筛选，剪贴页回到按时间，让被滤掉的勾选重新露出来。
+func (a *app) showAllChosen() {
+	a.query, a.searchOpen, a.noteFilter = "", false, ""
+	if a.page == pageClip {
+		a.clipView = "time"
+		clear(a.clipSrcCollapsed)
+	}
+	a.reload()
 }
 
 // ---- 面板 ----
@@ -862,6 +929,7 @@ func (a *app) hidePanelNow() {
 	a.closeGroupPeek("面板收起", false)
 	a.closeClipPeek("面板收起", false)
 	a.remaskAll()
+	a.kbFocus = false // 再唤出时不接着上次的键盘选中：⌘⏎ 不会把它发出去
 	a.panelHiding = false
 	if a.fuse != nil { // 融合时面板不藏：收回侧脊并让出键盘
 		a.fuseCardSent()
@@ -957,14 +1025,13 @@ func (a *app) onTrigger() {
 			}
 			a.afterCaptured(note.ID, dup, rehearsalText, restored)
 			if dup {
-				a.showHUD("duplicate", preview(note.Text, 40))
-				a.hudTarget = note.ID
+				a.hudDuplicate(note)
 				a.hudSrc, a.hudTag = front.BundleID, captureTag(note)
 				return
 			}
 			a.playCaptureSound()
 			a.flashID, a.flashAt = note.ID, time.Time{} // 卡片琥珀闪烁 1.8s
-			msg := preview(note.Text, 40)
+			msg := a.addedText(note)
 			if lostImgs > 0 {
 				msg += " · " + trn("%d 张图片未能保存", lostImgs)
 			}
@@ -988,6 +1055,33 @@ func (a *app) onTrigger() {
 	}()
 }
 
+// hudDuplicate：收进来的内容已经有一条了。那条若已完成（多半是发过之后自动标的），列表里看不到它：
+// 取消完成、时间改成现在（Add 已把它提到组顶），气泡写放回了哪里，可撤销。
+func (a *app) hudDuplicate(n store.Note) {
+	if !n.Done {
+		s := preview(n.Text, 40)
+		if n = a.withBlur(n); n.Blur {
+			s = shownTitle(n)
+		}
+		a.showHUD("duplicate", s)
+		a.hudTarget = n.ID
+		return
+	}
+	_ = a.store.SetDone(n.ID, false)
+	_ = a.store.SetCreatedAt(n.ID, a.now())
+	a.reload()
+	a.flashID, a.flashAt = n.ID, time.Time{}
+	a.showHUDUndo("ok", fmt.Sprintf(tr("已放回「%s」"), a.sectionLabel(n.Section)), func() {
+		_ = a.store.SetDone(n.ID, true)
+		_ = a.store.SetCreatedAt(n.ID, n.CreatedAt)
+		a.reload()
+	})
+	if !n.SentAt.IsZero() && !a.store.Settings().Stealth {
+		a.hudSub = fmt.Sprintf(tr("上次发送 %s"), ago(n.SentAt, a.now()))
+	}
+	a.hudTarget = n.ID
+}
+
 // captureSection：划词捕获存入的分组（设置「捕获存入」，分组已删时回收件箱）。
 func (a *app) captureSection() string {
 	id := a.store.Settings().CaptureSection
@@ -1008,12 +1102,14 @@ func (a *app) addDraft() {
 	if sec == store.SectionClipboard {
 		sec = store.SectionInbox
 	}
-	if _, dup, err := a.store.Add(draftNote(sec, a.draft, a.draftImgs)); err == nil {
+	if n, dup, err := a.store.Add(draftNote(sec, a.draft, a.draftImgs)); err == nil {
 		imgs := len(a.draftImgs)
 		a.draft, a.draftImgs = "", nil
 		a.section, a.selected = sec, 0 // 同 Tauri DraftInput submit：不清搜索词
 		a.saveDraftState()
 		switch {
+		case dup && n.Done:
+			a.hudDuplicate(n)
 		case dup:
 			a.showHUD("duplicate", tr("已存在，移到顶部"))
 		case imgs > 0 && text != "":
@@ -1076,6 +1172,9 @@ func (a *app) deleteNotesUndo(ids []string, msg string) {
 	}
 	if msg == "" {
 		msg = tr("已删除 · ") + preview(removed[0].n.Text, 14)
+		if a.withBlur(removed[0].n).Blur {
+			msg = tr("已删除 1 张模糊的卡")
+		}
 		if len(removed) > 1 {
 			msg = trn("已删除 %d 条", len(removed))
 		}
@@ -1304,20 +1403,13 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 		keep = *keepOv
 	}
 	// 同 Tauri buildDraft：图片卡的真实文字备注算正文（占位标题不算），每张卡的图片（主图 / 附件 / 图文块）都带上
-	var texts []string
+	texts := sendTexts(notes)
 	var imgs [][]byte
 	lost := 0
 	seen := map[string]bool{}
 	ids := make([]string, len(notes))
 	for i, n := range notes {
 		ids[i] = n.ID
-		if n.Kind == "image" {
-			if cap := strings.TrimSpace(imageNoteText(n)); cap != "" && !store.IsImagePlaceholder(cap) {
-				texts = append(texts, n.Text)
-			}
-		} else {
-			texts = append(texts, n.Text)
-		}
 		for _, f := range n.MediaFiles() {
 			if seen[f] {
 				continue

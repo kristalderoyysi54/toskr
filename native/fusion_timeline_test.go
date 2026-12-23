@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -185,4 +186,14 @@ func TestFuseTimelineResult(t *testing.T) {
 	if !q.stopped.Load() || !tt.HasText("已完成") || *clicks != 1 {
 		t.Fatal("结束状态或执行次数错误", tt.Texts())
 	}
+	// 融3：跑完的不再画「在监听」的绿点，行首是对勾，悬停说明要再运行
+	for i, st := range q.steps {
+		if !strings.Contains(st.doneTip(), "再运行才会继续监听") {
+			t.Fatalf("第 %d 步 %q", i+1, st.doneTip())
+		}
+	}
+	if (&fuseRunState{}).doneTip() != "" {
+		t.Fatal("在监听的照旧画圆点")
+	}
+	flowShot(t, tt, "rule-done")
 }

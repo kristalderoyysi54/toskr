@@ -200,7 +200,7 @@ func TestLongEditorRedactScan(t *testing.T) {
 	t.Cleanup(func() { ocrImageCodes = orig })
 	key := strings.Join([]string{"sk-", "proj-", strings.Repeat("Ab3", 10)}, "")
 	ocrImageCodes = func(*image.RGBA, bool) ([]macos.OCRLine, []string, error) {
-		return []macos.OCRLine{{Text: "OPENAI_API_KEY=" + key, X: 40, Y: 100, W: 600, H: 30}, {Text: "普通的一行说明", X: 40, Y: 200, W: 300, H: 30}}, nil, nil
+		return []macos.OCRLine{evenRunes(macos.OCRLine{Text: "OPENAI_API_KEY=" + key, X: 40, Y: 100, W: 600, H: 30}), {Text: "普通的一行说明", X: 40, Y: 200, W: 300, H: 30}}, nil, nil
 	}
 	wait := func() { tt.Frame() } // 无窗口：识别同步完成
 	if err := tt.Click("识别敏感文字并打码"); err != nil {

@@ -456,6 +456,14 @@ func (a *app) syncChosenOrder() {
 			}
 		}
 	}
+	if len(out) < a.chosen.Len() { // 勾上之后还没轮到记顺序就被搜索 / 视图滤掉的
+		for _, n := range a.store.Section(store.SectionClipboard) {
+			if a.chosen.Has(n.ID) && !seen[n.ID] {
+				out = append(out, n.ID)
+				seen[n.ID] = true
+			}
+		}
+	}
 	a.chosenOrder = out
 }
 

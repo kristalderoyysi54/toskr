@@ -64,6 +64,17 @@ func (b Bill) TrialDays(now time.Time) int {
 	return int(end.Sub(today).Hours()/24 + 0.5)
 }
 
+// OverdueDays：在用的信用卡过了还款日几天还没标记已还；没逾期返回 0。订阅会自动续到下一期，不算。
+func (b Bill) OverdueDays(now time.Time) int {
+	if b.Kind != "creditCard" || b.Status != "active" {
+		return 0
+	}
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	due := b.NextDueAt.In(now.Location())
+	due = time.Date(due.Year(), due.Month(), due.Day(), 0, 0, 0, 0, now.Location())
+	return max(0, int(today.Sub(due).Hours()/24+0.5))
+}
+
 type Payment struct {
 	At     time.Time `json:"at"`
 	Amount float64   `json:"amount"`
@@ -230,6 +241,10 @@ func (s *Store) BillsToRemind(now time.Time) []BillReminder {
 					out = append(out, BillReminder{Bill: *b, Days: d})
 				}
 			}
+			if od := b.OverdueDays(now); od > 0 && od < -trialRemindKey(0) && now.Hour() >= 9 && len(b.RemindDays) > 0 && !slices.Contains(b.Reminded, -od) { // 逾期没还的卡：每天 9:00 起一次，直到标记已还或暂停
+				b.Reminded = append(slices.DeleteFunc(slices.Clone(b.Reminded), func(k int) bool { return k < 0 && k > trialRemindKey(0) }), -od)
+				out = append(out, BillReminder{Bill: *b, Days: -od})
+			}
 			if td := b.TrialDays(now); td == 0 || td == 1 { // 试用结束前 1 天与当天各提醒一次
 				if k := trialRemindKey(td); !slices.Contains(b.Reminded, k) {
 					b.Reminded = append(b.Reminded, k)
@@ -244,7 +259,7 @@ func (s *Store) BillsToRemind(now time.Time) []BillReminder {
 
 type BillReminder struct {
 	Bill  Bill
-	Days  int
+	Days  int  // 负数 = 已逾期几天
 	Trial bool // 试用结束提醒（Days = 距试用结束天数）
 }
 

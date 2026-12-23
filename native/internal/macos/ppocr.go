@@ -289,7 +289,7 @@ func (r *PPReader) read(img *image.RGBA, threshold float64) []OCRLine {
 				out = nil
 				return
 			}
-			out = append(out, OCRLine{text, float64(box.Min.X) / w, float64(box.Min.Y) / h, float64(box.Dx()) / w, float64(box.Dy()) / h})
+			out = append(out, OCRLine{Text: text, X: float64(box.Min.X) / w, Y: float64(box.Min.Y) / h, W: float64(box.Dx()) / w, H: float64(box.Dy()) / h})
 		}
 	})
 	return out

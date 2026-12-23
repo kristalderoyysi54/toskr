@@ -222,6 +222,16 @@ func (a *app) taskSubBody(c *ui.Context, k tokens, now time.Time) {
 		a.billsPage(c, k)
 		return
 	}
+	filtering := a.taskFiltering()
+	var filtered []store.Task
+	if filtering {
+		filtered = filterTasks(a.tasks, a.taskFilter, now)
+		for id := range a.taskChosen { // 筛选后不再显示的不留在选中里：批量操作只动看得见的
+			if !slices.ContainsFunc(filtered, func(t store.Task) bool { return t.ID == id }) {
+				delete(a.taskChosen, id)
+			}
+		}
+	}
 	if a.taskSub == 1 && len(a.taskChosen) > 0 { // 多选时批量条整行接管速记框
 		a.taskBulkBar(c, k)
 	} else {
@@ -230,11 +240,6 @@ func (a *app) taskSubBody(c *ui.Context, k tokens, now time.Time) {
 	}
 	if a.taskSub == 1 {
 		a.taskDraftPreview(c, k)
-	}
-	filtering := a.taskSub == 1 && a.taskFilterOn && a.taskFilter.active()
-	var filtered []store.Task
-	if filtering {
-		filtered = filterTasks(a.tasks, a.taskFilter, now)
 	}
 	if a.taskSub == 1 && a.taskFilterOn {
 		a.taskFilterBar(c, k, len(filtered))
@@ -405,7 +410,7 @@ func (a *app) todayView(c *ui.Context, k tokens, now time.Time) {
 	st := a.store.Settings()
 	nBills := 0
 	if st.SubscriptionsEnabled {
-		nBills = billsDueToday(a.store.Bills(), now)
+		nBills = billsDueToday(a.store.Bills(), now) + len(billsOverdue(a.store.Bills(), now))
 	}
 	upcoming := a.upcomingAllDay(now)
 	a.todayStatsLine(c, k, ag, nBills, len(events), st)
@@ -414,25 +419,34 @@ func (a *app) todayView(c *ui.Context, k tokens, now time.Time) {
 	} else {
 		a.todayNowCard(c, k, ag, events, now)
 	}
-	var dueBills []store.Bill
+	var dueBills, lateBills []store.Bill
 	if st.SubscriptionsEnabled {
-		dueBills = todayBills(a.store.Bills(), now)
+		dueBills, lateBills = todayBills(a.store.Bills(), now), billsOverdue(a.store.Bills(), now)
 	}
 	defer func() { // 同 Tauri：时间轴之后的「今天扣款」区（编辑跳到订阅子页）
-		if len(dueBills) == 0 {
+		if len(dueBills)+len(lateBills) == 0 {
 			return
 		}
 		col := ui.Column(c).Gap(2).Key("today-bills")
 		a.jumpTarget(col, "bills")
 		col.Children(func() {
-			text(c, tr("今天扣款"), 11, 16, 600, k.muted).LetterSpacing(0.88).Padding(0, 0, 0, 2)
-			for _, b := range dueBills {
-				a.billRow(c, k, b, st.Currency, now, "today")
+			for _, g := range []struct {
+				title string
+				col   ui.Color
+				bills []store.Bill
+			}{{"逾期未还", k.danger, lateBills}, {"今天扣款", k.muted, dueBills}} {
+				if len(g.bills) == 0 {
+					continue
+				}
+				text(c, tr(g.title), 11, 16, 600, g.col).LetterSpacing(0.88).Padding(0, 0, 0, 2)
+				for _, b := range g.bills {
+					a.billRow(c, k, b, st.Currency, now, "today")
+				}
 			}
 		})
 	}()
 	defer a.unscheduledSection(c, k, now) // 时间轴之后：没排时间的待办，可拖进时间轴
-	if len(ag.earlier) == 0 && len(ag.timeline) == 0 && len(events) == 0 && len(dueBills) == 0 && len(a.unscheduledTasks()) == 0 && len(upcoming) == 0 && len(ag.stale) == 0 {
+	if len(ag.earlier) == 0 && len(ag.timeline) == 0 && len(events) == 0 && len(dueBills)+len(lateBills) == 0 && len(a.unscheduledTasks()) == 0 && len(upcoming) == 0 && len(ag.stale) == 0 {
 		a.emptyState(c, k, "calendar-check", tr("今天没有安排"), tr("在上方记一件今天要做的事"))
 		return
 	}

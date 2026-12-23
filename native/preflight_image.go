@@ -8,7 +8,6 @@ import (
 	"image/draw"
 	"image/png"
 	"slices"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -49,19 +48,12 @@ type pfImage struct {
 	thumbKey string
 }
 
-// imageRegions：OCR 行 → 敏感区域（按字符比例截框，外扩 2px），带类别。
+// imageRegions：OCR 行 → 敏感区域（按字的真实位置截框，见 secretBox），带类别。
 func imageRegions(lines []macos.OCRLine, W, H int, rules core.Rules) []pfRegion {
 	var out []pfRegion
 	for li, l := range lines {
-		total := utf8.RuneCountInString(l.Text)
-		if total == 0 {
-			continue
-		}
 		for _, f := range core.Scan(l.Text, rules) {
-			s, e := utf8.RuneCountInString(l.Text[:f.Start]), utf8.RuneCountInString(l.Text[:f.End])
-			x0 := l.X + l.W*float64(s)/float64(total) - 2
-			x1 := l.X + l.W*float64(e)/float64(total) + 2
-			if b, ok := shot.BoxFromDrag(x0, l.Y-2, x1, l.Y+l.H+2, W, H); ok {
+			if b, ok := secretBox(l, f.Start, f.End, W, H); ok {
 				out = append(out, pfRegion{id: fmt.Sprintf("%s:%d:%d", f.Rule, li, f.Start), cat: f.Category, kind: f.Kind, box: b})
 			}
 		}
@@ -300,6 +292,14 @@ func (a *app) pfImagesSection(c *ui.Context, k tokens, policy string) {
 					}
 				}
 			})
+			if n := a.pending[im.note]; n.Kind == "image" && (i == 0 || p.images[i-1].note != im.note) { // 备注跟着这张卡的第一张图写
+				if s, ok := noteSendText(n); ok {
+					ui.Column(c).Gap(2).Key(fmt.Sprintf("pf-note-%d", i)).Children(func() {
+						text(c, tr("随图发送的备注"), 11, 16, 500, k.muted).SingleLine()
+						text(c, s, 11, 16, 400, k.fg).Wrap().MaxLines(4)
+					})
+				}
+			}
 			if !p.open {
 				continue
 			}

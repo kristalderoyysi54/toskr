@@ -239,7 +239,7 @@ func (a *app) quickStrip(c *ui.Context, k tokens) {
 // quickCard：常用方块（宽 w，上一帧槽位量到的）。有图：图片铺满，底部渐暗压标题，停留 360ms 弹原图窥视窗（← → 换张）；
 // 无图：标题最多 2 行 + 发送次数。点一下发送；拖动换位置；右键更多。
 func (a *app) quickCard(c *ui.Context, k tokens, n store.Note, w float32) {
-	title := cmpOr(n.Title, cmpOr(firstLine(n.Text), cardTitle(n)))
+	title := shownTitle(n)
 	files := n.MediaFiles()
 	var img ui.ImageSource
 	if len(files) > 0 && !n.Blur {
@@ -302,7 +302,10 @@ func (a *app) quickCard(c *ui.Context, k tokens, n store.Note, w float32) {
 			}
 		} else {
 			ui.Column(c).Fill().Padding(6, 8).Gap(0).Children(func() {
-				text(c, title, 11, 15, 500, k.fg).Wrap().MaxLines(2)
+				if n.Blur {
+					licon(c, "eye-closed", 12, k.muted)
+				}
+				text(c, title, 11, 15, 500, k.fg).Wrap().MaxLines(map[bool]int{true: 1, false: 2}[n.Blur])
 				ui.Box(c).Grow(1)
 				text(c, fmt.Sprintf(tr("%d 次"), n.SendCount), 9, 12, 400, k.muted).Font(fontMono)
 			})
@@ -444,10 +447,18 @@ func (a *app) triagePanel(c *ui.Context, k tokens) {
 			// 当前这条
 			ui.Column(c).FillWidth().Padding(10, 12).Gap(4).Radius(rr(10)).Background(k.track).Key("triage-item-" + n.ID).Children(func() {
 				text(c, cmpOr(n.Title, cardTitle(n)), 10, 14, 500, k.muted).SingleLine()
-				body := cmpOr(n.LinkTitle, cmpOr(n.Text, cardImageMeta(n)))
-				t := text(c, body, 12.5, 19, 400, k.fg).Wrap().MaxLines(4)
-				if isCode(n) {
-					t.Font(fontMono).FontSize(11.5)
+				if n.Blur && a.triageShown != n.ID { // 模糊的：同列表遮住，点一下才显示这一张
+					cover := tipOf(c, ui.Box(c).Height(38).FillWidth().Key("triage-show").Role(ui.RoleButton).Label(tr("显示正文")), tr("显示正文"))
+					cover.Children(func() { blurOverlay(c, k, 16) })
+					if cover.Clicked() {
+						a.triageShown = n.ID
+					}
+				} else {
+					body := cmpOr(n.LinkTitle, cmpOr(n.Text, cardImageMeta(n)))
+					t := text(c, body, 12.5, 19, 400, k.fg).Wrap().MaxLines(4)
+					if isCode(n) {
+						t.Font(fontMono).FontSize(11.5)
+					}
 				}
 				src := ago(n.CreatedAt, a.now())
 				if n.SourceApp != "" {

@@ -5,7 +5,6 @@ import (
 	"image"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -107,19 +106,18 @@ type redactCandidate struct {
 	label string
 }
 
-// sensitiveBoxes：OCR 行里命中隐私检查的片段，按字数比例换算成行内的像素框（左右各放宽 2，上下各 2）。
+// secretBox：OCR 行里 [start, end) 那几个字要盖的像素框——按字的真实位置，左右各放宽 4、上下各 2；系统没给字的位置就盖整行。
+func secretBox(l macos.OCRLine, start, end, W, H int) (shot.PxBox, bool) {
+	x0, x1 := l.Span(start, end)
+	return shot.BoxFromDrag(x0-4, l.Y-2, x1+4, l.Y+l.H+2, W, H)
+}
+
+// sensitiveBoxes：OCR 行里命中隐私检查的片段各要盖的像素框。
 func sensitiveBoxes(lines []macos.OCRLine, W, H int, rules core.Rules) []redactCandidate {
 	var out []redactCandidate
 	for _, l := range lines {
-		total := utf8.RuneCountInString(l.Text)
-		if total == 0 {
-			continue
-		}
 		for _, f := range core.Scan(l.Text, rules) {
-			s, e := utf8.RuneCountInString(l.Text[:f.Start]), utf8.RuneCountInString(l.Text[:f.End])
-			x0 := l.X + l.W*float64(s)/float64(total) - 2
-			x1 := l.X + l.W*float64(e)/float64(total) + 2
-			if b, ok := shot.BoxFromDrag(x0, l.Y-2, x1, l.Y+l.H+2, W, H); ok {
+			if b, ok := secretBox(l, f.Start, f.End, W, H); ok {
 				out = append(out, redactCandidate{b, f.Kind})
 			}
 		}

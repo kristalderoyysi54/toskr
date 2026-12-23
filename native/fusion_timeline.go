@@ -26,13 +26,39 @@ func (s fuseRuleState) badge(c *ui.Context) {
 	})
 }
 
-// dot：规则行行首的状态点（绿 = 在监听，灰 = 暂停，琥珀 = 要处理）。状态名做读屏标签，悬停看全文。
+// doneTip：这条规则（或这一步）已经跑完、不再监听时返回悬停说明「16:02 · 再运行才会继续监听」，还在跑返回空。
+func (r *fuseRunState) doneTip() string {
+	if r == nil || r.flow == nil || r.event == nil || !r.event.done || r.event.failed {
+		return ""
+	}
+	q := r.flow
+	i, stopped := slices.Index(q.steps, r), q.stopped.Load()
+	if i > q.index || i == q.index && !stopped {
+		return ""
+	}
+	tip := clockText(r.event.at.Add(r.event.elapsed), "15:04")
+	if stopped {
+		tip += " · " + trAs("再运行才会继续监听", "Run again to keep listening")
+	}
+	return tip
+}
+
+// dot：规则行行首的状态点（绿 = 在监听，灰 = 暂停，琥珀 = 要处理）；跑完的画对勾，圆点只留给还在等的。状态名做读屏标签，悬停看全文。
 func (s fuseRuleState) dot(c *ui.Context, r *fuseRunState) {
 	tip := s.label
 	if s.detail != "" {
 		tip += " · " + s.detail
 	}
+	done := r.doneTip()
+	if done != "" {
+		tip = s.label + " · " + done
+	}
 	draw := func() ui.Element {
+		if done != "" {
+			b := ui.Box(c).Size(12, 12).Shrink(0).Role(ui.RoleImage).Label(s.label)
+			b.Children(func() { licon(c, "check", 12, s.ink) })
+			return b
+		}
 		return ui.Box(c).Size(7, 7).Shrink(0).Radius(4).Background(s.ink).Role(ui.RoleImage).Label(s.label)
 	}
 	if r == nil {

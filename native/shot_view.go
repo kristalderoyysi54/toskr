@@ -639,25 +639,30 @@ func (a *app) shotConfirm(d *shotDisplay, act shotAction, section string) {
 // shotOpenEditor：⌥⏎ / ⌥ 双击——不入库，选区原图交给标注窗（同长截屏），已画的标注挪过去仍可编辑；
 // 标注窗 ✓ 才复制并存入「剪贴」（圆角阴影那时再加），Esc 关窗什么都不留。
 func (a *app) shotOpenEditor(d *shotDisplay) {
+	keep := a.shotKeep(d)
+	if keep == nil {
+		return
+	}
+	a.endShot(false)
+	diag.Push("截图: 转标注窗 %d×%d 标注 %d", keep.d.pxW, keep.d.pxH, len(keep.d.ed.hist.Shapes))
+	a.reopenLongEditor(keep)
+}
+
+// shotKeep：把遮罩里的选区（原图 + 已画的标注）装成一个还没开窗的标注窗，reopenLongEditor 能打开它。
+func (a *app) shotKeep(d *shotDisplay) *longEditor {
 	e := &d.ed
 	if e.sel == nil || a.shot == nil {
-		return
+		return nil
 	}
 	img := renderShot(d, *e.sel, nil, shotFrame{})
 	if img == nil {
-		return
+		return nil
 	}
 	pr := shot.ToPixelRect(*e.sel, d.sx, d.sy, float64(d.pxW), float64(d.pxH))
-	shapes := shot.ShiftShapes(e.allShapes(), -pr.X/d.sx, -pr.Y/d.sy)
-	s := a.shot
-	disp := shot.Rect{X: d.X, Y: d.Y, W: d.W, H: d.H}
-	a.endShot(false)
-	diag.Push("截图: 转标注窗 %d×%d 标注 %d", img.Rect.Dx(), img.Rect.Dy(), len(shapes))
-	le := openLongEditorFn(a, img, d.sx, disp, longOrigin{front: s.front, frontID: s.frontID, shot: true, reopen: s.wasVisible})
-	le.d.ed.hist = shot.History{Shapes: shapes}
-	if le.win != nil {
-		le.win.Invalidate()
-	}
+	kd := &shotDisplay{pxW: img.Rect.Dx(), pxH: img.Rect.Dy(), sx: d.sx, img: img}
+	kd.ed.hist = shot.History{Shapes: shot.ShiftShapes(e.allShapes(), -pr.X/d.sx, -pr.Y/d.sy)}
+	return &longEditor{d: kd, display: shot.Rect{X: d.X, Y: d.Y, W: d.W, H: d.H}, closed: true,
+		origin: longOrigin{front: a.shot.front, frontID: a.shot.frontID, shot: true, reopen: a.shot.wasVisible}}
 }
 
 func (e *shotEditor) flash(c *ui.Context, text string) {

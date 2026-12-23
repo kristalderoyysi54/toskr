@@ -134,13 +134,16 @@ func (a *app) platinumPanel(c *ui.Context, k tokens) {
 				if st := a.permState(); st == "ax" || st == "stuck" {
 					ui.Column(c).Margin(6, -12, -8, -12).Children(func() { a.permissionBanner(c, k) })
 				}
-				if a.store.Conflict() || a.adoptErr != "" {
+				if a.store.Conflict() || a.adoptErr != "" || a.store.Newer() || a.dataDirMissing != "" && a.store.Held() != nil { // 同 conflictBanner 里会画的四种
 					ui.Column(c).Margin(6, -12, -8, -12).Children(func() { a.conflictBanner(c, k) })
 				}
 				a.topFlipMark(c)
 				if a.searchOpen {
 					ui.Box(c).Height(6)
 					a.searchRow(c, k)
+				}
+				if len(a.enterAsk) > 0 {
+					ui.Column(c).Margin(6, 0, 0, 0).Key("enter-ask-wrap").Transition(a.topFold(c, 0)).Children(func() { a.enterAskBar(c) })
 				}
 				if a.focus != nil { // 专注胶囊（同默认布局，放在内容井上方）
 					ui.Column(c).Margin(6, -12, -6, -12).Key("pt-focus").Transition(a.topPush(c, false)).Children(func() { a.focusCapsule(c, k) })
@@ -226,7 +229,14 @@ func (a *app) ptTabRow(c *ui.Context, k tokens) {
 	st := a.store.Settings()
 	ui.Row(c).Height(24).Margin(2, 6, 0, 6).Padding(0, 0, 0, 8).AlignItems(ui.Stretch).Children(func() {
 		ui.Row(c).Grow(1).Padding(2, 0, 0, 0).AlignItems(ui.End).Children(func() {
-			for i, label := range tabLabels {
+			for n, i := range a.visiblePages() {
+				label, badge := tabLabels[i], 0
+				switch i { // 逾期任务、新消息的数字（同默认布局 tabStrip）
+				case pageTasks:
+					badge = a.overdueCount()
+				case pageNotes:
+					badge = a.newMessageCount()
+				}
 				if i == pageNotes && (st.SecretEnabled || st.MessagesEnabled) {
 					label = "内容"
 				}
@@ -234,8 +244,12 @@ func (a *app) ptTabRow(c *ui.Context, k tokens) {
 					label = "提醒"
 				}
 				on := a.page == i
-				t := ui.Row(c).Width(max(48, textW(c, tr(label), 12, 600)+24)).Radius(5, 5, 0, 0).Justify(ui.Center).AlignItems(ui.Start).Key("pt-tab-" + label)
-				if i > 0 {
+				w := max(48, textW(c, tr(label), 12, 600)+24)
+				if badge > 0 {
+					w += 19 // 间距 4 + 数字 15
+				}
+				t := ui.Row(c).Width(w).Gap(4).Radius(5, 5, 0, 0).Justify(ui.Center).AlignItems(ui.Start).Key("pt-tab-" + label)
+				if n > 0 {
 					t.Margin(0, 0, 0, -1)
 				}
 				if on {
@@ -245,13 +259,21 @@ func (a *app) ptTabRow(c *ui.Context, k tokens) {
 					t.Height(19).Padding(1, 11, 0, 11).Background(ptG400).BorderWidth(1, 1, 1, 1).BorderColor(ptBlack).
 						InsetShadow(1, 1, 0, 0, ptG200)
 				}
-				t.Children(func() { text(c, tr(label), 12, 16, 600, ptBlack).SingleLine() })
+				t.Children(func() {
+					text(c, tr(label), 12, 16, 600, ptBlack).SingleLine()
+					if badge > 0 {
+						ui.Box(c).Size(15, 15).Radius(7.5).Background(k.danger).Center().Children(func() {
+							text(c, capCount(badge), 9, 12, 600, ptWhite)
+						})
+					}
+				})
 				if t.Clicked() && !on {
 					a.switchPage(i)
 				}
 			}
 		})
 		ui.Row(c).Gap(3).Padding(0, 0, 4, 0).AlignItems(ui.Start).Children(func() {
+			a.updatePill(c, k)
 			if a.page != pageTasks && ptToolButton(c, "search", tr("搜索（⌘F）"), a.searchOpen) { // 同 Tauri：任务页没有搜索钮
 				a.searchOpen = !a.searchOpen
 			}

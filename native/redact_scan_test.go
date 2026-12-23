@@ -11,12 +11,35 @@ import (
 	"github.com/toskr/native/internal/shot"
 )
 
-// OCR 行里命中的敏感片段按字数比例换算成行内的像素框。
+// evenRunes：给测试用的识别行补上每个字的位置（等宽）。
+func evenRunes(l macos.OCRLine) macos.OCRLine {
+	rs := []rune(l.Text)
+	w := l.W / float64(len(rs))
+	for i := range rs {
+		l.Runes = append(l.Runes, [2]float64{l.X + float64(i)*w, l.X + float64(i+1)*w})
+	}
+	return l
+}
+
+// OCR 行里命中的敏感片段按字的真实位置盖；系统没给位置（一个字也算）就盖整行。
 func TestSensitiveBoxes(t *testing.T) {
-	lines := []macos.OCRLine{{Text: "KEY=" + testAPIKey() + " 结束", X: 10, Y: 100, W: 380, H: 20}}
-	found := sensitiveBoxes(lines, 400, 200, core.Rules{})
-	if len(found) != 1 || found[0].box.X < 30 || found[0].box.X+found[0].box.W > 380 {
-		t.Fatalf("候选框 %+v", found)
+	text := "KEY=" + testAPIKey() + " 结束"
+	l := macos.OCRLine{Text: text, X: 10, Y: 100, W: 380, H: 20}
+	for i := range []rune(text) { // 「KEY=」每字宽 20，其余每字宽 8：按字数比例算会偏右
+		x := float64(10 + min(i, 4)*20 + max(i-4, 0)*8)
+		l.Runes = append(l.Runes, [2]float64{x, x + 8})
+	}
+	end := 90 + len(testAPIKey())*8
+	found := sensitiveBoxes([]macos.OCRLine{l}, 400, 200, core.Rules{})
+	if len(found) != 1 || found[0].box.X != 86 || found[0].box.X+found[0].box.W != end+4 {
+		t.Fatalf("候选框 %+v，应从 86 到 %d", found, end+4)
+	}
+	l.Runes[10] = [2]float64{}
+	for _, l := range []macos.OCRLine{l, {Text: text, X: 10, Y: 100, W: 380, H: 20}} {
+		found = sensitiveBoxes([]macos.OCRLine{l}, 400, 200, core.Rules{})
+		if len(found) != 1 || found[0].box.X > 10 || found[0].box.X+found[0].box.W < 390 {
+			t.Fatalf("缺位置时盖整行：%+v", found)
+		}
 	}
 }
 

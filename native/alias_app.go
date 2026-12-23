@@ -9,7 +9,7 @@ import (
 	"github.com/toskr/native/internal/store"
 )
 
-// aliasNotes：发送前按化名词典把原文换成固定占位符（同 Tauri buildDraft applyAliasEntities：先于隐私检查；秘文与图片卡跳过）。
+// aliasNotes：发送前按化名词典把原文换成固定占位符（同 Tauri buildDraft applyAliasEntities：先于隐私检查；秘文跳过，图片卡换的是文字备注）。
 // 返回副本，原卡不动。
 func (a *app) aliasNotes(notes []store.Note) []store.Note {
 	st := a.store.Settings()
@@ -18,7 +18,7 @@ func (a *app) aliasNotes(notes []store.Note) []store.Note {
 	}
 	out := make([]store.Note, len(notes))
 	for i, n := range notes {
-		if n.Kind != "secret" && n.Kind != "image" {
+		if _, ok := noteSendText(n); ok && n.Kind != "secret" {
 			n.Text, _ = core.ApplyAliases(n.Text, st.AliasEntities)
 		}
 		out[i] = n

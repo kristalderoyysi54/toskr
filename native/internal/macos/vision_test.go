@@ -48,6 +48,41 @@ func TestOCRReadsRenderedText(t *testing.T) {
 	}
 }
 
+// 打码按字的真实位置盖：比例字体里窄字母、标点多，按字数比例估算会偏；这里用字体自己的宽度当标准。
+func TestOCRRuneBoxesCoverText(t *testing.T) {
+	tt, err := opentype.Parse(goregular.TTF)
+	if err != nil {
+		t.Fatal(err)
+	}
+	face, err := opentype.NewFace(tt, &opentype.FaceOptions{Size: 26, DPI: 72})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const head, num = "ill, fill, till: ", "13800138000"
+	img := image.NewRGBA(image.Rect(0, 0, 600, 64))
+	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
+	d := font.Drawer{Dst: img, Src: image.NewUniform(color.Black), Face: face, Dot: fixed.P(20, 42)}
+	d.DrawString(head + num)
+	path := filepath.Join(t.TempDir(), "ocr.png")
+	f, _ := os.Create(path)
+	_ = png.Encode(f, img)
+	f.Close()
+	lines, err := OCRLinesRunes(path, 600, 64)
+	if err != nil || len(lines) != 1 {
+		t.Fatalf("%+v %v", lines, err)
+	}
+	l := lines[0]
+	i := strings.Index(l.Text, num)
+	if i < 0 {
+		t.Fatalf("没读出号码：%q", l.Text)
+	}
+	x0, x1 := l.Span(i, i+len(num))
+	w0, w1 := float64(20+font.MeasureString(face, head).Round()), float64(20+font.MeasureString(face, head+num).Round())
+	if x0-4 > w0 || x1+4 < w1 || x0 < w0-20 {
+		t.Fatalf("号码在 %.0f–%.0f，框是 %.0f–%.0f", w0, w1, x0, x1)
+	}
+}
+
 // 截图光标：替换 +[NSCursor crosshairCursor]，开关切换即时生效，关掉后回到系统光标。
 func TestCrossCursorSwap(t *testing.T) {
 	sys, _ := CrosshairCursor()

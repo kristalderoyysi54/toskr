@@ -91,9 +91,10 @@ func (a *app) runAI(n store.Note, act aiAction) {
 	a.aiBusy = n.ID
 	ctx, cancel := context.WithCancel(context.Background())
 	a.aiCancel = cancel
+	head, tail := ai.Split(n.Text)
 	go func() {
-		out, err := aiRewrite(ctx, cfg, act.instruction, n.Text)
-		diag.Push("AI: %s %d→%d 字 err=%v", act.label, len([]rune(n.Text)), len([]rune(out)), err != nil)
+		out, err := aiRewrite(ctx, cfg, act.instruction, head)
+		diag.Push("AI: %s %d→%d 字 err=%v", act.label, len([]rune(head)), len([]rune(out)), err != nil)
 		a.onMain(func() {
 			if ctx.Err() != nil { // 已取消：结果丢弃（同 Tauri AiError cancelled）
 				return
@@ -107,9 +108,13 @@ func (a *app) runAI(n store.Note, act aiAction) {
 				a.showHUD("warn", errText(err))
 				return
 			}
-			_, _, _ = a.store.Add(store.Note{Section: n.Section, Text: out, SourceApp: "AI · " + tr(act.label)})
+			_, _, _ = a.store.Add(store.Note{Section: n.Section, Text: out + tail, SourceApp: "AI · " + tr(act.label)})
 			a.selected = 0
-			a.showHUD("added", trn("%s完成", tr(act.label)))
+			msg := trn("%s完成", tr(act.label))
+			if s := aiTailNote(head, tail); s != "" {
+				msg += " · " + s
+			}
+			a.showHUD("added", msg)
 		})
 	}()
 }

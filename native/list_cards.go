@@ -27,6 +27,7 @@ const (
 	cardStripH   = 30  // 多图：大图下面一排小缩略的高
 	cardStripGap = 4
 	cardMaxH     = 196 // 一行最高（正文行数按它倒推）；图片上限放宽、带小缩略排时相应加高，见 cardLayout.capH
+	cardBlurH    = 26  // 模糊卡正文处的遮罩高
 	cardChipsH   = 18  // 可选交互芯片行高
 	cardFootH    = 18  // 底部元数据行高（与剪贴物件行行底 18 一致）
 	cardMetaGap  = 6   // 内容与底部区（交互芯片行 / 元数据行）间距
@@ -54,7 +55,7 @@ type cardLayout struct {
 }
 
 func (l cardLayout) firstLineH() float32 {
-	if l.hasTitle || l.blur {
+	if l.hasTitle {
 		return l.headH
 	}
 	if l.lines > 0 {
@@ -127,7 +128,7 @@ func (a *app) cardLayoutOf(c *ui.Context, n store.Note) cardLayout {
 		return cardFinish(l)
 	}
 	body := cardBody(n)
-	hasTitle := !n.Blur && (strings.TrimSpace(n.Title) != "" || n.Kind == "link")
+	hasTitle := n.Blur || strings.TrimSpace(n.Title) != "" || n.Kind == "link"
 	l := cardLayout{body: body, lineH: lsz(r, cardLineH), hasTitle: hasTitle, blur: n.Blur, r: r, headH: lsz(r, cardHeadH), log: a.isLog(n)}
 	if t, rest, ok := autoTitle(n); ok {
 		l.auto, l.body, l.hasTitle = t, rest, true
@@ -190,9 +191,12 @@ func cardFinish(l cardLayout) cardLayout {
 	calc := func() float32 {
 		h := float32(cardPadY * 2)
 		above := false
-		if l.hasTitle || l.blur {
+		if l.hasTitle {
 			h += l.headH
 			above = true
+		}
+		if l.blur {
+			h += 3 + cardBlurH
 		}
 		if l.lines > 0 {
 			if above {
@@ -269,9 +273,9 @@ func (a *app) cardRow(c *ui.Context, k tokens, n store.Note, l cardLayout, activ
 		if l.hasTitle {
 			a.cardTitleRow(c, k, n, l)
 			above = true
-		} else if l.blur {
-			ui.Box(c).Height(l.headH)
-			above = true
+		}
+		if l.blur { // 只遮正文：标题、来源和时间照写，认得出是哪张
+			ui.Box(c).Margin(3, 0, 0, 0).Height(cardBlurH).FillWidth().Children(func() { blurOverlay(c, k, 14) })
 		}
 		if l.lines > 0 {
 			mt := float32(0)
@@ -318,6 +322,14 @@ func (a *app) cardRow(c *ui.Context, k tokens, n store.Note, l cardLayout, activ
 func (a *app) cardTitleRow(c *ui.Context, k tokens, n store.Note, l cardLayout) {
 	ui.Row(c).Height(l.headH).Gap(6).AlignItems(ui.Center).Children(func() {
 		if a.cardInlineInputOn(c, k, n, k.fg) {
+			return
+		}
+		if n.Blur {
+			col := k.fg
+			if strings.TrimSpace(n.Title) == "" {
+				col = k.muted
+			}
+			doneText(highlightText(c, k, shownTitle(n), a.query, lsz(l.r, 12.5), l.headH, col).FontWeight(600).SingleLine().Shrink(1), k, n)
 			return
 		}
 		if n.Kind == "link" {

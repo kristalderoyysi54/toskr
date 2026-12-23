@@ -383,10 +383,7 @@ func (a *app) dockDetail(p *detailPane, win *mygo.Window, n store.Note, then fun
 	solo := mygo.Rectangle{X: x, Y: y, Width: ww, Height: hh}
 	w.Dock()
 	win.ShowInactive() // 先出现才有窗口号
-	title := n.Title
-	if title == "" {
-		title = preview(n.Text, 24)
-	}
+	title := preview(shownTitle(a.withBlur(n)), 24)
 	if !a.fuseDockOwn(w, macos.WindowNumber(win.NativeHandle()), title, p, fuseRectOf(solo), func(ok bool, why string) {
 		if ok {
 			w.Focus()
