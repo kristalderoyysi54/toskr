@@ -246,7 +246,7 @@ AI、最近发送与统计
 
 - 收起、停到屏幕角外、键盘交给下一扇；主窗口 / 全屏 / 半屏 / 弹出 / ✕ 与撤销 / 换一个窗口；应用有最小宽度、不肯挪、没答复；取不到画面时不动窗口 — `TestMiniShrinkAndRestore` `TestMiniPlacements` `TestMiniPopOut` `TestMiniAppKeepsMinWidth` `TestMiniDismissAndUndo` `TestMiniSwitchWindow` `TestMiniDoesNotOpen` `TestMiniAppWontPark` `TestMiniSwitchWhenAppBusy` `TestMiniFromFullScreen`
 - 位置、大小、在哪块屏幕：拖到任意位置、吸附、重启后恢复、屏幕没接着时的去处、偏好文件写坏 — `TestMiniRemembersPosition` `TestMiniRemembersSize` `TestMiniRemembersScreen` `TestMiniPrefsFile` `TestMiniDockSpots` `TestMiniOwnPosition` `TestMiniClear` `TestMiniParkCorner`
-- 真窗口关了、藏了、被挪走、换大小、切到它；停流后重取；和融合互相进出；崩溃、退出后放回；老板键与截图时藏起；私密应用蒙着；自己取画面不算有人在看屏幕 — `TestMiniWatchesWindow` `TestMiniFollowsSwitchToWindow` `TestMiniStreamStops` `TestMiniAndFusion` `TestMiniLastFusedWindow` `TestMiniYieldsToFullFusion` `TestMiniGivesWindowBack` `TestMiniHold` `TestMiniPrivateApp` `TestMiniIsNotAWatcher`
+- 真窗口关了、藏了、被挪走、换大小、切到它（上面压着系统的取画面小控件时也算）；停流后重取；和融合互相进出；崩溃、退出后放回；老板键与截图时藏起；私密应用蒙着；自己取画面不算有人在看屏幕 — `TestMiniWatchesWindow` `TestMiniFollowsSwitchToWindow` `TestMiniUnderCaptureBadge` `TestMiniStreamStops` `TestMiniAndFusion` `TestMiniLastFusedWindow` `TestMiniYieldsToFullFusion` `TestMiniGivesWindowBack` `TestMiniHold` `TestMiniPrivateApp` `TestMiniIsNotAWatcher`
 - 切桌面、最小化的动画和锁屏时报的假位置不算数；系统自己挪的（隐藏后显示、解锁、程序坞变高）重新停过去，不和它一直争 — `TestMiniIgnoresAnimatedBounds` `TestMiniSystemMovesWindow` `TestMiniMovedWhileAsking` `TestMiniGivesUpParking` `TestMiniShows`
 - 悬停出按钮、每个按钮与菜单、窄小窗少放按钮、拖动与缩放、双击、各入口 — `TestMiniViewButtons` `TestMiniViewStep` `TestMiniViewNarrow` `TestMiniMenu` `TestMiniViewDrag` `TestMiniViewDoubleClick` `TestMiniViewCovers` `TestMiniEntrances`
 
@@ -321,7 +321,7 @@ AI、最近发送与统计
 设置、权限与更新
 
 - 权限页只列已开启功能需要的权限、权限横幅判定 — `TestFeatureSwitchesAndPermissions` `TestPermissionBanner`
-- 快捷键页只放按键录制、冲突拒绝；「高级」折叠且可搜索 — `TestShortcutsPageOnlyKeys` `TestHotkeyRecorderAndCaptureSettings` `TestSettingsAdvancedFold`
+- 快捷键页只放按键录制、冲突拒绝；清掉的截图快捷键重启后仍是空的；「高级」折叠且可搜索 — `TestShortcutsPageOnlyKeys` `TestClearedScreenshotKeyStaysCleared` `TestHotkeyRecorderAndCaptureSettings` `TestSettingsAdvancedFold`
 - 更新弹窗时间线、跳过此版本、更新后「新版本内容」只提醒一次、静默检查 — `TestUpdateDialogTimeline` `TestSkipUpdate` `TestWhatsNewAfterUpdate` `TestSilentUpdateNotifiesOnce` `TestAboutRowsManualInstallAndLinks`
 - 软件更新五个选项的默认值、存取与连带关系，检查间隔，下载失败后再试与次数上限，下载好后重启，有事在做时不自动重启，封存着现场时重启后应用接着藏、融合不自己打开 — `TestUpdateSettings` `TestUpdateDue` `TestDownloadedUpdateRestarts` `TestAutoDownloadFailure` `TestAutoRestart` `TestTakeIdleRestart` `TestIdleRestartKeepsScene` `TestIdleRestartLostCards` `TestIdleRestartLedgerUnwritable` `TestIdleRestartKeepsFusionClosed`
 - 侧脊单页卡片：各格开合换页、点外面 / Esc / 再点一次收起、钉住、换成完整面板、单击选中、每页记高度与双击复位、放不下时退回完整面板、浮层范围与接鼠标区域、拖文字入库（手势本身要手测） — `TestPageCardCells` `TestPageCardClose` `TestPageCardToFull` `TestPageCardConfirmToFull` `TestPageCardNoGhost` `TestPageCardRowClick` `TestPageCardHeight` `TestPageCardFallback` `TestPageCardBox` `TestPageCardOverlayRegion` `TestSpineDropText`

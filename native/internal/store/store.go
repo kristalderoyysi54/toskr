@@ -1198,9 +1198,6 @@ func mergeSettings(st Settings) Settings {
 	if st.Language == "" {
 		st.Language = d.Language
 	}
-	if st.ScreenshotKey == "" {
-		st.ScreenshotKey = d.ScreenshotKey
-	}
 	if st.AIEndpoint == "" {
 		st.AIEndpoint, st.AIModel = d.AIEndpoint, d.AIModel
 	}

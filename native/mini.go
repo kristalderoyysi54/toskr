@@ -315,10 +315,10 @@ func (a *app) miniPark(m *miniWin, at macos.Rect, first bool) {
 	})
 }
 
-// miniUpper：进程 pid 最上面的那扇普通窗口。
+// miniUpper：进程 pid 最上面的那扇普通窗口。太小的不算：窗口正被取画面时，系统会在它自己的进程里给它左上角压一扇小控件，也在第 0 层（实测 66×20）。
 func miniUpper(stack []macos.StackWin, pid int32) uint32 {
 	for _, w := range stack {
-		if w.PID == pid && w.Layer == 0 && !w.Shelved {
+		if w.PID == pid && w.Layer == 0 && !w.Shelved && w.Frame.W >= 120 && w.Frame.H >= 80 {
 			return w.ID
 		}
 	}

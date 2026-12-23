@@ -573,6 +573,45 @@ func TestMiniFollowsSwitchToWindow(t *testing.T) {
 	}
 }
 
+// miniBadge：系统给正在取画面的窗口压上的小控件（macOS 27.3 实测：同一个进程、第 0 层、66×20，从开始取画面一直压到停）。
+type miniBadge struct {
+	fuseHost
+	d *miniDesk
+}
+
+func (h miniBadge) Stack() []macos.StackWin {
+	out, s := h.fuseHost.Stack(), h.d.live()
+	i := slices.IndexFunc(out, func(w macos.StackWin) bool { return s != nil && w.ID == s.id })
+	if i < 0 {
+		return out
+	}
+	w := out[i]
+	w.ID, w.Frame = 99, macos.Rect{X: w.Frame.X + 6, Y: w.Frame.Y + 6, W: 66, H: 20}
+	return slices.Insert(out, i, w)
+}
+
+// 真窗口上面压着系统的小控件：收起来时键盘照样交给下一扇；隐藏后叫它回来，照样回主窗口。
+func TestMiniUnderCaptureBadge(t *testing.T) {
+	d := miniTestApp(t)
+	fuseSys = miniBadge{d.h, d}
+	m := d.open(7)
+	if d.h.order[0] != 8 {
+		t.Errorf("键盘应交给下一扇：%v", d.h.order)
+	}
+	d.focus(8)
+	d.h.wins[7].hidden = true
+	d.ticks(2)
+	if m.away != "窗口已隐藏" {
+		t.Fatalf("隐藏时应说明：%q", m.away)
+	}
+	d.h.wins[7].hidden = false
+	d.focus(7)
+	d.ticks(2)
+	if d.mini != nil || d.win(7) != fuseTestOrigin {
+		t.Errorf("叫它回来，应回主窗口：真窗口 %+v", d.win(7))
+	}
+}
+
 // 系统停掉取画面：用户停的、撤了授权的就收起放回；锁屏、换显示器那种过一会儿重新取。
 func TestMiniStreamStops(t *testing.T) {
 	d := miniTestApp(t)

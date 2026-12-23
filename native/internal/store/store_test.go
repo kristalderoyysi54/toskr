@@ -209,3 +209,24 @@ func TestFlushFailureKeepsUnsavedChanges(t *testing.T) {
 		}
 	}
 }
+
+// 清掉的截图快捷键，重新打开后还是空的，不变回默认的 ⌃⌥A。
+func TestClearedScreenshotKeyStaysCleared(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := OpenDir(dir, key)
+	st := s.Settings()
+	if st.ScreenshotKey != "Ctrl+Alt+A" {
+		t.Fatalf("新装时应是默认键：%q", st.ScreenshotKey)
+	}
+	st.ScreenshotKey = ""
+	if err := s.SetSettings(st); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := OpenDir(dir, key)
+	if err != nil || again.Settings().ScreenshotKey != "" {
+		t.Fatalf("清掉的键又回来了：%q %v", again.Settings().ScreenshotKey, err)
+	}
+}
