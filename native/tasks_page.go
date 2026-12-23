@@ -1077,14 +1077,17 @@ func nextMonday(base time.Time) time.Time {
 }
 
 // overdueCount 用于「任务」页签的红色计数徽标。
-func (a *app) overdueCount() int {
-	now, n := a.now(), 0
+func (a *app) overdueCount() int { return len(a.overdueTasks()) }
+
+func (a *app) overdueTasks() []store.Task {
+	now := a.now()
+	var out []store.Task
 	for _, t := range a.tasks { // 积压（逾期超过 staleDays 天）不计入（用户 2026-12-04 指定）
 		if t.Status != "done" && !t.DueAt.IsZero() && !t.DueAt.After(now) && !t.DueAt.Before(staleCutoff(now)) {
-			n++
+			out = append(out, t)
 		}
 	}
-	return n
+	return out
 }
 
 func sectionTitle(sec store.Section) string {

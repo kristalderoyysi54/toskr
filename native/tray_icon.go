@@ -150,6 +150,9 @@ func (a *app) refreshTrayIcon() {
 	}
 	state, dark := a.trayState(), a.tray.Dark()
 	key := state
+	if state == "paused" {
+		key += a.clipResumeAt()
+	}
 	if state == "overdue" || state == "perm" {
 		key += map[bool]string{true: "-dark", false: "-light"}[dark]
 	}
@@ -159,7 +162,7 @@ func (a *app) refreshTrayIcon() {
 			diag.Push("托盘图标更新失败: %v", err)
 		} else {
 			a.trayIconKey = key
-			a.tray.SetToolTip(trayTip(state))
+			a.tray.SetToolTip(a.trayTip(state))
 		}
 	}
 	if t := a.trayTitle(); t != a.trayTitleShown {
@@ -168,14 +171,14 @@ func (a *app) refreshTrayIcon() {
 	}
 }
 
-func trayTip(state string) string {
+func (a *app) trayTip(state string) string {
 	switch state {
 	case "perm":
 		return "Toskr · " + tr("权限需要处理")
 	case "overdue":
 		return "Toskr · " + tr("有逾期任务")
 	case "paused":
-		return "Toskr · " + tr("已暂停剪贴板收集")
+		return "Toskr · " + fmt.Sprintf(trAs("已暂停剪贴板收集，%s 恢复", "Clipboard collection paused until %s"), a.clipResumeAt())
 	case "stealth":
 		return "Toskr · " + tr("隐身模式")
 	}

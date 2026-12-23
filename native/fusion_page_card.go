@@ -448,7 +448,7 @@ func (a *app) fuseCardView(c *ui.Context, k tokens, f *fusion) {
 				a.searchRow(c, k)
 			}
 			a.pageSlide(c, func(p int) { a.pageBody(c, k, p) })
-			if a.page == pageNotes && a.noteSub == subNotes {
+			if a.composerShown() {
 				a.composerBar(c, k)
 			}
 			a.selectionBar(c, k)

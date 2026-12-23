@@ -212,6 +212,7 @@ func (a *app) openDetailThen(n store.Note, dock bool, then func(docked bool)) {
 	if then == nil {
 		then = func(bool) {}
 	}
+	a.kbDrop()
 	diag.Push("详情: 打开 %s 屏幕=%v", n.ID, a.detailWorkArea())
 	a.detailAway = false
 	p, same := a.pickPane(n.ID)

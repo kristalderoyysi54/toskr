@@ -68,7 +68,7 @@ func (a *app) pasteFocusLabel(k tokens) (string, ui.Color) {
 	}
 	p := &a.pasteFocus
 	if p.target != a.pasteFocusTarget() || p.at.IsZero() {
-		return tr("检查输入框…"), k.muted
+		return trAs("检查中", "Checking"), k.muted
 	}
 	switch p.state {
 	case macos.PasteReady:
@@ -82,9 +82,25 @@ func (a *app) pasteFocusLabel(k tokens) (string, ui.Color) {
 	}
 }
 
+// pasteFocusHint：目标条展开区里的一句，说发送前要做什么；已就绪、还没查完时没有。读不到输入框在终端里很常见，不用警告色。
+func (a *app) pasteFocusHint() string {
+	p := &a.pasteFocus
+	if !a.targetReady() || p.target != a.pasteFocusTarget() || p.at.IsZero() {
+		return ""
+	}
+	switch p.state {
+	case macos.PasteReady:
+		return ""
+	case macos.PasteUnfocused:
+		return trAs("点一下要粘贴的输入框，再发送", "Click the field to paste into, then send")
+	case macos.PasteOtherWindow:
+		return trAs("先切回要发的那个窗口", "Switch back to the window you’re sending to")
+	}
+	return trAs("读不到输入框，发送前看一眼光标在哪", "Can’t read the input field. Check where the cursor is before sending")
+}
+
 func init() {
 	for k, v := range map[string]string{
-		"检查输入框…":       "Checking input…",
 		"输入框已就绪":       "Input ready",
 		"请点击输入框":       "Click the input field",
 		"目标窗口未聚焦":      "Window not focused",

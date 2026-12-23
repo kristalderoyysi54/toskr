@@ -768,7 +768,6 @@ func (a *app) focusCapsule(c *ui.Context, k tokens) {
 func init() { // 与原版对齐后新增文案的英文（已有的键不覆盖）
 	for k, v := range map[string]string{
 		"待办": "To do", "已完成": "Done", "已逾期": "Overdue", "搜索卡片…": "Search cards…", "搜索卡片、分组…": "Search cards and groups…",
-		"仅确认目标应用，未确认输入位置": "Only the target app is confirmed, not the input field",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

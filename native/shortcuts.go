@@ -1,6 +1,9 @@
 package main
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -8,34 +11,206 @@ import (
 	"github.com/toskr/native/internal/macos"
 )
 
-// 面板内快捷键清单（同 Tauri src/lib/shortcuts.ts，单一来源）：面板里长按 ⌥ 的速查层与设置「快捷键」页的静态表共用。
-var panelShortcuts = [][2]string{
-	{"⇧⇧ Shift", "捕获选中文本 / 呼出面板"},
-	{"⌘← →", "切换顶部页签（⌃Tab 循环）"},
-	{"↑ ↓", "移动焦点（停在分组名上时 → 展开、← 收起）"},
-	{"⌥⌘← →", "笔记：打开上一组 / 下一组"},
-	{"Space", "全文预览（预览中 ↑↓ 切换）"},
-	{"Enter", "编辑（预览内 ⌘⏎ 保存）"},
-	{"x", "勾选 / 取消勾选"},
-	{"p", "置顶剪贴卡 / 设笔记为常用"},
-	{"d", "标记完成 / 取消完成"},
-	{"双击卡片", "直发该卡（详情窗开着时剪贴卡添加到它的光标处）"},
-	{"W", "详情窗切换选词模式（词/段点选，可发送选中片段）"},
-	{"⌘A", "全选可见卡片"},
-	{"⌘⏎", "发送勾选；没勾选时发 ↑↓ 选中的那条"},
-	{"⇧⌘⏎", "剪贴：按内容推荐的模板发送"},
-	{"⌥⏎", "剪贴：粘贴为…（换格式再发）"},
-	{"⌘1-9", "快发第 N 张卡，融合时切换左栏窗口"},
-	{"⌘C", "复制勾选（多条转编号列表）；没勾选时复制选中的那条"},
-	{"⌘⌫", "删除焦点卡片"},
-	{"t / m / w", "任务：到期改到今天 / 明天 / 下周一"},
-	{"1-4", "任务：优先级 高 / 中 / 低 / 无"},
-	{"g", "任务：移到下一个分组"},
-	{"⇧⌘⌫", "清理当前页已完成（笔记/任务）"},
-	{"⌘Z", "撤销上一步操作"},
-	{"⌘F", "搜索"},
-	{"⌘K", "命令面板（动作 / 搜索卡片与任务）"},
-	{"Esc", "逐层退出（预览→搜索→选择→面板）"},
+// panelKey：面板里能用的一个键。设置「快捷键」页列全部（full），长按 ⌥ 的速查层只列眼下用得上的（brief，要短到不断行）。
+type panelKey struct {
+	key, full    string // full 为空：只在速查层出现（同一个键在这一页的意思不同）
+	brief, short string // 速查层里的说法：中文、英文
+	group        int
+	on           int // 在哪些页有效；0 = 只列在设置里
+}
+
+const (
+	keysPage = iota // 当前页
+	keysSend
+	keysGlobal
+)
+
+const (
+	onNotes = 1 << iota
+	onClip
+	onTasks // 任务清单（今日、订阅页没有这些键）
+	onMsgs
+	onSecrets
+	onCards = onNotes | onClip
+	onAll   = onCards | onTasks | onMsgs | onSecrets
+)
+
+// 面板内快捷键清单（单一来源）。每组里越常用的越靠前：速查层放不下时从组尾减。
+var panelShortcuts = []panelKey{
+	{"⇧⇧ Shift", "捕获选中文本 / 呼出面板", "捕获 / 呼出面板", "Capture / show panel", keysGlobal, onAll},
+	{"⌘K", "命令面板（动作 / 搜索卡片与任务）", "命令面板", "Commands", keysGlobal, onAll},
+	{"⌘← →", "切换顶部页签（⌃Tab 循环）", "切换页签", "Switch tabs", keysGlobal, onAll},
+	{"⌘Z", "撤销上一步操作", "撤销", "Undo", keysGlobal, onAll},
+	{"Esc", "逐层退出（预览→搜索→选择→面板）", "逐层退出", "Back out", keysGlobal, onAll},
+	{"↑ ↓", "移动焦点（停在分组名上时 → 展开、← 收起）", "移动焦点", "Move focus", keysPage, onCards | onTasks | onMsgs},
+	{"Space", "全文预览（预览中 ↑↓ 切换）", "全文预览", "Preview", keysPage, onCards | onMsgs},
+	{"x", "勾选 / 取消勾选", "勾选", "Check", keysPage, onCards},
+	{"x", "", "完成 / 取消", "Done / undo", keysPage, onTasks},
+	{"d", "标记完成 / 取消完成", "完成 / 取消", "Done / undo", keysPage, onNotes},
+	{"Enter", "编辑（预览内 ⌘⏎ 保存）", "编辑", "Edit", keysPage, onCards | onTasks},
+	{"⌘F", "搜索", "搜索", "Search", keysPage, onCards | onMsgs | onSecrets},
+	{"t / m / w", "任务：到期改到今天 / 明天 / 下周一", "今天 / 明天 / 下周一", "Today / tomorrow / Mon", keysPage, onTasks},
+	{"1-4", "任务：优先级 高 / 中 / 低 / 无", "优先级 高 / 中 / 低 / 无", "Priority high–none", keysPage, onTasks},
+	{"g", "任务：移到下一个分组", "移到下一个分组", "Move to next group", keysPage, onTasks},
+	{"⌘C", "复制勾选（多条转编号列表）；没勾选时复制选中的那条", "复制", "Copy", keysPage, onCards},
+	{"⌘⌫", "删除焦点卡片", "删除", "Delete", keysPage, onCards | onTasks},
+	{"p", "置顶剪贴卡 / 设笔记为常用", "设为常用", "Add to favorites", keysPage, onNotes},
+	{"p", "", "置顶", "Pin", keysPage, onClip},
+	{"⌘M", "合并勾选的卡片", "合并勾选", "Merge checked", keysPage, onCards},
+	{"⌘A", "全选可见卡片", "全选", "Select all", keysPage, onCards | onTasks | onMsgs},
+	{"⌥⌘← →", "笔记：打开上一组 / 下一组", "上一组 / 下一组", "Previous / next group", keysPage, onNotes},
+	{"⇧⌘⌫", "清理当前页已完成（笔记/任务）", "清理已完成", "Clear done", keysPage, onNotes | onTasks},
+	{"⌘⏎", "发送勾选；没勾选时发 ↑↓ 选中的那条", "发送", "Send", keysSend, onCards},
+	{"⌘1-9", "快发第 N 张卡，融合时切换左栏窗口", "发第 N 张卡", "Send card N", keysSend, onCards},
+	{"双击卡片", "直发该卡（详情窗开着时剪贴卡添加到它的光标处）", "直接发送", "Send right away", keysSend, onCards},
+	{"⇧⌘⏎", "剪贴：按内容推荐的模板发送", "用推荐模板发送", "Send with template", keysSend, onClip},
+	{"⌥⏎", "剪贴：粘贴为…（换格式再发）", "粘贴为…", "Paste as…", keysSend, onClip},
+	{"W", "详情窗切换选词模式（词/段点选，可发送选中片段）", "", "", keysPage, 0},
+}
+
+// settingsShortcuts：设置「快捷键」页列的那些。
+func settingsShortcuts() []panelKey {
+	return slices.DeleteFunc(slices.Clone(panelShortcuts), func(p panelKey) bool { return p.full == "" })
+}
+
+// keyRow / keyGroup：速查层里的一行、一组。
+type keyRow struct{ key, label string }
+
+type keyGroup struct {
+	title string
+	rows  []keyRow
+}
+
+// keysHere：眼下在哪一页（panelKey.on）。
+func (a *app) keysHere() int {
+	switch {
+	case a.page == pageClip:
+		return onClip
+	case a.page == pageTasks && a.taskSub == 1:
+		return onTasks
+	case a.page == pageTasks:
+		return 0
+	}
+	return map[int]int{subNotes: onNotes, subMessages: onMsgs, subSecret: onSecrets}[a.noteSub]
+}
+
+// recordedKey：录过、此刻真的占着的全局快捷键；没有为空。
+func (a *app) recordedKey(s hotkeySlot) string {
+	st := a.store.Settings()
+	switch {
+	case s.id == "boss":
+		return keyLabel(a.bossKeyWant())
+	case s.off(st) || s.fused() && a.fuse == nil:
+		return ""
+	}
+	return s.show(s.get(st))
+}
+
+const fuseKeyRows = 6 // 速查里「融合」最多几行
+
+// keyGroups：速查层此刻的内容。融合开着时「融合」排最前。
+func (a *app) keyGroups() []keyGroup {
+	var groups []keyGroup
+	used := map[int]bool{}
+	recorded := func(i int) (keyRow, bool) {
+		s := hotkeySlots[i]
+		key := a.recordedKey(s)
+		if key == "" || used[i] {
+			return keyRow{}, false
+		}
+		used[i] = true
+		label := tr(s.label)
+		for _, p := range []string{"融合：", "Fusion: "} {
+			label = strings.TrimPrefix(label, p)
+		}
+		return keyRow{key, label}, true
+	}
+	if a.fuse != nil {
+		g := keyGroup{title: tr("融合"), rows: []keyRow{{"⌘1-9", trAs("切换窗口", "Switch windows")}, {"⌘0", trAs("窗口总览", "All windows")}}}
+		next, prev := a.recordedKey(hotkeySlots[3]), a.recordedKey(hotkeySlots[4])
+		used[3], used[4] = true, true
+		if both := strings.TrimSpace(next + "  " + prev); both != "" {
+			g.rows = append(g.rows, keyRow{both, trAs("下 / 上一个应用", "Next / previous app")})
+		}
+		for _, i := range []int{hotkeyBoss, hotkeyShade, hotkeyScene, hotkeyProgress, 7, 8, hotkeySetDigits, hotkeyNextSet, hotkeyPrevSet} {
+			if len(g.rows) == fuseKeyRows {
+				break
+			}
+			if r, ok := recorded(i); ok {
+				g.rows = append(g.rows, r)
+			}
+		}
+		groups = append(groups, g)
+	}
+	by := []keyGroup{{title: trAs("当前页", "This page")}, {title: tr("发送")}, {title: trAs("全局", "Everywhere")}}
+	here := a.keysHere()
+	for _, p := range panelShortcuts {
+		ok := p.on&here != 0 || p.on == onAll || p.key == "⇧⌘⌫" && a.page == pageTasks
+		if !ok || a.fuse != nil && p.key == "⌘1-9" {
+			continue
+		}
+		by[p.group].rows = append(by[p.group].rows, keyRow{p.key, trAs(p.brief, p.short)})
+	}
+	at := min(2, len(by[keysGlobal].rows))
+	for i := range hotkeySlots { // 录过的排在「命令面板」后面、其余后面：放不下时先减固定的几条
+		if i >= 3 && hotkeySlots[i].fused() {
+			continue
+		}
+		if r, ok := recorded(i); ok {
+			by[keysGlobal].rows = slices.Insert(by[keysGlobal].rows, at, r)
+			at++
+		}
+	}
+	for _, g := range by {
+		if len(g.rows) > 0 {
+			groups = append(groups, g)
+		}
+	}
+	return groups
+}
+
+// fitKeys：把几组排进 cols 列、每列 lines 行（组标题也占一行，不单独留在列尾）。放不下就从最长的一组末尾减，返回减了几项。
+func fitKeys(groups []keyGroup, cols, lines int) (out [][]keyGroup, dropped int) {
+	groups, lines = slices.Clone(groups), max(lines, 2)
+	for {
+		out = [][]keyGroup{nil}
+		left, fits := lines, true
+		for _, g := range groups {
+			for rows, title := g.rows, g.title; len(rows) > 0; title = "" {
+				need := 1 // 续到下一列的不重复标题
+				if title != "" {
+					need = 2
+				}
+				if left < need {
+					if len(out) == cols {
+						fits = false
+						break
+					}
+					out, left = append(out, nil), lines
+				}
+				if title != "" {
+					left--
+				}
+				n := min(left, len(rows))
+				out[len(out)-1] = append(out[len(out)-1], keyGroup{title, rows[:n]})
+				rows, left = rows[n:], left-n
+			}
+		}
+		if fits {
+			return out, dropped
+		}
+		long := 0
+		for i, g := range groups {
+			if len(g.rows) >= len(groups[long].rows) {
+				long = i
+			}
+		}
+		if len(groups[long].rows) <= 1 {
+			return out, dropped // 矮到连每组一项都放不下：不会出现（面板最矮 260）
+		}
+		groups[long].rows = groups[long].rows[:len(groups[long].rows)-1]
+		dropped++
+	}
 }
 
 // heldMods：真实按住的修饰键（测试替换为 nil，即信任界面上下文的修饰键状态）。
@@ -52,7 +227,7 @@ func keycap(c *ui.Context, k tokens, label string, minW float32) {
 		Children(func() { text(c, tr(label), 11, 14, 500, k.fg).SingleLine() })
 }
 
-// shortcutHelp：只按住 ⌥ 达 650ms 时，在面板底部浮出全部快捷键；松开即收。
+// shortcutHelp：只按住 ⌥ 达 650ms 时，在面板底部浮出这一页用得上的快捷键；松开即收。
 func (a *app) shortcutHelp(c *ui.Context, k tokens) {
 	if c.Modifiers() != ui.Alt || !held(macos.FlagOption) {
 		a.altSince = time.Time{}
@@ -66,14 +241,54 @@ func (a *app) shortcutHelp(c *ui.Context, k tokens) {
 		c.AnimationFrame() // 计时期间继续出帧，到点才能弹出
 		return
 	}
+	const pad, gap, line, foot = 12, 20, 20, 20
+	w, h := c.Size()
+	cols := 1
+	if w >= 640 {
+		cols = min(int((w-24-2*pad+gap)/(210+gap)), 5)
+	}
+	lines := int((h - 24 - 2*pad) / line)
+	groups := a.keyGroups()
+	columns, dropped := fitKeys(groups, cols, lines)
+	for cols > 1 && dropped == 0 && lines > 4 { // 横着放得开：排得越矮越好，几列高低相近
+		less, d := fitKeys(groups, cols, lines-1)
+		if d > 0 {
+			break
+		}
+		columns, lines = less, lines-1
+	}
+	if dropped > 0 { // 给底下那句留一行
+		columns, dropped = fitKeys(groups, cols, int((h-24-2*pad-foot)/line))
+	}
 	fade := ui.ElementTransition{Duration: 120 * time.Millisecond, Ease: easeTw, Enter: &ui.Motion{Y: 4}, Exit: &ui.Motion{Y: 4}}
-	floatSurface(ui.Column(c).Absolute().Left(12).Right(12).Bottom(12).Padding(12).Gap(2).Radius(12), k).
+	floatSurface(ui.Column(c).Absolute().Left(12).Right(12).Bottom(12).Padding(pad).Radius(12), k).
 		Key("shortcut-help").ZIndex(1).Transition(fade).Label(tr("快捷键")).Children(func() { // ZIndex：退场副本压在页面上淡出，不沉到内容底下
-		text(c, tr("快捷键"), 11, 16, 600, k.muted).Margin(0, 0, 4, 0)
-		for _, r := range panelShortcuts {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				keycap(c, k, r[0], 40)
-				text(c, tr(r[1]), 11, 16, 400, k.muted).SingleLine().Grow(1).Basis(0)
+		ui.Row(c).Gap(gap).AlignItems(ui.Start).Children(func() {
+			for _, col := range columns {
+				capW := float32(40) // 键帽同宽，说明才对得齐
+				for _, g := range col {
+					for _, r := range g.rows {
+						capW = max(capW, textW(c, tr(r.key), 11, 500)+14)
+					}
+				}
+				ui.Column(c).Grow(1).Basis(0).Children(func() {
+					for _, g := range col {
+						if g.title != "" {
+							ui.Row(c).Height(line).AlignItems(ui.Center).Children(func() { text(c, g.title, 11, 16, 600, k.fg).SingleLine() })
+						}
+						for _, r := range g.rows {
+							ui.Row(c).Height(line).Gap(8).AlignItems(ui.Center).Children(func() {
+								ui.Row(c).Width(capW).Children(func() { keycap(c, k, r.key, 0) })
+								text(c, r.label, 11, 16, 400, k.muted).SingleLine().Grow(1).Basis(0)
+							})
+						}
+					}
+				})
+			}
+		})
+		if dropped > 0 {
+			ui.Row(c).Height(foot).AlignItems(ui.End).Children(func() {
+				text(c, fmt.Sprintf(trAs("其余 %d 项在 设置 › 快捷键", "%d more in Settings › Shortcuts"), dropped), 10, 14, 400, k.muted).SingleLine()
 			})
 		}
 	})

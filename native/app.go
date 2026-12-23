@@ -122,6 +122,9 @@ type app struct {
 	bar                         barState // 屏幕顶部 / 底部横栏的视图态（hbar.go）
 	holdOpen, holdNext          bool     // 快捷键 / 双击唤出：拖动或 Esc 前不随失焦收起、不贴边滑出（同 Tauri shortcutHoldOpen + panel_auto_hide_armed）
 	edgeAway                    time.Duration
+	trayStale                   bool
+	edgeTouch                   time.Duration // 收在屏缘时鼠标在屏缘停了多久
+	edgeStay                    bool          // 刚从屏缘唤回、鼠标还没进过面板也没离开屏缘
 	edgeMachineUntil            time.Time
 	dockSeq, edgeAnimSeq        int // 剪贴页按来源分组时各组的折叠态（仅本次运行，同 Tauri useState）
 	pinned                      bool
@@ -155,6 +158,9 @@ type app struct {
 	fanout                      *fanout            // 进行中的多目标发送（fanout.go）
 	fanPick                     []string           // 「同时发到」上次勾选的应用（bundle id，本次运行内记住）
 	aiCancel                    context.CancelFunc // 进行中的 AI 改写（可取消）
+	composerWas, composerFlip   bool               // 输入区为勾选让位的状态（composerShown）
+	draftFocused                bool               // 输入区正拿着键盘
+	draftShow                   bool               // 快捷键「新建笔记」要用输入区：勾选着也先放出来
 	draftImgs                   []pastedImage      // 输入区暂存的粘贴 / 拖入图片（提交时与草稿合成一张卡）
 	bigImgs                     *imgCache          // 详情窗内嵌大图缓存
 	docked                      bool               // 面板当前停靠在伴随应用窗口旁（位置不由自己记）
@@ -307,6 +313,9 @@ type app struct {
 	cmdQuery                               string
 	cmdCursor                              int
 	cmdHover                               hoverHold
+	cmdPause                               bool     // ⌘K 里正在选暂停时长
+	cmdRecent                              []string // 最近执行过的命令编号，新的在前；nil = 还没读文件
+	cmdScroll                              ui.ScrollState
 	taskScroll                             ui.ScrollState // 任务页滚动（双击页签回到开头）
 	anchorID                               string         // ⇧点击范围选的锚点（上一次普通 / ⌘ 点击的卡）
 	fw                                     firewallUI     // 设置「发送前隐私检查」展开态与字段输入
@@ -552,15 +561,18 @@ type app struct {
 	glideBg        ui.Color // 当前分组悬停浅底色（分组有颜色时用分组色；操作条遮罩按它合成）
 	dragPrevFile   string   // 拖出缩略图的跟手预览缓存
 	dragPrev       *image.RGBA
-	rowFirst       bool                        // 构建中的行是不是分组里的第一行（不画上分隔线）
-	rowPrevLit     bool                        // 分组里上一行有底色（悬停 / 焦点 / 勾选）：这一行顶上的分隔线淡出
-	rowInView      bool                        // 构建中的行在视口内（只有它们做进出场淡入淡出，见 rowTransition）
-	visView        visWindow                   // 笔记列表视口（不含窗口化的预构建余量）
-	clipViewport   visWindow                   // 剪贴列表视口（同上）
-	rowsSeen       rowSeen                     // 上一帧 / 本帧构建过的行（判断行是不是新出现的）
-	taskFly        string                      // 刚从速记框回车建的任务（与速记框配对过渡，taskFlyMatch）
-	searchWas      bool                        // 上一帧搜索行开着（searchPush 判断刚开关）
-	menuOpenAt     time.Time                   // ☰ 菜单这次打开的时刻（条目错开淡入）
+	rowFirst       bool      // 构建中的行是不是分组里的第一行（不画上分隔线）
+	rowPrevLit     bool      // 分组里上一行有底色（悬停 / 焦点 / 勾选）：这一行顶上的分隔线淡出
+	rowInView      bool      // 构建中的行在视口内（只有它们做进出场淡入淡出，见 rowTransition）
+	visView        visWindow // 笔记列表视口（不含窗口化的预构建余量）
+	clipViewport   visWindow // 剪贴列表视口（同上）
+	rowsSeen       rowSeen   // 上一帧 / 本帧构建过的行（判断行是不是新出现的）
+	taskFly        string    // 刚从速记框回车建的任务（与速记框配对过渡，taskFlyMatch）
+	searchWas      bool      // 上一帧搜索行开着（searchPush 判断刚开关）
+	menuOpenAt     time.Time // ☰ 菜单这次打开的时刻（条目错开淡入）
+	menuCur        int       // ☰ 菜单高亮第几项（1 起，0 = 没有）
+	menuBack       int       // 从「位置与停靠」返回时高亮哪一项
+	menuHover      hoverHold
 	tabThumbs      map[string]*thumbRun        // 各组页签选中胶囊的移动（stretchThumb）
 	rowRects       map[string]ui.Rect          // 列表行在面板窗口里的位置（详情窗从这里长出来，detail_grow.go）
 	detailGrow     *winTween                   // 正从卡片长开的详情窗（detail_grow.go）
@@ -617,6 +629,7 @@ func (a *app) reload() {
 	all := a.store.AppendNotes(buf[:0])
 	clear(all[len(all):max(len(all), min(len(buf), cap(all)))]) // 删掉的那几条不留着
 	defer func() { a.reloadBuf = all }()
+	a.trayStale = true // 菜单栏里列着逾期任务，做完一条就要拿掉（startEdgeSupervisor 下一拍刷新）
 	a.sweepLinks(all)
 	a.ocrSweep(all) // 新捕获的剪贴图片后台识别文字（A2）
 	a.counts = map[string]int{}

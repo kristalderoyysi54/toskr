@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/toskr/native/internal/macos"
 )
@@ -30,6 +31,11 @@ func TestTargetLens(t *testing.T) {
 			}
 			if _, ok := tt.Find("收起发送详情"); !ok {
 				t.Fatal("展开后左段的说明应换成收起")
+			}
+			a.pasteFocus = pasteFocusCheck{target: a.pasteFocusTarget(), state: macos.PasteUnfocused, at: time.Now()}
+			settled(tt, false)
+			if !tt.HasText("点一下要粘贴的输入框，再发送") {
+				t.Fatalf("展开区要说该做什么 %v", tt.Texts())
 			}
 			if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" {
 				for _, dark := range []bool{false, true} {

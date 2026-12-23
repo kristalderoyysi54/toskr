@@ -16,6 +16,22 @@ type kbDrag struct {
 	pos     int    // 原分组内位置（不含自己）
 	task    bool   // 任务行（原位用 next：原来排在它后面的任务）
 	next    string
+	at      kbView // 拾起时在看哪里
+}
+
+type kbView struct {
+	page, note, task int
+	search           bool
+}
+
+func (a *app) kbView() kbView { return kbView{a.page, a.noteSub, a.taskSub, a.searchOpen} }
+
+// kbDrop：放下拾起的卡，留在现在的位置。
+func (a *app) kbDrop() {
+	if a.kbd.id != "" {
+		a.kbd = kbDrag{}
+		a.showHUD("ok", tr("已放下"))
+	}
 }
 
 // cardGrip：卡片左缘的键盘拖拽把手，平时隐形，聚焦或拾起时显现。
@@ -53,8 +69,7 @@ func (a *app) kbDragKeys(c *ui.Context) bool {
 	case c.Shortcut(0, ui.KeyDown):
 		a.kbMoveAny(1)
 	case c.Shortcut(0, ui.KeySpace), c.Shortcut(0, ui.KeyEnter):
-		a.kbd = kbDrag{}
-		a.showHUD("ok", tr("已放下"))
+		a.kbDrop()
 	case c.Shortcut(0, ui.KeyEscape):
 		if a.kbd.task {
 			_ = a.store.MoveTask(a.kbd.id, a.kbd.sec, a.kbd.next)
@@ -79,7 +94,7 @@ func (a *app) kbPickUp(id string) {
 	if !ok {
 		return
 	}
-	a.kbd = kbDrag{id: id, sec: n.Section, pos: posWithout(a.store.Section(n.Section), id, id)}
+	a.kbd = kbDrag{id: id, sec: n.Section, pos: posWithout(a.store.Section(n.Section), id, id), at: a.kbView()}
 	a.showHUD("info", tr("已拾起：↑↓ 移动，Space 放下，Esc 取消"))
 }
 
@@ -190,7 +205,7 @@ func (a *app) kbPickUpTask(id string) {
 			break
 		}
 	}
-	a.kbd = kbDrag{id: id, sec: all[i].Section, task: true, next: next}
+	a.kbd = kbDrag{id: id, sec: all[i].Section, task: true, next: next, at: a.kbView()}
 	a.showHUD("info", tr("已拾起：↑↓ 移动，Space 放下，Esc 取消"))
 }
 

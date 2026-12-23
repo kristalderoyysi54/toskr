@@ -264,6 +264,7 @@ func (a *app) newNoteHotkey() {
 	}
 	a.noteSub = 0
 	a.showPanel()
+	a.draftShow = true
 	a.draftIn.Focus()
 }
 

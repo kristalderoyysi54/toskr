@@ -122,36 +122,52 @@ func (a *app) permissionBanner(c *ui.Context, k tokens) {
 	if state == "ok" || state == "wait" {
 		return
 	}
-	s := stok(c)
-	tone, icon, title := k.amberText, "shield-alert", tr("需要「辅助功能」权限")
-	body := tr("双击 ⇧ Shift 捕获选中文本需要此权限。在系统设置里勾选 Toskr，授权后自动生效。")
 	if state == "stuck" {
-		tone, icon, title = k.danger, "keyboard-off", tr("键盘事件被系统拦截")
-		body = tr("「输入监控」授权对当前版本未生效。点「重置授权」后在设置里重新勾选 Toskr，再重启。")
+		a.banner(c, k, "perm-banner", topPerm, k.danger, "keyboard-off", tr("键盘事件被系统拦截"),
+			tr("「输入监控」授权对当前版本未生效。点「重置授权」后在设置里重新勾选 Toskr，再重启。"), "",
+			bannerAct{"重置授权", a.resetInputMonitoring},
+			bannerAct{"打开设置", func() { openPrivacy("Privacy_ListenEvent") }},
+			bannerAct{"重启", a.restartApp})
+		return
 	}
-	ui.Column(c).Margin(0, 12, 8, 12).Padding(12).Gap(6).Radius(12).Background(tone.Alpha(0.1)).Border(1, tone.Alpha(0.3)).
-		Label(title).Key("perm-banner").Transition(a.topFold(c, topPerm)).Children(func() {
+	a.banner(c, k, "perm-banner", topPerm, k.amberText, "shield-alert", tr("需要「辅助功能」权限"),
+		tr("双击 ⇧ Shift 捕获选中文本需要此权限。在系统设置里勾选 Toskr，授权后自动生效。"), "",
+		bannerAct{"打开辅助功能设置", func() {
+			macos.AXTrusted(true) // 系统会把本应用加进列表并弹提示
+			openPrivacy("Privacy_Accessibility")
+		}})
+}
+
+type bannerAct struct {
+	label string
+	run   func()
+}
+
+// banner：面板顶部常驻的提醒（权限、数据只读、旧版数据没接上共用）。卡片底细描边，状态色只在图标和标题；
+// acts 第一个是主按钮，其余是右侧的文字链接。tip 是正文的悬停全文。
+func (a *app) banner(c *ui.Context, k tokens, key string, bit int, tone ui.Color, icon, title, body, tip string, acts ...bannerAct) {
+	ui.Column(c).Margin(0, 12, 8, 12).Padding(12).Gap(6).Radius(rr(12)).Background(k.card).Border(1, k.inputBorder).
+		Label(title).Key(key).Transition(a.topFold(c, bit)).Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			licon(c, icon, 14, tone)
 			text(c, title, 12, 17, 500, tone)
 		})
-		text(c, body, 11, 16, 400, k.muted).Wrap().MaxLines(2)
-		ui.Row(c).Gap(6).Children(func() {
-			if state == "stuck" {
-				if bannerButton(c, s, "重置授权") {
-					a.resetInputMonitoring()
-				}
-				if bannerButton(c, s, "打开设置") {
-					openPrivacy("Privacy_ListenEvent")
-				}
-				if bannerButton(c, s, "重启") {
-					a.restartApp()
-				}
-				return
+		t := text(c, body, 11, 16, 400, k.muted).Wrap().MaxLines(3)
+		if tip != "" {
+			tipOf(c, t, tip)
+		}
+		if len(acts) == 0 {
+			return
+		}
+		ui.Row(c).Gap(12).Margin(2, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+			if bannerButton(c, stok(c), acts[0].label) {
+				acts[0].run()
 			}
-			if bannerButton(c, s, "打开辅助功能设置") {
-				macos.AXTrusted(true) // 系统会把本应用加进列表并弹提示
-				openPrivacy("Privacy_Accessibility")
+			ui.Spacer(c)
+			for _, x := range acts[1:] {
+				if footLink(c, k, tr(x.label), key+"-"+x.label) {
+					x.run()
+				}
 			}
 		})
 	})
@@ -172,64 +188,26 @@ func bannerButton(c *ui.Context, s settingsTokens, label string) bool {
 }
 
 // conflictBanner：数据文件被外部修改后的只读横幅（同 Tauri persistence conflict 提示）——
-// 内存里的修改不再落盘，用户选「重新加载磁盘版本」或「另存恢复副本后重新加载」解除只读。
+// 内存里的修改不再落盘，用户选「另存副本后重新加载」或「直接重新加载」解除只读。
 func (a *app) conflictBanner(c *ui.Context, k tokens) {
 	a.adoptBanner(c, k)  // 旧版数据没接上的横幅与只读横幅同一位置（三种面板布局共用这个入口）
 	if a.store.Newer() { // 数据由更新版本写入：没有可点的出路，只有更新应用
-		tone, title := k.danger, tr("数据只读：由更新版本的 Toskr 写入")
-		ui.Column(c).Margin(0, 12, 8, 12).Padding(12).Gap(6).Radius(12).Background(tone.Alpha(0.1)).Border(1, tone.Alpha(0.3)).
-			Label(title).Key("newer-banner").Transition(a.topFold(c, topNewer)).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				licon(c, "triangle-alert", 14, tone)
-				text(c, title, 12, 17, 500, tone)
-			})
-			text(c, tr("这个版本不认识其中的新内容，为免抹掉它们已停止保存。更新应用后恢复。"), 11, 16, 400, k.muted).Wrap().MaxLines(2)
-		})
+		a.banner(c, k, "newer-banner", topNewer, k.danger, "triangle-alert", tr("数据只读：由更新版本的 Toskr 写入"),
+			tr("这个版本不认识其中的新内容，为免抹掉它们已停止保存。更新应用后恢复。"), "")
 		return
 	}
 	if a.dataDirMissing != "" && a.store.Held() != nil {
-		s := stok(c)
-		tone, title := k.amberText, tr("数据只读：自定义数据目录没接上")
-		ui.Column(c).Margin(0, 12, 8, 12).Padding(12).Gap(6).Radius(12).Background(tone.Alpha(0.1)).Border(1, tone.Alpha(0.3)).
-			Label(title).Key("dirmissing-banner").Transition(a.topFold(c, topDirMissing)).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				licon(c, "triangle-alert", 14, tone)
-				text(c, title, 12, 17, 500, tone)
-			})
-			tipOf(c, text(c, fmt.Sprintf(tr("%s 未找到。看到的是默认目录的旧数据，修改和新复制都不保存，免得两份数据分叉。"), shortHome(a.dataDirMissing)), 11, 16, 400, k.muted).Wrap().MaxLines(3), a.dataDirMissing)
-			ui.Row(c).Gap(6).Children(func() {
-				if bannerButton(c, s, "接上后重试") {
-					a.restartApp()
-				}
-				if bannerButton(c, s, "改用默认目录") {
-					a.useDefaultDir()
-				}
-			})
-		})
+		a.banner(c, k, "dirmissing-banner", topDirMissing, k.amberText, "triangle-alert", tr("数据只读：自定义数据目录没接上"),
+			fmt.Sprintf(tr("%s 未找到。看到的是默认目录的旧数据，修改和新复制都不保存，免得两份数据分叉。"), shortHome(a.dataDirMissing)), a.dataDirMissing,
+			bannerAct{"接上后重试", a.restartApp}, bannerAct{"改用默认目录", a.useDefaultDir})
 		return
 	}
-	if !a.store.Conflict() {
-		return
+	if a.store.Conflict() { // 「直接重新加载」会丢掉没保存的改动，所以不是主按钮
+		a.banner(c, k, "conflict-banner", topConflict, k.danger, "triangle-alert", tr("数据只读：检测到数据文件被外部修改"),
+			tr("为避免覆盖别处的改动，已停止自动保存，此后的修改不会生效。"), "",
+			bannerAct{"另存副本后重新加载", func() { a.reloadAfterConflict(true) }},
+			bannerAct{"直接重新加载", func() { a.reloadAfterConflict(false) }})
 	}
-	s := stok(c)
-	tone := k.danger
-	title := tr("数据只读：检测到数据文件被外部修改")
-	ui.Column(c).Margin(0, 12, 8, 12).Padding(12).Gap(6).Radius(12).Background(tone.Alpha(0.1)).Border(1, tone.Alpha(0.3)).
-		Label(title).Key("conflict-banner").Transition(a.topFold(c, topConflict)).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			licon(c, "triangle-alert", 14, tone)
-			text(c, title, 12, 17, 500, tone)
-		})
-		text(c, tr("为避免覆盖别处的改动，已停止自动保存，此后的修改不会生效。"), 11, 16, 400, k.muted).Wrap().MaxLines(2)
-		ui.Row(c).Gap(6).Children(func() {
-			if bannerButton(c, s, "重新加载磁盘版本") {
-				a.reloadAfterConflict(false)
-			}
-			if bannerButton(c, s, "另存恢复副本后重新加载") {
-				a.reloadAfterConflict(true)
-			}
-		})
-	})
 }
 
 func (a *app) reloadAfterConflict(saveCopy bool) {

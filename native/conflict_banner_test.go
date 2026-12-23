@@ -10,7 +10,7 @@ import (
 	"github.com/toskr/native/internal/store"
 )
 
-// 数据文件被外部修改：面板出现只读横幅；「另存恢复副本后重新加载」先存恢复点再读回磁盘版本，横幅消失。
+// 数据文件被外部修改：面板出现只读横幅；「另存副本后重新加载」先存恢复点再读回磁盘版本，横幅消失。
 func TestConflictBannerReloads(t *testing.T) {
 	a, tt := testApp(t, "本机原有")
 	if err := a.store.Flush(); err != nil {
@@ -32,7 +32,7 @@ func TestConflictBannerReloads(t *testing.T) {
 		t.Fatalf("应出现只读横幅 %v", tt.Texts())
 	}
 	unfold(tt) // 横幅沿纵向展开（topFold），等它展开完再点
-	if err := tt.Click("另存恢复副本后重新加载"); err != nil {
+	if err := tt.Click("另存副本后重新加载"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

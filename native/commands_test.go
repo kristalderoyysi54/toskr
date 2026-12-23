@@ -89,7 +89,7 @@ func TestCommandSharedActions(t *testing.T) {
 	if a.store.Settings().Stealth {
 		t.Fatal("应关闭隐身")
 	}
-	run("暂停", "暂停剪贴板收集 · 暂停 30 分钟")
+	run("暂停 30", "暂停剪贴板收集 · 暂停 30 分钟")
 	if !a.now().Before(a.store.Settings().ClipPauseUntil) {
 		t.Fatal("应已暂停收集")
 	}

@@ -121,8 +121,9 @@ func confirmView(c *ui.Context, cw *confirmWin) {
 		cw.finish(false)
 		return
 	case c.Shortcut(ui.Cmd, ui.KeyEnter), !s.danger && c.Shortcut(0, ui.KeyEnter):
-		cw.accept()
-		return
+		if cw.accept(); cw.answer == nil {
+			return
+		}
 	}
 	tone := stok(c).primary
 	if s.danger {

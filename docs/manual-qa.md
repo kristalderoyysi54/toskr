@@ -29,7 +29,7 @@
 11. iTerm / 终端 / VS Code 在前台时唤出面板 → 磁吸其右缘、同高，拖动和缩放目标窗口时实时跟随；终端半屏靠右时面板收在屏内；切到 Safari 回到屏幕右缘；目标没有可用窗口或退出时解除磁吸、可自由拖动
 12. 取消保持展开，把面板拖到屏幕外侧边缘松手 → 入坞，鼠标移开滑出、碰屏缘唤回；快捷键 / 双击唤出且没拖动时切走应用不收起；Esc 时已入坞面板沿屏缘滑出并把焦点还给原应用；右键子菜单小窗或预检打开期间，光标移出面板不滑出
 13. 全屏 Safari / 终端上双击触发键 → 面板与气泡都可见；多屏时在光标所在屏弹出，屏幕接缝处不误入坞
-14. HUD 气泡悬停出「撤销」，点击恢复；鼠标移开后气泡不挡下面应用的点击。开隐身模式后捕获只入库不出气泡，发送失败的 warn 仍显示
+14. 能撤销的 HUD 气泡一弹出就有「撤销」，点击恢复；✕ 在鼠标移上去后才出现（任务到期的气泡一直有）；鼠标移开后气泡不挡下面应用的点击。开隐身模式后捕获只入库不出气泡，发送失败的 warn 仍显示
 15. 自定义数据目录放在外置盘 → 退出应用 → 拔盘 → 启动：面板顶部琥珀色横幅「数据只读：自定义数据目录没接上」，启动时有 warn 气泡；改动提示「数据只读，修改未保存」，新复制不进剪贴页（剪贴记录暂停）；点「改用默认目录」→ HUD「已改用默认目录，可以正常保存」，恢复可写；接回外置盘后点「接上后重试」→ 应用重启并读回外置盘数据
 16. 设置 → 数据与备份 → 数据目录「更改…」选一个空文件夹 →「迁移并重启」，重启后笔记、图片完整，数据目录行显示新路径；再选回有数据的旧目录 →「加载并重启」，内容是旧目录的那份
 17. 系统设置里撤掉辅助功能后启动 → 面板顶部琥珀色横幅「需要「辅助功能」权限」；输入监控没生效时为红色「键盘事件被系统拦截」+「重置授权」。设置 → 权限 列出各项，点「授权」弹系统框或打开对应隐私面板，两项以上未授权时有「全部授权」；运行中在系统设置允许后提示重启 Toskr 生效。同一证书重新打包后授权不丢，双击捕获照常
@@ -79,7 +79,10 @@
 61. 长截图识别：很长的聊天记录长图点「识别文字」→ 按钮显示进度，结果从头到尾都有；盾牌打码后逐段看一遍，漏掉的用马赛克手动补
 62. 融合里切走停掉规则：给浏览器窗口建一条「填入 / 点击」规则并启用。① 还在等的时候切到别的窗口 → 气泡「切走后停掉「…」」，点「切回并启用」→ 回到那扇窗口、规则重新在等；并排收成一页时同样 ② 不点气泡自己切回来 → 灰点悬停写「已停止 · 几点几分 切走了窗口」③ 等它跑完或失败后不点「标为已读」就切走 → 不弹气泡，切回来结果卡还在
 63. 应用状态的三种样子：设置 › 窗口与外观 › 融合。① Codex 没审核过 → 灰胶囊「等第一次上报」，悬停写改了哪个文件、备份在哪 ② 在 Codex 里运行 /hooks 审核，再发一句话 → 几秒后变绿「已接入」，左栏能看到 Codex 等确认、做完；ChatGPT 桌面端里的 Codex 再试一次 ③ 点「移除」再接入 → 回到「等第一次上报」
-64. 备份密码：① 没设密码点「导出…」→ 先出小窗；设好后导出，再点「立即备份」不再问密码 ② 把这份备份拿到另一台电脑（或另一个 macOS 用户）导入 → 问密码，输错能重试，打开后「整份恢复」，勾着「同时带回…」→ 笔记、图片、模板、化名、共享密钥、规则都在，秘文能解开，主题和快捷键没变 ③ 新电脑上第一次安装，照 README「安装」四小步能打开应用
+64. 备份密码：① 没设密码点「导出…」→ 先出小窗；「设置密码并导出」和「只在本机用，直接导出」各点一次，都是小窗先收起、再出系统存储面板；设好后再点「立即备份」不再问密码 ② 把这份备份拿到另一台电脑（或另一个 macOS 用户）导入 → 问密码，输错能重试，打开后「整份恢复」，勾着「同时带回…」→ 笔记、图片、模板、化名、共享密钥、规则都在，秘文能解开，主题和快捷键没变 ③ 新电脑上第一次安装，照 README「安装」四小步能打开应用
+65. 屏缘唤回与多块屏：① 面板收进右侧屏缘后，鼠标快速划过屏缘 → 不弹出；停住约 0.2 秒 → 弹出并拿到键盘 ② 弹出后鼠标留在右上角菜单栏（面板高度之外）不动 → 不来回滑；移进面板再移走 → 约 0.6 秒后收起 ③ 接两块屏、面板设为「屏幕右侧」，在左边那块屏唤出 → 不滑到右边那块屏上，Esc 和快捷键仍能收起；设为「屏幕底部」、下面有屏时同样
+66. 菜单栏菜单：① 有 4 条以上逾期任务时点开 → 最上面灰字「逾期 N 项」、最早 3 条、「查看全部」，点一条 → 面板打开并定位到它；做完一条后马上再点开 → 已拿掉 ② 开隐身模式 → 只有一行「逾期 N 项」 ③ 暂停收集 1 小时 → 写「恢复剪贴板收集 · 15:30 自动恢复」，过几分钟再点开时刻不变，鼠标停在图标上也写恢复时刻
+67. 面板键盘与提示：① 长按 ⌥ → 笔记、剪贴、任务页列的键不同，横栏里排成几列，面板拉到最矮也不切字；融合开着时最上面有「融合」一组 ② 鼠标点 ☰ 后按 ↑↓ ↵ → 菜单自己响应，背后的卡不动；→ 进「位置与停靠」，← 返回 ③ Tab 到卡片左侧把手、空格拾起后打开它的详情 → 气泡「已放下」，再按 ↓ 顺序不变 ④ 勾选着卡时按全局「新建笔记」→ 输入框回来，直接能打字 ⑤ 系统设置打开「增强对比度」→ 面板和设置窗的次要文字、边线立刻变重，关掉后恢复
 
 ## 发版后
 
@@ -109,6 +112,12 @@
 - 拖拽排序、拖进分组、悬停折叠组自动展开 — `TestDragReorderNotesAndTasks` `TestDragHoverExpandsCollapsedGroup`
 - 页签拖动重排、⌘←→ / ⌃Tab 切换、双击页签焦点回到第一张 — `TestTabsOrderDragAndDoubleClick`
 - ⌘K 命令面板；底部快捷键提示随状态变化 — `TestCommandPalette` `TestKeyHintsFollowState`
+- ⌘K 的命令名跟着页签，别名和拼音能搜到；最近用过的排最前；暂停时长在二级里选 — `TestCommandAliases` `TestCommandRecentAndPause`
+- ☰ 菜单开着时键盘归菜单；⌘P 说明会不会收起；换页、搜索、打开详情时放下拾起的卡 — `TestPanelMenuKeys` `TestPinToggleSays` `TestLiftedCardDropsOnLeave`
+- 长按 ⌥ 的速查只列这一页的键，各种大小都放得下，融合开着时多一组 — `TestShortcutSheetGroups` `TestShortcutSheetFits`
+- 勾选时输入框收起、有草稿或正在写时不收；清除选择在最左 — `TestComposerYieldsToSelection` `TestNewNoteHotkeyShowsComposer`
+- 横幅一个主按钮；气泡的「撤销」一直看得见；增强对比度；按钮和页签有名字 — `TestBannerShots` `TestHUDUndoAlwaysShown` `TestHighContrast` `TestPanelButtonsNamed`
+- 托盘写恢复时刻、列逾期任务 — `TestTrayPauseAndOverdue`
 - 没勾选时 ⌘⏎ / ⌘C 处理键盘选中的那条；列表跟着键盘滚；折叠的分段不参与键盘；图片墙 ↑↓ 换排；笔记页组头能停、→ ← 开合、⌥⌘← → 换组 — `TestCmdEnterSendsKeyboardPick` `TestKeyboardPickNeverStale` `TestFocusNoteOpensFoldedBand` `TestClipListFollowsKeyboard` `TestFoldedClipBandSkipped` `TestClipWallMovesByRow` `TestNoteGroupsByKeyboard`
 - 勾选几张就作用几张，没显示的张数写在条上；右键编辑打开的是那一张；已完成的内容再收一次放回组顶；⌘K 里鼠标不动时不抢键盘选中 — `TestChosenActsOnAllCounted` `TestClipChosenSurvivesFilter` `TestRightClickEditOpensThatCard` `TestDuplicateOfDoneComesBack` `TestPaletteStillMouseKeepsKeyboardChoice`
 - 模糊的卡在列表、方块、逐条整理、气泡、拖动小卡里都不露正文；紧凑列表密钥打码并写剩余时间 — `TestBlurredNoteNeverShowsBody` `TestBlurredGroupCaptureHidden` `TestClipCompactMasksAndCountsDown`
@@ -205,6 +214,10 @@ AI、最近发送与统计
 - 切桌面、最小化的动画和锁屏时报的假位置不算数；系统自己挪的（隐藏后显示、解锁、程序坞变高）重新停过去，不和它一直争 — `TestMiniIgnoresAnimatedBounds` `TestMiniSystemMovesWindow` `TestMiniMovedWhileAsking` `TestMiniGivesUpParking` `TestMiniShows`
 - 悬停出按钮、每个按钮与菜单、窄小窗少放按钮、拖动与缩放、双击、各入口 — `TestMiniViewButtons` `TestMiniViewStep` `TestMiniViewNarrow` `TestMiniMenu` `TestMiniViewDrag` `TestMiniViewDoubleClick` `TestMiniViewCovers` `TestMiniEntrances`
 
+融合规则与应用状态
+
+- 切走时停掉还在等的一次性规则并提示、能切回启用，已有结果的留着；应用状态收到第一次上报才算接入 — `TestFuseLeaveOneShotRules` `TestFuseReturnWaitsForWindow` `TestAgentHeard` `TestAgentHookSettings`
+
 设置、权限与更新
 
 - 权限页只列已开启功能需要的权限、权限横幅判定 — `TestFeatureSwitchesAndPermissions` `TestPermissionBanner`
@@ -212,9 +225,9 @@ AI、最近发送与统计
 - 更新弹窗时间线、跳过此版本、更新后「新版本内容」只提醒一次、静默检查 — `TestUpdateDialogTimeline` `TestSkipUpdate` `TestWhatsNewAfterUpdate` `TestSilentUpdateNotifiesOnce` `TestAboutRowsManualInstallAndLinks`
 - 软件更新五个选项的默认值、存取与连带关系，检查间隔，下载失败后再试与次数上限，下载好后重启，有事在做时不自动重启，封存着现场时重启后应用接着藏、融合不自己打开 — `TestUpdateSettings` `TestUpdateDue` `TestDownloadedUpdateRestarts` `TestAutoDownloadFailure` `TestAutoRestart` `TestTakeIdleRestart` `TestIdleRestartKeepsScene` `TestIdleRestartLostCards` `TestIdleRestartLedgerUnwritable` `TestIdleRestartKeepsFusionClosed`
 - 侧脊单页卡片：各格开合换页、点外面 / Esc / 再点一次收起、钉住、换成完整面板、单击选中、每页记高度与双击复位、放不下时退回完整面板、浮层范围与接鼠标区域、拖文字入库（手势本身要手测） — `TestPageCardCells` `TestPageCardClose` `TestPageCardToFull` `TestPageCardConfirmToFull` `TestPageCardNoGhost` `TestPageCardRowClick` `TestPageCardHeight` `TestPageCardFallback` `TestPageCardBox` `TestPageCardOverlayRegion` `TestSpineDropText`
+- 屏缘停 0.2 秒才唤回、外侧有别的屏时不贴边 — `TestEdgeDwellAndSeam`
 - 贴边 / 失焦规则（快捷键唤出保护、保持展开不入坞、拖动中失焦不收）与伴随停靠位计算 — `TestShortcutHoldBlocksEdgeHide` `TestPinnedFreeMoveNoEdgeHide` `TestBlurDuringDragDefersHide` `TestCompanionFollowsFrame` `TestCompanionSwitch`
 
 ## 签名与授权备注
 
 打包用钥匙串里的自签证书「Toskr Dev Signing」（`native/mygo.json` 的 `macos.signingIdentity`），同一证书重新编译不用重新授权辅助功能 / 输入监控。换机器时先在钥匙串建同名代码签名证书并信任，否则需在系统设置里删掉旧条目重新授权。
-- 切走时停掉还在等的一次性规则并提示、能切回启用，已有结果的留着；应用状态收到第一次上报才算接入 — `TestFuseLeaveOneShotRules` `TestFuseReturnWaitsForWindow` `TestAgentHeard` `TestAgentHookSettings`

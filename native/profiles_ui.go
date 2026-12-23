@@ -223,8 +223,8 @@ func (a *app) lensDetail(c *ui.Context, k tokens) {
 				a.drawerOpen = true
 			}
 		}()
-		if a.target.PID != 0 { // 同 Tauri：识别到目标时提醒确认的只是应用
-			text(c, tr("仅确认目标应用，未确认输入位置"), 10, 12.5, 400, k.muted)
+		if hint := a.pasteFocusHint(); hint != "" {
+			text(c, hint, 10, 14, 400, k.muted).Wrap()
 		}
 		defer func() { // 同 Tauri 展开区：方案行之下是本次生效规则台账（前四行可本次切换）
 			groups, _, _ := a.store.Settings().ProfileConfig()

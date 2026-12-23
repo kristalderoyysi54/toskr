@@ -387,7 +387,13 @@ func TestFuseOwnersLive(t *testing.T) {
 func TestAgentHeard(t *testing.T) {
 	home := agentTestHome(t)
 	_ = os.MkdirAll(filepath.Join(home, ".codex"), 0o755)
+	_ = os.MkdirAll(filepath.Join(home, ".claude"), 0o755)
 	_ = os.MkdirAll(filepath.Dir(agentEventsFile()), 0o755)
+	for _, id := range []string{"claude", "codex"} {
+		if err := agentKindOf(id).install(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	write := func(s string) { _ = os.WriteFile(agentEventsFile(), []byte(s), 0o600) }
 	yes := func(id string) bool { return agentHeard()[id] == agentHeardYes }
 
@@ -411,6 +417,7 @@ func TestAgentHeard(t *testing.T) {
 		t.Fatal("原来没有配置文件就没有备份", tip)
 	}
 	a.agentHookToggle(agentKindOf("codex"), false)
+	a.agentHookToggle(agentKindOf("codex"), true)
 	if yes("codex") || !yes("claude") {
 		t.Fatal("移除后 Codex 应从头算，别的不变", agentHeard())
 	}
@@ -419,6 +426,7 @@ func TestAgentHeard(t *testing.T) {
 		t.Fatal("重新收到事件应算数")
 	}
 	a.agentHookToggle(agentKindOf("codex"), false)
+	a.agentHookToggle(agentKindOf("codex"), true)
 	write("codex run 3 s\n") // 文件清空过，比记下的位置短
 	if !yes("codex") {
 		t.Fatal("事件文件变短后应从头翻")

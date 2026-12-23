@@ -1,13 +1,17 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -17,12 +21,122 @@ import (
 type cmdItem struct {
 	id, group, label, hint, shortcut string
 	run                              func()
+	stay                             bool // 执行后命令面板不关
 }
 
 const cmdMaxHits = 6
 
+// cmdAlias：命令的别名，只参与 ⌘K 匹配、不显示（近义词、拼音、首字母、英文）。加新命令时在这里补一行；
+// 编号带后缀的（clip-pause-30、theme-dark）先找全名，再找去掉最后一段的。
+var cmdAlias = map[string]string{
+	"send-checked":      "粘贴 fasong fs send",
+	"send-focused":      "粘贴 fasong fs send",
+	"preflight-checked": "预检 检查 jiancha preflight",
+	"preflight-focused": "预检 检查 jiancha preflight",
+	"search":            "查找 找 sousuo ss find search",
+	"page-notes":        "笔记 内容 消息 秘文 biji bj neirong nr notes",
+	"page-clipboard":    "剪贴板 剪切板 粘贴板 复制历史 jiantie jt clipboard",
+	"page-tasks":        "任务 提醒 今天 待办 订阅 账单 renwu rw tixing tx jintian todo tasks",
+	"add-section":       "加分组 分类 文件夹 xinjian fenzu fz folder group",
+	"recent":            "历史 发过 jilu fasong history",
+	"settings":          "偏好 选项 shezhi sz preferences settings",
+	"screenshot":        "截屏 抓图 jietu jt screenshot capture",
+	"mini":              "小窗 置顶 画中画 xiaochuang xc pip",
+	"collect-start":     "连续复制 批量 caiji cj collect",
+	"collect-stop":      "连续复制 批量 caiji cj collect",
+	"clip-pause":        "停止收集 不记录 zanting zt pause",
+	"clip-resume":       "继续收集 huifu hf resume",
+	"stealth-on":        "静音 勿扰 不打扰 yinshen ys stealth mute",
+	"stealth-off":       "静音 勿扰 不打扰 yinshen ys stealth mute",
+	"density":           "密度 行高 jincou jc density compact",
+	"theme-system":      "外观 自动 zhuti zt theme auto",
+	"theme-light":       "外观 白天 亮色 zhuti zt qianse theme light",
+	"theme-dark":        "外观 夜间 暗色 黑色 zhuti zt shense theme dark",
+	"fusion":            "工作台 侧脊 合并窗口 ronghe rh fusion",
+	"boss":              "老板键 隐藏 藏起来 laoban lbj boss",
+	"shade-all":         "防窥 遮住 模糊 fangkui fk mengshang blur",
+	"scene-seal":        "快照 保存现场 fengcun fc scene",
+	"scene-open":        "恢复现场 封存 xianchang xc kuaizhao scene",
+	"offwork":           "下班 倒计时 shougong xiaban xb",
+	"daily":             "日报 总结 ribao rb report",
+	"progress":          "回复进度 汇报 jindu jd progress",
+	"pin":               "图钉 钉住 固定 zhankai pin",
+	"clear-done":        "删除已完成 清空 qingli ql clear",
+	"check-update":      "升级 新版本 gengxin gx update",
+	"shortcuts":         "热键 键盘 按键 kuaijiejian kjj hotkey shortcuts",
+}
+
+// 「最近用过」：只记命令编号，不记卡片和任务的内容；存在数据目录的小文件里。用过 cmdRecentMin 条才显示这一组。
+const (
+	cmdRecentMax = 5
+	cmdRecentMin = 3
+)
+
+func (a *app) cmdRecentPath() string { return filepath.Join(a.store.Dir(), "toskr-cmd-recent.json") }
+
+func (a *app) cmdRecents() []string {
+	if a.cmdRecent == nil {
+		a.cmdRecent = []string{}
+		if b, err := os.ReadFile(a.cmdRecentPath()); err == nil {
+			_ = json.Unmarshal(b, &a.cmdRecent)
+		}
+	}
+	return a.cmdRecent
+}
+
+func (a *app) cmdUsed(it cmdItem) {
+	id := strings.TrimPrefix(it.id, "recent:")
+	if it.stay || it.group != "动作" && it.group != "最近用过" && !a.cmdPause {
+		return
+	}
+	list := append([]string{id}, slices.DeleteFunc(slices.Clone(a.cmdRecents()), func(x string) bool { return x == id })...)
+	a.cmdRecent = list[:min(len(list), cmdRecentMax)]
+	b, _ := json.Marshal(a.cmdRecent)
+	if err := os.WriteFile(a.cmdRecentPath(), b, 0o600); err != nil {
+		diag.Push("命令面板: 没能记下最近用过的命令：%v", err)
+	}
+}
+
+// openCommands 打开命令面板（⌘K、☰ 菜单）。
+func (a *app) openCommands() {
+	a.cmdOpen, a.cmdPause, a.cmdQuery, a.cmdCursor = true, false, "", 0
+	a.cmdScroll.Y = 0
+}
+
+func (a *app) pauseItems() []cmdItem {
+	var out []cmdItem
+	for _, m := range clipPauseMinutes {
+		out = append(out, cmdItem{id: "clip-pause-" + itoa(m), group: "动作", label: tr("暂停剪贴板收集") + " · " + pauseLabel(m), run: func() {
+			a.pauseClipboard(m)
+			a.showHUD("ok", tr("已暂停剪贴板收集")+" · "+pauseLabel(m))
+		}})
+	}
+	return out
+}
+
+func cmdAliasHit(id, q string) bool {
+	if len([]rune(q)) < 2 { // 一个字母会命中一大片，把要找的卡片挤到下面
+		return false
+	}
+	words, ok := cmdAlias[id]
+	if i := strings.LastIndexByte(id, '-'); !ok && i > 0 {
+		words = cmdAlias[id[:i]]
+	}
+	return slices.ContainsFunc(strings.Fields(words), func(w string) bool { return strings.HasPrefix(w, q) })
+}
+
 func (a *app) commandItems(raw string) []cmdItem {
 	q := strings.ToLower(strings.TrimSpace(raw))
+	if a.cmdPause { // 二级：选暂停多久
+		var out []cmdItem
+		for i, it := range a.pauseItems() {
+			it.group, it.label = "暂停剪贴板收集", pauseLabel(clipPauseMinutes[i])
+			if strings.Contains(strings.ToLower(it.label), q) {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
 	onList := a.page == pageClip || a.page == pageNotes && a.noteSub == 0
 	var acts []cmdItem
 	if cur, ok := a.current(); onList && a.chosen.Len() > 0 {
@@ -35,16 +149,18 @@ func (a *app) commandItems(raw string) []cmdItem {
 			cmdItem{id: "send-focused", group: "动作", label: tr("发送焦点卡片到对话"), shortcut: "⌘⏎", run: func() { a.sendFromList([]store.Note{cur}) }},
 			cmdItem{id: "preflight-focused", group: "动作", label: tr("检查后发送焦点卡片…"), run: func() { a.checkSend([]store.Note{cur}) }})
 	}
+	if a.page != pageTasks {
+		acts = append(acts, cmdItem{id: "search", group: "动作", label: tr("搜索当前页"), shortcut: "⌘F", run: func() {
+			a.searchOpen = true
+			a.search.Focus()
+		}})
+	}
+	st := a.store.Settings()
+	goPage := func(page int) string { return fmt.Sprintf(trAs("切到%s页", "Go to %s"), tr(pageLabel(st, page))) } // 名字跟着页签
 	acts = append(acts,
-		cmdItem{id: "search", group: "动作", label: tr("搜索当前页"), shortcut: "⌘F", run: func() {
-			if a.page != pageTasks {
-				a.searchOpen = true
-				a.search.Focus()
-			}
-		}},
-		cmdItem{id: "page-notes", group: "动作", label: tr("切到内容页"), shortcut: "⌘←→", run: func() { a.switchPage(pageNotes) }},
-		cmdItem{id: "page-clipboard", group: "动作", label: tr("切到剪贴页"), run: func() { a.switchPage(pageClip) }},
-		cmdItem{id: "page-tasks", group: "动作", label: tr("切到提醒页"), run: func() { a.switchPage(pageTasks) }},
+		cmdItem{id: "page-notes", group: "动作", label: goPage(pageNotes), shortcut: "⌘←→", run: func() { a.switchPage(pageNotes) }},
+		cmdItem{id: "page-clipboard", group: "动作", label: goPage(pageClip), run: func() { a.switchPage(pageClip) }},
+		cmdItem{id: "page-tasks", group: "动作", label: goPage(pageTasks), run: func() { a.switchPage(pageTasks) }},
 		cmdItem{id: "add-section", group: "动作", label: tr("新建分组"), run: func() {
 			a.switchPage(pageNotes)
 			a.noteSub, a.newSecOn, a.newSec = 0, true, ""
@@ -54,14 +170,33 @@ func (a *app) commandItems(raw string) []cmdItem {
 	)
 	acts = append(acts, a.sharedActions()...)
 	if q == "" {
+		if ids := a.cmdRecents(); len(ids) >= cmdRecentMin {
+			var recent []cmdItem
+			pool := append(slices.Clone(acts), a.pauseItems()...)
+			for _, id := range ids {
+				if i := slices.IndexFunc(pool, func(it cmdItem) bool { return it.id == id }); i >= 0 && a.cmdOffers(id) {
+					it := pool[i]
+					it.id, it.group = "recent:"+id, "最近用过"
+					recent = append(recent, it)
+					acts = slices.DeleteFunc(acts, func(it cmdItem) bool { return it.id == id })
+				}
+			}
+			return append(recent, acts...)
+		}
 		return acts
 	}
-	var out []cmdItem
+	if strings.ContainsAny(q, "0123456789") && a.cmdOffers("clip-pause-") { // 「暂停 30」直接命中那一档
+		acts = append(acts, a.pauseItems()...)
+	}
+	var out, byAlias []cmdItem
 	for _, it := range acts {
 		if strings.Contains(strings.ToLower(it.label), q) {
 			out = append(out, it)
+		} else if cmdAliasHit(it.id, q) {
+			byAlias = append(byAlias, it)
 		}
 	}
+	out = append(out, byAlias...)          // 只命中别名的排在名字命中的后面
 	for _, it := range a.settingsJumps() { // 设置页 / 子页签：只在有查询词时出现，免得默认列表过长
 		if strings.Contains(strings.ToLower(it.label), q) {
 			out = append(out, it)
@@ -154,12 +289,8 @@ func (a *app) sharedActions() []cmdItem {
 		if a.now().Before(st.ClipPauseUntil) {
 			add("clip-resume", tr("恢复剪贴板收集"), "", func() { a.pauseClipboard(0); a.showHUD("ok", tr("已恢复剪贴板收集")) })
 		} else {
-			for _, m := range clipPauseMinutes {
-				add("clip-pause-"+itoa(m), tr("暂停剪贴板收集")+" · "+pauseLabel(m), "", func() {
-					a.pauseClipboard(m)
-					a.showHUD("ok", tr("已暂停剪贴板收集")+" · "+pauseLabel(m))
-				})
-			}
+			add("clip-pause", tr("暂停剪贴板收集")+"…", "", func() { a.cmdPause, a.cmdQuery, a.cmdCursor = true, "", 0 })
+			out[len(out)-1].stay = true
 		}
 	}
 	if st.Stealth {
@@ -217,9 +348,9 @@ func (a *app) sharedActions() []cmdItem {
 	switch {
 	case a.fuse != nil: // 融合时侧脊点去别处就收回，没有保持展开
 	case a.pinned:
-		add("pin", tr("取消保持面板展开"), "⌘P", func() { a.pinned = false })
+		add("pin", tr("取消保持面板展开"), "⌘P", a.togglePinned)
 	default:
-		add("pin", tr("保持面板展开"), "⌘P", func() { a.pinned = true })
+		add("pin", tr("保持面板展开"), "⌘P", a.togglePinned)
 	}
 	add("clear-done", tr("清理已完成"), "⇧⌘⌫", func() { a.clearAllDone(nil) })
 	add("check-update", tr("检查更新"), "", func() {
@@ -232,6 +363,12 @@ func (a *app) sharedActions() []cmdItem {
 		a.openSettings()
 	})
 	return out
+}
+
+// cmdOffers：选时长的几条平时不在列表里，正在收集剪贴板时才能用；别的命令在列表里就能用。
+func (a *app) cmdOffers(id string) bool {
+	st := a.store.Settings()
+	return !strings.HasPrefix(id, "clip-pause-") || st.ClipboardWatch && !a.now().Before(st.ClipPauseUntil)
 }
 
 // setStealth：隐身模式开关（托盘勾选项与命令面板共用）。
@@ -386,7 +523,8 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 	a.cmdCursor = max(0, min(a.cmdCursor, len(items)-1))
 	runAt := func(i int) {
 		if i >= 0 && i < len(items) {
-			a.cmdOpen = false
+			a.cmdOpen = items[i].stay
+			a.cmdUsed(items[i])
 			items[i].run()
 		}
 	}
@@ -411,11 +549,23 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 		}
 		ui.Row(c).Height(30).Padding(0, 8).Gap(8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(line).Children(func() {
 			licon(c, "command", 14, k.muted)
-			prev := a.cmdQuery
+			prev, hint := a.cmdQuery, tr("输入命令，或搜索分组、卡片、任务…")
+			if a.cmdPause {
+				hint = trAs("暂停多久？", "Pause for how long?")
+			}
 			ui.TextInputBase(c, &a.cmdQuery).Grow(1).Font(fontSans).FontSize(13).FixedLineHeight(18).TextColor(k.fg).
-				Placeholder(tr("输入命令，或搜索分组、卡片、任务…")).Focus().OnTextKey(func(key ui.TextKey) bool {
+				Placeholder(hint).Focus().OnTextKey(func(key ui.TextKey) bool {
 				switch key.Key {
 				case ui.KeyEscape:
+					if a.cmdPause {
+						a.cmdPause, a.cmdQuery, a.cmdCursor = false, "", 0
+						if i := slices.IndexFunc(a.commandItems(""), func(it cmdItem) bool { return it.id == "clip-pause" }); i >= 0 {
+							a.cmdCursor = i // 退回到刚才那一条
+						}
+						a.cmdHover.hold()
+						a.cmdHover.reveal = true
+						return true
+					}
 					a.cmdOpen = false
 				case ui.KeyDown, ui.KeyUp:
 					a.cmdHover.hold()
@@ -449,7 +599,7 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 				keycap(c, k, "Esc", 0)
 			}
 		})
-		ui.Scroll(c).Grow(1).Shrink(1).Scrollbars(false).Children(func() {
+		sc := ui.Scroll(c).Grow(1).Shrink(1).Scrollbars(false).TrackScroll(&a.cmdScroll).Children(func() {
 			ui.Column(c).Padding(4, 0).Children(func() {
 				if len(items) == 0 {
 					text(c, tr("没有匹配的命令或卡片"), 11, 16, 400, k.muted).Padding(12, 8).TextAlign(ui.Center)
@@ -506,5 +656,10 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 				}
 			})
 		})
+		if a.cmdScroll.Y < a.cmdScroll.MaxY-1 && sc.Bounds().H > 0 { // 下面还有：底边渐隐
+			bg := k.floatBtn.Alpha(1)
+			ui.Box(c).Absolute().Left(1).Right(1).Bottom(1).Height(34).IgnoreInput(true).Key("cmd-fade").
+				LinearGradient(ui.LinearGradient{From: bg.Alpha(0), To: bg, Angle: 180})
+		}
 	})
 }

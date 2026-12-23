@@ -12,29 +12,29 @@ import (
 
 func init() { heldMods = nil } // 视图测试按 Tester 的修饰键状态
 
-// 长按 ⌥：只按 ⌥ 满 650ms 才浮出全部快捷键，松开即收；⌘⌥ 组合不触发。按住 ⌘ 前 9 张卡显示 ⌘N 角标。
+// 长按 ⌥：只按 ⌥ 满 650ms 才浮出这一页的快捷键，松开即收；⌘⌥ 组合不触发。按住 ⌘ 前 9 张卡显示 ⌘N 角标。
 func TestShortcutHelpAndQuickBadges(t *testing.T) {
 	a, tt := testApp(t, "甲", "乙")
 	tt.HoldModifiers(ui.Alt)
 	tt.Frame()
-	if tt.HasText("撤销上一步操作") {
+	if tt.HasText("命令面板") {
 		t.Fatal("未满 650ms 不应弹出")
 	}
 	tt.Advance(700 * time.Millisecond)
 	tt.Frame()
-	if !tt.HasText("撤销上一步操作") || !tt.HasText("⌘1-9") {
+	if !tt.HasText("命令面板") || !tt.HasText("⌘1-9") {
 		t.Fatalf("长按 ⌥ 应弹速查 %v", tt.Texts())
 	}
 	tt.HoldModifiers(0)
 	tt.Frame()
-	if tt.HasText("撤销上一步操作") || !a.altSince.IsZero() {
+	if tt.HasText("命令面板") || !a.altSince.IsZero() {
 		t.Fatal("松开即收")
 	}
 	tt.HoldModifiers(ui.Cmd | ui.Alt)
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	if tt.HasText("撤销上一步操作") {
+	if tt.HasText("命令面板") {
 		t.Fatal("⌘⌥ 组合不触发")
 	}
 	tt.HoldModifiers(ui.Cmd)
@@ -53,7 +53,7 @@ func TestShortcutHelpAndQuickBadges(t *testing.T) {
 	a.setPage = 1
 	st := ui.NewTester(a.settingsView, 1040, 1400)
 	st.Frame()
-	if !st.HasText(fmt.Sprintf("%d 项 · 面板里长按 ⌥ 也能速查", len(panelShortcuts))) || st.HasText("撤销上一步操作") {
+	if !st.HasText(fmt.Sprintf("%d 项 · 面板里长按 ⌥ 也能速查", len(settingsShortcuts()))) || st.HasText("撤销上一步操作") {
 		t.Fatalf("设置表默认收起 %v", st.Texts())
 	}
 	if err := st.Click("展开"); err != nil {

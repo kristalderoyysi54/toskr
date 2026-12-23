@@ -76,16 +76,19 @@ func agentHeardSave(m map[string]int64) {
 	}
 }
 
-// agentHeard：各工具收到过上报没有。没收到过的翻一遍事件文件，翻到就记下来。
+// agentHeard：各工具收到过上报没有。接入了又没收到过的翻一遍事件文件，翻到就记下来。
 func agentHeard() map[string]int64 {
-	m := agentHeardLoad()
-	data, _ := os.ReadFile(agentEventsFile())
+	m, states := agentHeardLoad(), agentHookStates()
+	var data []byte
 	found := false
 	for i := range agentKinds {
 		id := agentKinds[i].id
 		from := m[id]
-		if from == agentHeardYes {
+		if st := states[id]; from == agentHeardYes || st != agentOn && st != agentStale {
 			continue
+		}
+		if data == nil {
+			data, _ = os.ReadFile(agentEventsFile())
 		}
 		if from < 0 || from > int64(len(data)) { // 事件文件清空过
 			from = 0

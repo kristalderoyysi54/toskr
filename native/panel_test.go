@@ -293,7 +293,7 @@ func TestKeyHintsFollowState(t *testing.T) {
 		return out
 	}
 	tt.Frame()
-	if got := keys(); len(got) != 1 || got[0] != "长按 ⌥ Option" { // 空闲时只留「长按 ⌥ 全部快捷键」
+	if got := keys(); len(got) != 1 || got[0] != "长按 ⌥ Option" { // 空闲时只留「长按 ⌥ 快捷键」
 		t.Fatalf("默认 %v", got)
 	}
 	tt.Key(0, ui.KeyDown)

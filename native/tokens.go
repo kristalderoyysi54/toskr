@@ -143,10 +143,25 @@ func tok(c *ui.Context) tokens {
 	if changed {
 		c.SetTheme(&lib)
 	}
+	k := schemed(lightTokens)
 	if c.Theme().Dark {
-		return schemed(darkTokens)
+		k = schemed(darkTokens)
 	}
-	return schemed(lightTokens)
+	if c.Preferences().HighContrast && !isTheme(curScheme) { // 主题（Platinum）本来就是黑线
+		k = k.stronger()
+	}
+	return k
+}
+
+// 系统打开「增强对比度」时，次要文字和各种边线往正文色靠的份量（同界面库给默认主题的做法）。
+const strongText, strongLine = 0.4, 0.45
+
+func (k tokens) stronger() tokens {
+	k.muted = mixColor(k.muted, k.fg, strongText)
+	for _, line := range []*ui.Color{&k.inputBorder, &k.bandLine, &k.floatBorder, &k.floatLine} {
+		*line = mixColor(*line, k.fg, strongLine)
+	}
+	return k
 }
 
 var iconCache = map[string]*ui.SVG{}

@@ -46,10 +46,17 @@ var (
 
 func stok(c *ui.Context) settingsTokens {
 	motionGate(c)
+	s := setSchemed(lightSet, false)
 	if c.Theme().Dark {
-		return setSchemed(darkSet, true)
+		s = setSchemed(darkSet, true)
 	}
-	return setSchemed(lightSet, false)
+	if c.Preferences().HighContrast && !isTheme(curScheme) {
+		fg := tok(c).fg
+		for _, line := range []*ui.Color{&s.asideBorder, &s.inputBorder, &s.cardBorder, &s.rowBorder, &s.btnBorder} {
+			*line = mixColor(*line, fg, strongLine)
+		}
+	}
+	return s
 }
 
 // setRow 是卡片里的一行：左侧标题（可带说明），右侧控件；below 画在标题下方的整宽内容（文本框、列表等）。

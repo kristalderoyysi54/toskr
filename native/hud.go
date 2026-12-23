@@ -90,7 +90,7 @@ func hudTitle(kind, text string, count int) string {
 // 隐身模式下只显示 warn（发送失败等必须知道的事）。主线程调用。
 func (a *app) showHUD(kind, text string) { a.showHUDUndo(kind, text, nil) }
 
-// showHUDUndo 同 showHUD，undo 非空时为可撤销气泡（悬停出「撤销」）。
+// showHUDUndo 同 showHUD，undo 非空时为可撤销气泡（带「撤销」钮）。
 func (a *app) showHUDUndo(kind, text string, undo func()) {
 	if kind != "warn" && a.store.Settings().Stealth {
 		diag.Push("隐身: 静默气泡 kind=%s", kind)
@@ -307,7 +307,7 @@ func (a *app) dismissHUD() {
 type hudBubble struct {
 	kind, text string
 	actionable bool
-	undo       bool             // 有可撤销操作（悬停出「撤销」）
+	undo       bool             // 有可撤销操作（带「撤销」钮）
 	count      int              // 连续捕获计数
 	due        []string         // 任务到期气泡的任务（>1 为批量）：气泡里直接完成或稍后
 	src, tag   string           // 捕获气泡：来源应用 bundle、内容类型小标
@@ -524,30 +524,25 @@ func (a *app) hudBubbleView(c *ui.Context, b hudBubble, ghostMs float32) {
 			a.hudOpen()
 		}
 		if len(b.due) > 0 { // 到期气泡没有撤销，只留关闭
-			x := hudClose(c, ink)
+			x := hudClose(c, ink, true)
 			if !ghost && x.Clicked() {
 				a.closeHUD()
 			}
 			return
 		}
 		if !b.undo { // 只可定位（如「已存在相同内容」）：不给撤销钮
-			x := hudClose(c, ink)
+			x := hudClose(c, ink, hover)
 			if !ghost && x.Clicked() {
 				a.closeHUD()
 			}
 			return
 		}
-		undo := ui.Row(c).Height(20).Padding(2, 6).Gap(4).Radius(rr(6)).AlignItems(ui.Center)
+		undo := ui.Row(c).Height(20).Padding(2, 6).Gap(4).Radius(rr(6)).AlignItems(ui.Center).Role(ui.RoleButton).Label(tr("撤销"))
 		if undo.Hovered() {
 			undo.Border(1, ink.Alpha(0.45)).Background(ink.Alpha(0.08))
 		} else {
 			undo.Border(1, ink.Alpha(0.25))
 		}
-		reveal := float32(0)
-		if hover {
-			reveal = 1
-		}
-		undo.Opacity(undo.AnimateTo("reveal", reveal, tweenTw)) // 悬停显出「撤销」：opacity 150ms
 		undo.Children(func() {
 			licon(c, "undo-2", 10, ink.Alpha(0.75))
 			text(c, tr("撤销"), 10, 14, 400, ink.Alpha(0.75))
@@ -558,7 +553,7 @@ func (a *app) hudBubbleView(c *ui.Context, b hudBubble, ghostMs float32) {
 			a.showHUDForce("undone", tr("已撤销"))
 			fn()
 		}
-		x := hudClose(c, ink)
+		x := hudClose(c, ink, hover)
 		if !ghost && x.Clicked() {
 			a.dismissHUD()
 		}
@@ -867,9 +862,10 @@ func (a *app) hudOpen() {
 	}
 }
 
-// hudClose：气泡关闭钮，悬停底色加深、图标转实（同 Tauri HUD close hover）。
-func hudClose(c *ui.Context, ink ui.Color) ui.Element {
-	x := tipOf(c, ui.Box(c).Size(22, 22).Radius(11).Center(), tr("关闭"))
+// hudClose：气泡关闭钮，悬停底色加深、图标转实（同 Tauri HUD close hover）。会自己收起的气泡，鼠标移上来才显出它（show），位置一直占着。
+func hudClose(c *ui.Context, ink ui.Color, show bool) ui.Element {
+	x := tipOf(c, ui.Box(c).Size(22, 22).Radius(11).Center(), tr("关闭")).Role(ui.RoleButton).Label(tr("关闭"))
+	x.Opacity(x.AnimateTo("reveal", map[bool]float32{true: 1}[show], tweenTw))
 	bg, fg := ink.Alpha(0.1), ink.Alpha(0.6)
 	if x.Hovered() {
 		bg, fg = ink.Alpha(0.18), ink.Alpha(0.9)

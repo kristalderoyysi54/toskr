@@ -27,6 +27,9 @@ func TestPasteFocusLabels(t *testing.T) {
 		if !tt.HasText(want) || tt.HasText("可发送") {
 			t.Fatalf("状态 %d 未显示 %s %v", state, want, tt.Texts())
 		}
+		if hint := a.pasteFocusHint(); (hint == "") != (state == macos.PasteReady) {
+			t.Fatalf("状态 %d 展开区说「%s」", state, hint)
+		}
 		if state == macos.PasteReady || state == macos.PasteUnfocused {
 			shotLD(t, a, tt, "focus-"+itoa(int(state)))
 		}
@@ -35,7 +38,7 @@ func TestPasteFocusLabels(t *testing.T) {
 	fuseAddWin(a, h, 8, 42, "Cursor", fuseWinB)
 	a.fuseEnterTarget()
 	tt.Frame()
-	if !tt.HasText("检查输入框…") || tt.HasText("输入框已就绪") {
+	if !tt.HasText("检查中") || tt.HasText("输入框已就绪") {
 		t.Fatal("同应用换窗口不应沿用旧输入框状态")
 	}
 }

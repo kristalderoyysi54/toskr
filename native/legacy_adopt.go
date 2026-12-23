@@ -112,21 +112,8 @@ func (a *app) adoptBanner(c *ui.Context, k tokens) {
 	if a.adoptErr == "" {
 		return
 	}
-	s := stok(c)
-	title := tr("旧版的数据还没显示出来")
-	ui.Column(c).Margin(0, 12, 8, 12).Padding(12).Gap(6).Radius(12).Background(k.amberBar.Alpha(0.1)).Border(1, k.amberBar.Alpha(0.35)).
-		Label(title).Key("adopt-banner").Transition(a.topFold(c, topAdopt)).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			licon(c, "triangle-alert", 14, k.amberText)
-			text(c, title, 12, 17, 500, k.amberText)
-		})
-		text(c, tr("数据没有丢，仍完整保存在原处。原因：")+a.adoptErr, 11, 16, 400, k.muted).Wrap().MaxLines(3)
-		ui.Row(c).Gap(6).Children(func() {
-			if bannerButton(c, s, "重试") {
-				a.retryAdopt()
-			}
-		})
-	})
+	a.banner(c, k, "adopt-banner", topAdopt, k.amberText, "triangle-alert", tr("旧版的数据还没显示出来"),
+		tr("数据没有丢，仍完整保存在原处。原因：")+a.adoptErr, "", bannerAct{"重试", a.retryAdopt})
 }
 
 // runAdoptCheck：接续预检（只读）。把旧版数据导入到一个临时目录里的空库，报告能接上多少、核对结果如何；

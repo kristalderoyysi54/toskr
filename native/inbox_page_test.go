@@ -290,25 +290,37 @@ func TestInboxTriageKeys(t *testing.T) {
 // 鼠标点选一行后指针移走：操作钮隐藏（用户 2026-11-17）；方向键移来的焦点照常常显。
 func TestRowActionsHideOnLeave(t *testing.T) {
 	a, tt := testApp(t, "甲行", "乙行")
+	rowDel := func() bool { // 点选后批量条里也有「删除」，只数行上的
+		n := 0
+		for _, x := range tt.Texts() {
+			if x == "删除" {
+				n++
+			}
+		}
+		if a.chosen.Len() > 0 {
+			n--
+		}
+		return n > 0
+	}
 	r, ok := tt.Find("甲行")
 	if !ok {
 		t.Fatal(tt.Texts())
 	}
 	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
-	if !tt.HasText("删除") {
+	if !rowDel() {
 		t.Fatalf("悬停时应有操作钮 %v", tt.Texts())
 	}
 	tt.Move(r.X+r.W/2, r.Y+400) // 移到列表外
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	if tt.HasText("删除") {
+	if rowDel() {
 		t.Fatalf("指针移走后操作钮应隐藏 %v", tt.Texts())
 	}
 	a.focusAt(1)
 	tt.Frame()
-	if !tt.HasText("删除") {
+	if !rowDel() {
 		t.Fatal("方向键移来的焦点应常显操作钮")
 	}
 }

@@ -128,6 +128,17 @@ func (a *app) targetBar(c *ui.Context, k tokens) {
 
 var tabLabels = []string{"剪贴", "笔记", "任务"}
 
+// pageLabel：页签现在叫什么（⌘K 的换页命令也用它）。
+func pageLabel(st store.Settings, page int) string {
+	switch {
+	case page == pageNotes && (st.SecretEnabled || st.MessagesEnabled):
+		return "内容" // 秘文 / 消息开启后笔记页升格为「内容」域（笔记 · 消息 · 秘文），与 Tauri 一致
+	case page == pageTasks && st.SubscriptionsEnabled:
+		return "提醒"
+	}
+	return tabLabels[page]
+}
+
 var pageIDs = map[string]int{"clipboard": pageClip, "notes": pageNotes, "tasks": pageTasks}
 
 // visiblePages：按设置的页签顺序（同 Tauri pageOrder），秘文是「内容」下的子页不占一级；关闭剪贴历史时不出剪贴页。
@@ -189,16 +200,10 @@ func (a *app) tabs(c *ui.Context, k tokens) {
 // tabStrip 是页签轨道本体（竖栏单独一行；横栏并入标题行）。
 func (a *app) tabStrip(c *ui.Context, k tokens) {
 	{
-		ui.Row(c).Padding(2).Radius(rr(10)).Background(k.track).Children(func() {
+		ui.Row(c).Padding(2).Radius(rr(10)).Background(k.track).Role(ui.RoleTabList).Children(func() {
 			st := a.store.Settings()
 			for _, i := range a.visiblePages() {
-				label := tabLabels[i]
-				if i == pageNotes && (st.SecretEnabled || st.MessagesEnabled) {
-					label = "内容" // 秘文 / 消息开启后笔记页升格为「内容」域（笔记 · 消息 · 秘文），与 Tauri 一致
-				}
-				if i == pageTasks && st.SubscriptionsEnabled {
-					label = "提醒"
-				}
+				label := pageLabel(st, i)
 				sel := a.page == i
 				badge := 0
 				if i == pageTasks {
@@ -211,7 +216,7 @@ func (a *app) tabStrip(c *ui.Context, k tokens) {
 				if badge > 0 {
 					w += 22 // 间距 6 + 徽标 16
 				}
-				b := tipOf(c, ui.Box(c).Size(w, 26).Padding(1).Radius(rr(8)).Key("tab-"+label), fmt.Sprintf(tr("切换到%s；双击返回列表起点；拖动可调整顺序"), tr(label)))
+				b := tipOf(c, ui.Box(c).Size(w, 26).Padding(1).Radius(rr(8)).Key("tab-"+label), fmt.Sprintf(tr("切换到%s；双击返回列表起点；拖动可调整顺序"), tr(label))).Role(ui.RoleTab).Label(tr(label)).AccessSelected(sel)
 				b.Drag(tabDrag{i})
 				if d, ok := ui.Drop[tabDrag](b); ok && d.page != i { // 拖到另一个页签上 = 移到它的位置（同 Tauri arrayMove）
 					cur := a.store.Settings()
@@ -1618,10 +1623,36 @@ func (a *app) hintItems(c *ui.Context, k tokens) {
 	})
 }
 
+// composerShown：笔记页才有输入区；勾选着卡、又没在写东西时收起，把位置让给批量条。
+func (a *app) composerShown() bool {
+	if a.page != pageNotes || a.noteSub != subNotes {
+		a.draftFocused = false
+		return false
+	}
+	if a.draftFocused || a.chosen.Len() == 0 {
+		a.draftShow = false
+	}
+	hide := a.chosen.Len() > 0 && strings.TrimSpace(a.draft) == "" && len(a.draftImgs) == 0 && !a.draftFocused && !a.draftShow
+	if hide != a.composerWas {
+		a.composerWas, a.composerFlip = hide, true
+	}
+	return !hide
+}
+
+// composerMotion：为勾选让位 / 回来时上下滑动，时长同批量条；换页时照旧直接出现。
+func (a *app) composerMotion(c *ui.Context) ui.ElementTransition {
+	t := ui.ElementTransition{Duration: 160 * time.Millisecond, Ease: easeStandard, Exit: &ui.Motion{Y: 8}}
+	if a.composerFlip {
+		a.composerFlip = false
+		t.Enter = &ui.Motion{Y: 8}
+	}
+	return t
+}
+
 func (a *app) composerBar(c *ui.Context, k tokens) {
 	// 同 Tauri PillInput multiline：输入框随行数长高（最少 42，正文最多 6 行再内部滚动），两侧控件贴底对齐。
 	// 之前外层定死 60、框定死 42，第 3 行起文字溢出到面板外。
-	ui.Column(c).Shrink(0).Padding(6, 12, 12, 12).Children(func() {
+	ui.Column(c).Shrink(0).Padding(6, 12, 12, 12).Key("composer").Transition(a.composerMotion(c)).Children(func() {
 		box := ui.Row(c).MinHeight(42).Padding(8, 10).Gap(6).Radius(rr(14)).Background(k.track).Border(1, k.inputBorder).
 			InsetShadow(0, 1, 2, 0, k.insetShadow).AlignItems(ui.End)
 		box.Children(func() { a.composerRow(c, k) })
@@ -1653,7 +1684,7 @@ func (a *app) composerRow(c *ui.Context, k tokens) {
 			}
 		})
 		a.draftImageChips(c, k)
-		ui.TextAreaBase(c, &a.draft).Bind(&a.draftIn).Grow(1).Basis(0).Margin(2, 0).Lines(1, 6).Font(fontSans).FontSize(13).FixedLineHeight(19.5).
+		in := ui.TextAreaBase(c, &a.draft).Bind(&a.draftIn).Grow(1).Basis(0).Margin(2, 0).Lines(1, 6).Font(fontSans).FontSize(13).FixedLineHeight(19.5).
 			TextColor(k.fg).PlaceholderColor(k.muted).Placeholder(tr("添加笔记或提示词…")).
 			OnPaste(a.pasteIntoDraft).
 			OnTextKey(func(key ui.TextKey) bool {
@@ -1665,6 +1696,7 @@ func (a *app) composerRow(c *ui.Context, k tokens) {
 				}
 				return false
 			})
+		a.draftFocused = in.Focused()
 		if strings.TrimSpace(a.draft) != "" { // 处理当前草稿（同 Tauri DraftInput 魔棒菜单）
 			w := tipOf(c, ui.Box(c).Size(22, 22).Radius(rr(8)).Center(), tr("处理新增草稿")).Role(ui.RoleButton).Label(tr("处理新增草稿"))
 			if w.Hovered() {
@@ -1708,9 +1740,9 @@ func (a *app) keyHints() [][2]string {
 	case a.searchOpen:
 		return [][2]string{{"Esc", tr("关闭搜索")}}
 	case a.page == pageTasks:
-		return [][2]string{{tr("长按 ⌥ Option"), tr("全部快捷键")}}
+		return [][2]string{{tr("长按 ⌥ Option"), tr("快捷键")}}
 	case a.page == pageNotes && a.noteSub != subNotes:
-		return [][2]string{{tr("长按 ⌥ Option"), tr("全部快捷键")}}
+		return [][2]string{{tr("长按 ⌥ Option"), tr("快捷键")}}
 	case a.chosen.Len() > 1: // 多选：合并只对 ≥ 2 张有意义
 		return [][2]string{{"⌘⏎", fmt.Sprintf(tr("发送 %d 张"), a.chosen.Len())}, {"⌘M", tr("合并")}, {"⌘C", tr("复制为列表")}, {"Esc", tr("取消勾选")}}
 	case a.chosen.Len() > 0:
@@ -1727,7 +1759,7 @@ func (a *app) keyHints() [][2]string {
 		}
 		return hints
 	}
-	return [][2]string{{tr("长按 ⌥ Option"), tr("全部快捷键")}} // 空闲时只留这一项：长按 ⌥ 能看到全部快捷键（含 ⌘F、⌘K）
+	return [][2]string{{tr("长按 ⌥ Option"), tr("快捷键")}} // 空闲时只留这一项：长按 ⌥ 能看到这一页的快捷键
 }
 
 // chosenHiddenNote：勾选里有没显示的几张时，在「已选 N」后面写明（动作对它们同样生效），悬停列出是哪几张；
@@ -1787,12 +1819,29 @@ func (a *app) selectionBar(c *ui.Context, k tokens) {
 		if a.page == pageClip && a.clipLayout() == clipObject {
 			a.chosenStack(c, k)
 		}
-		text(c, fmt.Sprintf(tr("已选 %d"), n), 11, 16, 400, k.muted).FontFeatures("tnum").Padding(0, 4).SingleLine()
+		clr := tipOf(c, ui.Row(c).Height(22).Padding(0, 7, 0, 9).Gap(4).Radius(11).AlignItems(ui.Center).Shrink(0), tr("清除选择")).
+			Key("sel-clear").Role(ui.RoleButton).Label(tr("清除选择")) // 数字和清除在最左，离删除远一点
+		fg := k.fg
+		if !k.th.Opaque() {
+			bg := k.track
+			if clr.Hovered() {
+				bg = k.pressed
+			}
+			fadeColor(clr, "bg", bg, tweenControl)
+		}
+		k.th.LensButton(clr)
+		clr.Children(func() {
+			text(c, fmt.Sprintf(tr("已选 %d"), n), 11, 16, 500, fg).FontFeatures("tnum").SingleLine()
+			licon(c, "x", 12, k.muted)
+		})
+		if clr.Clicked() {
+			a.chosen.Clear()
+		}
 		chosen := a.chosenNotes()
 		a.chosenHiddenNote(c, k, chosen)
 		ui.Spacer(c)
 		act := func(icon, tip string, enabled bool) bool {
-			b := tipOf(c, ui.Box(c).Size(22, 22).Radius(rr(8)).Center(), tip).Key("sel-" + icon)
+			b := tipOf(c, ui.Box(c).Size(22, 22).Radius(rr(8)).Center(), tip).Key("sel-" + icon).Role(ui.RoleButton).Label(tip)
 			if enabled {
 				if col, ok := k.th.IconFace(b, k.muted, k.fg, false); ok {
 					b.Children(func() { licon(c, icon, 14, col) })
@@ -1824,9 +1873,6 @@ func (a *app) selectionBar(c *ui.Context, k tokens) {
 		}
 		if act("trash-2", tr("删除"), true) {
 			a.deleteSelected(c)
-		}
-		if act("x", tr("清除选择"), true) {
-			a.chosen.Clear()
 		}
 		ui.Row(c).Margin(0, 0, 0, 4).Height(24).Children(func() {
 			send := ui.Row(c).Height(24).Padding(0, 8).Gap(4).Radius(rr(10), 0, 0, rr(10)).Border(1, s.btnBorder).AlignItems(ui.Center).Key("sel-send")

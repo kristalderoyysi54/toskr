@@ -24,6 +24,7 @@ const (
 	edgePeek      = 3
 	edgeSnap      = 24
 	edgeTouchSlop = 24
+	edgeDwell     = 200 * time.Millisecond // 鼠标在屏缘停这么久才唤回，划过不算
 	dockDebounce  = 400 * time.Millisecond
 )
 
@@ -44,29 +45,42 @@ const (
 // dockLine：面板 r 的右缘在所在屏物理右边界 edgeSnap 内（含拖出屏外），且越过这条线没有别的屏 → 返回该线。
 func dockLine(displays []mygo.Display, r mygo.Rectangle) (line, monY, monH int, ok bool) {
 	cy := r.Y + r.Height/2
-	at := func(x, y int) *mygo.Display {
-		for i := range displays {
-			b := displays[i].Bounds
-			if x >= b.X && x < b.X+b.Width && y >= b.Y && y < b.Y+b.Height {
-				return &displays[i]
-			}
-		}
-		return nil
-	}
-	d := at(r.X+r.Width/2, cy)
-	if d == nil {
-		if d = at(r.X+2, cy); d == nil {
-			if d = at(r.X+r.Width-2, cy); d == nil {
+	d, ok := displayAt(displays, r.X+r.Width/2, cy)
+	if !ok {
+		if d, ok = displayAt(displays, r.X+2, cy); !ok {
+			if d, ok = displayAt(displays, r.X+r.Width-2, cy); !ok {
 				return 0, 0, 0, false
 			}
 		}
 	}
 	b := d.Bounds
 	line = b.X + b.Width
-	if r.X+r.Width >= line-edgeSnap && at(line+2, cy) == nil {
+	e := edgeAnchor{x: r.X, y: r.Y, w: r.Width, h: r.Height, line: line}
+	if r.X+r.Width >= line-edgeSnap && !e.screenBeyond(displays) {
 		return line, b.Y, b.Height, true
 	}
 	return 0, 0, 0, false
+}
+
+// screenBeyond：面板这一段屏缘的外侧紧挨着别的屏——往那边收会整块滑到隔壁屏上。
+func (e edgeAnchor) screenBeyond(displays []mygo.Display) bool {
+	from, size := e.y, e.h
+	if e.axis != edgeRight {
+		from, size = e.x, e.w
+	}
+	for _, p := range []int{from + 2, from + size/2, from + size - 2} {
+		x, y := e.line+2, p
+		switch e.axis {
+		case edgeBottom:
+			x, y = p, e.line+2
+		case edgeTop:
+			x, y = p, e.line-2
+		}
+		if _, ok := displayAt(displays, x, y); ok {
+			return true
+		}
+	}
+	return false
 }
 
 func (e edgeAnchor) inside(cx, cy int) bool { // 主轴外侧延伸到屏缘（含面板与屏缘之间的空隙）
@@ -205,7 +219,7 @@ var noEdgeHide = os.Getenv("TOSKR_NO_EDGEHIDE") == "1"
 func (a *app) edgeTickOnce() {
 	e := a.edge
 	if e == nil || a.panel == nil || !a.panel.IsVisible() || a.panelHiding || noEdgeHide || a.fuse != nil {
-		a.edgeAway = 0
+		a.edgeAway, a.edgeTouch = 0, 0
 		return
 	}
 	if a.docked || e.sidebar && a.store.Settings().FreeMove { // 伴随接管 / 边栏改成自由移动：滑回并作废边栏锚点
@@ -227,7 +241,7 @@ func (a *app) edgeTickOnce() {
 	}
 	cur := mygo.Screen.CursorScreenPoint()
 	if a.edgeHidden {
-		if e.touching(cur.X, cur.Y) {
+		if a.edgeRecall(e.touching(cur.X, cur.Y)) {
 			a.edgeSlideTo(false)
 			a.panel.Show()
 			a.panel.Focus() // 触边唤回是主动动作：前置并取焦点（同 Tauri set_focus）
@@ -236,7 +250,7 @@ func (a *app) edgeTickOnce() {
 		return
 	}
 	// 分组速览 / 剪贴速览开着：光标在面板外的弹框里（正在看内容、滚动），不滑走；速览收起后才重新开始计时（用户 2026-11-30）
-	if !a.edgeArmed || e.inside(cur.X, cur.Y) || a.menuOpen || a.batch != nil || a.gp.sec != "" || a.cp.id != "" { // 原生右键菜单是模态跟踪，期间主线程不跑这一拍
+	if a.edgeStaying(e, cur.X, cur.Y) || !a.edgeArmed || e.inside(cur.X, cur.Y) || a.menuOpen || a.batch != nil || a.gp.sec != "" || a.cp.id != "" { // 原生右键菜单是模态跟踪，期间主线程不跑这一拍
 		a.edgeAway = 0
 		return
 	}
@@ -245,6 +259,25 @@ func (a *app) edgeTickOnce() {
 		a.edgeAway = 0
 		a.edgeSlideTo(true)
 	}
+}
+
+// edgeRecall：收在屏缘时每拍问一次，鼠标在屏缘连续停够 edgeDwell 才唤回。
+func (a *app) edgeRecall(touching bool) bool {
+	if !touching {
+		a.edgeTouch = 0
+		return false
+	}
+	if a.edgeTouch += edgeTick; a.edgeTouch < edgeDwell {
+		return false
+	}
+	a.edgeTouch, a.edgeStay = 0, true
+	return true
+}
+
+// edgeStaying：从屏缘唤回后，鼠标还停在屏缘（常在面板的高度之外）不算离开，直到进过面板或离开屏缘。
+func (a *app) edgeStaying(e *edgeAnchor, x, y int) bool {
+	a.edgeStay = a.edgeStay && !e.inside(x, y) && e.touching(x, y)
+	return a.edgeStay
 }
 
 // edgeSlideTo 滑出（hidden=true，只留 3pt 细条）或滑回展开位，240ms easeOut。
@@ -330,6 +363,10 @@ func (a *app) edgeOnShow() {
 				e.axis, e.line, e.monY, e.monH = edgeTop, db.Y, db.X, db.Width
 			}
 			a.edge = &e
+			if e.screenBeyond(mygo.Screen.Displays()) {
+				a.edge = nil
+				diag.Push("贴边隐藏: 屏缘外侧紧挨着别的屏，不贴边收起")
+			}
 		}
 		return
 	}
@@ -352,6 +389,10 @@ func (a *app) startEdgeSupervisor() {
 				a.observeFront()
 				a.watchDetailAway()
 				a.edgeTickOnce()
+				if a.trayStale {
+					a.trayStale = false
+					a.refreshTray()
+				}
 				a.fuseDragTick()
 				a.fuseSupervise()
 				a.shadeSupervise()

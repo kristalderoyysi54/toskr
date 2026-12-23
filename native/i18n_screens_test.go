@@ -128,7 +128,7 @@ func TestTutorialNarrowOneLine(t *testing.T) {
 			tt.SetSize(panelMinW, 720)
 			a.startRehearsal("start")
 			tt.Frame()
-			for s, h := range map[string]float32{tr("不会自动按回车"): 16, tr("稍后继续"): 20, tr("长按 ⌥ Option"): 14, tr("全部快捷键"): 14} {
+			for s, h := range map[string]float32{tr("不会自动按回车"): 16, tr("稍后继续"): 20, tr("长按 ⌥ Option"): 14, tr("快捷键"): 14} {
 				if r, ok := tt.Find(s); !ok || r.H > h || r.X+r.W > panelMinW {
 					t.Errorf("%s %q：%q 应在一行内 %+v", lang, scheme, s, r)
 				}
@@ -351,7 +351,7 @@ func TestEnglishMenus(t *testing.T) {
 	}
 	collect("pin")
 	for _, s := range []string{"perm", "overdue", "paused", "stealth", "normal"} {
-		checkEnglish(t, "托盘提示", []string{trayTip(s)})
+		checkEnglish(t, "托盘提示", []string{a.trayTip(s)})
 	}
 	for _, m := range clipPauseMinutes {
 		checkEnglish(t, "托盘菜单", []string{pauseLabel(m)})

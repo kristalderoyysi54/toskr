@@ -38,6 +38,7 @@ func (a *app) panelView(c *ui.Context) {
 	clear(a.rowRects) // 本帧重新记（detail_grow.go）
 	if !a.menuOpen {
 		a.menuOpenAt = time.Time{} // 下次打开重新错开淡入（panelMenu）
+		a.menuCur, a.menuHover = 0, hoverHold{}
 	}
 	a.applyZoom(c)
 	registerFonts()
@@ -102,8 +103,10 @@ func (a *app) panelView(c *ui.Context) {
 	tools := a.fuse != nil && (a.fuse.tools.visible || !a.fuse.open && a.fuse.slide.leavingTools)
 	if !tools && a.batch == nil && a.fuseNaming == nil && a.shelf.view == nil && (a.fuse == nil || a.fuse.open) { // 选窗、组合页、快照抽屉自己处理按键
 		a.panelKeys(c)
-		a.notePanelKeys(c)
-		a.warmKeys(c)
+		if !a.menuOpen {
+			a.notePanelKeys(c)
+			a.warmKeys(c)
+		}
 	}
 	a.gripFocus = "" // 按键已按上一帧的把手焦点处理完；本帧渲染出且聚焦的把手再写回（切页 / 搜索 / 滚出后不残留，否则空格被「拾起」吞掉）
 	shell := ui.Column(c).Fill()
@@ -206,7 +209,7 @@ func (a *app) panelView(c *ui.Context) {
 		a.pageSlide(c, func(p int) { a.pageBody(c, k, p) })
 		a.warmDraw(c, k)
 		a.hintsRow(c, k)
-		if a.page == pageNotes && a.noteSub == 0 { // 发送输入区只在笔记视图，与 Tauri 一致
+		if a.composerShown() { // 发送输入区只在笔记视图，与 Tauri 一致
 			a.composerBar(c, k)
 		}
 		a.selectionBar(c, k) // 勾选时的批量条留在面板最下方
@@ -487,7 +490,7 @@ func (a *app) panelMenu(c *ui.Context, k tokens) {
 	// 连续性规范模式 f：菜单从 ☰ 按钮所在的右上角长出来（右缘与按钮右缘对齐），面板不透明；条目等面板展开过半后
 	// 每条错开 25ms 淡入（staggerIn）。关闭时缩回那一角并淡出。菜单项悬停底色即时
 	menu := ui.Column(c).Absolute().Top(40).Right(40).Width(224).Padding(4).Radius(rr(10)).
-		Key("panel-menu").TransformOrigin(1, 0).Transition(ui.ElementTransition{Animation: &tweenExpand,
+		Key("panel-menu").Role(ui.RoleMenu).Label(tr("列表与面板选项")).Focusable().FocusRing(false).AutoFocus().TransformOrigin(1, 0).Transition(ui.ElementTransition{Animation: &tweenExpand,
 		Enter: &ui.Motion{Scale: 0.3, Opacity: 1}, Exit: &ui.Motion{Scale: 0.3}})
 	if !floatEdge(menu, k) {
 		menu.Background(k.floatBtn.Alpha(0.95)).Border(1, k.floatBorder).
@@ -508,14 +511,30 @@ func (a *app) panelMenu(c *ui.Context, k tokens) {
 		}
 		ui.Box(c).Height(1).Margin(4, 0).Background(stok(c).inputBorder)
 	}
+	var acts []func()
+	place, hovering := -1, false // 「位置与停靠」是第几项；鼠标在不在某一项上
+	freeMouse := a.menuHover.free(c)
 	item := func(icon, s string, checked, radio bool, trail string, fn func()) {
-		row := ui.Row(c).Height(29).Padding(6, 8).Gap(8).Radius(rr(6)).AlignItems(ui.Center).Key("pm-" + s)
+		if trail == ">" {
+			place = len(acts)
+		}
+		acts = append(acts, fn)
+		row := ui.Row(c).Height(29).Padding(6, 8).Gap(8).Radius(rr(6)).AlignItems(ui.Center).Key("pm-" + s).Role(ui.RoleMenuItem).Label(s)
+		if radio {
+			row.Role(ui.RoleMenuItemRadio).Checked(checked)
+		} else if checked {
+			row.Role(ui.RoleMenuItemCheckBox).Checked(true)
+		}
 		if v := staggerIn(c, a.menuOpenAt, nth, tweenExpand.Duration); v < 1 {
 			row.Opacity(v)
 		}
 		nth++
 		fg, dim := k.fg, k.muted
-		if row.Hovered() {
+		if freeMouse && row.Hovered() {
+			a.menuCur, hovering = len(acts), true
+		}
+		if a.menuCur == len(acts) {
+			menu.ActiveDescendant(row)
 			row.Background(k.track)
 			if hl, ok := k.th.MenuItem(row, "menu", true); ok {
 				fg, dim = hl, hl
@@ -526,18 +545,17 @@ func (a *app) panelMenu(c *ui.Context, k tokens) {
 				licon(c, icon, 14, fg)
 			}
 			text(c, s, 12, 17, 400, fg).Grow(1).SingleLine()
+			if trail != "" && trail != ">" {
+				text(c, trail, 10, 14, 400, dim)
+			}
 			switch {
-			case trail != "":
-				if trail == ">" {
-					licon(c, "chevron-right", 14, fg)
-				} else {
-					text(c, trail, 10, 14, 400, dim)
-				}
+			case trail == ">":
+				licon(c, "chevron-right", 14, fg)
 			case checked && radio:
 				ui.Box(c).Size(14, 14).Center().Children(func() { ui.Box(c).Size(6, 6).Radius(3).Background(fg) })
 			case checked:
 				licon(c, "check", 14, fg)
-			default:
+			case trail == "":
 				ui.Box(c).Size(14, 14)
 			}
 		})
@@ -605,6 +623,8 @@ func (a *app) panelMenu(c *ui.Context, k tokens) {
 			}
 			return
 		}
+		item("search", trAs("搜索命令…", "Search Commands…"), false, false, "⌘K", func() { closeMenu(); a.openCommands() })
+		sep()
 		if density, done, groups := a.listMenuInfo(); density || done > 0 {
 			if density { // 卡片密度开关（Tauri：Rows3「紧凑列表」，勾选 = 紧凑）
 				label(tr("视图"))
@@ -647,20 +667,74 @@ func (a *app) panelMenu(c *ui.Context, k tokens) {
 		}
 		label(tr("面板"))
 		if a.fuse == nil { // 融合时侧脊点去别处就收回，没有保持展开
-			item("pin", tr("保持面板展开"), a.pinned, false, "", func() { a.pinned = !a.pinned; closeMenu() })
+			item("pin", tr("保持面板展开"), a.pinned, false, "⌘P", func() { closeMenu(); a.togglePinned() })
 		}
 		item("move", tr("位置与停靠"), false, false, ">", func() { a.placementOpen = true })
 		sep()
 		label(trAs("别的应用的窗口", "Other Apps"))
 		item("picture-in-picture-2", a.miniAction(), false, false, keyLabel(miniPref().Key), func() { closeMenu(); a.sceneSoon(a.miniToggle) })
 	})
-	if c.Shortcut(0, ui.KeyEscape) {
+	if freeMouse && !hovering { // 鼠标移开就不高亮
+		a.menuCur = 0
+	}
+	a.menuCur = min(a.menuCur, len(acts))
+	back := func() { a.placementOpen, a.menuCur = false, a.menuBack }
+	switch {
+	case c.Shortcut(0, ui.KeyDown):
+		a.menuHover.hold()
+		a.menuCur = a.menuCur%len(acts) + 1
+	case c.Shortcut(0, ui.KeyUp):
+		a.menuHover.hold()
+		a.menuCur = (max(a.menuCur, 1)+len(acts)-2)%len(acts) + 1
+	case c.Shortcut(0, ui.KeyEnter), c.Shortcut(0, ui.KeySpace), a.menuCur == place+1 && c.Shortcut(0, ui.KeyRight):
+		if a.menuCur == 0 {
+			break
+		}
+		in := a.placementOpen
+		acts[a.menuCur-1]()
+		if !in && a.placementOpen { // 进二级页：高亮停在「返回」下面的第一项
+			a.menuHover.hold()
+			a.menuBack, a.menuCur = place+1, 2
+		} else if in && !a.placementOpen && a.menuOpen {
+			back()
+		}
+	case a.placementOpen && c.Shortcut(0, ui.KeyLeft), a.placementOpen && c.Shortcut(0, ui.KeyEscape):
+		back()
+	case c.Shortcut(0, ui.KeyLeft), c.Shortcut(0, ui.KeyEscape):
 		closeMenu()
+	}
+}
+
+// togglePinned：切换「保持面板展开」（⌘P、☰ 菜单、⌘K 共用），用气泡说明现在点别处会不会收起。
+func (a *app) togglePinned() {
+	a.pinned = !a.pinned
+	switch {
+	case a.pinned:
+		a.showHUD("info", trAs("面板会一直留着", "The panel stays open"))
+	case a.store.Settings().KeepOnBlur:
+		a.showHUD("info", trAs("设置里关了「失焦自动隐藏」，面板仍会留着", "“Hide on blur” is off in Settings, so the panel still stays"))
+	default:
+		a.showHUD("info", trAs("点别处面板会收起", "The panel hides when you click elsewhere"))
 	}
 }
 
 // panelKeys：面板级快捷键（同 Tauri App.tsx 键盘处理）：⌃Tab / ⌘←→ 切页、Esc 逐层退出、⌘F 搜索、⌘Z 撤销、⇧⌘⌫ 清理已完成。
 func (a *app) panelKeys(c *ui.Context) {
+	if a.kbd.id != "" && a.kbd.at != a.kbView() { // 换了页或打开了搜索，拾起的卡已经看不见
+		a.kbDrop()
+	}
+	if a.menuOpen { // ☰ 菜单自己处理按键（panelMenu），背后的列表不动
+		if c.Shortcut(ui.Cmd, ui.KeyK) {
+			a.menuOpen, a.placementOpen = false, false
+			a.openCommands()
+		}
+		if c.Shortcut(ui.Cmd, ui.KeyP) && a.fuse == nil {
+			a.menuOpen, a.placementOpen = false, false
+			a.togglePinned()
+		}
+		c.OnShortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
+		return
+	}
 	typing := a.titleEditID != "" || a.tagEditID != "" || a.taskOpen != "" || a.taskSecRename != ""
 	if c.Shortcut(ui.Ctrl, ui.KeyTab) { // 按页签顺序循环（页签可拖动重排，剪贴历史关闭时跳过剪贴页）
 		a.pageStep(1, true)
@@ -672,7 +746,11 @@ func (a *app) panelKeys(c *ui.Context) {
 		a.pageStep(1, false)
 	}
 	if !typing && c.Shortcut(ui.Cmd, ui.KeyK) {
-		a.cmdOpen, a.cmdQuery, a.cmdCursor = !a.cmdOpen, "", 0
+		if a.cmdOpen {
+			a.cmdOpen = false
+		} else {
+			a.openCommands()
+		}
 	}
 	if a.cmdOpen { // 命令面板打开时独占键盘（输入框处理 ↑↓↵ Esc）
 		return
@@ -705,8 +783,6 @@ func (a *app) panelKeys(c *ui.Context) {
 		case a.taskOpen != "":
 			a.commitTaskEdit()
 			a.taskOpen = ""
-		case a.menuOpen:
-			a.menuOpen = false
 		case a.quickOpen:
 			a.quickOpen = false
 		case len(a.pending) > 0: // 同 Tauri PreflightComposer：预检开着时 Esc 取消预检
@@ -745,7 +821,7 @@ func (a *app) panelKeys(c *ui.Context) {
 		a.clearAllDone(c)
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyP) && a.fuse == nil {
-		a.pinned = !a.pinned
+		a.togglePinned()
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyComma) {
 		a.openSettings()

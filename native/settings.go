@@ -416,12 +416,16 @@ func (a *app) settingsView(c *ui.Context) {
 				}},
 			}},
 			// 分组标题已是「融合」，行上不再写说明；没有说明的行把「融合：…」放进 tip，搜「融合」仍能搜到（tip 只在有说明时显示）
-			{title: tr("融合"), rows: []setRow{
+			{title: tr("融合"), footer: trAs("固定：⌘1–9 切换窗口，⌘0 总览", "Fixed: ⌘1–9 switch windows, ⌘0 all windows"), rows: []setRow{
 				{title: tr("进入 / 退出"), tip: tr(hotkeySlots[5].label), control: func() { a.hotkeyField(c, k, hotkeySlots[5]) }},
 				{title: tr("加入前台窗口"), tip: tr(hotkeySlots[6].label), control: func() { a.hotkeyField(c, k, hotkeySlots[6]) }},
 				{title: tr("移除当前窗口"), tip: tr(hotkeySlots[7].label), control: func() { a.hotkeyField(c, k, hotkeySlots[7]) }},
-				{title: tr("下一个应用"), hint: tr("融合开着时占用此组合键"), control: func() { a.hotkeyField(c, k, hotkeySlots[3]) }},
-				{title: tr("上一个应用"), tip: tr(hotkeySlots[4].label), control: func() { a.hotkeyField(c, k, hotkeySlots[4]) }},
+				{title: trAs("上一个 / 下一个应用", "Previous / next app"), hint: tr("融合开着时占用此组合键"), tip: tr(hotkeySlots[4].label) + " · " + tr(hotkeySlots[3].label), control: func() {
+					ui.Row(c).Gap(6).Children(func() {
+						a.hotkeyField(c, k, hotkeySlots[4])
+						a.hotkeyField(c, k, hotkeySlots[3])
+					})
+				}},
 				{title: trAs("最大化 / 还原", "Maximize / restore"), tip: tr(hotkeySlots[8].label), control: func() { a.hotkeyField(c, k, hotkeySlots[8]) }},
 				{title: trAs("下一份组合", "Next set"), hint: trAs("融合开着时，按组合列表的顺序换", "Cycles saved sets while Fusion is on"), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyNextSet]) }},
 				{title: trAs("上一份组合", "Previous set"), tip: tr(hotkeySlots[hotkeyPrevSet].label), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyPrevSet]) }},
@@ -431,7 +435,7 @@ func (a *app) settingsView(c *ui.Context) {
 				{title: tr("封存当前现场"), hint: trAs("收起窗口、笔记和钉图，之后点卡片恢复", "Puts away windows, notes and pins until you restore them"), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyScene]) }},
 			}},
 			{title: tr("面板内快捷键"), rows: []setRow{
-				{title: tr("面板内快捷键"), hint: trn("%d 项 · 面板里长按 ⌥ 也能速查", len(panelShortcuts)), control: func() {
+				{title: tr("面板内快捷键"), hint: trn("%d 项 · 面板里长按 ⌥ 也能速查", len(settingsShortcuts())), control: func() {
 					label := "展开"
 					if a.setShortcutsOpen {
 						label = "收起"
@@ -444,10 +448,10 @@ func (a *app) settingsView(c *ui.Context) {
 						return
 					}
 					ui.Column(c).Gap(6).Margin(6, 0, 0, 0).Children(func() {
-						for _, r := range panelShortcuts {
+						for _, r := range settingsShortcuts() {
 							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-								text(c, tr(r[1]), 12, 17, 400, k.fg).SingleLine().Grow(1).Basis(0)
-								keycap(c, k, r[0], 0)
+								text(c, tr(r.full), 12, 17, 400, k.fg).SingleLine().Grow(1).Basis(0)
+								keycap(c, k, r.key, 0)
 							})
 						}
 					})

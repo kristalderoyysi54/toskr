@@ -35,7 +35,7 @@ func TestFusePicksShots(t *testing.T) {
 		a.setJump = "快捷键"
 		set := ui.NewTester(a.settingsView, 1040, 900)
 		settled(set, dark)
-		for _, want := range []string{"进入 / 退出", "加入前台窗口", "移除当前窗口", "下一个应用", "最大化 / 还原"} {
+		for _, want := range []string{"进入 / 退出", "加入前台窗口", "移除当前窗口", "上一个 / 下一个应用", "最大化 / 还原"} {
 			if _, ok := set.Find(want); !ok {
 				t.Fatalf("快捷键页应有 %q：%v", want, set.Texts())
 			}
@@ -96,7 +96,7 @@ func TestFuseSettingsSearch(t *testing.T) {
 	a, _, _, _ := fuseTestApp(t)
 	set := ui.NewTester(a.settingsView, 1040, 1400)
 	for q, want := range map[string][]string{
-		"融合":   {"进入 / 退出", "加入前台窗口", "移除当前窗口", "下一个应用", "上一个应用", "最大化 / 还原", "启动时恢复上次融合"},
+		"融合":   {"进入 / 退出", "加入前台窗口", "移除当前窗口", "上一个 / 下一个应用", "最大化 / 还原", "启动时恢复上次融合"},
 		"Bark": {"手机推送（Bark）"},
 		"文字识别": {"离线文字识别"},
 	} {

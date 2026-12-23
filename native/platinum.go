@@ -151,7 +151,7 @@ func (a *app) platinumPanel(c *ui.Context, k tokens) {
 				well := ui.Column(c).Grow(1).Margin(6, 0, 0, 0).Key("pt-well").Transition(a.topPush(c, true))
 				ptWell(well).Children(func() { a.ptPage(c, k) })
 			})
-			if a.page == pageNotes && a.noteSub == 0 {
+			if a.composerShown() {
 				a.ptComposer(c, k)
 			}
 			a.selectionBar(c, k) // 勾选时的批量条停靠在输入框与状态栏之间
@@ -228,27 +228,21 @@ func ptWidgetTip(c *ui.Context, kind, label string) bool {
 func (a *app) ptTabRow(c *ui.Context, k tokens) {
 	st := a.store.Settings()
 	ui.Row(c).Height(24).Margin(2, 6, 0, 6).Padding(0, 0, 0, 8).AlignItems(ui.Stretch).Children(func() {
-		ui.Row(c).Grow(1).Padding(2, 0, 0, 0).AlignItems(ui.End).Children(func() {
+		ui.Row(c).Grow(1).Padding(2, 0, 0, 0).AlignItems(ui.End).Role(ui.RoleTabList).Children(func() {
 			for n, i := range a.visiblePages() {
-				label, badge := tabLabels[i], 0
+				label, badge := pageLabel(st, i), 0
 				switch i { // 逾期任务、新消息的数字（同默认布局 tabStrip）
 				case pageTasks:
 					badge = a.overdueCount()
 				case pageNotes:
 					badge = a.newMessageCount()
 				}
-				if i == pageNotes && (st.SecretEnabled || st.MessagesEnabled) {
-					label = "内容"
-				}
-				if i == pageTasks && st.SubscriptionsEnabled {
-					label = "提醒"
-				}
 				on := a.page == i
 				w := max(48, textW(c, tr(label), 12, 600)+24)
 				if badge > 0 {
 					w += 19 // 间距 4 + 数字 15
 				}
-				t := ui.Row(c).Width(w).Gap(4).Radius(5, 5, 0, 0).Justify(ui.Center).AlignItems(ui.Start).Key("pt-tab-" + label)
+				t := ui.Row(c).Width(w).Gap(4).Radius(5, 5, 0, 0).Justify(ui.Center).AlignItems(ui.Start).Key("pt-tab-" + label).Role(ui.RoleTab).Label(tr(label)).AccessSelected(on)
 				if n > 0 {
 					t.Margin(0, 0, 0, -1)
 				}
@@ -433,7 +427,7 @@ func ptScrollbar(c *ui.Context, s *ui.ScrollState) {
 }
 
 func (a *app) ptComposer(c *ui.Context, k tokens) {
-	ui.Column(c).Height(57).Padding(7, 12, 8, 12).Children(func() {
+	ui.Column(c).Height(57).Padding(7, 12, 8, 12).Key("composer").Transition(a.composerMotion(c)).Children(func() {
 		box := ui.Row(c).Height(42).Padding(8, 10).Gap(6).AlignItems(ui.Center)
 		ptWell(box).Children(func() { a.composerRow(c, k) })
 	})

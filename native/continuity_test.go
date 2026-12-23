@@ -281,13 +281,13 @@ func TestContinuityCommandPaletteFilterMoves(t *testing.T) {
 	a.cmdOpen = true
 	tt.Frame()
 	tt.Advance(time.Second)
-	from := findY(t, tt, "切到内容页")
+	from := findY(t, tt, "切到笔记页")
 	a.cmdQuery = "切到"
 	tt.Frame()
 	tt.Advance(40 * time.Millisecond)
-	mid := findY(t, tt, "切到内容页")
+	mid := findY(t, tt, "切到笔记页")
 	tt.Advance(time.Second)
-	to := findY(t, tt, "切到内容页")
+	to := findY(t, tt, "切到笔记页")
 	if !between(from, mid, to) {
 		t.Fatalf("过滤后行应平移 from=%v mid=%v to=%v", from, mid, to)
 	}
