@@ -23,13 +23,13 @@ func TestVerifySheetFlow(t *testing.T) {
 	reply, _ = a.store.Note(reply.ID)
 	a.openVerify(reply)
 	tt.Frame()
-	if !tt.HasText("回复检查") || !tt.HasText("你希望回复满足什么？") {
-		t.Fatalf("%v", tt.Texts())
+	if !tt.HasText("回复检查") || a.verify.report == nil || tt.HasText("预期格式") {
+		t.Fatalf("打开就查一遍，条件先收着 %v", tt.Texts())
 	}
+	mustClick(t, tt, "加检查条件")
 	a.verify.fields = "name\nemail"
-	if err := tt.Click("检查回复"); err != nil {
-		t.Fatal(err)
-	}
+	tt.Frame()
+	mustClick(t, tt, "重新检查")
 	tt.Frame()
 	r := a.verify.report
 	if r == nil || r.Status != core.VerifyBlock || !tt.HasText("缺少 JSON 必填字段：email") {

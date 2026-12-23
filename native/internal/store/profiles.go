@@ -183,11 +183,26 @@ func ResolveProfile(bundle string, groups []PromptGroup, profiles []TargetProfil
 	return r
 }
 
+// codeFence：比正文里最长的一串反引号多一个，至少三个，外层不会被正文里的围栏提前关掉。
+func codeFence(text string) string {
+	longest, run := 2, 0
+	for _, r := range text {
+		if r != '`' {
+			run = 0
+			continue
+		}
+		run++
+		longest = max(longest, run)
+	}
+	return strings.Repeat("`", longest+1)
+}
+
 // FormatForDelivery 按输出格式加工发送文本（同 Tauri：代码块 = wrapAsCodeBlock，无 Markdown = markdownToPlainText）。
 func FormatForDelivery(text, mode string) string {
 	switch mode {
 	case "code":
-		return "```\n" + text + "\n```"
+		fence := codeFence(text)
+		return fence + "\n" + text + "\n" + fence
 	case "strip-markdown":
 		return MarkdownToPlain(text)
 	}

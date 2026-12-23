@@ -18,6 +18,7 @@ import (
 
 type snipUI struct {
 	previewOpen, aiOpen, busy bool
+	tried                     bool // 点过「保存」但名称或内容还空着：描红缺的那格
 	material, instr           string
 	cand                      *[2]string // AI 建议：名称、内容
 	cancel                    context.CancelFunc

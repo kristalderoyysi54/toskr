@@ -140,11 +140,10 @@ var en = map[string]string{
 	"已尝试粘贴 %d 张图片，请核对":    "Tried to paste %d {image|images}. Please check the attachments",
 	"已尝试粘贴 %d 张图片，请核对 %s": "Tried to paste %d {image|images}. Please check %s",
 	"已尝试粘贴，请核对 %s 的输入框":   "Tried to paste. Please check the input in %s",
-	"，另有 %d 个应用发送失败":      ". Paste failed in %d other {app|apps}",
 	"明天下午3点 交周报 !!  ↵ 添加": "e.g. 明天下午3点 report !!  ↵ add", "待办 %d": "%d open", "显示已完成": "Show done",
 	"优先级": "Priority", "重复": "Repeat", "到期": "Due", "无": "None", "低": "Low", "中": "Medium", "高": "High",
 	"不重复": "Never", "每天": "Daily", "工作日": "Weekdays", "每周": "Weekly", "每月": "Monthly", "每年": "Yearly",
-	"一小时后": "In an hour", "今晚 20:00": "Tonight 20:00", "明天 9:00": "Tomorrow 9:00", "下周一 9:00": "Next Monday 9:00", "清除": "Clear",
+	"一小时后": "In an hour", "明天 9:00": "Tomorrow 9:00", "下周一 9:00": "Next Monday 9:00", "清除": "Clear",
 	"转为笔记发送": "Send as note", "已删除任务": "Task deleted", "撤销": "Undo", "已生成下一期：": "Next occurrence: ",
 	"今天 ": "Today ", "明天 ": "Tomorrow ", "已过期 %d 天": "%d {day|days} overdue",
 	"订阅月均": "Monthly subscriptions", "本月已付": "Paid this month", "新增账单": "Add bill",
@@ -295,7 +294,7 @@ func init() { // 设置 → 粘贴与隐私：粘贴规则主从布局 / 隐私�
 		"全局隐私检查已关闭，这项规则暂不生效；开启后使用所选策略。":     "Privacy check is off, so this has no effect until it is turned on.",
 		"普通提示项保留原文时，发送前需要确认。":               "Keeping the original of a flagged item asks for confirmation before sending.",
 		"普通提示项允许保留原文；高风险原文仍需二次确认。":          "Flagged items may keep their original; high-risk originals still need a second confirmation.",
-		"输出格式": "Output format", "回车策略": "Return key", "敏感处理": "Sensitive content", "完成后面板": "Panel after sending",
+		"输出格式": "Output format", 
 		"收起面板": "Hide panel", "保持打开": "Keep open",
 		"自动按回车：内容会直接提交或执行，只适合明确可信的目标。": "Auto Return submits or runs the content right away; use it only for trusted targets.",
 		"改动即时生效": "Changes apply immediately", "恢复默认": "Restore default", "%s 已恢复默认规则": "%s now uses the default rule",
@@ -532,7 +531,7 @@ func init() { // 截图识别文字：选行 / 二维码 / 表格（shot_pick.go
 
 func init() { // 同时发到多个应用与回复对比（fanout.go）
 	for k, v := range map[string]string{
-		"没有发到任何应用": "Nothing was sent to any app", "已发到 %s": "Sent to %s", "只发到了 %s（共选了 %d 个）": "Only sent to %s (%d selected)", "已停止；之前已发到 %s": "Stopped; already sent to %s", "上一组还在发送，稍后再试": "The previous group is still sending — try again shortly",
+		"已发到 %s": "Sent to %s", "已停止；之前已发到 %s": "Stopped; already sent to %s", "上一组还在发送，稍后再试": "The previous group is still sending — try again shortly",
 		"同时发到": "Send to several", "同时发到…": "Send to several…", "已选 %d / %d": "%d / %d selected", "至少选 2 个应用": "Pick at least 2 apps", "发到 %d 个应用": "Send to %d {app|apps}",
 		"已收为 %s 的回复 · 已有 %d 家，右键可对比": "Saved as %s's reply · %d so far, right-click to compare", "已收为 %s 的回复": "Saved as %s's reply",
 		"至少收到两家的回复才能对比": "Need replies from at least two apps to compare", "对比回复": "Compare replies", "对比回复 · %d 个应用": "Compare replies · %d {app|apps}",

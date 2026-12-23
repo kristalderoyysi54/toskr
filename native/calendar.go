@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -108,37 +107,9 @@ func eventTimeLabel(e macos.CalendarEvent) string {
 	return clockText(s, "15:04") + "–" + monthDay(t) + " " + clockText(t, "15:04")
 }
 
-// eventRow：灰底块与可操作的任务行区分，图标取该日历在系统里的颜色；点击在「日历」中打开。
-func (a *app) eventRow(c *ui.Context, k tokens, e macos.CalendarEvent) {
-	var meta []string
-	for _, s := range []string{eventTimeLabel(e), e.CalendarTitle, e.Location} {
-		if s != "" {
-			meta = append(meta, s)
-		}
-	}
-	title := e.Title
-	if title == "" {
-		title = tr("（无标题）")
-	}
-	row := ui.Row(c).Grow(1).Padding(4, 8).Gap(6).Radius(rr(8)).AlignItems(ui.Start).Key("ev-" + e.ID).Role(ui.RoleButton).Label(title)
-	bg := k.fg.Alpha(0.04)
-	if row.Hovered() {
-		bg = k.fg.Alpha(0.07)
-	}
-	row.Background(bg).Children(func() {
-		col := k.muted
-		if e.CalendarColor != "" {
-			col = hexColor(e.CalendarColor) // token-exception: 用户日历的系统颜色（运行时数据）
-		}
-		ui.Box(c).Margin(2, 0, 0, 0).Children(func() { licon(c, "calendar-days", 14, col) })
-		ui.Column(c).Grow(1).Basis(0).Children(func() {
-			text(c, title, 12, 18, 400, k.fg.Alpha(0.8)).SingleLine()
-			text(c, strings.Join(meta, " · "), 10, 14, 400, k.muted).SingleLine()
-		})
-	})
-	if row.Clicked() {
-		_ = exec.Command("/usr/bin/open", macos.CalendarEventURL(e.ItemID, e.StartMs, e.Recurring)).Start()
-	}
+// openCalendarEvent：在「日历」里打开这条日程。
+func openCalendarEvent(e macos.CalendarEvent) {
+	openLink(macos.CalendarEventURL(e.ItemID, e.StartMs, e.Recurring))
 }
 
 // billsDueToday：今天扣款的在用账单数（「今天」统计格）。

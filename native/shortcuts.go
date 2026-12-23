@@ -28,11 +28,13 @@ const (
 const (
 	onNotes = 1 << iota
 	onClip
-	onTasks // 任务清单（今日、订阅页没有这些键）
+	onTasks // 提醒页的三个子页：任务、今天、订阅
+	onToday
+	onBills
 	onMsgs
 	onSecrets
 	onCards = onNotes | onClip
-	onAll   = onCards | onTasks | onMsgs | onSecrets
+	onAll   = onCards | onTasks | onToday | onBills | onMsgs | onSecrets
 )
 
 // 面板内快捷键清单（单一来源）。每组里越常用的越靠前：速查层放不下时从组尾减。
@@ -42,24 +44,26 @@ var panelShortcuts = []panelKey{
 	{"⌘← →", "切换顶部页签（⌃Tab 循环）", "切换页签", "Switch tabs", keysGlobal, onAll},
 	{"⌘Z", "撤销上一步操作", "撤销", "Undo", keysGlobal, onAll},
 	{"Esc", "逐层退出（预览→搜索→选择→面板）", "逐层退出", "Back out", keysGlobal, onAll},
-	{"↑ ↓", "移动焦点（停在分组名上时 → 展开、← 收起）", "移动焦点", "Move focus", keysPage, onCards | onTasks | onMsgs},
+	{"↑ ↓", "移动焦点（停在分组名上时 → 展开、← 收起）", "移动焦点", "Move focus", keysPage, onCards | onTasks | onToday | onBills | onMsgs},
 	{"Space", "全文预览（预览中 ↑↓ 切换）", "全文预览", "Preview", keysPage, onCards | onMsgs},
 	{"x", "勾选 / 取消勾选", "勾选", "Check", keysPage, onCards},
-	{"x", "", "完成 / 取消", "Done / undo", keysPage, onTasks},
+	{"x", "", "完成 / 取消", "Done / undo", keysPage, onTasks | onToday},
+	{"Space", "", "信用卡标记已还", "Mark card paid", keysPage, onBills},
 	{"d", "标记完成 / 取消完成", "完成 / 取消", "Done / undo", keysPage, onNotes},
-	{"Enter", "编辑（预览内 ⌘⏎ 保存）", "编辑", "Edit", keysPage, onCards | onTasks},
+	{"Enter", "编辑（预览内 ⌘⏎ 保存）", "编辑", "Edit", keysPage, onCards | onTasks | onToday | onBills},
 	{"⌘F", "搜索", "搜索", "Search", keysPage, onCards | onMsgs | onSecrets},
-	{"t / m / w", "任务：到期改到今天 / 明天 / 下周一", "今天 / 明天 / 下周一", "Today / tomorrow / Mon", keysPage, onTasks},
-	{"1-4", "任务：优先级 高 / 中 / 低 / 无", "优先级 高 / 中 / 低 / 无", "Priority high–none", keysPage, onTasks},
-	{"g", "任务：移到下一个分组", "移到下一个分组", "Move to next group", keysPage, onTasks},
+	{"t / m / w", "任务：到期改到今天 / 明天 / 下周一", "今天 / 明天 / 下周一", "Today / tomorrow / Mon", keysPage, onTasks | onToday},
+	{"1-4", "任务：优先级 高 / 中 / 低 / 无", "优先级 高 / 中 / 低 / 无", "Priority high–none", keysPage, onTasks | onToday},
+	{"g", "任务：移到下一个分组", "移到下一个分组", "Move to next group", keysPage, onTasks | onToday},
+	{"⌘[ / ⌘]", "提醒：切换今天 / 任务 / 订阅", "切换子页", "Switch sub-page", keysPage, onTasks | onToday | onBills},
 	{"⌘C", "复制勾选（多条转编号列表）；没勾选时复制选中的那条", "复制", "Copy", keysPage, onCards},
-	{"⌘⌫", "删除焦点卡片", "删除", "Delete", keysPage, onCards | onTasks},
+	{"⌘⌫", "删除焦点卡片", "删除", "Delete", keysPage, onCards | onTasks | onToday},
 	{"p", "置顶剪贴卡 / 设笔记为常用", "设为常用", "Add to favorites", keysPage, onNotes},
 	{"p", "", "置顶", "Pin", keysPage, onClip},
 	{"⌘M", "合并勾选的卡片", "合并勾选", "Merge checked", keysPage, onCards},
 	{"⌘A", "全选可见卡片", "全选", "Select all", keysPage, onCards | onTasks | onMsgs},
 	{"⌥⌘← →", "笔记：打开上一组 / 下一组", "上一组 / 下一组", "Previous / next group", keysPage, onNotes},
-	{"⇧⌘⌫", "清理当前页已完成（笔记/任务）", "清理已完成", "Clear done", keysPage, onNotes | onTasks},
+	{"⇧⌘⌫", "清理当前页已完成（笔记/任务）", "清理已完成", "Clear done", keysPage, onNotes | onTasks | onToday | onBills},
 	{"⌘⏎", "发送勾选；没勾选时发 ↑↓ 选中的那条", "发送", "Send", keysSend, onCards},
 	{"⌥⌘⏎", "笔记：发送列表里全部文字卡，从下到上", "发送列表里全部", "Send whole list", keysSend, onNotes},
 	{"⌘1-9", "快发第 N 张卡，融合时切换左栏窗口", "发第 N 张卡", "Send card N", keysSend, onCards},
@@ -87,10 +91,8 @@ func (a *app) keysHere() int {
 	switch {
 	case a.page == pageClip:
 		return onClip
-	case a.page == pageTasks && a.taskSub == 1:
-		return onTasks
 	case a.page == pageTasks:
-		return 0
+		return []int{onToday, onTasks, onBills}[a.taskSub]
 	}
 	return map[int]int{subNotes: onNotes, subMessages: onMsgs, subSecret: onSecrets}[a.noteSub]
 }
@@ -146,8 +148,7 @@ func (a *app) keyGroups() []keyGroup {
 	by := []keyGroup{{title: trAs("当前页", "This page")}, {title: tr("发送")}, {title: trAs("全局", "Everywhere")}}
 	here := a.keysHere()
 	for _, p := range panelShortcuts {
-		ok := p.on&here != 0 || p.on == onAll || p.key == "⇧⌘⌫" && a.page == pageTasks
-		if !ok || a.fuse != nil && p.key == "⌘1-9" {
+		if p.on&here == 0 || a.fuse != nil && p.key == "⌘1-9" {
 			continue
 		}
 		by[p.group].rows = append(by[p.group].rows, keyRow{p.key, trAs(p.brief, p.short)})

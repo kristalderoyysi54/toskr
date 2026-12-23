@@ -10,7 +10,7 @@ import (
 )
 
 // 目标条左段：有目标时点了展开 / 收起发送详情，末尾的提示图标跟着换；展开区最后一行打开最近发送记录。
-// 没识别到目标时同一段点了重新识别，并收起展开区；右侧不再另放刷新钮。
+// 没识别到目标时同一段写「选择应用」，点了列出运行中的应用；右侧不再另放刷新钮。目标已失效时点了重新识别。
 func TestTargetLens(t *testing.T) {
 	base := curScheme
 	t.Cleanup(func() { curScheme = base })
@@ -62,14 +62,34 @@ func TestTargetLens(t *testing.T) {
 				}
 				settled(tt, false)
 			}
-			lens, _ := tt.Find("重新识别发送目标")
+			lens, _ := tt.Find("选择要发送到的应用")
 			fuse, _ := tt.Find("融合")
 			if lens.W < 60 || lens.X+lens.W > fuse.X {
-				t.Fatalf("重新识别应是左侧整段，不是右侧小钮：%+v 融合 %+v", lens, fuse)
+				t.Fatalf("选择应用应是左侧整段，不是右侧小钮：%+v 融合 %+v", lens, fuse)
 			}
+			runningTargets = func() []macos.AppInfo {
+				return []macos.AppInfo{{PID: 50, BundleID: "com.openai.chat", Name: "ChatGPT", StartedMs: 1}, {PID: 51, BundleID: "com.apple.Notes", Name: "备忘录", StartedMs: 1}}
+			}
+			t.Cleanup(func() { runningTargets = macos.RegularApps })
+			mustClick(t, tt, "选择要发送到的应用")
+			settled(tt, false)
+			if !a.pickOpen || !tt.HasText("发送到哪个应用") || !tt.HasText("ChatGPT") {
+				t.Fatalf("应列出运行中的应用 %v", tt.Texts())
+			}
+			shotLD(t, a, tt, "target-pick-"+theme)
+			settled(tt, false)
+			mustClick(t, tt, "备忘录")
+			settled(tt, false)
+			if a.target.PID != 51 || a.pickOpen || !tt.HasText("手动") {
+				t.Fatalf("%+v %v", a.target, tt.Texts())
+			}
+			a.target, a.pickOpen = macos.FrontApp{}, false
+			settled(tt, false)
+			mustClick(t, tt, "选择要发送到的应用")
+			settled(tt, false)
 			mustClick(t, tt, "重新识别发送目标")
-			if a.target.PID != 42 || a.lensOpen {
-				t.Fatalf("点了应采信前台应用并收起展开区：%+v open=%v", a.target, a.lensOpen)
+			if a.target.PID != 42 || a.lensOpen || a.pickOpen {
+				t.Fatalf("点了应采信前台应用：%+v open=%v", a.target, a.lensOpen)
 			}
 		})
 	}

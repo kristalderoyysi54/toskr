@@ -23,7 +23,8 @@ type triageState struct {
 // triageThreshold：积压到几条时区头出「逐条处理」。
 const triageThreshold = 3
 
-var triageChoices = []struct{ key, label string }{{"today", "今天"}, {"tomorrow", "明天"}, {"week", "下周一"}, {"none", "不设期限"}, {"delete", "删除"}, {"done", "已完成"}}
+var triageChoices = []struct{ key, label, icon string }{{"today", "今天", "clock-3"}, {"tomorrow", "明天", "arrow-right"}, {"week", "下周一", "calendar-days"},
+	{"none", "不设期限", "calendar-off"}, {"delete", "删除", "trash-2"}, {"done", "已完成", "circle-check"}}
 
 func (a *app) startTriage(ids []string) {
 	if len(ids) == 0 {
@@ -148,11 +149,15 @@ func (a *app) triageView(c *ui.Context, k tokens, now time.Time) {
 			}
 		}
 		text(c, meta, 10, 14, 400, k.muted)
-		ui.Row(c).Margin(6, 0, 0, 0).Gap(4).Wrap().Children(func() {
-			for i, ch := range triageChoices {
-				if optionChip(c, k, "tri-"+ch.key, fmt.Sprintf("%d %s", i+1, tr(ch.label)), false) {
-					a.triageApply(ch.key)
-				}
+		ui.Column(c).Margin(6, 0, 0, 0).Gap(6).Children(func() { // 2 × 3：图标 + 去向，右上角是数字键
+			for row := range 2 {
+				ui.Row(c).Gap(6).Children(func() {
+					for i := row * 3; i < row*3+3; i++ {
+						if a.triageCell(c, k, i) {
+							a.triageApply(triageChoices[i].key)
+						}
+					}
+				})
 			}
 		})
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
@@ -162,6 +167,30 @@ func (a *app) triageView(c *ui.Context, k tokens, now time.Time) {
 			}
 		})
 	})
+}
+
+func (a *app) triageCell(c *ui.Context, k tokens, i int) bool {
+	ch := triageChoices[i]
+	b := ui.Column(c).Grow(1).Basis(0).Height(50).Gap(4).Radius(rr(8)).Border(1, k.inputBorder).Justify(ui.Center).AlignItems(ui.Center).
+		Key("tri-" + ch.key).Role(ui.RoleButton).Label(tr(ch.label))
+	k.th.OptionChip(b)
+	if b.Hovered() {
+		b.Background(k.track)
+	}
+	b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), 0.96)}, tweenControl)
+	col := k.muted
+	switch ch.key {
+	case "delete":
+		col = k.danger
+	case "done":
+		col = k.ok
+	}
+	b.Children(func() {
+		text(c, itoa(i+1), 9, 12, 500, k.muted.Alpha(0.8)).Absolute().Top(3).Right(6).PassThrough()
+		licon(c, ch.icon, 16, col)
+		text(c, tr(ch.label), 11, 15, 500, k.fg).SingleLine()
+	})
+	return b.Clicked()
 }
 
 // triageLink：区头「逐条处理」入口（≥ atLeast 条才出）。
@@ -182,6 +211,7 @@ func (a *app) triageLink(c *ui.Context, k tokens, key string, tasks []store.Task
 }
 
 func init() {
+	lucide["calendar-off"] = `<path d="M4.2 4.2A2 2 0 0 0 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 1.82-1.18"/><path d="M21 15.5V6a2 2 0 0 0-2-2H9.5"/><path d="M16 2v4"/><path d="M3 10h7"/><path d="M21 10h-5.5"/><path d="m2 2 20 20"/>`
 	for k, v := range map[string]string{
 		"逐条处理": "One by one", "已处理 %d 个任务": "Handled %d {task|tasks}", "不设期限": "No date", "下周一": "Next Mon",
 		"无到期": "No due date", "逾期 ": "Overdue ", "按 1–6 选择 · S 跳过 · Esc 结束": "Press 1–6 · S skip · Esc end", "已完成": "Done",

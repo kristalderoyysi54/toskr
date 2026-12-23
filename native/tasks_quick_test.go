@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -46,6 +47,40 @@ func TestParseQuickTask(t *testing.T) {
 			t.Errorf("%q → 标题 %q 到期 %s 重复 %q 优先级 %q 分组 %q；应为 %q %s %q %q %q", c.in, p.title, p.due.Format("01-02 15:04"), p.recurrence, p.priority, p.section,
 				c.title, c.due.Format("01-02 15:04"), c.rec, c.pri, c.sec)
 		}
+	}
+}
+
+// 「每周一三五」「每周二、四」「每周一到周五」整段认出来；后面跟量词的、隔开写的不连着算；隔周还不支持，整词留在标题里。
+func TestParseQuickWeekdays(t *testing.T) {
+	now := time.Date(2026, 11, 10, 10, 0, 0, 0, time.Local) // 周二
+	at := func(d, h, m int) time.Time { return time.Date(2026, 11, d, h, m, 0, 0, time.Local) }
+	for _, c := range []struct {
+		in, title string
+		due       time.Time
+		rec       string
+		days      []int
+		chip      string
+	}{
+		{"每周一三五 9点 站会", "站会", at(11, 9, 0), "weekly", []int{1, 3, 5}, "每周一、三、五"},
+		{"每周二四上午10点半 开站会", "开站会", at(10, 10, 30), "weekly", []int{2, 4}, "每周二、四"},
+		{"每周二、四 9点 站会", "站会", at(12, 9, 0), "weekly", []int{2, 4}, "每周二、四"},
+		{"每周一到周五 18:00 写日报", "写日报", at(10, 18, 0), "weekly", []int{1, 2, 3, 4, 5}, "每周一、二、三、四、五"},
+		{"每周六日 打扫", "打扫", at(14, 9, 0), "weekly", []int{0, 6}, "每周六、日"},
+		{"每周三五点 接孩子", "接孩子", at(11, 5, 0), "weekly", nil, "每周"},
+		{"每周一 三五个人聚餐", "三五个人聚餐", at(16, 9, 0), "weekly", nil, "每周"},
+		{"隔周五 交房租", "隔周五 交房租", at(13, 9, 0), "", nil, ""},
+		{"每两周一次 体检", "每两周一次 体检", time.Time{}, "", nil, ""},
+		{"每两周 周五 9点 复盘", "每两周 复盘", at(13, 9, 0), "", nil, ""},
+	} {
+		p := parseQuickTask(c.in, now, nil)
+		if p.title != c.title || !p.due.Equal(c.due) || p.recurrence != c.rec || !slices.Equal(p.weekdays, c.days) || recurText(p.recurrence, p.weekdays) != c.chip {
+			t.Errorf("%q → %q %s %q %v；应为 %q %s %q %v", c.in, p.title, p.due.Format("01-02 15:04"), p.recurrence, p.weekdays, c.title, c.due.Format("01-02 15:04"), c.rec, c.days)
+		}
+	}
+	a, _ := testApp(t)
+	a.clock = func() time.Time { return now }
+	if got := a.quickTask("每周一三五 9点 站会"); !slices.Equal(got.RecurWeekdays, []int{1, 3, 5}) || got.Text != "站会" {
+		t.Fatalf("要写进任务 %+v", got)
 	}
 }
 

@@ -334,8 +334,7 @@ func (a *app) billList(c *ui.Context, k tokens, cur string, now time.Time) {
 		})
 		return
 	}
-	list := slices.Clone(a.bills)
-	slices.SortStableFunc(list, compareBills)
+	list := a.bills
 	if len(list) == 0 {
 		empty := tr("未来 7 天没有到期账单")
 		if a.billFilter == "all" {
@@ -344,14 +343,7 @@ func (a *app) billList(c *ui.Context, k tokens, cur string, now time.Time) {
 		text(c, empty, 11, 16, 400, k.muted).Padding(8, 0).TextAlign(ui.Center).FillWidth()
 		return
 	}
-	var subs, cards []store.Bill
-	for _, b := range list {
-		if b.Kind == "creditCard" {
-			cards = append(cards, b)
-		} else {
-			subs = append(subs, b)
-		}
-	}
+	subs, cards := splitBills(list)
 	headers := len(subs) > 0 && len(cards) > 0
 	ui.Column(c).Gap(2).Children(func() {
 		for _, g := range []struct {
@@ -376,6 +368,20 @@ func (a *app) billList(c *ui.Context, k tokens, cur string, now time.Time) {
 	})
 }
 
+// splitBills：「全部」里的两组，各按到期排。
+func splitBills(bills []store.Bill) (subs, cards []store.Bill) {
+	list := slices.Clone(bills)
+	slices.SortStableFunc(list, compareBills)
+	for _, b := range list {
+		if b.Kind == "creditCard" {
+			cards = append(cards, b)
+		} else {
+			subs = append(subs, b)
+		}
+	}
+	return subs, cards
+}
+
 // billAvatar 同 Tauri BillAvatar：目录品牌图 → 首字色块。
 func billAvatar(c *ui.Context, b store.Bill, size float32) { billLogo(c, b.CatalogID, b.Name, size) }
 
@@ -396,6 +402,10 @@ func (a *app) billRow(c *ui.Context, k tokens, b store.Bill, cur string, now tim
 		}
 	}
 	if scope == "list" {
+		if a.billFocus == b.ID { // 键盘焦点
+			row.Border(2, stok(c).primary)
+		}
+		a.navScroll(row, b.ID)
 		a.jumpRow(c, row, "bill-"+b.ID)
 	}
 	hovered := row.Hovered()
@@ -438,7 +448,7 @@ func (a *app) billRow(c *ui.Context, k tokens, b store.Bill, cur string, now tim
 				text(c, sub, 10, 14, 400, k.muted).SingleLine()
 			})
 			overdue := b.OverdueDays(now) > 0
-			if b.Kind == "creditCard" && !inactive && !paid && a.paying != b.ID {
+			if payable(b, now) && a.paying != b.ID {
 				pay := false
 				if overdue { // 逾期的不用悬停也看得到
 					pay = reviewBtn(c, k, "bpay-"+b.ID, tr("标记已还"))
@@ -446,10 +456,7 @@ func (a *app) billRow(c *ui.Context, k tokens, b store.Bill, cur string, now tim
 					pay = ghostIconButton(c, k, "bpay-"+b.ID, "check", tr("标记已还"), 20, 12, false, hovered).Clicked()
 				}
 				if pay {
-					a.paying, a.payAmount = b.ID, ""
-					if b.Amount != 0 {
-						a.payAmount = fmtAmount(b.Amount)
-					}
+					a.askPaid(b)
 				}
 			}
 			more := ghostIconButton(c, k, "bmore-"+b.ID, "ellipsis", fmt.Sprintf(tr("「%s」更多操作"), b.Name), 20, 12, false, hovered)
@@ -484,6 +491,9 @@ func (a *app) billRow(c *ui.Context, k tokens, b store.Bill, cur string, now tim
 				badge.TextColor(k.amberText).Background(k.amberBar.Alpha(0.15))
 			}
 		})
+		if scope == "list" && a.billHist.id == b.ID {
+			a.billHistList(c, k, b, cur)
+		}
 		if a.periodEdit == b.ID {
 			a.billPeriodEditor(c, k, b, cur)
 		}
@@ -520,15 +530,13 @@ func (a *app) billRow(c *ui.Context, k tokens, b store.Bill, cur string, now tim
 }
 
 func (a *app) confirmPaid(c *ui.Context, b store.Bill, cur string) {
-	v, err := strconv.ParseFloat(strings.TrimSpace(a.payAmount), 64)
-	if err != nil || v < 0 {
+	v, ok := parseMoney(a.payAmount)
+	if !ok {
 		a.showHUD("warn", tr("金额无效"))
 		return
 	}
-	_ = a.store.MarkPaid(b.ID, v, a.now())
 	a.paying = ""
-	a.showHUD("ok", fmt.Sprintf(tr("「%s」本期已还 %s"), b.Name, money(cur, v)))
-	a.reload()
+	a.payBill(b, v)
 }
 
 // markPaidNow：提醒气泡里的「标记已还」——按账单金额记一笔（可撤销）。提醒还挂着时可能已在别处还了，那时不重复记。
@@ -538,13 +546,7 @@ func (a *app) markPaidNow(was store.Bill) {
 		return
 	}
 	before := a.store.Bills()[i]
-	_ = a.store.MarkPaid(before.ID, before.Amount, a.now())
-	a.showHUDUndo("ok", fmt.Sprintf(tr("「%s」本期已还 %s"), before.Name, money(billCur(before, a.store.Settings().Currency), before.Amount)), func() {
-		a.store.DeleteBill(before.ID) // 整条换回去：UpdateBill 会清掉提醒记录，撤销后当天又提醒一次
-		_ = a.store.RestoreBill(before)
-		a.reload()
-	})
-	a.reload()
+	a.payBill(before, before.Amount)
 }
 
 func (a *app) billMenu(c *ui.Context, m *ui.Menu, b store.Bill, scope string) {
@@ -554,21 +556,31 @@ func (a *app) billMenu(c *ui.Context, m *ui.Menu, b store.Bill, scope string) {
 		}
 		a.openBillForm(&b)
 	}
-	set := func(status, msg string) {
-		b.Status = status
-		_ = a.store.UpdateBill(b)
-		a.showHUD("ok", fmt.Sprintf(msg, b.Name))
-		a.reload()
+	if m.Item(tr("往期扣款")).Chosen() {
+		a.openBillHist(b, scope)
 	}
+	if site := billSite(b); site != "" {
+		label := tr("打开官网")
+		if site == appleSubs {
+			label = tr("管理订阅")
+		}
+		if m.Item(label).Chosen() {
+			openLink(site)
+		}
+	}
+	m.Separator()
 	if b.Status == "active" {
 		if m.Item(tr("暂停（不再提醒）")).Chosen() {
-			set("paused", tr("已暂停「%s」"))
+			b.Status = "paused"
+			_ = a.store.UpdateBill(b)
+			a.showHUD("ok", fmt.Sprintf(tr("已暂停「%s」"), b.Name))
+			a.reload()
 		}
 		if m.Item(tr("标记已取消")).Chosen() {
-			set("canceled", tr("已标记取消「%s」"))
+			a.cancelBill(b)
 		}
 	} else if m.Item(tr("恢复启用")).Chosen() {
-		set("active", tr("已恢复「%s」"))
+		a.resumeBill(b)
 	}
 	m.Separator()
 	if m.Item(tr("删除")).Chosen() {

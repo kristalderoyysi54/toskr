@@ -105,3 +105,14 @@ func TestAppearanceDefaultsAndClamp(t *testing.T) {
 		t.Fatal("间隙上限 40")
 	}
 }
+
+func TestCodeFenceLongerThanBody(t *testing.T) {
+	for in, want := range map[string]string{
+		"a": "```\na\n```", "x `y` z": "```\nx `y` z\n```",
+		"```go\nf()\n```": "````\n```go\nf()\n```\n````", "`````": "``````\n`````\n``````",
+	} {
+		if got := FormatForDelivery(in, "code"); got != want {
+			t.Fatalf("%q → %q", in, got)
+		}
+	}
+}

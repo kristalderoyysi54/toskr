@@ -233,7 +233,7 @@ func TestBillsRollForwardAndRemind(t *testing.T) {
 	if len(s.BillsToRemind(now)) != 0 {
 		t.Fatal("同一档位不应重复提醒")
 	}
-	_ = s.MarkPaid(card.ID, 0, now)
+	_ = s.MarkPaid(card.ID, 500, now)
 	for _, b := range s.Bills() {
 		if b.ID == card.ID && (b.NextDueAt.Month() != 12 || len(b.Reminded) != 0) {
 			t.Fatalf("还款后应推进到下期并清提醒档位: %+v", b)

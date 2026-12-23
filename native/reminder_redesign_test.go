@@ -154,20 +154,20 @@ func TestRDTodayNextAndStats(t *testing.T) {
 	a, tt, id := rdSeed(t)
 	a.taskSub = 0
 	tt.Frame()
-	for _, s := range []string{"下一个 · 30 分钟后", "15:00 产品周会", "有 30 分钟空档，可以做「整理截图标注需求」", "今天完成 1/3", "已逾期", "扣款"} {
+	for _, s := range []string{"15:00 产品周会", "· 30 分钟后", "空档可做「整理截图标注需求」", "1/3", "逾期", "扣款"} {
 		if !tt.HasText(s) {
 			t.Fatalf("缺 %q %v", s, tt.Texts())
 		}
 	}
 	rdShot(t, a, "rd-today", 1000)
-	if err := tt.Click("开始专注 30 分钟"); err != nil {
+	if err := tt.Click("专注 30 分"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if a.focus == nil || a.focus.taskID != id.shots {
 		t.Fatal("应开始专注「整理截图标注需求」")
 	}
-	if tt.HasText("15:00 产品周会") && tt.HasText("下一个 · 30 分钟后") {
+	if tt.HasText("15:00 产品周会") {
 		t.Fatal("专注中不再显示「下一个」卡")
 	}
 }
@@ -219,7 +219,7 @@ func TestRDEveningCard(t *testing.T) {
 	a.clock = func() time.Time { return eve }
 	a.taskSub = 0
 	tt.Frame()
-	if !tt.HasText("今天完成 1 件，还剩 4 件") {
+	if !tt.HasText("今天还剩 2 件，往日 2 件") {
 		t.Fatalf("%v", tt.Texts())
 	}
 	rdShot(t, a, "rd-evening", 700)

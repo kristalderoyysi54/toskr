@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -15,12 +16,19 @@ import (
 // queueKeys：笔记 / 剪贴页的卡片快捷键（同 Tauri）：⌘⏎ 发送勾选、⌘1-9 快发第 N 张、⌘C 复制为列表、⌘A 全选、
 // ↑↓ 移动焦点、←→ 移动并单选、Space 预览（链接卡开网页）、x 勾选、d 完成、p 置顶 / 常用、Enter 编辑、⌘⌫ 删除焦点卡。
 func (a *app) queueKeys(c *ui.Context) {
-	if a.titleEditID != "" || a.tagEditID != "" || a.quickOpen {
+	if a.titleEditID != "" || a.tagEditID != "" || a.quickOpen || a.pickOpen {
 		return // 输入框 / 方案快速切换浮层自己处理按键
+	}
+	if len(a.pending) == 0 { // 连按 / 按住 ⌘⏎：刚打开的预检不马上「全部替换并发送」
+		a.pfKeyAt = c.Now()
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyEnter) {
 		if len(a.pending) > 0 { // 预检开着：⌘⏎ 提交预检（同 Tauri PreflightComposer），不重新发起
-			a.pfSubmit()
+			e, ie := a.pfCombined(a.pfPolicy())
+			if e.canSend && ie.canSend || c.Now().Sub(a.pfKeyAt) >= 400*time.Millisecond {
+				a.pfSubmit()
+			}
+			a.pfKeyAt = c.Now()
 		} else {
 			a.sendFromList(a.keyNotes())
 		}

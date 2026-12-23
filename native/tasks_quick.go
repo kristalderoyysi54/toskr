@@ -21,6 +21,7 @@ type quickParse struct {
 	title      string // 去掉全部已识别词后的标题
 	due        time.Time
 	recurrence string // daily | weekdays | weekly | monthly | yearly
+	weekdays   []int  // 「每周一三五」「每周一到周五」：0 = 周日
 	priority   string // low | mid | high
 	section    string // 任务分组 id
 	secName    string
@@ -32,6 +33,8 @@ var (
 	qTime     = regexp.MustCompile(`(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})\s*(点半|点一刻|点三刻|点|时|[:：])\s*(\d{1,2})?分?`)
 	qPeriod   = regexp.MustCompile(`凌晨|早上|早晨|上午|中午|下午|傍晚|晚上`)
 	qRelative = regexp.MustCompile(`(\d+|半|一|两|三)\s*个?\s*(分钟|小时|天)\s*(后|之后|以后)`)
+	qWeekDays = regexp.MustCompile(`^([一二三四五六日天])(?:(?:到|至|-|~|—)(?:周|星期|礼拜)?([一二三四五六日天])|(?:[、,，和及]?(?:周|星期|礼拜)?[一二三四五六日天])+)`)
+	qAltWeek  = regexp.MustCompile(`(隔|每(?:两|2|二)个?)(?:周|星期|礼拜)(一次)?`) // 还不支持的重复：整词留在标题里
 	qRecur    = regexp.MustCompile(`每个?工作日|每天|每日|每周|每星期|每个?月|每年`)
 	qPrio     = regexp.MustCompile(`\s*[!！]{1,3}\s*$`)
 	qSection  = regexp.MustCompile(`[#＃](\S+)|放(?:到|进|在)?\s*(\S+?)\s*(?:分组|组)\s*$`)
@@ -66,6 +69,46 @@ func cnNumber(s string) (int, bool) {
 	return n, n > 0
 }
 
+const cnWeek = "日一二三四五六"
+
+func cnWeekday(s string) int { return strings.Index(cnWeek, strings.Replace(s, "天", "日", 1)) / len("一") }
+
+// quickWeekdays：「每周」后面连着写的几个星期几（至少两个），返回星期几与占用的字节数。
+// 「每周三五点开会」是周三五点：最后一个字后面跟着量词时不算进去。
+func quickWeekdays(s string) (days []int, n int) {
+	m := qWeekDays.FindStringSubmatchIndex(s)
+	if m == nil {
+		return nil, 0
+	}
+	n = m[1]
+	if m[4] >= 0 { // 一到五
+		from, to := cnWeekday(s[m[2]:m[3]]), cnWeekday(s[m[4]:m[5]])
+		for d := from; ; d = (d + 1) % 7 {
+			if days = append(days, d); d == to {
+				break
+			}
+		}
+		slices.Sort(days)
+		return days, n
+	}
+	var at []int
+	for i, r := range s[:n] {
+		if strings.ContainsRune(cnWeek+"天", r) {
+			days, at = append(days, cnWeekday(string(r))), append(at, i)
+		}
+	}
+	if r := []rune(s[n:]); len(r) > 0 && strings.ContainsRune("点时个条件次位号月:：", r[0]) {
+		last := len(days) - 1
+		n = at[last-1] + len("一")
+		days = days[:last]
+	}
+	if len(days) < 2 {
+		return nil, 0
+	}
+	slices.Sort(days)
+	return slices.Compact(days), n
+}
+
 // parseQuickTask 解析一句速记；sections 用来认「#分组名」「放 XX 组」。
 func parseQuickTask(raw string, now time.Time, sections []store.Section) quickParse {
 	p := quickParse{spans: map[string][][2]int{}}
@@ -98,6 +141,14 @@ func parseQuickTask(raw string, now time.Time, sections []store.Section) quickPa
 		text = text[:m[0]] + strings.Repeat(" ", m[1]-m[0]) + text[m[1]:]
 		break
 	}
+	keepDay := false // 「隔周五」：日期照认，字留在标题里
+	if m := qAltWeek.FindStringSubmatchIndex(text); m != nil {
+		end := m[1]
+		if keepDay = text[m[2]:m[3]] == "隔" && m[4] < 0; keepDay {
+			end = m[3]
+		}
+		text = text[:m[0]] + strings.Repeat("\x00", end-m[0]) + text[end:] // 不用空格：时间规则会把前面的空格一起吃掉
+	}
 	// 重复
 	if loc := qRecur.FindStringIndex(text); loc != nil {
 		w := text[loc[0]:loc[1]]
@@ -112,6 +163,13 @@ func parseQuickTask(raw string, now time.Time, sections []store.Section) quickPa
 			p.recurrence = "monthly"
 		default:
 			p.recurrence = "yearly"
+		}
+		if p.recurrence == "weekly" {
+			var n int
+			if p.weekdays, n = quickWeekdays(text[loc[1]:]); n > 0 {
+				text = text[:loc[1]] + strings.Repeat(" ", n) + text[loc[1]+n:]
+				loc = []int{loc[0], loc[1] + n}
+			}
 		}
 		mark("rec", loc)
 		// 「每周一」里的「周一」仍要参与日期解析：只抹掉「每」
@@ -167,7 +225,7 @@ func parseQuickTask(raw string, now time.Time, sections []store.Section) quickPa
 			case w == "大后天":
 				day = day.AddDate(0, 0, 3)
 			case m[6] >= 0: // 周几
-				wd := strings.Index("日一二三四五六", strings.Replace(text[m[6]:m[7]], "天", "日", 1)) / len("一")
+				wd := cnWeekday(text[m[6]:m[7]])
 				prefix := ""
 				if m[2] >= 0 {
 					prefix = text[m[2]:m[3]]
@@ -202,6 +260,9 @@ func parseQuickTask(raw string, now time.Time, sections []store.Section) quickPa
 				}
 			}
 			hasDay = true
+			if keepDay {
+				m[0], m[1] = 0, 0
+			}
 			mark("due", m[:2])
 			text = text[:m[0]] + strings.Repeat(" ", m[1]-m[0]) + text[m[1]:]
 		}
@@ -249,6 +310,14 @@ func parseQuickTask(raw string, now time.Time, sections []store.Section) quickPa
 				hour = map[string]int{"凌晨": 6, "早上": 8, "早晨": 8, "上午": 9, "中午": 12, "下午": 15, "傍晚": 18, "晚上": 20}[text[loc[0]:loc[1]]]
 				mark("due", loc)
 				text = text[:loc[0]] + strings.Repeat(" ", loc[1]-loc[0]) + text[loc[1]:]
+			}
+		}
+		if len(p.weekdays) > 0 { // 最近的一期：这几天里还没过的第一天
+			for !hasDay {
+				at := time.Date(day.Year(), day.Month(), day.Day(), hour, minute, 0, 0, now.Location())
+				if hasDay = slices.Contains(p.weekdays, int(day.Weekday())) && at.After(now); !hasDay {
+					day = day.AddDate(0, 0, 1)
+				}
 			}
 		}
 		if hasDay || hasTime {
@@ -306,7 +375,7 @@ func (a *app) quickTask(raw string) store.Task {
 		t.DueAt = p.due
 	}
 	if !off["rec"] {
-		t.Recurrence = p.recurrence
+		t.Recurrence, t.RecurWeekdays = p.recurrence, p.weekdays
 		if t.Recurrence != "" && t.DueAt.IsZero() { // 重复任务要有起点：今天默认时间
 			t.DueAt = todayDefaultDue(a.now())
 		}
@@ -361,7 +430,7 @@ func (a *app) taskQuickChips(c *ui.Context, k tokens) {
 			chip("due", "calendar-clock", dueBadge(p.due, now))
 		}
 		if p.recurrence != "" {
-			chip("rec", "repeat", recurName(p.recurrence))
+			chip("rec", "repeat", recurText(p.recurrence, p.weekdays))
 		}
 		if p.priority != "" {
 			chip("pri", "circle-alert", fmt.Sprintf(tr("优先级 %s"), priorityName(p.priority)))

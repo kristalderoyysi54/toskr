@@ -49,7 +49,7 @@ func TestSendProfilesQuickSwitchAndPolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, s := range []string{"发送到 Terminal", "已为 Terminal 指定", "稳妥发送", "输出改为原文", "当前", "本次生效规则", "代码块", "恢复自动匹配", "编辑方案"} {
+	for _, s := range []string{"发送到 Terminal", "已为 Terminal 指定", "稳妥发送", "输出改为原文", "当前", "代码块", "恢复自动匹配", "编辑方案"} {
 		if !tt.HasText(s) {
 			t.Fatalf("快速切换缺 %q：%v", s, tt.Texts())
 		}
@@ -66,10 +66,10 @@ func TestSendProfilesQuickSwitchAndPolicies(t *testing.T) {
 	a.quickOpen = false
 	a.target.PID = 43
 	tt.Frame()
-	if !tt.HasText("原临时发送方案已暂停，当前已按目标重新选择") || !tt.HasText("将 稳妥发送 用于当前目标") {
+	if !tt.HasText("换了应用，先选这次用哪个方案") || !tt.HasText("继续用 稳妥发送") || !tt.HasText("用 终端（安全）") || !tt.HasText("方案待确认") {
 		t.Fatalf("换目标后应暂停临时方案 %v", tt.Texts())
 	}
-	if err := tt.Click("将 稳妥发送 用于当前目标"); err != nil {
+	if err := tt.Click("继续用 稳妥发送"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -110,7 +110,7 @@ func TestSendProfilesQuickSwitchAndPolicies(t *testing.T) {
 	a.quickOpen = false
 	a.send([]store.Note{note})
 	tt.Frame()
-	if len(a.pending) == 0 || !tt.HasText("Terminal · 稳妥发送") {
+	if len(a.pending) == 0 || !tt.HasText("发送到 Terminal") {
 		t.Fatalf("确认回车的方案应先进预检 %v", tt.Texts())
 	}
 	before := len(sys.sent())
@@ -128,7 +128,7 @@ func TestSendProfilesQuickSwitchAndPolicies(t *testing.T) {
 	sec, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "用 " + key})
 	a.send([]store.Note{sec})
 	tt.Frame()
-	if !tt.HasText("1 项处理完才能发送") {
+	if !tt.HasText("1 处要处理：密钥/凭据 1") {
 		t.Fatalf("要求逐项处理不应一键发原文 %v", tt.Texts())
 	}
 	tt.Advance(time.Second) // 对话框 / 弹层从触发处长开，播完再点

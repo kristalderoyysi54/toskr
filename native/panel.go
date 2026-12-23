@@ -777,6 +777,12 @@ func (a *app) panelKeys(c *ui.Context) {
 			a.endTriage()
 		case len(a.taskChosen) > 0 && a.page == pageTasks: // 任务多选
 			a.clearTaskChosen()
+		case a.dueOpenID != "": // 到期弹层里的输入框
+			a.dueOpenID = ""
+		case a.paying != "" || a.periodEdit != "": // 账单行下的金额框
+			a.paying, a.periodEdit = "", ""
+		case a.billHist.adding || a.billHist.id != "" && a.billHist.edit >= 0:
+			a.billHist.adding, a.billHist.edit = false, -1
 		case a.billForm.open: // 盖住面板的对话框先退（同 Tauri Dialog Esc）
 			a.billForm = billForm{}
 		case a.billAnalytics:
@@ -788,10 +794,14 @@ func (a *app) panelKeys(c *ui.Context) {
 		case a.taskOpen != "":
 			a.commitTaskEdit()
 			a.taskOpen = ""
+		case a.pickOpen:
+			a.pickOpen = false
+		case a.quickOpen && a.quickPick:
+			a.quickPick = false
 		case a.quickOpen:
 			a.quickOpen = false
 		case len(a.pending) > 0: // 同 Tauri PreflightComposer：预检开着时 Esc 取消预检
-			a.cancelPending()
+			a.dismissPending()
 		case len(a.enterAsk) > 0:
 			a.cancelEnterAsk()
 		case a.drawerOpen:

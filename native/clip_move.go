@@ -129,12 +129,7 @@ func (a *app) clipRemindPopover(c *ui.Context, k tokens) {
 		a.remindPick, a.remindText = "", ""
 		a.remindClip(n, at)
 	}
-	var presets []store.DuePreset
-	for _, p := range a.store.Settings().Presets() {
-		if p.Due(now).After(now) { // 今天 20:00 这类已经过了的不列
-			presets = append(presets, p)
-		}
-	}
+	presets := a.upcomingPresets(now)
 	p := stok(c).primary
 	white := ui.RGB(255, 255, 255)
 	page := a.pageBox(c)
@@ -216,27 +211,38 @@ func (a *app) clipRemindPopover(c *ui.Context, k tokens) {
 					text(c, dueLabel(due, now), 10.5, 15, 500, p)
 				}
 			})
-			for r := 0; r*3 < len(presets); r++ {
-				ui.Row(c).FillWidth().Gap(5).Children(func() {
-					for i := r * 3; i < min(len(presets), r*3+3); i++ {
-						pr := presets[i]
-						b := ui.Row(c).Height(26).Grow(1).Basis(0).Padding(0, 6).Radius(rr(8)).AlignItems(ui.Center).Justify(ui.Center).
-							Background(k.card).Border(1, k.inputBorder).Key("rp-" + pr.ID).Role(ui.RoleButton).Label(presetLabel(pr))
-						if b.Hovered() {
-							b.Border(1, p.Alpha(0.6))
-						}
-						b.Children(func() { text(c, presetLabel(pr), 10.5, 15, 500, k.fg).SingleLine().Shrink(1) })
-						if b.Clicked() {
-							confirm(pr.Due(now))
-						}
-					}
-					for range r*3 + 3 - min(len(presets), r*3+3) {
-						ui.Box(c).Grow(1).Basis(0)
-					}
-				})
-			}
+			presetGrid(c, k, presets, now, confirm)
 		})
 	})
+}
+
+// upcomingPresets：到期快捷档里还没过的（晚上 8 点后没有「今天 20:00」）。
+func (a *app) upcomingPresets(now time.Time) []store.DuePreset {
+	return slices.DeleteFunc(a.store.Settings().Presets(), func(p store.DuePreset) bool { return !p.Due(now).After(now) })
+}
+
+// presetGrid：快捷档每行 3 个小片。
+func presetGrid(c *ui.Context, k tokens, presets []store.DuePreset, now time.Time, pick func(time.Time)) {
+	p := stok(c).primary
+	for r := 0; r*3 < len(presets); r++ {
+		ui.Row(c).FillWidth().Gap(5).Children(func() {
+			for i := r * 3; i < min(len(presets), r*3+3); i++ {
+				pr := presets[i]
+				b := ui.Row(c).Height(26).Grow(1).Basis(0).Padding(0, 6).Radius(rr(8)).AlignItems(ui.Center).Justify(ui.Center).
+					Background(k.card).Border(1, k.inputBorder).Key("rp-" + pr.ID).Role(ui.RoleButton).Label(presetLabel(pr))
+				if b.Hovered() {
+					b.Border(1, p.Alpha(0.6))
+				}
+				b.Children(func() { text(c, presetLabel(pr), 10.5, 15, 500, k.fg).SingleLine().Shrink(1) })
+				if b.Clicked() {
+					pick(pr.Due(now))
+				}
+			}
+			for range r*3 + 3 - min(len(presets), r*3+3) {
+				ui.Box(c).Grow(1).Basis(0)
+			}
+		})
+	}
 }
 
 // dueLabel：提醒时间的读法——今天 / 明天 / 后天 / 周几（7 天内）/ 月日，后跟时分。

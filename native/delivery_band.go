@@ -56,6 +56,9 @@ func (a *app) settleBand(failed, pasted, entered bool, undo []string) {
 	hold := bandHoldSent
 	if failed {
 		b.phase, hold = "failed", bandHoldFailed
+		if a.retry != nil { // 带着「重试」：留到内容清掉（offerRetry）或下一次发送
+			hold = retryKeep
+		}
 		a.flyBack() // 还没落地的物件折返
 	} else if !pasted {
 		b.phase = "unconfirmed"
@@ -161,6 +164,13 @@ func (a *app) deliveryBandOverlay(c *ui.Context, k tokens, id string, compact bo
 			Transition(ui.ElementTransition{Duration: 120 * time.Millisecond, Ease: easeStandard, Enter: &ui.Motion{}, Exit: &ui.Motion{}}).
 			Background(k.card.Alpha(0.88)).Children(func() {
 			text(c, label, 10, 14, 500, tone).SingleLine()
+			if r := a.retry; b.phase == "failed" && r != nil {
+				u := ui.Row(c).Key("band-retry").Role(ui.RoleButton).Label(tr("重试"))
+				u.Children(func() { text(c, tr("重试"), 10, 14, 600, tone).Underline() })
+				if u.Clicked() {
+					a.retrySend(r)
+				}
+			}
 			if len(b.undoIDs) == 0 {
 				return
 			}

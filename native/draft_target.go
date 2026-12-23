@@ -54,6 +54,7 @@ func (a *app) draftTargetChanged() bool {
 	if !changed && (d.pid == 0 || d.pid == a.target.PID && d.started == a.targetStarted && d.window == a.deliveryWindow()) {
 		return false
 	}
+	a.pfStash.auto = a.sendFinal != "" && a.pfStash.final == a.sendFinal // 改过的正文留着，重新发时直接带上
 	a.sendMode, a.sendPNG, a.sendPH, a.lastRedactions, a.sendFinal, a.sendKeep = "", nil, sendRedaction{}, 0, "", nil
 	if a.out.id != "" { // 使用概览：记为这次准备的受阻（同 Tauri draft-target-changed）
 		a.store.RecordOutcome(store.OutcomeEvent{DeliveryID: a.out.id, Type: store.OutBlocked, Reason: "draft-target-changed"})

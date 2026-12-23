@@ -56,7 +56,7 @@ func TestTodayTimeBlocks(t *testing.T) {
 	tt.SetSize(360, 1000) // 顶部多了「下一个」卡：窗口拉高，让「未排期」行留在窗内可拖
 	tt.Frame()
 	tt.Frame()
-	for _, s := range []string{"待办", "已完成", "已逾期", "日程", "周会", "16:00–17:30", "空档 45 分钟", "未排期", "整理截图标注需求", "往日未完成"} {
+	for _, s := range []string{"今天", "0/2", "逾期", "日程", "周会", "16:00–17:30", "空档 45 分钟", "未排期", "整理截图标注需求", "往日未完成"} {
 		if !tt.HasText(s) {
 			t.Fatalf("缺 %q %v", s, tt.Texts())
 		}

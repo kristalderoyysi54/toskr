@@ -29,7 +29,7 @@ func TestPromptTemplatesAddSendAndDelete(t *testing.T) {
 	}
 	st := ui.NewTester(a.settingsView, 1040, 720)
 	st.Frame()
-	if !st.HasText("暂无常用模板，可在“其他模板”中选择“设为常用”。") || !st.HasText("未插入 {内容} 时，选中内容会追加在模板末尾。") {
+	if !st.HasText("内置模板") || st.HasText("暂无常用模板，可在“其他模板”中选择“设为常用”。") || !st.HasText("未插入 {内容} 时，选中内容会追加在模板末尾。") {
 		t.Fatalf("模板页 %v", st.Texts())
 	}
 	a.snipLabel, a.snipText = "翻译", "翻译成英文：{内容}"
@@ -101,7 +101,7 @@ func TestCheckSendShowsPayloadFirst(t *testing.T) {
 		t.Fatalf("%v %v", err, tt.Menu())
 	}
 	tt.Frame()
-	if !tt.HasText("ChatGPT · 稳妥发送") || !tt.HasText("第一行\n第二行") || len(sys.sent()) != 0 {
+	if !tt.HasText("发送到 ChatGPT") || !tt.HasText("第一行") || len(sys.sent()) != 0 {
 		t.Fatalf("应先展示内容不发送 %v", tt.Texts())
 	}
 	_ = tt.Click("发送")

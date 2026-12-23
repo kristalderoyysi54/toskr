@@ -27,7 +27,10 @@ type fanout struct {
 	sent       []string // 已发成功的应用名
 	checkApps  []string // 已尝试粘贴，需用户核对的应用
 	imageCount int
-	delivering bool // 当前目标已进入投递（deliver 已启动）
+	delivering bool                 // 当前目标已进入投递（deliver 已启动）
+	retry      *sendRetry           // 刚结束的这家一个字都没贴出去：可以补发
+	failed     []macos.AppInfo      // 没发到的应用
+	again      map[int32]*sendRetry // 补发时用上次准备好的内容（按目标进程）
 }
 
 // startFanout：依次发到 targets。
@@ -56,11 +59,17 @@ func (a *app) fanoutStep() {
 		t := f.targets[f.idx]
 		f.delivering = false
 		if a.adoptTarget(t) {
-			a.send(f.notes)
+			if r := f.again[t.PID]; r != nil {
+				delete(f.again, t.PID)
+				a.retrySend(r)
+			} else {
+				a.send(f.notes)
+			}
 			if f.delivering || len(a.pending) > 0 || len(a.enterAsk) > 0 {
 				return // 已在投递，或停在预检 / 回车确认里等用户
 			}
 		}
+		f.failed = append(f.failed, t)
 		f.idx++ // 没发出去：下一个
 	}
 	a.finishFanout()
@@ -78,7 +87,18 @@ func (a *app) fanoutDelivered(d store.Delivery) {
 	case "unconfirmed":
 		f.checkApps = append(f.checkApps, f.targets[f.idx].Name)
 		f.imageCount = d.ImageCount
+	default:
+		if t := f.targets[f.idx]; f.retry != nil {
+			f.failed = append(f.failed, t)
+			if f.again == nil {
+				f.again = map[int32]*sendRetry{}
+			}
+			f.again[t.PID] = f.retry
+		} else { // 贴了一部分才断的不补发，只提示去核对
+			f.checkApps = append(f.checkApps, t.Name)
+		}
 	}
+	f.retry = nil
 	f.idx++
 	a.fanoutStep()
 }
@@ -89,26 +109,47 @@ func (a *app) finishFanout() {
 		return
 	}
 	a.fanout = nil
+	defer a.offerFanoutAgain(f)
+	names := make([]string, len(f.failed))
+	for i, t := range f.failed {
+		names[i] = t.Name
+	}
+	missed := fmt.Sprintf(trAs("%s 没发到", "Not sent to %s"), strings.Join(names, tr("、")))
 	if len(f.checkApps) > 0 {
-		names := strings.Join(f.checkApps, "、")
-		msg := fmt.Sprintf(tr("已尝试粘贴，请核对 %s 的输入框"), names)
+		check := strings.Join(f.checkApps, "、")
+		msg := fmt.Sprintf(tr("已尝试粘贴，请核对 %s 的输入框"), check)
 		if f.imageCount > 0 {
-			msg = trn("已尝试粘贴 %d 张图片，请核对 %s", f.imageCount, names)
+			msg = trn("已尝试粘贴 %d 张图片，请核对 %s", f.imageCount, check)
 		}
-		if failed := len(f.targets) - len(f.sent) - len(f.checkApps); failed > 0 {
-			msg += trn("，另有 %d 个应用发送失败", failed)
+		if len(names) > 0 {
+			msg += trAs("；", "; ") + missed
 		}
 		a.showHUD("warn", msg)
 		return
 	}
-	switch len(f.sent) {
-	case 0:
-		a.showHUD("warn", tr("没有发到任何应用"))
-	case len(f.targets):
+	switch {
+	case len(names) == 0:
 		a.showHUD("sent", fmt.Sprintf(tr("已发到 %s"), strings.Join(f.sent, "、")))
+	case len(f.sent) > 0:
+		a.showHUD("warn", missed+trAs("，其余已发", "; the rest were sent"))
 	default:
-		a.showHUD("warn", fmt.Sprintf(tr("只发到了 %s（共选了 %d 个）"), strings.Join(f.sent, "、"), len(f.targets)))
+		a.showHUD("warn", missed)
 	}
+}
+
+// offerFanoutAgain：汇总气泡上的「补发 N 家」——只发没发到的，仍记同一组。
+func (a *app) offerFanoutAgain(f *fanout) {
+	if len(f.failed) == 0 {
+		return
+	}
+	at := a.now()
+	a.hudOfferAction(trn("补发 %d 家", len(f.failed)), "rotate-ccw", func() {
+		if a.fanout != nil || a.rejectBusySend() || a.now().Sub(at) > retryKeep {
+			return
+		}
+		a.fanout = &fanout{id: f.id, targets: f.failed, notes: f.notes, again: f.again}
+		a.fanoutStep()
+	})
 }
 
 // cancelFanout：用户在预检 / 回车确认里取消——停在这里，后面的目标不再发。

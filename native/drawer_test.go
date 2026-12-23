@@ -52,14 +52,14 @@ func TestRecentDeliveryDrawer(t *testing.T) {
 	}
 	a.drawerOpen = true
 	tt.Frame()
-	for _, s := range []string{"最近发送", "ChatGPT", "“怎么写周报”", "等待回复", "手动选择回复", "需处理", "发送失败", "重新准备"} {
+	for _, s := range []string{"最近发送", "ChatGPT", "“怎么写周报”", "等待回复", "选回复", "需处理", "发送失败", "重新准备"} {
 		if !tt.HasText(s) {
 			t.Fatalf("缺 %q：%v", s, tt.Texts())
 		}
 	}
 	reply, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "先列三件事", BundleID: "com.openai.chat", SourceApp: "ChatGPT", CreatedAt: d.At.Add(time.Minute)})
 	tt.Frame()
-	if err := tt.Click("手动选择回复"); err != nil {
+	if err := tt.Click("选回复"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tt.ChooseMenuItem(reply.CreatedAt.Format("15:04") + " · 先列三件事"); err != nil {
@@ -101,5 +101,43 @@ func TestRecentDeliveryDrawer(t *testing.T) {
 	_ = tt.RightClick("无关的一条")
 	if m := fmt.Sprint(tt.Menu()); !strings.Contains(m, "保存为某次回复…") || strings.Contains(m, "回复关联") {
 		t.Fatalf("无溯源的卡只有「保存为某次回复…」%s", m)
+	}
+}
+
+// 超过 30 分钟没收到的归到「更早」；结果不确定的只在「需处理」；搜索匹配应用名和原卡文字。
+func TestDrawerOlderAndSearch(t *testing.T) {
+	a, tt := testApp(t, "怎么写周报", "排查登录报错")
+	now := time.Now()
+	a.clock = func() time.Time { return now }
+	id := func(s string) []string { return []string{noteByText(a, s).ID} }
+	add := func(name, bundle, status string, ago time.Duration, ids []string) {
+		a.store.AddDelivery(store.Delivery{TargetName: name, TargetBundle: bundle, Status: status, Unconfirmed: status == "unconfirmed", SourceIDs: ids, At: now.Add(-ago), TextChars: 5})
+	}
+	add("ChatGPT", "com.openai.chat", "sent", 26*time.Hour, id("怎么写周报"))
+	add("Claude", "com.anthropic.claudefordesktop", "sent", 5*time.Minute, id("排查登录报错"))
+	add("Gemini", "com.google.gemini", "unconfirmed", 3*time.Minute, id("怎么写周报"))
+	a.drawerOpen = true
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	all := strings.Join(tt.Texts(), "|")
+	if strings.Count(all, "等待回复") != 2 || !strings.Contains(all, "没收回回复") || strings.Index(all, "更早") < strings.Index(all, "等待回复") {
+		t.Fatalf("分组 %v", all)
+	}
+	shotLD(t, a, tt, "drawer")
+	a.drawerQuery = "登录"
+	tt.Frame()
+	if !tt.HasText("Claude") || tt.HasText("ChatGPT") || tt.HasText("Gemini") {
+		t.Fatalf("按原卡文字 %v", tt.Texts())
+	}
+	a.drawerQuery = "gem"
+	tt.Frame()
+	if !tt.HasText("Gemini") || tt.HasText("Claude") {
+		t.Fatalf("按应用名 %v", tt.Texts())
+	}
+	a.drawerQuery = "没有这个"
+	tt.Frame()
+	if !tt.HasText("没有匹配的记录") {
+		t.Fatal("空结果要有说明")
 	}
 }

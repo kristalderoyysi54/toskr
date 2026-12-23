@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"unicode"
@@ -101,6 +102,12 @@ func (a *app) sendRecommended() {
 	sn, ok := a.intentSnippet(a.clipIntent(notes[0]))
 	if !ok {
 		a.showHUD("info", tr("这条没有推荐的模板，右键「用模板发送」可选"))
+		if b, ok := builtinSnippet(intentDefaults[a.clipIntent(notes[0])]); ok { // 认得出内容，只是还没加那个模板
+			a.hudOfferAction(fmt.Sprintf(trAs("添加「%s」并发送", "Add “%s” and send"), snippetLabel(b)), "plus", func() {
+				a.addBuiltinSnippet(b)
+				a.sendWithTemplate(notes, b)
+			})
+		}
 		return
 	}
 	a.sendWithTemplate(notes, sn)

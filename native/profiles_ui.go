@@ -11,7 +11,7 @@ import (
 )
 
 // 发送方案（同 Tauri TargetLensBar 展开区 + TargetProfileQuickSwitch）：点目标条的名称与状态展开「方案 [名称 ▾] 自动匹配 / 临时指定」，
-// 名称处弹快速切换：前 3 个候选方案（与当前的差异摘要）、本次生效规则台账（前四项可本次覆盖）、以后都用此方案、恢复自动匹配、编辑方案。
+// 名称处弹快速切换：点标题换应用、全部方案（与当前的差异摘要）、以后都用此方案、恢复自动匹配、编辑方案；规则台账在展开区。
 
 type opt struct{ v, label string }
 
@@ -82,7 +82,7 @@ func (a *app) matchReason(r store.ProfileResolution, stale bool) string {
 	case a.target.PID == 0:
 		return tr("尚未识别发送目标，发送已锁定")
 	case stale:
-		return tr("原临时发送方案已暂停，当前已按目标重新选择")
+		return trAs("换了应用，先选这次用哪个方案", "Different app. Choose a profile for this send")
 	case r.Source == "temporary":
 		return tr("仅本次手动选择")
 	case r.Source == "conflict":
@@ -112,9 +112,9 @@ func diffSummary(p, cur store.TargetProfile, groups []store.PromptGroup) []strin
 	}
 	if p.KeepPanel != cur.KeepPanel {
 		if p.KeepPanel {
-			out = append(out, tr("完成后保持打开"))
+			out = append(out, trAs("发完后保持打开", "Stays open after sending"))
 		} else {
-			out = append(out, tr("完成后关闭面板"))
+			out = append(out, trAs("发完后收起面板", "Closes after sending"))
 		}
 	}
 	return out
@@ -158,12 +158,14 @@ func (a *app) setRule(fn func(*store.RuleOverrides)) {
 }
 
 // targetLens：目标条左侧「图标 名称 · 状态」整段是按钮，body 画这段内容，末尾跟一个淡色小图标提示能点。
-// 识别到目标：展开 / 收起发送详情（▾ / ▴），展开时保持浅底。没识别到或目标已失效：点了重新识别（↻），右侧不再另放刷新钮。
+// 识别到目标：展开 / 收起发送详情（▾ / ▴），展开时保持浅底。没识别到：点了选应用；目标已失效：点了重新识别（↻），右侧不再另放刷新钮。
 // hover 是悬停和展开时的底色，muted 是提示图标的颜色。
 func (a *app) targetLens(c *ui.Context, hover, muted ui.Color, body func()) {
 	lost := a.target.PID == 0 || !targetAlive(a.target.PID, a.targetStarted)
 	tip, icon := tr("展开发送详情"), "chevron-down"
 	switch {
+	case a.target.PID == 0:
+		tip = trAs("选择要发送到的应用", "Choose the app to send to")
 	case lost:
 		tip, icon = tr("重新识别发送目标"), "refresh-cw"
 	case a.lensOpen:
@@ -179,7 +181,12 @@ func (a *app) targetLens(c *ui.Context, hover, muted ui.Color, body func()) {
 	}
 	fadeColor(b, "bg", bg, tweenControl)
 	if b.Clicked() {
-		if lost {
+		if a.target.PID == 0 {
+			a.lensOpen = false
+			if a.pickOpen = !a.pickOpen; a.pickOpen {
+				a.openTargetPick()
+			}
+		} else if lost {
 			a.lensOpen = false
 			a.refreshTarget()
 		} else {
@@ -191,6 +198,9 @@ func (a *app) targetLens(c *ui.Context, hover, muted ui.Color, body func()) {
 		body()
 		licon(c, icon, 10, hint)
 	})
+	if a.target.PID == 0 {
+		popoverOf(c, b, "target-pick", &a.pickOpen, func() { a.targetPicker(c, tok(c)) })
+	}
 }
 
 // lensDetail：展开区「方案 [名称 ▾] 自动匹配 / 临时指定」+ 失效原因 / 暂停的临时方案确认。
@@ -249,7 +259,7 @@ func (a *app) lensDetail(c *ui.Context, k tokens) {
 				licon(c, "chevron-down", 10, k.muted)
 			})
 			if btn.Clicked() {
-				a.quickOpen = !a.quickOpen
+				a.quickOpen, a.quickPick = !a.quickOpen, false
 			}
 			popoverOf(c, btn, "quick-switch", &a.quickOpen, func() {
 				ui.Column(c).Width(284).Key("quick-switch").Label(fmt.Sprintf(tr("发送到 %s，快速切换发送方案"), a.target.Name)).
@@ -268,7 +278,7 @@ func (a *app) lensDetail(c *ui.Context, k tokens) {
 			}
 		})
 		if r.Source == "conflict" || stale || a.target.PID == 0 {
-			ui.Column(c).Gap(2).Children(func() {
+			ui.Column(c).Gap(6).Children(func() {
 				text(c, a.matchReason(r, stale), 10, 14, 400, k.amberText).Wrap()
 				if stale && a.target.PID != 0 {
 					_, profiles, _ := a.store.Settings().ProfileConfig()
@@ -276,9 +286,14 @@ func (a *app) lensDetail(c *ui.Context, k tokens) {
 					if i := slices.IndexFunc(profiles, func(p store.TargetProfile) bool { return p.ID == a.tempProfile }); i >= 0 {
 						old = profileName(profiles[i])
 					}
-					if footLink(c, k, fmt.Sprintf(tr("将 %s 用于当前目标"), old), "lens-confirm") {
-						a.tempFor = a.targetKey()
-					}
+					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+						if pfButton(c, k, "lens-auto", fmt.Sprintf(trAs("用 %s", "Use %s"), profileName(r.Profile)), "", true, false) {
+							a.restoreAutomatic()
+						}
+						if linkButton(c, k, "lens-confirm", fmt.Sprintf(trAs("继续用 %s", "Keep %s"), old)) {
+							a.tempFor = a.targetKey()
+						}
+					})
 				}
 			})
 		}
@@ -296,22 +311,45 @@ func (a *app) quickSwitch(c *ui.Context, k tokens) {
 			cands = append(cands, p)
 		}
 	}
-	cands = cands[:min(3, len(cands))]
 	ready := a.target.PID != 0
+	if a.quickPick {
+		ui.Row(c).Gap(4).AlignItems(ui.Center).Margin(0, 0, 6, 0).Children(func() {
+			if a.iconButton(c, k, "chevron-left", 22, 12, trAs("返回发送方案", "Back to profiles")) {
+				a.quickPick = false
+			}
+			text(c, trAs("发送到哪个应用", "Send to which app"), 12, 17, 600, k.fg).SingleLine()
+		})
+		a.targetPickList(c, k)
+		return
+	}
+	moved := false
 	if c.Shortcut(0, ui.KeyDown) {
-		a.quickIdx = (a.quickIdx + 1) % len(cands)
+		a.quickIdx, moved = (a.quickIdx+1)%len(cands), true
 	}
 	if c.Shortcut(0, ui.KeyUp) {
-		a.quickIdx = (a.quickIdx - 1 + len(cands)) % len(cands)
+		a.quickIdx, moved = (a.quickIdx-1+len(cands))%len(cands), true
 	}
 	if c.Shortcut(0, ui.KeyEnter) && ready && a.quickIdx < len(cands) && cands[a.quickIdx].ID != r.Profile.ID {
 		a.selectTempProfile(cands[a.quickIdx].ID)
 	}
 	sep := func() { ui.Box(c).Height(1).Margin(10, -8).Background(k.inputBorder.Alpha(0.6)) }
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Size(24, 24).Radius(rr(6)).Background(k.chip).Center().Children(func() { licon(c, "app-window", 12, k.muted) })
+		ui.Box(c).Size(24, 24).Radius(rr(6)).Background(k.chip).Center().Children(func() { a.targetIcon(c, k, a.target) })
 		ui.Column(c).Grow(1).Basis(0).Children(func() {
-			text(c, fmt.Sprintf(tr("发送到 %s"), a.target.Name), 12, 17, 600, k.fg).SingleLine()
+			b := tipOf(c, ui.Row(c).Gap(3).Margin(0, 0, 0, -4).Padding(0, 4).Radius(rr(6)).AlignItems(ui.Center).Key("quick-target").Role(ui.RoleButton).
+				Label(trAs("换一个应用", "Change app")), trAs("换一个应用", "Change app"))
+			if b.Hovered() {
+				b.Background(k.hoverBg)
+			}
+			b.Children(func() {
+				text(c, fmt.Sprintf(tr("发送到 %s"), a.target.Name), 12, 17, 600, k.fg).SingleLine().Shrink(1)
+				a.manualTag(c, k)
+				licon(c, "chevron-down", 10, k.muted)
+			})
+			if b.Clicked() {
+				a.quickPick = true
+				a.openTargetPick()
+			}
 			text(c, a.matchReason(r, stale), 10, 14, 400, k.muted).Wrap()
 		})
 		status, fg := a.pasteFocusLabel(k)
@@ -328,54 +366,60 @@ func (a *app) quickSwitch(c *ui.Context, k tokens) {
 		text(c, tr("发送方案"), 10, 14, 600, k.muted)
 		text(c, tr("↑↓ 移动 · Enter 使用"), 10, 14, 400, k.muted)
 	})
-	ui.Column(c).Gap(2).Label(tr("选择本次临时发送方案")).Children(func() {
-		for i, p := range cands {
-			sel := p.ID == r.Profile.ID
-			row := ui.Row(c).Gap(8).Padding(6, 8).Radius(rr(6)).AlignItems(ui.Center).Key("qp-" + p.ID).Role(ui.RoleButton).Label(profileName(p))
-			switch {
-			case sel:
-				row.Background(stok(c).primary.Alpha(0.1)).Border(1, stok(c).primary.Alpha(0.25))
-			case row.Hovered() || i == a.quickIdx:
-				row.Background(k.hoverBg)
+	list := ui.Scroll(c).Scrollbars(false)
+	if len(cands) > 5 {
+		list.MaxHeight(5.5 * 30) // 露半行，看得出还能滚
+	}
+	list.Children(func() {
+		ui.Column(c).Gap(2).Label(tr("选择本次临时发送方案")).Children(func() {
+			for i, p := range cands {
+				sel := p.ID == r.Profile.ID
+				row := ui.Row(c).Gap(8).Padding(6, 8).Radius(rr(6)).AlignItems(ui.Center).Key("qp-" + p.ID).Role(ui.RoleButton).Label(profileName(p))
+				switch {
+				case sel:
+					row.Background(stok(c).primary.Alpha(0.1)).Border(1, stok(c).primary.Alpha(0.25))
+				case row.Hovered() || i == a.quickIdx:
+					row.Background(k.hoverBg)
+				}
+				if !ready {
+					row.Opacity(0.4)
+				}
+				if moved && i == a.quickIdx {
+					row.ScrollIntoView()
+				}
+				row.Children(func() {
+					col := stok(c).primary
+					if !sel {
+						col = ui.Transparent
+					}
+					licon(c, "check", 12, col)
+					text(c, profileName(p), 11, 16, 600, k.fg).SingleLine()
+					if sel {
+						ui.Spacer(c)
+						ui.Box(c).Padding(1, 6).Radius(999).Background(stok(c).primary.Alpha(0.15)).Children(func() {
+							text(c, tr("当前"), 10, 14, 600, stok(c).primary)
+						})
+						return
+					}
+					d := diffSummary(p, r.Profile, groups)
+					s, fg := tr("与当前参数相同"), k.muted
+					if len(d) > 0 {
+						s = strings.Join(d, " · ")
+					}
+					if p.EnterPolicy == "allow" && r.Profile.EnterPolicy != "allow" {
+						fg = k.amberText
+					}
+					tipOf(c, text(c, s, 10, 14, 400, fg).SingleLine().Grow(1).Basis(0).TextAlign(ui.End), s)
+				})
+				if row.Clicked() && ready && !sel {
+					a.selectTempProfile(p.ID)
+				}
 			}
-			if !ready {
-				row.Opacity(0.4)
+			if len(cands) == 0 {
+				text(c, tr("暂无可切换方案"), 12, 17, 400, k.muted)
 			}
-			row.Children(func() {
-				col := stok(c).primary
-				if !sel {
-					col = ui.Transparent
-				}
-				licon(c, "check", 12, col)
-				text(c, profileName(p), 11, 16, 600, k.fg).SingleLine()
-				if sel {
-					ui.Spacer(c)
-					ui.Box(c).Padding(1, 6).Radius(999).Background(stok(c).primary.Alpha(0.15)).Children(func() {
-						text(c, tr("当前"), 10, 14, 600, stok(c).primary)
-					})
-					return
-				}
-				d := diffSummary(p, r.Profile, groups)
-				s, fg := tr("与当前参数相同"), k.muted
-				if len(d) > 0 {
-					s = strings.Join(d, " · ")
-				}
-				if p.EnterPolicy == "allow" && r.Profile.EnterPolicy != "allow" {
-					fg = k.amberText
-				}
-				tipOf(c, text(c, s, 10, 14, 400, fg).SingleLine().Grow(1).Basis(0).TextAlign(ui.End), s)
-			})
-			if row.Clicked() && ready && !sel {
-				a.selectTempProfile(p.ID)
-			}
-		}
-		if len(cands) == 0 {
-			text(c, tr("暂无可切换方案"), 12, 17, 400, k.muted)
-		}
+		})
 	})
-	sep()
-	text(c, tr("本次生效规则"), 10, 14, 600, k.muted).Margin(0, 0, 6, 0)
-	a.ruleLedger(c, k, r, groups, ready)
 	if a.tempProfile != "" && !stale && a.target.BundleID != "" && r.Source == "temporary" {
 		b := ui.Row(c).Margin(10, 0, 0, 0).Padding(6, 8).Gap(6).Radius(rr(6)).Border(1, k.inputBorder).AlignItems(ui.Center).Key("make-permanent").Role(ui.RoleButton).
 			Label(fmt.Sprintf(tr("以后发给 %s 都使用此方案"), a.target.Name))
@@ -462,13 +506,15 @@ func (a *app) ruleLedger(c *ui.Context, k tokens, r store.ProfileResolution, gro
 		})
 	}
 	ui.Column(c).Gap(4).Label(tr("本次生效规则")).Children(func() {
-		row(tr("提示词组"), tr(r.Group.Name), false, over("promptGroupId"), func(m *ui.Menu) {
-			for _, g := range groups {
-				if m.Item(tr(g.Name)).Checked(g.ID == r.Profile.PromptGroupID).Chosen() {
-					a.setRule(func(o *store.RuleOverrides) { o.PromptGroupID = g.ID })
+		if len(groups) > 1 { // 只有「通用」一组时没得选，不显示
+			row(tr("提示词组"), tr(r.Group.Name), false, over("promptGroupId"), func(m *ui.Menu) {
+				for _, g := range groups {
+					if m.Item(tr(g.Name)).Checked(g.ID == r.Profile.PromptGroupID).Chosen() {
+						a.setRule(func(o *store.RuleOverrides) { o.PromptGroupID = g.ID })
+					}
 				}
-			}
-		})
+			})
+		}
 		row(tr("输出格式"), optLabel(outputModeOpts, r.Profile.OutputMode()), false, over("defaultOutputMode"), func(m *ui.Menu) {
 			for _, o := range outputModeOpts {
 				if m.Item(tr(o.label)).Checked(o.v == r.Profile.OutputMode()).Chosen() {
@@ -483,13 +529,24 @@ func (a *app) ruleLedger(c *ui.Context, k tokens, r store.ProfileResolution, gro
 				}
 			}
 		})
-		done := tr("关闭面板")
+		privacy, off := a.privacyState()
+		icon, iconCol = "shield-check", k.ok // 隐私检查恒只读，绿盾 = 发送时会查；策略明细在方案编辑里
+		if off {
+			icon, iconCol = "shield-off", k.muted
+		}
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			row(tr("隐私检查"), privacy, false, false, nil)
+			if off && interactive && reviewLink(c, k, "privacy-on", trAs("去开启", "Turn on")) {
+				a.openSettingsAt(setPagePaste, 1)
+			}
+		})
+		done := tr("收起面板")
 		if r.Profile.KeepPanel {
 			done = tr("保持打开")
 		}
-		row(tr("完成后"), done, false, over("keepPanel"), func(m *ui.Menu) {
+		row(trAs("发完后", "After sending"), done, false, over("keepPanel"), func(m *ui.Menu) {
 			for _, keep := range []bool{false, true} {
-				label := tr("关闭面板")
+				label := tr("收起面板")
 				if keep {
 					label = tr("保持打开")
 				}
@@ -498,8 +555,6 @@ func (a *app) ruleLedger(c *ui.Context, k tokens, r store.ProfileResolution, gro
 				}
 			}
 		})
-		icon, iconCol = "shield-check", k.ok // 同 Tauri：隐私检查恒只读，绿盾 +「发送时执行」；策略明细在方案编辑里
-		row(tr("隐私检查"), tr("发送时执行"), false, false, nil)
 	})
 	if len(r.Overridden) > 0 && interactive {
 		b := ui.Row(c).Margin(6, 0, 0, 0).Gap(4).AlignItems(ui.Center).Key("reset-rules").Role(ui.RoleButton).Label(tr("恢复方案默认规则"))
@@ -522,7 +577,7 @@ func (a *app) profileMenuItems(m *ui.Menu) {
 		if i := slices.IndexFunc(profiles, func(p store.TargetProfile) bool { return p.ID == a.tempProfile }); i >= 0 {
 			old = profileName(profiles[i])
 		}
-		if m.Item(fmt.Sprintf(tr("将 %s 用于当前目标"), old)).Chosen() {
+		if m.Item(fmt.Sprintf(trAs("继续用 %s", "Keep %s"), old)).Chosen() {
 			a.tempFor = a.targetKey()
 		}
 	}

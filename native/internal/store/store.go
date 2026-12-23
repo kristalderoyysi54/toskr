@@ -851,7 +851,7 @@ func (s *Store) Update(id, text string) error {
 			n.Text, n.HTML, n.UpdatedAt = TextFromBlocks(n.Blocks), "", time.Now()
 			return true
 		}
-		n.Text, n.HTML = text, ""
+		n.Text, n.HTML, n.UpdatedAt = text, "", time.Now()
 		relink(n)
 		return true
 	})

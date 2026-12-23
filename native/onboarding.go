@@ -196,6 +196,7 @@ func (a *app) targetReady() bool {
 
 // refreshTarget：目标条「重新识别发送目标」（同 Tauri refreshTarget）——采信最近的外部前台应用，识别不到给原因。
 func (a *app) refreshTarget() {
+	a.manualFor = ""
 	a.refreshTargetFromFront()
 	if a.target.PID == 0 {
 		a.showHUD("warn", tr("没有可识别的目标：先切到要粘贴的应用再唤出面板"))

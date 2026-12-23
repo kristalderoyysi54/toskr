@@ -27,6 +27,7 @@ type CalendarEvent struct {
 	AllDay, Recurring                        bool
 	CalendarID, CalendarTitle, CalendarColor string
 	Location, ItemID                         string
+	Meeting                                  string // 线上会议地址；只留地址，备注内容不带出来
 }
 
 var (
@@ -150,6 +151,7 @@ func CalendarEvents(startMs, endMs int64) []CalendarEvent {
 				StartMs: start, EndMs: msOf(ev.Send(sel("endDate"))),
 				AllDay: objc.Send[bool](ev, sel("isAllDay")), Recurring: objc.Send[bool](ev, sel("hasRecurrenceRules")),
 				Location: str(ev, "location"), ItemID: str(ev, "calendarItemIdentifier"),
+				Meeting: MeetingURL(str(ev.Send(sel("URL")), "absoluteString"), str(ev, "location"), str(ev, "notes")),
 			}
 			if cal := ev.Send(sel("calendar")); cal != 0 {
 				e.CalendarID, e.CalendarTitle, e.CalendarColor = str(cal, "calendarIdentifier"), str(cal, "title"), hexColor(cal)

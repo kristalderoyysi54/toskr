@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -18,6 +19,7 @@ import (
 type verifyState struct {
 	noteID           string
 	format           string // auto | text | json
+	more             bool   // 「加检查条件」展开
 	sections, fields string
 	report           *core.VerifyReport
 	aiText           string
@@ -31,6 +33,7 @@ func (a *app) openVerify(n store.Note) {
 	}
 	a.cancelVerifyAI()
 	a.verify = verifyState{noteID: n.ID, format: "auto"}
+	a.runVerify() // 打开就先查一遍，结论放在最上面
 }
 
 func (a *app) closeVerify() {
@@ -49,17 +52,26 @@ func (a *app) cancelVerifyAI() {
 func (a *app) verifyContext(n store.Note) (core.VerifyContext, map[string]int) {
 	ctx := core.VerifyContext{ResultText: n.Text, ResultImages: len(n.MediaFiles())}
 	ids := n.Provenance.SourceIDs
+	var sent store.Delivery
 	for _, d := range a.store.Deliveries() {
-		if d.ID == n.Provenance.DeliveryID && len(d.SourceIDs) > 0 {
-			ids = d.SourceIDs
+		if d.ID == n.Provenance.DeliveryID {
+			sent = d
+			if len(d.SourceIDs) > 0 {
+				ids = d.SourceIDs
+			}
 		}
 	}
+	ctx.SourcesSame = !sent.At.IsZero()
 	var texts []string
 	for _, id := range ids {
 		src, ok := a.store.Note(id)
 		if !ok {
 			ctx.MissingSources = append(ctx.MissingSources, id)
+			ctx.SourcesSame = false
 			continue
+		}
+		if src.UpdatedAt.After(sent.At) {
+			ctx.SourcesSame = false
 		}
 		ctx.Sources++
 		ctx.SourceImages += len(src.MediaFiles())
@@ -73,6 +85,8 @@ func (a *app) verifyContext(n store.Note) (core.VerifyContext, map[string]int) {
 	var counts map[string]int
 	if s := a.redactionSessionOf(n.Provenance.DeliveryID); s != nil {
 		counts = s.counts
+	} else if st := a.store.Settings(); !sent.At.IsZero() && sent.Redactions == 0 && (st.AliasOff || len(core.AliasHits(ctx.SourceText, st.AliasEntities)) == 0) {
+		counts = map[string]int{} // 重启过，但发送记录写着什么都没替换
 	}
 	return ctx, counts
 }
@@ -208,43 +222,7 @@ func (a *app) verifySheet(c *ui.Context, k tokens) {
 				}
 			})
 			ui.Scroll(c).Grow(1).Basis(0).Scrollbars(false).Children(func() {
-				ui.Column(c).Padding(0, 12, 12, 12).Gap(8).Children(func() {
-					ctx, counts := a.verifyContext(n)
-					text(c, tr("先用本地规则查找遗漏和格式问题；需要时再让 AI 对照。"), 11, 16, 400, k.muted).Wrap()
-					text(c, trn("来源 %d 字符 · 结果 %d 字符", len([]rune(ctx.SourceText)), len([]rune(ctx.ResultText))), 11, 16, 400, k.muted)
-					if counts == nil {
-						text(c, tr("发送会话映射已失效：无法完整核对占位符，需人工复核。"), 11, 16, 400, k.amberText).Wrap()
-					} else if len(counts) > 0 {
-						text(c, trn("已知发送占位符 %d 项。", len(counts)), 11, 16, 400, k.muted)
-					}
-					text(c, tr("为保护隐私，发送记录不保存正文。本次比较的是当前发送内容与当前回复；如果原卡后来编辑过，请人工再确认。"), 10, 14, 400, k.muted).Wrap()
-					text(c, tr("你希望回复满足什么？"), 12, 17, 600, k.fg)
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						text(c, tr("预期格式"), 11, 16, 400, k.muted)
-						for _, f := range [][2]string{{"auto", "自动"}, {"text", "文本"}, {"json", "JSON"}} {
-							ui.Radio(c, &a.verify.format, f[0], tr(f[1]))
-						}
-					})
-					text(c, tr("必要标题或段落（每行一个）"), 11, 16, 400, k.muted)
-					ui.TextArea(c, &a.verify.sections).Lines(2, 5).FontSize(12).Label(tr("必要标题或段落（每行一个）"))
-					if a.verify.format != "text" {
-						text(c, tr("JSON 必填字段（每行一个，可用 a.b）"), 11, 16, 400, k.muted)
-						ui.TextArea(c, &a.verify.fields).Lines(2, 5).FontSize(12).Label(tr("JSON 必填字段（每行一个，可用 a.b）"))
-					}
-					ui.Row(c).Gap(6).Children(func() {
-						if btnOf(c, tr("检查回复")).Clicked() {
-							act = a.runVerify
-						}
-						if a.verify.report != nil {
-							if a.verify.aiBusy {
-								if btnOf(c, tr("取消检查")).Clicked() {
-									act = func() { a.cancelVerifyAI(); a.showHUD("info", tr("AI 检查已取消；回复卡没有被修改")) }
-								}
-							} else if tipOf(c, btnOf(c, tr("AI 深度检查")), tr("需要时再用 AI 检查")).Clicked() {
-								act = a.runVerifyAI
-							}
-						}
-					})
+				ui.Column(c).Padding(0, 12, 12, 12).Gap(10).Children(func() {
 					if r := a.verify.report; r != nil {
 						a.verifyReportView(c, k, *t, *r, &act)
 					}
@@ -256,12 +234,19 @@ func (a *app) verifySheet(c *ui.Context, k tokens) {
 
 func (a *app) verifyReportView(c *ui.Context, k tokens, t ui.Theme, r core.VerifyReport, act *func()) {
 	icon, col := verifyIcon(r.Status)
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(6, 0, 0, 0).Children(func() {
-		licon(c, icon, 14, col(k, t))
-		text(c, tr(r.Status.Label()), 12, 17, 600, col(k, t))
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		licon(c, icon, 16, col(k, t))
+		text(c, tr(r.Status.Label()), 13, 18, 600, k.fg).SingleLine()
 	})
-	text(c, tr("回复检查项"), 11, 16, 600, k.muted)
+	passed := 0
 	for _, ch := range r.Checks {
+		switch {
+		case ch.ID == core.VerifyBaselineID: // 只作说明
+			continue
+		case ch.Status == core.VerifyPass:
+			passed++
+			continue
+		}
 		ic, cc := verifyIcon(ch.Status)
 		ui.Row(c).Gap(6).AlignItems(ui.Start).Key("vchk-" + ch.ID).Children(func() {
 			licon(c, ic, 12, cc(k, t)).Margin(2, 0, 0, 0)
@@ -271,28 +256,48 @@ func (a *app) verifyReportView(c *ui.Context, k tokens, t ui.Theme, r core.Verif
 	for _, sec := range []struct {
 		title string
 		items []string
-	}{{"明确缺失", r.Missing}, {"新增假设", r.Assumptions}, {"风险", r.Risks}, {"待确认问题", r.Questions}} {
+	}{{"明确缺失", r.Missing}, {"新增假设", r.Assumptions}} {
 		if len(sec.items) == 0 {
 			continue
 		}
-		text(c, tr(sec.title), 11, 16, 600, k.muted).Margin(4, 0, 0, 0)
-		for _, it := range sec.items {
-			text(c, "· "+trMsg(it), 11, 16, 400, k.fg).Wrap()
-		}
-	}
-	if a.verify.aiBusy {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Spinner(c).Size(12, 12)
-			text(c, tr("AI 检查进行中"), 11, 16, 400, k.muted)
+		ui.Column(c).Gap(2).Children(func() {
+			text(c, tr(sec.title), 11, 16, 600, k.muted)
+			for _, it := range sec.items {
+				text(c, "· "+trMsg(it), 11, 16, 400, k.fg).Wrap()
+			}
 		})
 	}
-	if a.verify.aiText != "" {
-		text(c, tr("AI 深度检查"), 11, 16, 600, k.muted).Margin(4, 0, 0, 0)
-		text(c, a.verify.aiText, 11, 16, 400, k.fg).Wrap().Selectable()
+	rest := fmt.Sprintf(trAs("其余 %d 项正常", "The other %d checks passed"), passed)
+	if r.Status == core.VerifyPass {
+		rest = fmt.Sprintf(trAs("%d 项都正常", "All %d checks passed"), passed)
 	}
-	text(c, tr("核验只呈现规则内证据、遗漏和问题，不代表结果完全正确，也不替代人工审批。"), 10, 14, 400, k.muted).Wrap()
-	ui.Row(c).Gap(6).Children(func() {
-		if btnOf(c, tr("保存为笔记")).Clicked() {
+	ui.Column(c).Gap(2).Children(func() {
+		text(c, rest, 11, 16, 400, k.muted)
+		for _, ch := range r.Checks {
+			if ch.ID == core.VerifyBaselineID {
+				text(c, trMsg(ch.Message), 11, 16, 400, k.muted).Wrap()
+			}
+		}
+	})
+	a.verifyConditions(c, k, act)
+	if a.verify.aiText != "" {
+		ui.Column(c).Gap(2).Children(func() {
+			text(c, tr("AI 深度检查"), 11, 16, 600, k.muted)
+			text(c, a.verify.aiText, 11, 16, 400, k.fg).Wrap().Selectable()
+		})
+	}
+	ui.Row(c).Children(func() {
+		if a.verify.aiBusy {
+			ui.Spinner(c).Size(12, 12).Margin(7, 8, 0, 0)
+			if pfButton(c, k, "verify-ai-stop", tr("取消检查"), "", false, true) {
+				*act = func() { a.cancelVerifyAI(); a.showHUD("info", tr("AI 检查已取消；回复卡没有被修改")) }
+			}
+		} else if pfButton(c, k, "verify-ai", tr("AI 深度检查"), tr("需要时再用 AI 检查"), true, true) {
+			*act = a.runVerifyAI
+		}
+	})
+	ui.Row(c).Gap(6).Justify(ui.Center).Children(func() {
+		if linkButton(c, k, "verify-save", tr("保存为笔记")) {
 			*act = func() {
 				body := trReport(core.FormatVerifyReport(r))
 				if a.verify.aiText != "" {
@@ -304,12 +309,7 @@ func (a *app) verifyReportView(c *ui.Context, k tokens, t ui.Theme, r core.Verif
 				}
 			}
 		}
-		q := trReport(core.VerifyQuestionsText(r))
-		b := btnOf(c, tr("问题进入预检"))
-		if q == "" {
-			tipOf(c, b.Disabled(true), tr("当前报告没有可继续发送的问题"))
-		}
-		if q != "" && b.Clicked() {
+		if q := trReport(core.VerifyQuestionsText(r)); q != "" && linkButton(c, k, "verify-ask", tr("问题进入预检")) {
 			*act = func() {
 				if note, ok := a.saveVerifyNote(q, tr("结果核验待确认问题")); ok {
 					a.reload()
@@ -318,5 +318,38 @@ func (a *app) verifyReportView(c *ui.Context, k tokens, t ui.Theme, r core.Verif
 				}
 			}
 		}
+	})
+	text(c, tr("核验只呈现规则内证据、遗漏和问题，不代表结果完全正确，也不替代人工审批。"), 10, 14, 400, k.muted).Wrap()
+}
+
+// verifyConditions：「加检查条件」——预期格式、必要标题、JSON 必填字段，填完点「重新检查」。
+func (a *app) verifyConditions(c *ui.Context, k tokens, act *func()) {
+	v := &a.verify
+	ui.Row(c).Children(func() {
+		if disclosure(c, k, "verify-more", trAs("加检查条件", "Add conditions"), v.more) {
+			v.more = !v.more
+		}
+	})
+	if !v.more {
+		return
+	}
+	ui.Column(c).Padding(10).Gap(6).Radius(rr(10)).Background(k.track).Key("verify-cond").Children(func() {
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			text(c, tr("预期格式"), 11, 16, 400, k.muted)
+			for _, f := range [][2]string{{"auto", "自动"}, {"text", "文本"}, {"json", "JSON"}} {
+				ui.Radio(c, &v.format, f[0], tr(f[1]))
+			}
+		})
+		text(c, tr("必要标题或段落（每行一个）"), 11, 16, 400, k.muted)
+		ui.TextArea(c, &v.sections).Lines(2, 5).FontSize(12).Label(tr("必要标题或段落（每行一个）"))
+		if v.format != "text" {
+			text(c, tr("JSON 必填字段（每行一个，可用 a.b）"), 11, 16, 400, k.muted)
+			ui.TextArea(c, &v.fields).Lines(2, 5).FontSize(12).Label(tr("JSON 必填字段（每行一个，可用 a.b）"))
+		}
+		ui.Row(c).Children(func() {
+			if pfButton(c, k, "verify-run", trAs("重新检查", "Check again"), "", false, true) {
+				*act = a.runVerify
+			}
+		})
 	})
 }

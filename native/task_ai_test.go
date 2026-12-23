@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -29,9 +30,7 @@ func TestTaskQuickAddAI(t *testing.T) {
 			Time           string   `json:"time"`
 		}{Date: "2026-11-09", Time: "10:00"}
 		r.Priority = "mid"
-		r.Recurrence = &struct {
-			Freq string `json:"freq"`
-		}{"weekly"}
+		_ = json.Unmarshal([]byte(`{"recurrence":{"freq":"weekly","weekdays":[4,2,9]}}`), r)
 		sec := "工作"
 		r.Section = &sec
 		r.Checklist = []string{"汇总", "发送"}
@@ -51,7 +50,7 @@ func TestTaskQuickAddAI(t *testing.T) {
 	a.parseTaskDraftAI("每周一10点交周报，放工作组，拆一下")
 	waitUpd(a, func() bool { return a.taskAIDraft != nil })
 	tt.Frame()
-	for _, s := range []string{"AI 解析结果 · 回车确认，Esc 回到编辑", "优先级 中", "工作", "每周", "2 项检查"} {
+	for _, s := range []string{"AI 解析结果 · 回车确认，Esc 回到编辑", "优先级 中", "工作", "每周二、四", "2 项检查"} {
 		if !tt.HasText(s) {
 			t.Fatalf("缺 %q %v", s, tt.Texts())
 		}

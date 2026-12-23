@@ -59,21 +59,18 @@ func (a *app) billKeepStrip(c *ui.Context, k tokens, b store.Bill, cur string) {
 				_ = a.store.UpdateBill(b)
 				a.reload()
 			}
-			set := func(status, msg string) {
+			if reviewLink(c, k, "keep-pause-"+b.ID, tr("暂停")) {
 				before := b
-				b.Status = status
+				b.Status = "paused"
 				_ = a.store.UpdateBill(b)
-				a.showHUDUndo("ok", fmt.Sprintf(msg, b.Name), func() {
+				a.showHUDUndo("ok", fmt.Sprintf(tr("已暂停「%s」"), b.Name), func() {
 					_ = a.store.UpdateBill(before)
 					a.reload()
 				})
 				a.reload()
 			}
-			if reviewLink(c, k, "keep-pause-"+b.ID, tr("暂停")) {
-				set("paused", tr("已暂停「%s」"))
-			}
 			if reviewLink(c, k, "keep-cancel-"+b.ID, tr("已取消")) {
-				set("canceled", tr("已标记取消「%s」"))
+				a.cancelBill(b)
 			}
 		})
 	})
@@ -209,7 +206,7 @@ func init() {
 	for k, v := range map[string]string{
 		"%d 天": "%d d", "%d 分": "%d min", "不提醒": "Silent", "这条到期不提醒": "No reminder for this task", "提醒：": "Reminds: ",
 		"到期时": "at due time", "提前 %s": "%s early", "提醒事项里已删除这条，不再同步到 iPhone": "Deleted in Reminders; no longer syncs to iPhone",
-		"明早 9:00": "Tomorrow 9:00", "%s · %d′": "%s · %d′",
+		"%s · %d′": "%s · %d′",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

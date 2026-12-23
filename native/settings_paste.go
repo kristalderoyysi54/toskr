@@ -12,7 +12,7 @@ import (
 )
 
 // 设置 → 粘贴与隐私（同 Tauri TargetSection）：粘贴规则 · 隐私保护 · 提示词模板。
-// 粘贴规则是主从布局（同 ApplicationRuleInspector）：左列默认规则 + 各应用，右侧卡片改所选项的输出格式 / 回车 / 敏感处理 / 完成后面板；
+// 粘贴规则是主从布局（同 ApplicationRuleInspector）：左列默认规则 + 各应用，右侧卡片改所选项的输出格式 / 粘贴后 / 隐私检查 / 发完后；
 // 原版有草稿与「应用」按钮，这里改动即时生效（native 设置页其余各项都是即时生效）。
 
 // selfBundle：本应用自己的包标识（粘贴规则里不列自己）。
@@ -433,8 +433,17 @@ func (a *app) pasteRuleCard(c *ui.Context, k tokens, s settingsTokens, st store.
 			privacy = tr("普通提示项允许保留原文；高风险原文仍需二次确认。")
 		}
 		enter := tr(enterDesc[p.EnterPolicy])
-		if fallback {
-			enter = ""
+		if fallback { // 默认规则里这两项是固定的，写清原因和怎么改
+			enter = trAs("没单独设置的应用不自动回车；要改，先选应用", "Apps without their own rule never press Return. Pick an app to change this")
+			if !st.FirewallOff {
+				privacy = trAs("没单独设置的应用，敏感项都要处理；要改，先选应用", "Apps without their own rule must handle every item. Pick an app to change this")
+			}
+		}
+		fixed := func(opts []opt, v string) {
+			ui.Row(c).Gap(6).Height(32).AlignItems(ui.Center).Children(func() {
+				licon(c, "lock", 12, k.muted)
+				text(c, optLabel(opts, v), 12, 17, 500, k.fg).SingleLine()
+			})
 		}
 		fields := ui.Column(c)
 		if conflict {
@@ -461,17 +470,25 @@ func (a *app) pasteRuleCard(c *ui.Context, k tokens, s settingsTokens, st store.
 					edit(func(x *store.TargetProfile) { x.SetOutputMode(v) })
 				})
 			})
-			field(1, tr("回车策略"), enter, func() {
-				ruleSelect(c, k, s, "rule-enter", enterOpts, p.EnterPolicy, conflict || fallback, func(v string) {
+			field(1, tr("粘贴后"), enter, func() {
+				if fallback {
+					fixed(enterOpts, p.EnterPolicy)
+					return
+				}
+				ruleSelect(c, k, s, "rule-enter", enterOpts, p.EnterPolicy, conflict, func(v string) {
 					edit(func(x *store.TargetProfile) { x.EnterPolicy = v })
 				})
 			})
-			field(2, tr("敏感处理"), privacy, func() {
-				ruleSelect(c, k, s, "rule-privacy", privacyOpts, p.PrivacyPolicy, conflict || fallback, func(v string) {
+			field(2, tr("隐私检查"), privacy, func() {
+				if fallback {
+					fixed(privacyOpts, p.PrivacyPolicy)
+					return
+				}
+				ruleSelect(c, k, s, "rule-privacy", privacyOpts, p.PrivacyPolicy, conflict, func(v string) {
 					edit(func(x *store.TargetProfile) { x.PrivacyPolicy = v })
 				})
 			})
-			field(3, tr("完成后面板"), tr("钉住时始终打开"), func() {
+			field(3, trAs("发完后", "After sending"), tr("钉住时始终打开"), func() {
 				i := 0
 				if p.KeepPanel {
 					i = 1

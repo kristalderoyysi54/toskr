@@ -266,6 +266,8 @@ type app struct {
 	dueOpenID    string          // 到期弹层开在哪个任务上
 	dueDraft     time.Time       // 到期弹层里的自定义日期时间草稿
 	dueCount     string          // 「共几次」输入草稿
+	dueText      string          // 到期弹层里直接写的时间
+	dueFold      string          // 到期弹层展开的那一段：date / recur / remind
 	taskAIBusy   bool            // AI 解析中
 	taskAIDraft  *taskDraft      // 待确认的 AI 解析结果
 	taskQuickOff map[string]bool // 速记本地解析：被点掉的片（due / rec / pri / sec），草稿清空即复位
@@ -275,6 +277,7 @@ type app struct {
 	lastRedactions                             int             // 下一次投递前遮罩的敏感项数（记进发送记录）
 	out                                        outcomeDraft    // 使用概览：当前这次发送（发送前生成 ID，直到结果落定）
 	drawerOpen                                 bool            // 「最近发送」抽屉
+	drawerQuery                                string
 	drawerMore                                 map[string]bool // 抽屉行「更多」展开态
 	// 发送方案：临时指定 / 规则覆盖只对 tempFor / ruleFor 记下的目标身份有效
 	tempProfile, tempFor                       string
@@ -282,6 +285,14 @@ type app struct {
 	ruleFor                                    string
 	lensOpen, quickOpen                        bool
 	quickIdx                                   int
+	pickOpen, quickPick                        bool            // 选应用的列表：目标条上的 / 快速切换浮层里的
+	pickApps                                   []macos.AppInfo // 打开列表时列一次
+	pickRecent, pickIdx                        int
+	manualFor                                  string // 手动选的目标（targetKey）
+	pfStash                                    pfStash
+	sendPF                                     *preflightState // 从预检发出时的预检状态：没贴进去时重试要用
+	retry                                      *sendRetry      // 没贴进去、可以重试的那次
+	pfKeyAt                                    time.Time // 预检打开前一帧 / 上次按 ⌘⏎ 的时刻
 	editProfileID                              string // 设置里正在编辑的方案
 	profName                                   string
 	enterAsk                                   []store.Note // 方案为「每次发送前确认」时挂起，等用户选回车与否
@@ -373,6 +384,10 @@ type app struct {
 	// 提醒页改版（会话态）：今天页跳转目标、「下一个」卡换一个的次数、晚间收尾卡关掉的那天、时间轴展开空闲、逐条处理
 	todayJump                   string
 	todayNextSkip               int
+	earlierAll                  bool   // 今天页「往日未完成」全部展开
+	navTo                       string // 键盘刚移到的任务 / 账单：滚进视口一次
+	billFocus                   string // 订阅页键盘焦点
+	billHist                    billHist
 	eveningOffDay               time.Time
 	todayGridFull               bool
 	triage                      *triageState
@@ -464,6 +479,7 @@ type app struct {
 	hudTarget        string           // 点气泡查看时定位的卡片（捕获类）
 	hudSrc, hudTag   string           // 捕获气泡：来源应用 bundle（状态圆右下角叠小图标）与内容类型小标（图文 ×3 / 链接 / sql…）
 	hudDue           []string         // 任务到期气泡的任务
+	hudBoxH          int              // 气泡这一帧实际画到多高（窗口坐标）
 	hudFile          []fileSuggestion // 捕获气泡上的去向（点一下把刚捕获的那条归过去）
 	hudResend        func()           // 「添加到卡片」气泡上的「改发到 <目标>」：撤销添加并照常外发
 	hudResendTo      string           // 改发目标的应用名（气泡钮文字）
@@ -858,6 +874,7 @@ func (a *app) showPanel() {
 	// 融合时不挂保持展开：侧脊按眼前的事项保持（fuseHoldPanel）
 	a.holdOpen, a.holdNext = a.holdNext && a.fuse == nil, false
 	a.fuseSetOpen(true) // 融合时唤出 = 展开侧脊（没开融合时什么都不做）
+	a.manualFor, a.pickOpen = "", false // 手动选的目标只管到这次
 	if f, ok := a.sys.Frontmost(); ok && f.PID != a.sys.SelfPID() {
 		a.target = f
 		a.targetStarted = macos.ProcessStartMs(f.PID)
@@ -1351,6 +1368,16 @@ func (a *app) sendT(notes []store.Note, tmpl string) {
 	if _, stale := a.resolution(); stale { // 同 Tauri profileOverrideNeedsConfirmation：换了目标，原临时方案确认前一律不发
 		a.outcomeBlocked("profile-needs-confirmation")
 		a.showHUD("warn", tr("没发出去：先在目标条选一个发送方案"))
+		mode, force := a.sendMode, a.forceCheck
+		a.hudOfferAction(fmt.Sprintf(trAs("用 %s 发出", "Send with %s"), profileName(a.automaticResolution().Profile)), "send", func() { // 接着这次发，不用回去再点
+			a.restoreAutomatic()
+			a.sendMode, a.forceCheck = mode, force
+			a.sendT(notes, tmpl)
+			a.forceCheck = false
+			if len(a.pending) == 0 && len(a.enterAsk) == 0 {
+				a.sendMode = ""
+			}
+		})
 		return
 	}
 	raw := notes                // 化名前的副本：预检里逐项列出 / 还原词典替换
@@ -1372,11 +1399,15 @@ func (a *app) sendT(notes []store.Note, tmpl string) {
 	// 同 Tauri shouldOpenPreflight（smart）：多张卡、套模板、代码格式、去 Markdown、确认 / 允许回车的方案都先进预检
 	smart := len(notes) > 1 || tmpl != "" || mode == "code" || mode == "strip-markdown" ||
 		r.Profile.EnterPolicy == "confirm" || r.Profile.EnterPolicy == "allow"
-	if len(fs) > 0 || a.forceCheck || hasImage || smart {
-		auto := len(fs) == 0 && !a.forceCheck && !smart // 只为图片 OCR 打开：检查干净就自动继续
+	stashed := a.pfStash.auto && a.pfStash.key == a.stashKey(raw) // 上次改过的正文要带回来看一眼
+	if len(fs) > 0 || a.forceCheck || hasImage || smart || stashed {
+		auto := len(fs) == 0 && !a.forceCheck && !smart && !stashed // 只为图片 OCR 打开：检查干净就自动继续
 		a.forceCheck = false
 		a.pending, a.pendingTmpl, a.pf = notes, tmpl, preflightState{auto: auto, preAlias: raw}
 		a.pfSnapshotSources(raw)
+		if stashed {
+			a.useStash()
+		}
 		a.freezeDraftTarget()
 		a.revealPanelForConfirm("预检") // 确认条在面板里
 		return
@@ -1434,6 +1465,9 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 	}
 	rehearsal := a.pfRehearsal
 	a.pfRehearsal = false
+	a.retry = nil
+	pf := a.sendPF
+	a.sendPF = nil
 	queued := a.draftTarget.outbox
 	if a.draftTargetChanged() {
 		return
@@ -1490,6 +1524,8 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 		}
 	}
 	steps := deliverySteps(notes, payload, imgs, tmpl == "" && final == "" && mode == "plain")
+	again := &sendRetry{notes: notes, sigs: a.noteSigs(notes), enter: enter, tmpl: tmpl, mode: mode, png: override, ph: ph, final: final, keep: keepOv,
+		redact: redactions, finds: a.out.findings, pf: pf, target: target, started: a.targetStarted, window: a.deliveryWindow(), profile: r.Profile, rules: a.scanRules()}
 	hid := !a.pinned && !keep && !rehearsal
 	solo := a.fanout == nil // 多目标发送失败由 finishFanout 汇总，不在中途唤回面板
 	if hid {
@@ -1554,6 +1590,14 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 					undo = append(undo, id)
 				}
 			}
+			if retryable(err, count) && !rehearsal && queued == nil {
+				again.at = a.now()
+				if solo {
+					a.offerRetry(again)
+				} else {
+					a.fanout.retry = again
+				}
+			}
 			a.settleBand(err != nil, d.Status == "sent" && !d.Unconfirmed, enter && err == nil, undo)
 			if d.Status == "sent" {
 				if queued != nil && !d.Unconfirmed && !rehearsal && a.fuse != nil {
@@ -1604,6 +1648,7 @@ func (a *app) finishDeliver(target macos.FrontApp, ids, texts []string, steps []
 		a.showHUD("warn", errText(err))
 		return d
 	}
+	a.pfStash = pfStash{}
 	a.rememberRedactionMap(d.ID, ph) // 未确认的也记：核对后标完成，之后的回复还要能恢复占位符
 	if d.Status == "sent" {
 		_ = a.store.MarkSent(ids, time.Now())

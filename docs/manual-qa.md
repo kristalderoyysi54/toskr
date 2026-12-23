@@ -85,6 +85,9 @@
 67. 面板键盘与提示：① 长按 ⌥ → 笔记、剪贴、任务页列的键不同，横栏里排成几列，面板拉到最矮也不切字；融合开着时最上面有「融合」一组 ② 鼠标点 ☰ 后按 ↑↓ ↵ → 菜单自己响应，背后的卡不动；→ 进「位置与停靠」，← 返回 ③ Tab 到卡片左侧把手、空格拾起后打开它的详情 → 气泡「已放下」，再按 ↓ 顺序不变 ④ 勾选着卡时按全局「新建笔记」→ 输入框回来，直接能打字 ⑤ 系统设置打开「增强对比度」→ 面板和设置窗的次要文字、边线立刻变重，关掉后恢复
 68. 详情窗换卡与保存：① 面板里按空格打开一张，再按 ↑↓ → 详情窗跟着换，面板仍拿着键盘；窗口位置和大小不变 ② 点一下详情窗，按 ↓ → 先滚正文，到底停一下再按才换下一张，列表里选中的也跟着走 ③ 编辑到一半直接关窗（⌘W、点红灯、点别的卡各一次）→ 出「已保存「…」」，点「撤销」回到进编辑前 ④ 新建空白笔记，打几个字停 3 秒，再全删掉关窗 → 不留下空卡
 69. 剪贴与 AI：① 同一段话 10 秒内连着复制两次 → 出「已置顶 · 10 秒内复制了两次」，能撤销 ② 剪贴页点「复制」→ 那条的来源和时间不变，不会跳到最前 ③ AI 改写到一半断开网络 → 留住已收到的字，能另存、能重试；地址填错 → 写「连不上 AI 服务…」；改写途中关掉详情窗 → 提示已取消
+70. 发送目标与补救：① 手动点目标条选一个应用，再切到别的应用、唤出面板 → 目标回到自动识别；在选好之后、面板收起之前切前台 → 目标不变 ② 发到一个卡住没反应的应用 → 失败提示带「重试」，应用恢复后点它能发到，5 分钟内有效 ③ 「同时发到…」三家，关掉其中一家 → 气泡写哪家没发到，点「补发 1 家」只发那一家 ④ 预检里有命中时按 ⌘⏎ → 全部替换后直接发出；刚弹出就按（误连按）不发
+71. 到期与任务：① 一条、两条任务到期各一次 → 按钮在一排里，每一颗的下沿都点得到，点气泡下方空处点到的是后面的窗口；悬停「今晚」写出 20:00 ② 两条时点「逐条处理」→ 面板打开并直接逐条处理 ③ 任务行里点「→ Claude」→ 切到那个应用的窗口 ④ 到期弹层打字「周五 10:30」回车 → 设好；按 Esc 只关弹层，面板还在；中文输入法选字时回车不误设
+72. 会议与账单：① 日历里建一条带会议链接的日程（链接写在备注里），开始前 10 分钟 → 今天页卡片、时间块、⌘K 都有「加入会议」，点了用默认浏览器打开 ② 目录里的订阅标记取消 → 气泡「去官网」打开对的网站；iCloud 点「管理订阅」→ 到 App Store 的订阅管理 ③ 消费分析「导出 CSV」→ 用 Numbers 和 Excel 打开中文不乱码
 
 ## 发版后
 
@@ -224,6 +227,14 @@ AI、最近发送与统计
 - 逐条整理的进度、上一条、图片与长文、第 10 个以后的分组 — `TestInboxTriageKeys` `TestInboxTriageBackAndProgress` `TestInboxTriageManyGroups`
 - 离开详情时的保存与撤销、静默保存、↑↓ 换卡；AI 断流、超时、连不上 — `TestDetailLeaveUndo` `TestDetailArrowsSwitch` `TestAIReviewCut` `TestRewriteStreamBroken`
 - 「处理」菜单分组、主按钮 — `TestTextOpGroups` `TestDockPrimary`
+
+发送与任务（12-23 清单第 5 批）
+
+- 发送：手动选的目标、被拦后接着发、预检预览标出命中、全部替换并发送、改过的正文留一份、失败重试与补发、最近发送分组与搜索、代码外框、内置模板进常用、还原化名 — `TestPreflightReplaceAllAndSend` `TestPreflightPreviewMarks` `TestPreflightKeepsEdits` `TestPreflightRescanAppliesAliases` `TestDrawerOlderAndSearch`，另有 `send_polish_test.go` `delivery_retry_test.go`
+- 今天页：一行统计、下一个卡片、往日先露两条、全天小片；加入会议的时段与地址识别；今天页、订阅页的键盘和子页切换 — `TestTodayCompact` `TestRDTodayNextAndStats` `TestJoinMeeting` `TestMeetingURL` `TestTodayAndBillKeys`
+- 到期弹层直接写时间、三段摘要；到期气泡一排按钮都在能点的高度里、逐条处理 — `TestDuePopoverTyping` `TestTaskDuePopover` `TestDueHUDButtonsOneRow` `TestDueReminderHUD`
+- 任务行的操作与去向、速记里的「每周一三五」、逐条处理六格 — `TestParseQuickWeekdays`，另有 `tasks_row_test.go`
+- 账单：改备注不动还款日、恢复不补记、补填开始日期；往期改、删、补与撤销；CSV；取消后的官网入口 — `TestBillEditKeepsLedger` `TestBillHistoryEditAndCSV` `TestCancelBillOffersSite`
 
 融合规则与应用状态
 

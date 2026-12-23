@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"math"
-	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -132,62 +131,53 @@ func (a *app) todayBlocks(tl []store.Task, events []macos.CalendarEvent, now tim
 	return layoutBlocks(bs)
 }
 
-// todayStatsLine（A2）：统计压成一行可点的计数（逾期 / 扣款点了滚到对应区）+ 今天完成进度。
-func (a *app) todayStatsLine(c *ui.Context, k tokens, ag todayAgenda, bills, events int, st store.Settings) {
+// todayStatsLine：一行——左边今天做完几件与短进度条，右边逾期 / 扣款 / 日程（为 0 的不写；前两个点了滚到对应区）。
+// 逾期和页签上的红色数字同一个口径：往日没做完的，加今天已经过点的。
+func (a *app) todayStatsLine(c *ui.Context, k tokens, ag todayAgenda, bills, events int) {
 	type stat struct {
 		n          int
 		label, jmp string
-		red        bool
 	}
-	stats := []stat{{ag.pending, "待办", "", false}, {ag.doneToday, "已完成", "", false}, {ag.overdue, "已逾期", "earlier", ag.overdue > 0}}
-	if st.SubscriptionsEnabled {
-		stats = append(stats, stat{bills, "扣款", "bills", false})
+	stats := slices.DeleteFunc([]stat{{ag.overdue, "逾期", "earlier"}, {bills, "扣款", "bills"}, {events, "日程", ""}}, func(x stat) bool { return x.n == 0 })
+	total := ag.doneToday + ag.pending
+	if total == 0 && len(stats) == 0 {
+		return
 	}
-	if st.CalendarOn {
-		stats = append(stats, stat{events, "日程", "", false})
-	}
-	ui.Column(c).Gap(5).Key("today-stats").Children(func() {
-		ui.Row(c).Gap(2).Wrap().AlignItems(ui.Center).Children(func() {
-			for _, x := range stats {
-				b := ui.Row(c).Height(20).Padding(0, 5).Gap(3).Radius(rr(6)).AlignItems(ui.Center).Key("stat-" + x.label)
-				col, lc := k.fg, k.muted
-				if x.red {
-					col, lc = k.danger, k.danger
-				}
-				jump := x.jmp != "" && x.n > 0
-				if jump {
-					b.Role(ui.RoleButton).Label(fmt.Sprintf(tr("查看%s"), tr(x.label)))
-					if b.Hovered() {
-						b.Background(k.track)
-					}
-				}
-				b.Children(func() {
-					text(c, capCount(x.n), 12, 16, 600, col).FontFeatures("tnum").SingleLine()
-					label := tr(x.label)
-					if x.n == 1 && langEN.Load() { // 1 Event / 1 Charge
-						label = strings.TrimSuffix(label, "s")
-					}
-					text(c, label, 11, 16, 400, lc).SingleLine()
-					if jump {
-						licon(c, "chevron-right", 10, lc)
-					}
-				})
-				if jump && b.Clicked() {
-					a.todayJump = x.jmp
-					if x.jmp == "earlier" && len(ag.earlier) == 0 {
-						a.todayJump = "grid" // 逾期都在今天的时间轴上
-					}
+	ui.Row(c).Height(20).Padding(0, 0, 0, 2).Gap(2).AlignItems(ui.Center).Key("today-stats").Children(func() {
+		if total > 0 {
+			text(c, tr("今天"), 11, 16, 400, k.muted).SingleLine().Shrink(0)
+			text(c, fmt.Sprintf("%d/%d", ag.doneToday, total), 12, 16, 600, k.fg).FontFeatures("tnum").SingleLine().Shrink(0).Margin(0, 6, 0, 3)
+			ui.Box(c).Width(48).Height(3).Radius(1.5).Background(k.track).Children(func() {
+				ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).WidthPercent(float32(ag.doneToday) / float32(total) * 100).Radius(1.5).Background(k.tealBar)
+			})
+		}
+		ui.Spacer(c)
+		for _, x := range stats {
+			b := ui.Row(c).Height(20).Padding(0, 5).Gap(3).Radius(rr(6)).AlignItems(ui.Center).Shrink(0).Key("stat-" + x.label)
+			col, lc := k.fg, k.muted
+			if x.label == "逾期" {
+				col, lc = k.danger, k.danger
+			}
+			if x.jmp != "" {
+				b.Role(ui.RoleButton).Label(fmt.Sprintf(tr("查看%s"), tr(x.label)))
+				if b.Hovered() {
+					b.Background(k.track)
 				}
 			}
-		})
-		if total := ag.doneToday + ag.pending; total > 0 {
-			pct := float32(ag.doneToday) / float32(total)
-			ui.Row(c).Padding(0, 5).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Grow(1).Height(3).Radius(1.5).Background(k.track).Children(func() {
-					ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).WidthPercent(pct * 100).Radius(1.5).Background(k.tealBar)
-				})
-				text(c, fmt.Sprintf(tr("今天完成 %d/%d"), ag.doneToday, total), 10, 14, 400, k.muted).FontFeatures("tnum").Shrink(0)
+			b.Children(func() {
+				label := tr(x.label)
+				if x.n == 1 && langEN.Load() { // 1 Event / 1 Charge
+					label = strings.TrimSuffix(label, "s")
+				}
+				text(c, label, 11, 16, 400, lc).SingleLine()
+				text(c, capCount(x.n), 12, 16, 600, col).FontFeatures("tnum").SingleLine()
 			})
+			if x.jmp != "" && b.Clicked() {
+				a.todayJump = x.jmp
+				if x.jmp == "earlier" && len(ag.earlier) == 0 {
+					a.todayJump = "grid" // 逾期都在今天的时间轴上
+				}
+			}
 		}
 	})
 }
@@ -295,7 +285,7 @@ func (a *app) dayGrid(c *ui.Context, k tokens, bs []dayBlock, now time.Time) {
 			x := gutter + w*float32(b.lane)
 			top, h := y(b.start)+1, max(y(b.end)-y(b.start)-2, 22)
 			if b.ev != nil {
-				a.eventBlock(c, k, *b.ev, x, top, w-2, h)
+				a.eventBlock(c, k, *b.ev, x, top, w-2, h, now)
 				continue
 			}
 			a.taskBlock(c, k, s, *b.task, b, x, top, w-2, h, now)
@@ -424,7 +414,7 @@ func (m hourMap) overlapsRun(from, to int) bool {
 	return false
 }
 
-func (a *app) eventBlock(c *ui.Context, k tokens, e macos.CalendarEvent, x, top, w, h float32) {
+func (a *app) eventBlock(c *ui.Context, k tokens, e macos.CalendarEvent, x, top, w, h float32, now time.Time) {
 	col := s2color(e.CalendarColor, k) // token-exception: 用户日历的系统颜色（运行时数据）
 	title := e.Title
 	if title == "" {
@@ -440,9 +430,12 @@ func (a *app) eventBlock(c *ui.Context, k tokens, e macos.CalendarEvent, x, top,
 				text(c, eventTimeLabel(e), 10, 14, 400, k.muted).SingleLine()
 			}
 		})
+		if joinable(e, now) && w > 120 {
+			a.joinChip(c, e)
+		}
 	})
 	if b.Clicked() {
-		_ = exec.Command("/usr/bin/open", macos.CalendarEventURL(e.ItemID, e.StartMs, e.Recurring)).Start()
+		openCalendarEvent(e)
 	}
 }
 
@@ -464,7 +457,10 @@ func (a *app) taskBlock(c *ui.Context, k tokens, s settingsTokens, t store.Task,
 	}
 	hov := blk.Hovered()
 	elevated(blk, k, hov)
-	if focusing {
+	a.navScroll(blk, t.ID)
+	if a.taskFocus == t.ID { // 键盘焦点（同列表行）
+		blk.Border(2, s.primary.Alpha(0.6))
+	} else if focusing {
 		blk.Border(1.5, s.primary.Alpha(0.6))
 	} else if !done && !t.DueAt.After(now) && b.end <= minuteOf(now, dayStart(now)) { // 已过点还没做完：危险色细边
 		blk.Border(1, k.danger.Alpha(0.5))
@@ -637,12 +633,11 @@ func (a *app) unscheduledSection(c *ui.Context, k tokens, now time.Time) {
 			countBadge(c, len(un), k.muted, k.track)
 			text(c, tr("拖到时间轴上排时间"), 10, 14, 400, k.muted.Alpha(0.8)).SingleLine().Grow(1).Basis(0).TextAlign(ui.End)
 		})
-		for i, t := range un {
-			if i == unscheduledMax {
-				text(c, fmt.Sprintf(tr("还有 %d 项，在「任务」里查看"), len(un)-unscheduledMax), 10, 14, 400, k.muted).Padding(2, 4)
-				break
-			}
+		for _, t := range un[:min(len(un), unscheduledMax)] {
 			a.taskRow(c, k, t, now)
+		}
+		if n := len(un) - unscheduledMax; n > 0 {
+			text(c, fmt.Sprintf(tr("还有 %d 项，在「任务」里查看"), n), 10, 14, 400, k.muted).Padding(2, 4)
 		}
 	})
 }
@@ -767,7 +762,7 @@ func (a *app) focusCapsule(c *ui.Context, k tokens) {
 
 func init() { // 与原版对齐后新增文案的英文（已有的键不覆盖）
 	for k, v := range map[string]string{
-		"待办": "To do", "已完成": "Done", "已逾期": "Overdue", "搜索卡片…": "Search cards…", "搜索卡片、分组…": "Search cards and groups…",
+		"待办": "To do", "已完成": "Done", "已逾期": "Overdue", "逾期": "Overdue", "搜索卡片…": "Search cards…", "搜索卡片、分组…": "Search cards and groups…",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

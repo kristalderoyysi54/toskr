@@ -337,8 +337,11 @@ func TestHUDResendUndoesAndSends(t *testing.T) {
 	if a.detail.text != "目标正文\n\n剪贴内容" || a.hudResendTo != "Claude" || a.hudResend == nil {
 		t.Fatalf("应添加进草稿并给出改发 %q to=%q", a.detail.text, a.hudResendTo)
 	}
-	if a.hudBubbleH() != 88 {
-		t.Fatal("改发钮占第二行")
+	hud := ui.NewTester(a.hudView, hudW, hudH+28)
+	hud.Frame()
+	hud.Frame()
+	if r, ok := hud.Find("撤销添加，改为发送到 Claude"); !ok || int(r.Y+r.H) >= a.hudBubbleH() {
+		t.Fatalf("改发钮要在能点的区域里：%v %d %v", r, a.hudBubbleH(), hud.Texts())
 	}
 	sent := false
 	origSend := a.hudResend

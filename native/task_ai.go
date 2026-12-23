@@ -23,6 +23,7 @@ type taskDraft struct {
 	priority   string
 	checklist  []string
 	recurrence string
+	weekdays   []int
 	section    string // 任务分组 id，"" = 收集箱
 }
 
@@ -76,7 +77,8 @@ type parsedTask struct {
 	Priority   string   `json:"priority"`
 	Checklist  []string `json:"checklist"`
 	Recurrence *struct {
-		Freq string `json:"freq"`
+		Freq     string `json:"freq"`
+		Weekdays []int  `json:"weekdays"`
 	} `json:"recurrence"`
 	Section *string `json:"section"`
 }
@@ -108,6 +110,14 @@ func (a *app) normalizeParsedTask(r parsedTask, original string, now time.Time) 
 	}
 	if r.Recurrence != nil && slices.Contains([]string{"daily", "weekdays", "weekly", "monthly", "yearly"}, r.Recurrence.Freq) {
 		d.recurrence = r.Recurrence.Freq
+		if d.recurrence == "weekly" {
+			for _, w := range r.Recurrence.Weekdays {
+				if w >= 0 && w <= 6 && !slices.Contains(d.weekdays, w) {
+					d.weekdays = append(d.weekdays, w)
+				}
+			}
+			slices.Sort(d.weekdays)
+		}
 		if d.due.IsZero() { // 有周期没到期：同 Tauri setTaskRecurrence 自己补首期（明天 9 点）
 			d.due = time.Date(now.Year(), now.Month(), now.Day()+1, 9, 0, 0, 0, now.Location())
 		}
@@ -177,7 +187,7 @@ func (a *app) commitTaskDraft() {
 		return
 	}
 	a.taskAIDraft = nil
-	t := store.Task{Text: cmpOr(strings.TrimSpace(d.title), d.original), Priority: d.priority, DueAt: d.due, Recurrence: d.recurrence, Section: d.section}
+	t := store.Task{Text: cmpOr(strings.TrimSpace(d.title), d.original), Priority: d.priority, DueAt: d.due, Recurrence: d.recurrence, RecurWeekdays: d.weekdays, Section: d.section}
 	for _, x := range d.checklist {
 		t.Checklist = append(t.Checklist, store.NewChecklistItem(x))
 	}
@@ -251,7 +261,7 @@ func (a *app) taskDraftPreview(c *ui.Context, k tokens) {
 				chip("due", dueBadge(d.due, now), nil, func() { d.due = time.Time{} })
 			}
 			if d.recurrence != "" {
-				chip("rec", recurName(d.recurrence), nil, func() { d.recurrence = "" })
+				chip("rec", recurText(d.recurrence, d.weekdays), nil, func() { d.recurrence, d.weekdays = "", nil })
 			}
 			chip("pri", fmt.Sprintf(tr("优先级 %s"), priorityName(d.priority)), func() { d.priority = priorityNext[d.priority] }, nil)
 			if secs := a.store.TaskSections(); len(secs) > 1 {
@@ -293,6 +303,24 @@ func priorityName(p string) string {
 		return tr("高")
 	}
 	return tr("无")
+}
+
+// recurText：重复的写法，每周多天的列出是哪几天（「每周一、三、五」）。
+func recurText(freq string, days []int) string {
+	if freq != "weekly" || len(days) == 0 {
+		return recurName(freq)
+	}
+	var out []string
+	for _, d := range weekdayPicker {
+		if slices.Contains(days, d) {
+			if langEN.Load() {
+				out = append(out, time.Weekday(d).String()[:3])
+			} else {
+				out = append(out, weekdayChar(d))
+			}
+		}
+	}
+	return trAs("每周", "Weekly ") + strings.Join(out, tr("、"))
 }
 
 func recurName(r string) string {

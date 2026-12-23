@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/toskr/native/internal/store"
 )
 
 // 消费分析（同 Tauri BillAnalytics）：盖住面板的对话框——指标卡 2×2（本月 + 环比 / 月固定支出 / 年度累计 / 活跃订阅）、
@@ -59,6 +61,16 @@ func (a *app) billAnalyticsSheet(c *ui.Context, k tokens, cur string, now time.T
 		sheet.Children(func() {
 			ui.Row(c).Gap(4).Padding(0, 0, 8, 0).BorderWidth(0, 0, 1, 0).BorderColor(k.inputBorder).AlignItems(ui.Center).Children(func() {
 				text(c, tr("消费分析"), 13, 18, 600, k.fg).SingleLine().Grow(1)
+				ex := tipOf(c, ui.Row(c).Height(24).Padding(0, 8).Gap(4).Radius(rr(8)).AlignItems(ui.Center).Shrink(0).Key("bill-csv").Role(ui.RoleButton).Label(tr("导出 CSV")),
+					trn("按趋势图选的范围导出，每张账单只留最近 %d 笔", store.BillHistoryMax))
+				ec := hoverLink(ex, k)
+				ex.Children(func() {
+					licon(c, "download", 12, ec)
+					text(c, tr("导出 CSV"), 11, 16, 400, ec).SingleLine()
+				})
+				if ex.Clicked() {
+					a.exportBillCSV()
+				}
 				if a.iconButton(c, k, "x", 24, 14, tr("关闭消费分析")) {
 					a.billAnalytics = false
 				}

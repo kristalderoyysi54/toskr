@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -26,6 +27,7 @@ type nextItem struct {
 	title string
 	at    time.Time
 	task  *store.Task
+	ev    *macos.CalendarEvent
 }
 
 // todayNext：现在之后最早开始的未完成任务 / 非全天日程；cur 为正占着现在的那件（没有则零值）。
@@ -37,7 +39,7 @@ func todayNext(ag todayAgenda, events []macos.CalendarEvent, now time.Time) (nex
 				next, ok = it, true
 			}
 		case end.After(now) && cur.title == "":
-			cur = nextItem{title: it.title, at: end, task: it.task}
+			cur = nextItem{title: it.title, at: end, task: it.task, ev: it.ev}
 		}
 	}
 	for i := range ag.timeline {
@@ -51,15 +53,12 @@ func todayNext(ag todayAgenda, events []macos.CalendarEvent, now time.Time) (nex
 		}
 		consider(nextItem{title: firstLine(t.Text), at: t.DueAt, task: &ag.timeline[i]}, t.DueAt.Add(time.Duration(d)*time.Minute))
 	}
-	for _, e := range events {
+	for i := range events {
+		e := &events[i]
 		if e.AllDay {
 			continue
 		}
-		title := e.Title
-		if title == "" {
-			title = tr("（无标题）")
-		}
-		consider(nextItem{title: title, at: time.UnixMilli(e.StartMs)}, time.UnixMilli(e.EndMs))
+		consider(nextItem{title: eventTitle(*e), at: time.UnixMilli(e.StartMs), ev: e}, time.UnixMilli(e.EndMs))
 	}
 	return next, cur, ok
 }
@@ -130,39 +129,62 @@ func (a *app) todayNowCard(c *ui.Context, k tokens, ag todayAgenda, events []mac
 	if !ok && cur.title == "" && len(cands) == 0 {
 		return
 	}
+	line := func(tag, title, rest string) { // 第一行：标题让出宽度，时间总写全
+		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+			if tag != "" {
+				text(c, tag, 11, 18, 500, stok(c).primary).SingleLine().Shrink(0)
+			}
+			text(c, title, 13, 18, 600, k.fg).SingleLine().Shrink(1)
+			text(c, "· "+rest, 11, 18, 400, k.muted).SingleLine().Shrink(0)
+		})
+	}
+	var join *macos.CalendarEvent
+	for _, it := range []nextItem{cur, next} {
+		if join == nil && it.ev != nil && joinable(*it.ev, now) {
+			join = it.ev
+		}
+	}
 	todayCard(c, k, "today-next", func() {
-		switch {
-		case cur.title != "":
-			text(c, fmt.Sprintf(tr("进行中 · 还剩 %s"), minutesLabel(max(1, int(cur.at.Sub(now).Minutes())))), 10, 14, 400, k.muted)
-			text(c, cur.title, 13, 18, 600, k.fg).SingleLine()
-			if ok {
-				text(c, fmt.Sprintf(tr("接着 %s %s"), clockText(next.at, "15:04"), next.title), 11, 16, 400, k.muted).SingleLine()
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
+				switch {
+				case cur.title != "":
+					line(tr("进行中"), cur.title, fmt.Sprintf(tr("还剩 %s"), minutesLabel(max(1, int(cur.at.Sub(now).Minutes())))))
+					if ok {
+						text(c, fmt.Sprintf(tr("接着 %s %s"), clockText(next.at, "15:04"), next.title), 11, 16, 400, k.muted).SingleLine()
+					}
+				case ok:
+					line("", clockText(next.at, "15:04")+" "+next.title, fmt.Sprintf(tr("%s后"), minutesLabel(max(1, free))))
+				default:
+					text(c, tr("今天接下来没有安排"), 11, 18, 400, k.muted).SingleLine()
+				}
+				if len(cands) > 0 {
+					hint := tr("空档可做「%s」")
+					if !ok {
+						hint = tr("可以做「%s」")
+					}
+					text(c, fmt.Sprintf(hint, firstLine(cands[a.todayNextSkip%len(cands)].Text)), 11, 16, 400, k.fg.Alpha(0.85)).SingleLine()
+				}
+			})
+			if join != nil { // 会快开了：先进会
+				if primaryButton(c, k, "next-join", tr("加入会议")) {
+					openLink(join.Meeting)
+				}
+				return
 			}
-		case ok:
-			text(c, fmt.Sprintf(tr("下一个 · %s后"), minutesLabel(max(1, free))), 10, 14, 400, k.muted)
-			text(c, clockText(next.at, "15:04")+" "+next.title, 13, 18, 600, k.fg).SingleLine()
-		default:
-			text(c, tr("今天接下来没有安排"), 10, 14, 400, k.muted)
-		}
-		if len(cands) == 0 {
-			return
-		}
-		t := cands[a.todayNextSkip%len(cands)]
-		d := t.DurationMin
-		if d <= 0 {
-			d = focusDefault
-		}
-		hint := fmt.Sprintf(tr("有 %s空档，可以做「%s」"), minutesLabel(free), clipRunes(firstLine(t.Text), 14))
-		if !ok {
-			hint = fmt.Sprintf(tr("可以做「%s」"), clipRunes(firstLine(t.Text), 16))
-		}
-		text(c, hint, 11, 16, 400, k.fg.Alpha(0.85)).SingleLine()
-		ui.Row(c).Margin(3, 0, 0, 0).Gap(6).AlignItems(ui.Center).Children(func() {
-			if primaryButton(c, k, "next-focus", fmt.Sprintf(tr("开始专注 %d 分钟"), d)) {
-				a.startFocus(t)
+			if len(cands) == 0 {
+				return
 			}
-			if len(cands) > 1 && reviewLink(c, k, "next-skip", tr("换一个")) {
+			if len(cands) > 1 && ghostIconButton(c, k, "next-skip", "refresh-cw", tr("换一个"), 22, 12, false, true).Clicked() {
 				a.todayNextSkip++
+			}
+			t := cands[a.todayNextSkip%len(cands)]
+			d := t.DurationMin
+			if d <= 0 {
+				d = focusDefault
+			}
+			if primaryButton(c, k, "next-focus", fmt.Sprintf(tr("专注 %d 分"), d)) {
+				a.startFocus(t)
 			}
 		})
 	})
@@ -189,7 +211,14 @@ func (a *app) eveningCard(c *ui.Context, k tokens, ag todayAgenda, now time.Time
 	left := eveningLeft(ag)
 	todayCard(c, k, "today-evening", func() {
 		text(c, tr("今天收尾"), 10, 14, 400, k.muted)
-		text(c, fmt.Sprintf(tr("今天完成 %d 件，还剩 %d 件"), ag.doneToday, len(left)), 13, 18, 600, k.fg)
+		say := trn("往日还有 %d 件没做完", len(ag.earlier))
+		if ag.pending > 0 {
+			say = trn("今天还剩 %d 件", ag.pending)
+			if n := len(ag.earlier); n > 0 {
+				say += fmt.Sprintf(tr("，往日 %d 件"), n)
+			}
+		}
+		text(c, say, 13, 18, 600, k.fg)
 		ui.Row(c).Margin(3, 0, 0, 0).Gap(6).AlignItems(ui.Center).Children(func() {
 			if primaryButton(c, k, "eve-move", tr("全部移到明天 9:00")) {
 				at := dayStart(now).AddDate(0, 0, 1).Add(9 * time.Hour)
@@ -246,15 +275,11 @@ func (a *app) upcomingAllDay(now time.Time) []macos.CalendarEvent {
 
 // prepTaskFor：「准备：<日程>」，比日程早 prepDays 天的 20:00 到期；那天已过就排今天默认时刻。
 func prepTaskFor(e macos.CalendarEvent, now time.Time) store.Task {
-	title := e.Title
-	if title == "" {
-		title = tr("（无标题）")
-	}
 	due := dayStart(time.UnixMilli(e.StartMs)).AddDate(0, 0, -prepDays).Add(eveningHour * time.Hour)
 	if !due.After(now) {
 		due = todayDefaultDue(now)
 	}
-	return store.Task{Text: tr("准备：") + title, DueAt: due}
+	return store.Task{Text: tr("准备：") + eventTitle(e), DueAt: due}
 }
 
 func (a *app) addPrepTask(e macos.CalendarEvent) {
@@ -263,19 +288,66 @@ func (a *app) addPrepTask(e macos.CalendarEvent) {
 	a.showHUDUndo("added", fmt.Sprintf(tr("已建「%s」· %s"), clipRunes(t.Text, 12), dueBadge(t.DueAt, now)), func() { a.store.DeleteTask(t.ID) })
 }
 
-// allDayRow：全天日程行（左侧日期标签）+ 悬停出「提前准备」。
-func (a *app) allDayRow(c *ui.Context, k tokens, e macos.CalendarEvent, label string) {
-	row := ui.Row(c).Gap(6).AlignItems(ui.Start).Key("ad-" + e.ID)
-	hov := row.Hovered()
-	row.Children(func() {
-		text(c, label, 10, 14, 400, k.muted).Width(44).Padding(8, 0, 0, 0).TextAlign(ui.End)
-		a.eventRow(c, k, e)
-		ui.Box(c).Padding(5, 0, 0, 0).Children(func() {
+const earlierMax = 2 // 往日未完成先露出几条，免得把时间轴挤出第一屏
+
+func (a *app) earlierShown(ts []store.Task) []store.Task {
+	if a.earlierAll || len(ts) <= earlierMax {
+		return ts
+	}
+	return ts[:earlierMax]
+}
+
+// earlierFold：区头的「还有 N 条」/「收起」，原地展开。
+func (a *app) earlierFold(c *ui.Context, k tokens, n int) {
+	if n <= earlierMax {
+		return
+	}
+	label, icon := trn("还有 %d 条", n-earlierMax), "chevron-down"
+	if a.earlierAll {
+		label, icon = tr("收起"), "chevron-up"
+	}
+	b := ui.Row(c).Height(16).Padding(0, 4).Gap(2).Radius(rr(6)).AlignItems(ui.Center).Shrink(0).Key("earlier-fold").Role(ui.RoleButton).Label(label)
+	col := hoverLink(b, k)
+	b.Children(func() {
+		text(c, label, 10, 14, 400, col).SingleLine()
+		licon(c, icon, 10, col)
+	})
+	if b.Clicked() {
+		a.earlierAll = !a.earlierAll
+	}
+}
+
+func eventTitle(e macos.CalendarEvent) string { return cmpOr(e.Title, tr("（无标题）")) }
+
+// allDayChip：全天日程小片——日历色点 + 日期（今天的不写）+ 标题，点开「日历」；悬停时右端出「＋」建准备任务。
+func (a *app) allDayChip(c *ui.Context, k tokens, e macos.CalendarEvent, now time.Time) {
+	title, day := eventTitle(e), allDayLabel(e, now)
+	tip := []string{title, day}
+	if e.CalendarTitle != "" {
+		tip[1] += " · " + e.CalendarTitle
+	}
+	b := tipOf(c, ui.Row(c).Height(22).MaxWidth(180).Padding(0, 8, 0, 7).Gap(5).Radius(11).AlignItems(ui.Center).Shrink(0).Key("ad-"+e.ID).Role(ui.RoleButton).Label(title),
+		strings.Join(append(tip, tr("点击在「日历」中打开")), "\n"))
+	hov := b.Hovered()
+	bg := k.fg.Alpha(0.04)
+	if hov {
+		bg = k.fg.Alpha(0.07)
+	}
+	b.Background(bg).Children(func() {
+		ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(s2color(e.CalendarColor, k)) // token-exception: 用户日历的系统颜色（运行时数据）
+		if !sameDay(time.UnixMilli(e.StartMs), now) && e.StartMs > now.UnixMilli() {
+			text(c, day, 10, 14, 400, k.muted).SingleLine().Shrink(0)
+		}
+		text(c, title, 11, 16, 400, k.fg.Alpha(0.85)).SingleLine().Shrink(1)
+		ui.Box(c).Absolute().Right(2).Top(2).Radius(9).Background(k.card).Opacity(map[bool]float32{true: 1, false: 0}[hov]).Children(func() {
 			if ghostIconButton(c, k, "adp-"+e.ID, "plus", trn("建「准备」任务，提前 %d 天到期", prepDays), 18, 12, false, hov).Clicked() {
 				a.addPrepTask(e)
 			}
 		})
 	})
+	if b.Clicked() {
+		openCalendarEvent(e)
+	}
 }
 
 // allDayLabel：今天「全天」；之后用「明天」/ 周几。
@@ -300,13 +372,14 @@ func (a *app) jumpTarget(el ui.Element, key string) {
 
 func init() {
 	for k, v := range map[string]string{
-		"进行中 · 还剩 %s": "In progress · %s left", "接着 %s %s": "Then %s %s", "下一个 · %s后": "Next · in %s",
-		"今天接下来没有安排": "Nothing else scheduled today", "有 %s空档，可以做「%s」": "%s free — try “%s”", "可以做「%s」": "Try “%s”",
-		"开始专注 %d 分钟": "Focus %d min", "换一个": "Another", "今天收尾": "Wrap up", "今天完成 %d 件，还剩 %d 件": "%d done today, %d left",
+		"还剩 %s": "%s left", "接着 %s %s": "Then %s %s", "%s后": "in %s",
+		"今天接下来没有安排": "Nothing else scheduled today", "空档可做「%s」": "Time for “%s”", "可以做「%s」": "Try “%s”",
+		"专注 %d 分": "Focus %dm", "换一个": "Another", "今天收尾": "Wrap up", "今天还剩 %d 件": "%d left today", "，往日 %d 件": ", %d from earlier",
+		"往日还有 %d 件没做完": "%d left from earlier", "还有 %d 条": "%d more",
 		"全部移到明天 9:00": "Move all to 9:00 tomorrow", "逐条决定": "One by one", "今晚不再提示": "Not tonight",
 		"已把 %d 个任务移到明天 9:00": "Moved %d {task|tasks} to 9:00 tomorrow", "准备：": "Prep: ", "已建「%s」· %s": "Added “%s” · %s",
 		"建「准备」任务，提前 %d 天到期": "Add a prep task due %d {day|days} before", "%d 小时 %d 分": "%dh %dm",
-		"空闲 %s": "Free %s", "放入「%s」": "Add “%s”", "今天完成 %d/%d": "%d/%d done today",
+		"空闲 %s": "Free %s", "放入「%s」": "Add “%s”",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

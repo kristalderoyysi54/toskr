@@ -310,13 +310,14 @@ func (a *app) ptTargetBar(c *ui.Context, k tokens) {
 			a.targetLens(c, ptG300, ptMuted, func() {
 				ui.Box(c).Size(16, 16).Radius(1.8).Background(ptG200).Center().Children(func() { licon(c, "app-window", 8, ptMuted) })
 				if a.target.PID == 0 {
-					text(c, tr("未识别目标"), 11, 16, 600, ptBlack)
+					text(c, trAs("选择应用", "Choose an app"), 11, 16, 600, ptBlack)
 					return
 				}
 				text(c, a.target.Name, 11, 16, 600, ptBlack).SingleLine()
+				a.manualTag(c, k)
 				text(c, "·", 10, 14, 400, ptMuted)
 				ui.Row(c).Gap(4).Shrink(0).AlignItems(ui.Center).Children(func() { // 窄面板先截应用名，状态保持一行
-					state, dot := a.pasteFocusLabel(k)
+					state, dot := a.lensState(k)
 					ui.Box(c).Size(6, 6).Radius(3).Background(dot)
 					text(c, state, 10, 14, 500, ptMuted).SingleLine()
 				})

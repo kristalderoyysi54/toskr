@@ -55,10 +55,27 @@ func (a *app) taskKeys(c *ui.Context) {
 		a.triageKeys(c)
 		return
 	}
-	if a.taskSub != 1 || a.taskOpen != "" || a.taskSecRename != "" || a.taskAIDraft != nil || a.taskQuickFocused {
+	if !a.hbar() { // 横栏只有一条卡串，没有子页
+		if c.Shortcut(ui.Cmd, ui.KeyBracketLeft) {
+			a.taskSubStep(-1)
+			return
+		}
+		if c.Shortcut(ui.Cmd, ui.KeyBracketRight) {
+			a.taskSubStep(1)
+			return
+		}
+	}
+	if a.taskSub == 2 {
+		a.billKeys(c)
+		return
+	}
+	if a.taskSub == 0 && a.hbar() || a.taskOpen != "" || a.taskSecRename != "" || a.taskAIDraft != nil || a.taskQuickFocused {
 		return
 	}
 	ids := a.taskNavIDs(a.now())
+	if a.taskSub == 0 {
+		ids = a.todayNavIDs(a.now())
+	}
 	idx := -1
 	for i, id := range ids {
 		if id == a.taskFocus {
@@ -68,16 +85,18 @@ func (a *app) taskKeys(c *ui.Context) {
 	if len(ids) == 0 {
 		return
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyA) { // 全选可见任务（B4）
+	if a.taskSub == 1 && c.Shortcut(ui.Cmd, ui.KeyA) { // 全选可见任务（B4）
 		for _, id := range ids {
 			a.taskChosen[id] = true
 		}
 	}
 	if c.Shortcut(0, ui.KeyDown) {
 		a.taskFocus = ids[min(idx+1, len(ids)-1)]
+		a.navTo = a.taskFocus
 	}
 	if c.Shortcut(0, ui.KeyUp) {
 		a.taskFocus = ids[max(idx-1, 0)]
+		a.navTo = a.taskFocus
 	}
 	t, ok := a.taskByID(a.taskFocus) // 刚完成的任务可能已收进折叠的「已完成」，焦点仍在它上（同 Tauri focusedId）
 	if !ok {

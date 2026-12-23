@@ -143,10 +143,13 @@ func TestPreflightKeepPanelCheckbox(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	tt.Advance(time.Second) // 对话框 / 弹层从触发处长开，播完再点
-	if r, ok := tt.Find("发送后保留面板"); !ok || r.W < 14 {
+	mustClick(t, tt, "发送选项") // 平时收成一行
+	tt.Frame()
+	tt.Advance(time.Second)
+	if r, ok := tt.Find("发完后保持打开"); !ok || r.W < 14 {
 		t.Fatalf("勾选框应可见 %v", r)
 	}
-	mustClick(t, tt, "发送后保留面板")
+	mustClick(t, tt, "发完后保持打开")
 	r, _ := a.resolution()
 	if !a.pf.keepSet || a.pf.keep == r.Profile.KeepPanel {
 		t.Fatal("点击应切换本次保留面板")

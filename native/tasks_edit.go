@@ -225,7 +225,7 @@ func (a *app) taskSchedule(c *ui.Context, k tokens, t store.Task) {
 		a.dueTrigger(c, k, t, now, true)
 		if t.Recurrence != "" {
 			licon(c, "repeat", 12, k.repeatIcon)
-			text(c, tr(recurLabels[max(0, slices.Index(recurNames, t.Recurrence))]), 11, 16, 400, k.muted)
+			text(c, recurText(t.Recurrence, t.RecurWeekdays), 11, 16, 400, k.muted)
 		}
 	})
 }

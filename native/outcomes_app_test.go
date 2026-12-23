@@ -44,8 +44,7 @@ func TestOutcomeEventsAlongSendPath(t *testing.T) {
 	reply, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "周报如下", BundleID: "com.openai.chat"})
 	a.linkReply(d, reply)
 	reply, _ = a.store.Note(reply.ID)
-	a.openVerify(reply)
-	a.runVerify()
+	a.openVerify(reply) // 打开就查一遍
 	got := outcomeTypes(a.store.Outcomes())
 	if got[len(got)-2] != store.OutResult || got[len(got)-1] != store.OutVerified {
 		t.Fatalf("应记回复关联与检查 %v", got)
@@ -92,14 +91,14 @@ func TestOutcomeSettingsSection(t *testing.T) {
 		a.out = outcomeDraft{}
 	}
 	set.Frame()
-	for _, s := range []string{"这段时间", "共 2 次尝试", "按键执行完成", "100%", "共发现 2 项", "继续完成几次发送，累计 5 次后会开始显示趋势。"} {
+	for _, s := range []string{"这段时间", "共 2 次尝试", "已粘贴", "2 次", "没贴成", "替换敏感内容", "共发现 2 项", "继续完成几次发送，累计 5 次后会开始显示趋势。"} {
 		if !set.HasText(s) {
 			t.Fatalf("缺少 %q：%v", s, set.Texts())
 		}
 	}
 	a.outUI.detail = true // 标题文字与展开钮同名，Tester 点到的是标题文字
 	set.Frame()
-	for _, s := range []string{"发送过程", "用时", "隐私与结果", "每日发送", "样本少于 5 次，不给出趋势结论。", "全部发送方案", "全部 AI 处理"} {
+	for _, s := range []string{"发送过程", "用时", "每日发送", "样本少于 5 次，不给出趋势结论。", "全部发送方案", "全部 AI 处理"} {
 		if !set.HasText(s) {
 			t.Fatalf("展开后缺少 %q：%v", s, set.Texts())
 		}

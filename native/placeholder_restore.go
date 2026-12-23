@@ -2,6 +2,7 @@ package main
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -35,12 +36,16 @@ func (a *app) rememberRedactionMap(deliveryID string, ph sendRedaction) {
 			m[raw] = p
 		}
 	}
-	if deliveryID == "" || len(m) == 0 && len(ph.counts) == 0 {
+	if deliveryID == "" {
 		return
 	}
+	if ph.counts == nil { // 什么都没替换过也记一笔：回复检查才分得清「没有占位符」和「记录没了」
+		ph.counts = map[string]int{}
+	}
 	a.redactions = append(a.redactions, redactionSession{deliveryID, m, ph.counts})
-	if len(a.redactions) > maxRedactionSessions {
-		a.redactions = a.redactions[len(a.redactions)-maxRedactionSessions:]
+	if len(a.redactions) > maxRedactionSessions { // 满了先丢空清单，再丢最早的
+		i := max(0, slices.IndexFunc(a.redactions, func(s redactionSession) bool { return len(s.raw)+len(s.counts) == 0 }))
+		a.redactions = slices.Delete(a.redactions, i, i+1)
 	}
 }
 

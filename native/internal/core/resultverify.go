@@ -11,7 +11,7 @@ import (
 )
 
 // 回复核验（同 Tauri src/lib/resultVerification.ts verifyResultDeterministically）：只按本地规则呈现证据与问题，
-// 不代表结果完全正确。原生版发送记录不留正文，参照正文一律是「当前来源」，基线检查固定为需复核（与 Tauri 无基线时同口径）。
+// 不代表结果完全正确。原生版发送记录不留正文，参照正文一律是「当前来源」：对照基线只作说明（VerifyNote），不参与总结论。
 
 type VerifyStatus string
 
@@ -19,7 +19,11 @@ const (
 	VerifyPass   VerifyStatus = "pass"
 	VerifyReview VerifyStatus = "needsReview"
 	VerifyBlock  VerifyStatus = "blocked"
+	VerifyNote   VerifyStatus = "note" // 只作说明，不影响总结论
 )
+
+// VerifyBaselineID：「对照的是哪一版原文」那条说明。
+const VerifyBaselineID = "source.execution-baseline"
 
 var verifyRank = map[VerifyStatus]int{VerifyPass: 0, VerifyReview: 1, VerifyBlock: 2}
 
@@ -43,6 +47,7 @@ type VerifyContext struct {
 	MissingSources []string // 已删除的来源 id
 	SourceImages   int
 	ResultImages   int
+	SourcesSame    bool // 来源都在，而且发送后没改过
 }
 
 type VerifyExpectation struct {
@@ -237,8 +242,11 @@ func VerifyResult(ctx VerifyContext, exp VerifyExpectation, now time.Time) Verif
 		}
 	}
 
-	add("source.execution-baseline", VerifyReview, "原投递正文基线不可用；当前来源仅供参考，不能证明与历史投递一致")
-	r.Risks = append(r.Risks, "未保留原投递正文或会话已过期，不能完成历史投递一致性核验")
+	if ctx.SourcesSame {
+		add(VerifyBaselineID, VerifyNote, "原卡发送后没有改过")
+	} else {
+		add(VerifyBaselineID, VerifyNote, "对照的是原卡现在的内容")
+	}
 	if len(ctx.MissingSources) > 0 || ctx.Sources == 0 {
 		add("source.references", VerifyBlock, fmt.Sprintf("来源引用缺失 %d 项", max(len(ctx.MissingSources), 1)))
 		for _, id := range ctx.MissingSources {

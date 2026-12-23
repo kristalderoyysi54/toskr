@@ -12,7 +12,7 @@ import (
 )
 
 // 设置 → 粘贴与隐私 →「发送方案」（同 Tauri TargetProfileManager 的精简版）：默认方案、方案列表、逐个编辑（名称、应用、输出格式、
-// 粘贴后、隐私、完成后），按预设新建，删除（内置稳妥发送不可删）。
+// 粘贴后、隐私检查、发完后），按预设新建，删除（内置稳妥发送不可删）。
 
 const setPagePaste = 3 // 设置窗「粘贴与隐私」页序号
 
@@ -50,15 +50,27 @@ func (a *app) editProfile(id string, fn func(p *store.TargetProfile)) {
 	})
 }
 
-func profileSummary(p store.TargetProfile) string {
-	parts := []string{optLabel(outputModeOpts, p.OutputMode()), optLabel(enterOpts, p.EnterPolicy)}
+// profileSummary：def 是默认方案——给没单独设置的应用用时一律不按回车，摘要按实际生效的写。
+func profileSummary(p store.TargetProfile, def bool) string {
+	parts := []string{optLabel(outputModeOpts, p.OutputMode())}
+	clamped := def && p.EnterPolicy != "never"
+	if !clamped || len(p.BundleIDs) > 0 {
+		parts = append(parts, optLabel(enterOpts, p.EnterPolicy))
+	}
+	if clamped {
+		parts = append(parts, defaultNoEnter())
+	}
 	if n := len(p.BundleIDs); n > 0 {
 		parts = append([]string{trn("%d 个应用", n)}, parts...)
 	}
 	if p.KeepPanel {
-		parts = append(parts, tr("完成后保持打开"))
+		parts = append(parts, trAs("发完后保持打开", "Stays open after sending"))
 	}
 	return strings.Join(parts, " · ")
+}
+
+func defaultNoEnter() string {
+	return trAs("作为默认时不按回车", "Never presses Return as the default")
 }
 
 func (a *app) profileSection(c *ui.Context, k tokens, s settingsTokens) []setRow {
@@ -79,7 +91,7 @@ func (a *app) profileSection(c *ui.Context, k tokens, s settingsTokens) []setRow
 		if p.ID == def {
 			title += " · " + tr("默认")
 		}
-		row := setRow{title: title, hint: profileSummary(p), control: func() {
+		row := setRow{title: title, hint: profileSummary(p, p.ID == def), control: func() {
 			label := tr("编辑")
 			if a.editProfileID == p.ID {
 				label = tr("收起")
@@ -168,7 +180,7 @@ func (a *app) profileEditor(c *ui.Context, k tokens, s settingsTokens, p store.T
 		pick(tr("输出格式"), outputModeOpts, p.OutputMode(), func(x *store.TargetProfile, v string) { x.SetOutputMode(v) })
 		pick(tr("粘贴后"), enterOpts, p.EnterPolicy, func(x *store.TargetProfile, v string) { x.EnterPolicy = v })
 		pick(tr("隐私检查"), privacyOpts, p.PrivacyPolicy, func(x *store.TargetProfile, v string) { x.PrivacyPolicy = v })
-		field(tr("完成后"), func() {
+		field(trAs("发完后", "After sending"), func() {
 			keep := p.KeepPanel
 			if toggle(c, s, &keep) {
 				a.editProfile(p.ID, func(x *store.TargetProfile) { x.KeepPanel = keep })
@@ -177,6 +189,9 @@ func (a *app) profileEditor(c *ui.Context, k tokens, s settingsTokens, p store.T
 		})
 		if p.EnterPolicy == "allow" {
 			text(c, tr("自动按回车：内容会直接提交或执行，只适合明确可信的目标。"), 11, 16, 400, k.amberText).Wrap()
+		}
+		if p.ID == def && p.EnterPolicy != "never" {
+			text(c, defaultNoEnter()+trAs("，只对上面绑定的应用生效", "; applies only to the apps above"), 11, 16, 400, k.muted).Wrap()
 		}
 		if p.ID != store.SafetyProfileID {
 			ui.Row(c).Children(func() {

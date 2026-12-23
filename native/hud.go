@@ -216,7 +216,7 @@ func (a *app) showHUDForce(kind, text string) {
 	a.hudResend, a.hudResendTo = nil, ""
 	a.hudReplace, a.hudReplaceTo = nil, ""
 	a.hudAct, a.hudActLabel, a.hudActIcon = nil, "", ""
-	a.hudAct2, a.hudAct2Label, a.hudBills = nil, "", nil
+	a.hudAct2, a.hudAct2Label, a.hudBills, a.hudBoxH = nil, "", nil, 0
 	a.hudGen++
 	gen := a.hudGen
 	if a.hud == nil {
@@ -477,8 +477,11 @@ func (a *app) hudBubbleView(c *ui.Context, b hudBubble, ghostMs float32) {
 					text(c, b.sub, 10, 12.5, 400, ink.Alpha(0.55)).SingleLine()
 				})
 			})
-			if !ghost && pill.Clicked() {
-				a.dismissHUD()
+			if !ghost {
+				a.hudBoxH = int(pill.Bounds().Y + pill.Bounds().H)
+				if pill.Clicked() {
+					a.dismissHUD()
+				}
 			}
 		})
 		return
@@ -496,12 +499,19 @@ func (a *app) hudBubbleView(c *ui.Context, b hudBubble, ghostMs float32) {
 	default:
 		hudEdge(balloon, false).Shadow(0, 1, 2, 0, s1).Shadow(0, 4, 20, 0, s2)
 	}
+	if !ghost {
+		a.hudBoxH = int(balloon.Bounds().Y + balloon.Bounds().H)
+	}
 	hover := a.hudHover && !ghost
 	main := func() {
 		icon()
 		body := tipOf(c, ui.Column(c).Grow(1).Basis(0), tr("点击查看")).Role(ui.RoleButton).Label(title)
 		body.Children(func() {
-			tightText(c, title, 12, 15, 500, ink).FillWidth()
+			if len(b.due) > 0 { // 到期的任务名要看得全些：最多两行
+				text(c, title, 12, 15, 500, ink).Wrap().MaxLines(2).FillWidth()
+			} else {
+				tightText(c, title, 12, 15, 500, ink).FillWidth()
+			}
 			if (b.kind == "added" || b.kind == "duplicate") && b.text != "" {
 				if b.tag == "" {
 					tightText(c, b.text, 10, 12.5, 400, ink.Alpha(0.55)).FillWidth()
@@ -515,9 +525,6 @@ func (a *app) hudBubbleView(c *ui.Context, b hudBubble, ghostMs float32) {
 			}
 			if b.sub != "" {
 				tightText(c, b.sub, 10, 12.5, 400, ink.Alpha(0.55)).FillWidth()
-			}
-			if len(b.due) > 0 {
-				a.hudDueActions(c, ink, b.due, ghost)
 			}
 		})
 		if !ghost && body.Clicked() {
@@ -560,6 +567,9 @@ func (a *app) hudBubbleView(c *ui.Context, b hudBubble, ghostMs float32) {
 	}
 	balloon.Children(func() {
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(main)
+		if len(b.due) > 0 {
+			a.hudDueActions(c, ink, paper, b.due, ghost)
+		}
 		if len(b.file) > 0 { // 去向钮单独一行，与标题左缘对齐（标题行右侧有撤销 / 关闭，放不下三个）
 			a.hudFileActions(c, ink, b.file, ghost)
 		}
@@ -620,13 +630,10 @@ func vibrancyFor(glassSetting string) mygo.Vibrancy {
 	return mygo.VibrancyGlass
 }
 
-// hudBubbleH：气泡区高度（光标在其中时关闭鼠标穿透）；到期气泡多一行操作钮。
+// hudBubbleH：气泡区高度（光标在其中时关闭鼠标穿透）：按画出来的实际高度，下面的 logo 不算；还没画过时给一行的高度。
 func (a *app) hudBubbleH() int {
-	if len(a.hudDue) > 1 {
-		return 104 // 多一行任务名
-	}
-	if len(a.hudDue) > 0 || len(a.hudFile) > 0 || a.hudResendTo != "" || a.hudReplaceTo != "" || a.hudActLabel != "" {
-		return 88
+	if a.hudBoxH > 0 {
+		return a.hudBoxH
 	}
 	return 60
 }
@@ -722,37 +729,66 @@ func (a *app) hudResendNow() {
 	fn()
 }
 
-// hudDueActions：任务到期气泡里的「完成 · 10 分钟后 · 1 小时后 · 今晚 20:00 · 明早 9:00」（批量时作用于全部，没有完成；已过的时刻不给）。
-func (a *app) hudDueActions(c *ui.Context, ink ui.Color, ids []string, ghost bool) {
-	ui.Row(c).Margin(5, 0, 0, 0).Gap(4).Wrap().Children(func() {
-		btn := func(key, label string) bool {
-			b := ui.Row(c).Height(20).Padding(0, 7).Radius(rr(6)).Border(1, ink.Alpha(0.25)).AlignItems(ui.Center).Key("hd-" + key).Role(ui.RoleButton).Label(label)
-			if b.Hovered() {
-				b.Background(ink.Alpha(0.06))
+// hudDueActions：任务到期气泡底部一排按钮，占满宽度。单条「完成」+ 10 分 · 1 小时 · 今晚 · 明早；
+// 几条一起到期时「逐条处理」+ 后三个（作用于全部）。悬停写推到几点；已过的时刻不给。
+func (a *app) hudDueActions(c *ui.Context, ink, paper ui.Color, ids []string, ghost bool) {
+	now := a.now()
+	ui.Row(c).FillWidth().Margin(6, 0, 0, 0).Gap(4).Children(func() {
+		btn := func(key, label, tip string, solid bool) bool {
+			b := ui.Row(c).Height(22).Grow(1).Padding(0, 4).Radius(rr(7)).AlignItems(ui.Center).Justify(ui.Center).Key("hd-" + key).Role(ui.RoleButton).Label(label)
+			if tip != "" {
+				b = tipOf(c, b, tip)
 			}
-			b.Children(func() { text(c, label, 10, 14, 500, ink.Alpha(0.8)) })
+			col := ink.Alpha(0.8)
+			switch {
+			case solid:
+				col = paper
+				b.Background(ink.Alpha(map[bool]float32{true: 1, false: 0.86}[b.Hovered()]))
+			case b.Hovered():
+				b.Background(ink.Alpha(0.06)).Border(1, ink.Alpha(0.4))
+			default:
+				b.Border(1, ink.Alpha(0.25))
+			}
+			b.Children(func() { text(c, label, 10, 14, 500, col).SingleLine() })
 			return !ghost && b.Clicked()
 		}
-		if len(ids) == 1 && btn("done", tr("完成")) {
-			a.hudDueAction(ids, "complete", 0)
-		}
-		for _, o := range []struct {
-			min   int
-			label string
-		}{{10, "10 分钟后"}, {60, "1 小时后"}} {
-			if btn(itoa(o.min), tr(o.label)) {
-				a.hudDueAction(ids, "snooze", o.min)
+		until := func(at time.Time) string { return fmt.Sprintf(tr("推迟到 %s"), dueBadge(at, now)) }
+		if len(ids) > 1 {
+			if btn("each", tr("逐条处理"), "", true) {
+				a.hudTriage(ids)
+			}
+		} else {
+			if btn("done", tr("完成"), "", true) {
+				a.hudDueAction(ids, "complete", 0)
+			}
+			if btn("10", trAs("10 分", "10m"), until(now.Add(10*time.Minute)), false) {
+				a.hudDueAction(ids, "snooze", 10)
 			}
 		}
-		for _, o := range dueLaterOptions(a.now()) { // D3：推到今晚 / 明早
-			if btn(o.key, tr(o.label)) {
+		if btn("60", trAs("1 小时", "1h"), until(now.Add(time.Hour)), false) {
+			a.hudDueAction(ids, "snooze", 60)
+		}
+		for _, o := range dueLaterOptions(now) { // D3：推到今晚 / 明早
+			if btn(o.key, o.label, until(o.at), false) {
 				a.hudDueTo(ids, o.at)
 			}
 		}
 	})
 }
 
-// dueLaterOptions：到期气泡里「今晚 20:00」「明早 9:00」（今晚已过 19:30 就不给今晚）。
+// hudTriage：打开面板，直接逐条处理这几条。
+func (a *app) hudTriage(ids []string) {
+	a.closeHUD()
+	if a.panel != nil {
+		a.showPanel()
+	}
+	a.openDueTasks()
+	if !a.hbar() { // 横栏没有放逐条处理的地方，停在任务页
+		a.startTriage(ids)
+	}
+}
+
+// dueLaterOptions：到期气泡里「今晚」（20:00）「明早」（9:00）（今晚已过 19:30 就不给今晚）。
 func dueLaterOptions(now time.Time) []struct {
 	key, label string
 	at         time.Time
@@ -766,12 +802,12 @@ func dueLaterOptions(now time.Time) []struct {
 		out = append(out, struct {
 			key, label string
 			at         time.Time
-		}{"tonight", "今晚 20:00", tonight})
+		}{"tonight", trAs("今晚", "8 PM"), tonight})
 	}
 	out = append(out, struct {
 		key, label string
 		at         time.Time
-	}{"morning", "明早 9:00", day.AddDate(0, 0, 1).Add(9 * time.Hour)})
+	}{"morning", trAs("明早", "9 AM"), day.AddDate(0, 0, 1).Add(9 * time.Hour)})
 	return out
 }
 

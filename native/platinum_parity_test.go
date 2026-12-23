@@ -48,7 +48,7 @@ func TestPlatinumShowsWhatDefaultShows(t *testing.T) {
 			a.store.LinkResult(a.store.Deliveries()[0].ID, reply.ID)
 			reply, _ = a.store.Note(reply.ID)
 			a.openVerify(reply)
-		}, []string{"回复检查", "你希望回复满足什么？"}},
+		}, []string{"回复检查", "加检查条件"}},
 		{"页签", func(a *app) {
 			a.patchSettings(func(s *store.Settings) {
 				s.ClipboardWatch = false

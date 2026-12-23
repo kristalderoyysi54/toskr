@@ -109,18 +109,9 @@ func (a *app) raiseBills() {
 		}
 	})
 	a.hudAct2Label, a.hudAct2 = tr("已取消"), func() {
-		b, ok := a.billByID(r.Bill.ID)
-		if !ok {
-			return
+		if b, ok := a.billByID(r.Bill.ID); ok {
+			a.cancelBill(b)
 		}
-		before := b
-		b.Status = "canceled"
-		_ = a.store.UpdateBill(b)
-		a.showHUDUndo("ok", fmt.Sprintf(tr("已标记取消「%s」"), b.Name), func() {
-			_ = a.store.UpdateBill(before)
-			a.reload()
-		})
-		a.reload()
 	}
 }
 

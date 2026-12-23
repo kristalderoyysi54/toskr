@@ -102,21 +102,22 @@ func (a *app) targetBar(c *ui.Context, k tokens) {
 				}
 				if a.target.PID == 0 {
 					if !switching {
-						text(c, tr("未识别目标"), 11, 16, 600, k.fg)
+						text(c, trAs("选择应用", "Choose an app"), 11, 16, 600, k.fg)
 					}
 					return
 				}
 				if !switching {
 					text(c, a.target.Name, 11, 16, 600, k.fg).SingleLine()
+					a.manualTag(c, k)
 				}
 				text(c, "·", 10, 14, 400, k.muted)
-				state, dot := a.pasteFocusLabel(k)
+				state, dot := a.lensState(k)
 				ui.Row(c).Gap(4).Shrink(0).AlignItems(ui.Center).Children(func() { // 窄面板先截应用名，状态保持一行
 					ui.Box(c).Size(6, 6).Radius(3).Background(dot)
 					text(c, state, 10, 14, 500, k.muted).SingleLine()
 				})
 			})
-			// 融合入口跟发送目标放一行。目标未识别 / 已失效时点左侧整段重新识别（targetLens）；正常时刷新钮在展开区方案行末。
+			// 融合入口跟发送目标放一行。没识别到时点左侧整段选应用，已失效时重新识别（targetLens）；正常时刷新钮在展开区方案行末。
 			ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() { a.fuseHeader(c, k) })
 		})
 		a.fuseEntryTip(c, k, a.hbar())
@@ -1753,6 +1754,9 @@ func (a *app) keyHints() [][2]string {
 	case a.searchOpen:
 		return [][2]string{{"Esc", tr("关闭搜索")}}
 	case a.page == pageTasks:
+		if h := a.taskHints(); h != nil {
+			return h
+		}
 		return [][2]string{{tr("长按 ⌥ Option"), tr("快捷键")}}
 	case a.page == pageNotes && a.noteSub != subNotes:
 		return [][2]string{{tr("长按 ⌥ Option"), tr("快捷键")}}

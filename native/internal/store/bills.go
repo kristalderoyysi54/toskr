@@ -95,7 +95,7 @@ func CardPaidForCurrentCycle(b Bill, now time.Time) bool {
 	return false
 }
 
-const billHistoryMax = 60
+const BillHistoryMax = 60 // 每张账单只留最近几笔
 
 func (s *Store) Bills() []Bill { s.mu.Lock(); defer s.mu.Unlock(); return slices.Clone(s.bills) }
 func (s *Store) billIndex(id string) int {
@@ -116,27 +116,58 @@ func (s *Store) AddBill(b Bill) Bill {
 	if b.RemindDays == nil {
 		b.RemindDays = []int{3, 0}
 	}
-	b.setDue(b.NextDueAt, b.PayDay())                                             // 这一期落得到原定日就不用记
-	if b.Kind == "subscription" && !b.StartedAt.IsZero() && len(b.History) == 0 { // 同 Tauri backfillHistoryEvents：补记开始以来的往期
-		var periods []time.Time
-		first := Bill{Cycle: b.Cycle, NextDueAt: b.StartedAt}
-		due := b.StartedAt
-		for guard := 0; due.Before(b.NextDueAt) && guard < 400; guard++ {
-			periods = append(periods, due)
-			due = first.Advance(due)
-		}
-		if b.DueDay == 0 && due.Equal(b.NextDueAt) { // 从开始那天一期期推过来正好是它：停在小月月末的话，原定日是开始那天
-			b.setDue(due, first.PayDay())
-		}
-		for _, p := range periods[max(0, len(periods)-billHistoryMax):] {
-			if b.inTrial(p) {
-				continue
-			}
-			b.History = append(b.History, Payment{At: p, Amount: b.Amount, Period: p})
-		}
+	b.setDue(b.NextDueAt, b.PayDay()) // 这一期落得到原定日就不用记
+	if b.Kind == "subscription" && !b.StartedAt.IsZero() && len(b.History) == 0 {
+		b.Backfill()
 	}
 	_ = s.mutate(func() bool { s.bills = append(s.bills, b); return true })
 	return b
+}
+
+// Backfill 按开始日期重建往期（同 Tauri backfillHistoryEvents）：开始以来、下一期之前每期一笔。原来就记着的那期沿用当时的金额。
+func (b *Bill) Backfill() {
+	old := b.History
+	var periods []time.Time
+	first := Bill{Cycle: b.Cycle, NextDueAt: b.StartedAt}
+	due := b.StartedAt
+	for guard := 0; due.Before(b.NextDueAt) && guard < 400; guard++ {
+		periods = append(periods, due)
+		due = first.Advance(due)
+	}
+	if b.DueDay == 0 && due.Equal(b.NextDueAt) { // 从开始那天一期期推过来正好是它：停在小月月末的话，原定日是开始那天
+		b.setDue(due, first.PayDay())
+	}
+	b.History = nil
+	for _, p := range periods[max(0, len(periods)-BillHistoryMax):] {
+		if b.inTrial(p) {
+			continue
+		}
+		pay := Payment{At: p, Amount: b.Amount, Period: p}
+		if i := slices.IndexFunc(old, func(x Payment) bool { return x.Period.Equal(p) }); i >= 0 {
+			pay = old[i]
+		}
+		b.History = append(b.History, pay)
+	}
+}
+
+// ResumeBill 恢复启用：下次到期推到今天起的第一期，停着的那几期不记账。返回改后的账单。
+func (s *Store) ResumeBill(id string, now time.Time) (out Bill, err error) {
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	err = s.mutate(func() bool {
+		i := s.billIndex(id)
+		if i < 0 {
+			return false
+		}
+		b := &s.bills[i]
+		b.Status = "active"
+		for b.NextDueAt.Before(today) {
+			b.setDue(b.Advance(b.NextDueAt), b.PayDay())
+			b.Reminded = slices.DeleteFunc(slices.Clone(b.Reminded), func(k int) bool { return k > trialRemindKey(0) })
+		}
+		out = *b
+		return true
+	})
+	return out, err
 }
 
 func (s *Store) UpdateBill(b Bill) error {
@@ -175,7 +206,7 @@ func (s *Store) DeleteBill(id string) bool {
 	return ok
 }
 
-// MarkPaid 记一笔付款并把下次到期推进一个周期；amount<=0 用账单金额。
+// MarkPaid 记一笔付款并把下次到期推进一个周期。
 func (s *Store) MarkPaid(id string, amount float64, at time.Time) error {
 	return s.mutate(func() bool {
 		i := s.billIndex(id)
@@ -183,12 +214,9 @@ func (s *Store) MarkPaid(id string, amount float64, at time.Time) error {
 			return false
 		}
 		b := &s.bills[i]
-		if amount <= 0 {
-			amount = b.Amount
-		}
 		b.History = append(b.History, Payment{At: at, Amount: amount, Period: b.NextDueAt, Manual: true})
-		if len(b.History) > billHistoryMax {
-			b.History = b.History[len(b.History)-billHistoryMax:]
+		if len(b.History) > BillHistoryMax {
+			b.History = b.History[len(b.History)-BillHistoryMax:]
 		}
 		b.setDue(b.Advance(b.NextDueAt), b.PayDay())
 		b.Reminded = nil
@@ -215,8 +243,8 @@ func (s *Store) RollForward(now time.Time) int {
 				b.Reminded = nil
 				rolled++
 			}
-			if len(b.History) > billHistoryMax {
-				b.History = b.History[len(b.History)-billHistoryMax:]
+			if len(b.History) > BillHistoryMax {
+				b.History = b.History[len(b.History)-BillHistoryMax:]
 			}
 		}
 		return rolled > 0

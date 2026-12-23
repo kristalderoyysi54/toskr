@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,8 +12,8 @@ import (
 	"github.com/toskr/native/internal/store"
 )
 
-// 任务到期弹层（同 Tauri TaskRow DueControl）：快捷档 → 自定义日期 + 时间「设定该时间」→ 清除到期 →
-// 重复（频率 / 每周的星期几 / 起算方式 / 结束条件）→ 提醒我（多档）。重复与提醒档选即生效，日期时间走草稿。
+// 任务到期弹层：直接写时间（回车确定，认出「每周」就连重复一起设）→ 快捷档 → 选日期 / 重复 / 提醒各收成一行、点开再选 → 清除到期。
+// 重复与提醒档选即生效，日期时间走草稿。
 
 var weekdayPicker = []int{1, 2, 3, 4, 5, 6, 0}
 
@@ -65,7 +66,7 @@ func (a *app) dueTrigger(c *ui.Context, k tokens, t store.Task, now time.Time, s
 	}
 	_, vh := c.Size()
 	popoverOf(c, anchor, "due-"+t.ID, &open, func() { // 高度钳到窗口的一半多一点，超出内滚（同 Tauri max-h available-height）
-		ui.Scroll(c).Width(224).MaxHeight(max(260, vh*0.62)).Scrollbars(false).Children(func() {
+		ui.Scroll(c).Width(280).MaxHeight(max(260, vh*0.62)).Scrollbars(false).Children(func() {
 			ui.Column(c).Gap(4).Children(func() { a.duePopoverBody(c, k, t, now) })
 		})
 	})
@@ -82,7 +83,7 @@ func (a *app) openDuePopover(t store.Task, now time.Time) {
 	} else {
 		a.dueDraft = t.DueAt
 	}
-	a.dueCount = ""
+	a.dueCount, a.dueText, a.dueFold = "", "", ""
 }
 
 func (a *app) setTaskDue(t store.Task, at time.Time) {
@@ -118,47 +119,139 @@ func optionChip(c *ui.Context, k tokens, key, label string, on bool) bool {
 	return b.Clicked()
 }
 
+// parseDue：弹层输入框里写的时间；认出「每周五」这类时带上重复，只写了重复的沿用原来的到期。
+func (a *app) parseDue(raw string, t store.Task, now time.Time) (p quickParse, ok bool) {
+	p = parseQuickTask(raw, now, nil)
+	if p.due.IsZero() && p.recurrence != "" {
+		if p.due = t.DueAt; !p.due.After(now) {
+			p.due = todayDefaultDue(now)
+		}
+	}
+	return p, p.due.After(now)
+}
+
+func (a *app) setTaskWhen(t store.Task, p quickParse) {
+	a.mutateTask(t.ID, func(x *store.Task) {
+		x.DueAt = p.due
+		if p.recurrence != "" {
+			x.Recurrence, x.RecurWeekdays, x.RecurDay = p.recurrence, p.weekdays, 0
+		}
+	})
+	a.dueOpenID = ""
+}
+
 func (a *app) duePopoverBody(c *ui.Context, k tokens, t store.Task, now time.Time) {
 	s := stok(c)
 	label := func(l string) { text(c, l, 10, 14, 500, k.muted).Padding(2, 4, 0, 4) }
 	sep := func() { ui.Box(c).Height(1).Margin(2, 0).Background(k.inputBorder) }
-	item := func(key, l string, fg ui.Color) bool {
-		b := ui.Row(c).Height(24).Padding(0, 8).Radius(rr(6)).AlignItems(ui.Center).Key(key).Role(ui.RoleButton).Label(l)
+	fold := func(id, icon, title, sum string) bool { // 收成一行摘要，一次只展开一段
+		open := a.dueFold == id
+		b := ui.Row(c).Height(26).Padding(0, 6).Gap(6).Radius(rr(6)).AlignItems(ui.Center).Key("due-fold-" + id).Role(ui.RoleButton).Label(title)
 		if b.Hovered() {
 			b.Background(k.track)
 		}
-		b.Children(func() { text(c, l, 12, 17, 400, fg) })
-		return b.Clicked()
+		b.Children(func() {
+			licon(c, icon, 12, k.muted)
+			text(c, title, 12, 17, 500, k.fg).SingleLine().Shrink(0)
+			text(c, sum, 11, 16, 400, k.muted).SingleLine().Grow(1).Basis(0).TextAlign(ui.End)
+			licon(c, map[bool]string{true: "chevron-up", false: "chevron-down"}[open], 11, k.muted)
+		})
+		if b.Clicked() {
+			if open = !open; open {
+				a.dueFold = id
+			} else {
+				a.dueFold = ""
+			}
+		}
+		return open
 	}
-	for _, p := range a.store.Settings().Presets() {
-		if item("dp-"+p.ID, presetLabel(p), k.fg) {
-			a.setTaskDue(t, p.Due(a.now()))
-			return
+	parsed, valid := a.parseDue(a.dueText, t, now)
+	in := ui.Row(c).Height(32).FillWidth().Gap(6).Padding(0, 4, 0, 10).Radius(rr(9)).AlignItems(ui.Center).Background(k.track).Border(1, k.inputBorder)
+	if valid {
+		in.Border(1, s.primary)
+	}
+	in.Children(func() {
+		ui.TextInputBase(c, &a.dueText).Grow(1).Font(fontSans).FontSize(12).TextColor(k.fg).PlaceholderColor(k.muted).AutoFocus().Label(tr("到期时间")).
+			Placeholder(tr("周五 10:30、3 小时后")).OnTextKey(func(key ui.TextKey) bool {
+			switch key.Key {
+			case ui.KeyEnter:
+				if p, ok := a.parseDue(key.Text(), t, a.now()); ok {
+					a.setTaskWhen(t, p)
+				}
+				return true
+			case ui.KeyEscape:
+				a.dueOpenID = ""
+				return true
+			}
+			return false
+		})
+		ok := ui.Row(c).Height(24).Padding(0, 8).Radius(rr(7)).AlignItems(ui.Center).Shrink(0).Key("due-ok").Role(ui.RoleButton).Label(tr("设定该时间"))
+		bg, fg := k.fg.Alpha(0.08), k.muted
+		if valid {
+			bg, fg = s.primary, gray(1, 1)
+		}
+		ok.Background(bg).Children(func() { text(c, "⏎", 11, 14, 600, fg) })
+		if ok.Clicked() && valid {
+			a.setTaskWhen(t, parsed)
+		}
+	})
+	ui.Row(c).Height(16).Gap(4).Padding(0, 2).AlignItems(ui.Center).Key("due-preview").Children(func() {
+		icon, say, col := "", tr("输入时间，或点下面的快捷档"), k.muted
+		switch {
+		case strings.TrimSpace(a.dueText) == "":
+		case valid:
+			icon, say, col = "check", dueLabel(parsed.due, now), s.primary
+			if parsed.recurrence != "" {
+				say += " · " + recurText(parsed.recurrence, parsed.weekdays)
+			}
+		case parsed.due.IsZero():
+			icon, say, col = "circle-question-mark", tr("认不出时间，换个说法试试"), k.amberText
+		default:
+			icon, say, col = "circle-alert", tr("这个时间已经过了"), k.amberText
+		}
+		if icon != "" {
+			licon(c, icon, 11, col)
+		}
+		text(c, say, 10.5, 15, 400, col).SingleLine()
+	})
+	presetGrid(c, k, a.upcomingPresets(now), now, func(at time.Time) { a.setTaskDue(t, at) })
+	sep()
+	sum := ""
+	if !t.DueAt.IsZero() {
+		sum = dueLabel(t.DueAt, now)
+	}
+	if fold("date", "calendar-days", tr("选日期"), sum) {
+		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+			di := ui.DateInput(c, &a.dueDraft).Grow(1).FontSize(12).Label(tr("到期日期"))
+			ti := ui.TimeInput(c, &a.dueDraft).FontSize(12).Label(tr("到期时间"))
+			k.th.Well(di)
+			k.th.Well(ti)
+			set := ui.Row(c).Height(26).Padding(0, 10).Radius(rr(6)).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Background(s.primary).Key("due-set").Role(ui.RoleButton).Label(tr("设定该时间"))
+			set.Children(func() { text(c, tr("确定"), 12, 17, 500, gray(1, 1)) })
+			if set.Clicked() {
+				a.setTaskDue(t, a.dueDraft.Truncate(time.Minute))
+			}
+		})
+	}
+	if fold("recur", "repeat", tr("重复"), recurSummary(t)) {
+		a.recurrenceEditor(c, k, t, now, label)
+	}
+	if t.DueAt.IsZero() {
+		return
+	}
+	cur := t.Offsets()
+	var on []string
+	for _, off := range store.TaskReminderOffsetOptions {
+		if slices.Contains(cur, off) {
+			on = append(on, tr(reminderOffsetLabels[off]))
 		}
 	}
-	sep()
-	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-		di := ui.DateInput(c, &a.dueDraft).Grow(1).FontSize(12).Label(tr("到期日期"))
-		ti := ui.TimeInput(c, &a.dueDraft).FontSize(12).Label(tr("到期时间"))
-		k.th.Well(di)
-		k.th.Well(ti)
-	})
-	set := ui.Row(c).Height(26).Radius(rr(6)).Justify(ui.Center).AlignItems(ui.Center).Background(s.primary).Key("due-set").Role(ui.RoleButton).Label(tr("设定该时间"))
-	set.Children(func() { text(c, tr("设定该时间"), 12, 17, 500, gray(1, 1)) })
-	if set.Clicked() {
-		a.setTaskDue(t, a.dueDraft.Truncate(time.Minute))
-		return
+	sum = strings.Join(on, tr("、"))
+	if len(on) == 0 {
+		sum = tr("不提醒")
 	}
-	if !t.DueAt.IsZero() && item("due-clear", tr("清除到期"), k.muted) {
-		a.setTaskDue(t, time.Time{})
-		return
-	}
-	sep()
-	a.recurrenceEditor(c, k, t, now, label)
-	if !t.DueAt.IsZero() {
-		label(tr("提醒我"))
-		ui.Row(c).Wrap().Gap(4).Padding(0, 2).Children(func() {
-			cur := t.Offsets()
+	if fold("remind", "alarm-clock", tr("提醒"), sum) {
+		ui.Row(c).Wrap().Gap(4).Padding(0, 2, 4, 2).Children(func() {
 			for _, off := range store.TaskReminderOffsetOptions {
 				on := slices.Contains(cur, off)
 				if optionChip(c, k, "ro-"+strconv.Itoa(off), tr(reminderOffsetLabels[off]), on) {
@@ -176,6 +269,30 @@ func (a *app) duePopoverBody(c *ui.Context, k tokens, t store.Task, now time.Tim
 			}
 		})
 	}
+	sep()
+	ui.Row(c).Children(func() {
+		if reviewLink(c, k, "due-clear", tr("清除到期")) {
+			a.setTaskDue(t, time.Time{})
+		}
+	})
+}
+
+// recurSummary：重复规则的一行读法，如「每周五 · 共 10 次」。
+func recurSummary(t store.Task) string {
+	if t.Recurrence == "" {
+		return tr("不重复")
+	}
+	out := recurText(t.Recurrence, t.RecurWeekdays)
+	if t.RecurBasis == "completion" {
+		out += " · " + tr("从完成时算起")
+	}
+	switch {
+	case !t.RecurUntil.IsZero():
+		out += " · " + fmt.Sprintf(tr("到 %s"), monthDay(t.RecurUntil))
+	case t.RecurCount > 0:
+		out += " · " + trn("还剩 %d 次", t.RecurCount)
+	}
+	return out
 }
 
 // recurrenceEditor 同 Tauri RecurrenceEditor：选档即生效；换频率保留起算方式与结束条件；每周至少保留一天；
@@ -185,7 +302,6 @@ func (a *app) recurrenceEditor(c *ui.Context, k tokens, t store.Task, now time.T
 	if anchor.IsZero() {
 		anchor = now
 	}
-	label(tr("重复"))
 	ui.Row(c).Wrap().Gap(4).Padding(0, 2).Children(func() {
 		for i, freq := range recurNames {
 			if optionChip(c, k, "rf-"+itoa(i), tr(recurLabels[i]), t.Recurrence == freq) {
@@ -301,4 +417,12 @@ func recurMatchesDay(t store.Task, d time.Time) bool {
 		return len(t.RecurWeekdays) == 0 || slices.Contains(t.RecurWeekdays, int(d.Weekday()))
 	}
 	return true
+}
+
+func init() {
+	for k, v := range map[string]string{"周五 10:30、3 小时后": "Fri 10:30, in 3 hours", "选日期": "Pick a date", "提醒": "Remind", "不提醒": "Off", "确定": "Set", "推迟到 %s": "Snooze until %s", "到 %s": "until %s", "还剩 %d 次": "%d left"} {
+		if _, ok := en[k]; !ok {
+			en[k] = v
+		}
+	}
 }

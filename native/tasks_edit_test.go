@@ -124,7 +124,7 @@ func TestTaskRowEditStatusAndGroups(t *testing.T) {
 	}
 }
 
-// 到期弹层（同 Tauri DueControl）：快捷档、自定义日期时间、重复（频率 / 星期几 / 起算 / 结束）、提醒档。
+// 到期弹层：快捷档、选日期、重复（频率 / 星期几 / 起算 / 结束）、提醒档；后三段收成一行摘要，点开再选。
 func TestTaskDuePopover(t *testing.T) {
 	now := time.Date(2026, 11, 6, 10, 0, 0, 0, time.Local) // 周五
 	a, tt := testApp(t)
@@ -142,11 +142,16 @@ func TestTaskDuePopover(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Advance(time.Second) // 对话框 / 弹层从触发处长开，播完再点
-	for _, s := range []string{"30 分钟后", "下个周一 9:00", "设定该时间", "清除到期", "重复", "每天", "按计划日期", "结束", "永不", "提醒我", "到期时", "提前 1 天"} {
+	for _, s := range []string{"30 分钟后", "下个周一 9:00", "选日期", "清除到期", "重复", "每天", "提醒", "到期时"} {
 		if !tt.HasText(s) {
 			t.Fatalf("弹层缺 %q：%v", s, tt.Texts())
 		}
 	}
+	if tt.HasText("提前 1 天") || tt.HasText("永不") {
+		t.Fatalf("重复和提醒先收着：%v", tt.Texts())
+	}
+	mustClick(t, tt, "重复")
+	tt.Frame()
 	if err := tt.Click("从完成时算起"); err != nil {
 		t.Fatal("从完成时算起", err)
 	}
@@ -155,9 +160,16 @@ func TestTaskDuePopover(t *testing.T) {
 		t.Fatal("共几次", err)
 	}
 	tt.Frame()
+	mustClick(t, tt, "提醒")
+	tt.Frame()
 	if err := tt.Click("提前 15 分钟"); err != nil {
 		t.Fatal("提前 15 分钟", err)
 	}
+	tt.Frame()
+	if !tt.HasText("到期时、提前 15 分钟") {
+		t.Fatalf("摘要跟着变：%v", tt.Texts())
+	}
+	mustClick(t, tt, "重复")
 	tt.Frame()
 	if err := tt.Click("每周"); err != nil {
 		t.Fatal("每周", err)

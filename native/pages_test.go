@@ -93,19 +93,14 @@ func TestPreflightBlocksUntilConfirmedAndRedacts(t *testing.T) {
 	tt.Key(0, ui.KeyRight) // ⌘⏎ 只发勾选（同 Tauri）：←→ 单选当前卡
 	tt.Key(ui.Cmd, ui.KeyEnter)
 	tt.Frame()
-	if !tt.HasText("发送内容含敏感信息：密钥/凭据 ×1") || len(sys.sent()) != 0 {
+	if !tt.HasText("1 处要处理：密钥/凭据 1") || len(sys.sent()) != 0 {
 		t.Fatalf("预检命中应拦截 %v", tt.Texts())
 	}
-	if tt.HasText("发送") && !tt.HasText("1 项处理完才能发送") {
-		t.Fatalf("未处理前不能发送 %v", tt.Texts())
+	if !tt.HasText("全部替换并发送") {
+		t.Fatalf("未处理前主操作是「全部替换并发送」 %v", tt.Texts())
 	}
 	tt.Advance(time.Second) // 对话框 / 弹层从触发处长开，播完再点
-	_ = tt.Click("一键全部替换")
-	tt.Frame()
-	if !tt.HasText("已替换 1 处敏感内容，发往 Cursor · 默认") && !strings.Contains(strings.Join(tt.Texts(), "|"), "已替换 1 处敏感内容") {
-		t.Fatalf("替换后应可发送 %v", tt.Texts())
-	}
-	_ = tt.Click("发送")
+	mustClick(t, tt, "全部替换并发送")
 	waitFor(t, func() bool { return len(sys.sent()) > 0 })
 	if got := sys.sent()[0]; got != "部署用 [API_KEY_01]" {
 		t.Fatalf("应替换为占位符后发送，实为 %q", got)

@@ -422,6 +422,9 @@ func (a *app) observeFront() {
 		diag.Push("磁吸目标锁: 忽略瞬时前台切换，发送目标保持 %s", a.target.BundleID)
 		return
 	}
+	if a.targetManual() && a.targetReady() {
+		return // 手动选的目标：切到别的应用看一眼不改它
+	}
 	a.target, a.targetStarted = f, macos.ProcessStartMs(f.PID)
 	diag.Push("发送目标跟随前台 → %s", f.BundleID)
 	if a.panel != nil && a.panel.IsVisible() {

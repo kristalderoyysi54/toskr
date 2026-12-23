@@ -526,8 +526,10 @@ func (a *app) saveBillForm() {
 			a.showHUD("warn", tr("还款日需为 1-31"))
 			return
 		}
-		b.Kind, b.Cycle, b.NextDueAt, b.Category, b.StartedAt = "creditCard", "monthly", nextMonthlyDue(day, now), "", time.Time{}
-		b.DueDay = day // 这个月没有这一天时先停在月末，下个月回来
+		if f.id == "" || day != f.created.PayDay() { // 还款日没改就留着原来那一期：已还的还是已还，逾期的还是逾期
+			b.NextDueAt, b.DueDay = nextMonthlyDue(day, now), day // 这个月没有这一天时先停在月末，下个月回来
+		}
+		b.Kind, b.Cycle, b.Category, b.StartedAt = "creditCard", "monthly", "", time.Time{}
 	} else {
 		if f.due.IsZero() {
 			a.showHUD("warn", tr("请选择下次续费日期"))
@@ -550,8 +552,19 @@ func (a *app) saveBillForm() {
 		b = a.store.AddBill(b)
 		a.showHUD("added", fmt.Sprintf(tr("已添加「%s」"), name))
 	} else {
+		say, sub := fmt.Sprintf(tr("已更新「%s」"), name), ""
+		if f.kind == 0 && !b.StartedAt.IsZero() && !b.StartedAt.Equal(f.created.StartedAt) { // 开始日期变了：往期跟着重建
+			if slices.ContainsFunc(b.History, func(p store.Payment) bool { return p.Manual }) {
+				sub = tr("已有手动记录，没有补记往期")
+			} else if b.Backfill(); len(b.History) > 0 {
+				say = trn("已更新「%s」，补记往期 %d 笔", name, len(b.History))
+			}
+		}
 		_ = a.store.UpdateBill(b)
-		a.showHUD("ok", fmt.Sprintf(tr("已更新「%s」"), name))
+		a.showHUD("ok", say)
+		if sub != "" && a.hudText == say {
+			a.hudSub = sub
+		}
 	}
 	a.store.SkipPassedReminders(b.ID, now) // 刚填的日子已经近了：不当成漏掉的提醒补发
 	*f = billForm{}

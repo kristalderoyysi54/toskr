@@ -12,7 +12,7 @@ import (
 	"github.com/toskr/native/internal/store"
 )
 
-// 任务到期：默认出气泡（带 完成 · 10 分钟后 · 1 小时后），不发系统通知；只选系统通知而被拒时退回气泡。
+// 任务到期：默认出气泡（带 完成 · 10 分 · 1 小时 · 今晚 · 明早），不发系统通知；只选系统通知而被拒时退回气泡。
 func TestDueReminderHUD(t *testing.T) {
 	a, _ := testApp(t)
 	old := sysNotify
@@ -28,12 +28,12 @@ func TestDueReminderHUD(t *testing.T) {
 	}
 	hud := ui.NewTester(a.hudView, hudW, hudH+28)
 	hud.Frame()
-	for _, s := range []string{"交周报", "完成", "10 分钟后", "1 小时后"} {
+	for _, s := range []string{"交周报", "完成", "10 分", "1 小时", "明早"} {
 		if !hud.HasText(s) {
 			t.Fatalf("缺 %q：%v", s, hud.Texts())
 		}
 	}
-	if err := hud.Click("10 分钟后"); err != nil {
+	if err := hud.Click("10 分"); err != nil {
 		t.Fatal(err)
 	}
 	got := a.store.Tasks()[0]
@@ -53,10 +53,10 @@ func TestDueReminderHUD(t *testing.T) {
 		t.Fatalf("系统通知被拒应退回气泡 sent=%d %q %v", sent, a.hudText, a.hudDue)
 	}
 	hud.Frame()
-	if hud.HasText("完成") || !hud.HasText("10 分钟后") {
+	if hud.HasText("完成") || !hud.HasText("逐条处理") || !hud.HasText("B、A") {
 		t.Fatalf("%v", hud.Texts())
 	}
-	hud.Click("1 小时后")
+	hud.Click("1 小时")
 	if a.hudText == "" || a.store.Tasks()[0].DueAt.Sub(now) < 59*time.Minute {
 		t.Fatal("批量稍后")
 	}
@@ -139,7 +139,7 @@ func TestCaptureHUDFileChoices(t *testing.T) {
 	a.showHUDUndo("added", "刚捕获的", func() {})
 	a.hudTarget = n.ID
 	a.hudOfferFile(n)
-	if len(a.hudFile) != 3 || a.hudBubbleH() != 88 {
+	if len(a.hudFile) != 3 {
 		t.Fatalf("气泡应带 3 个去向 %+v", a.hudFile)
 	}
 	hud := ui.NewTester(a.hudView, hudW, hudH+28)
@@ -152,6 +152,9 @@ func TestCaptureHUDFileChoices(t *testing.T) {
 		if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" {
 			save(t, filepath.Join(dir, "hud-file-"+map[bool]string{false: "light", true: "dark"}[dark]+".png"), hud.Image())
 		}
+	}
+	if r, _ := hud.Find("Bug"); int(r.Y+r.H) >= a.hudBubbleH() {
+		t.Fatalf("去向钮要在能点的区域里：%v %d", r, a.hudBubbleH())
 	}
 	if err := hud.Click("Bug"); err != nil {
 		t.Fatal(err)

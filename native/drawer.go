@@ -3,17 +3,19 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
 
-// 「最近发送」抽屉（Tauri RecentDeliveryDrawer）：面板内全高浮层，按「需处理 / 等待回复 / 已完成」分区，
+// 「最近发送」抽屉（Tauri RecentDeliveryDrawer）：面板内全高浮层，按「需处理 / 等待回复 / 已完成 / 更早」分区，
 // 每轮显示目标应用、时间、状态药丸、出站摘要（点开原内容）、回复入口；卡脚：手动选择 / 更换回复、重新准备、更多明细。
 
-func deliveryStatus(d store.Delivery, hasReply bool) (string, string) {
+func deliveryStatus(d store.Delivery, hasReply bool, now time.Time) (string, string) {
 	switch {
 	case d.Status == "failed":
 		return tr("发送失败"), "warning"
@@ -23,6 +25,8 @@ func deliveryStatus(d store.Delivery, hasReply bool) (string, string) {
 		return tr("投递结果不确定，请核对目标"), "warning"
 	case hasReply:
 		return tr("已收到回复"), "success"
+	case now.Sub(d.At) > store.ResultWindow: // 之后捕获的内容不再当作它的回复
+		return trAs("没收回回复", "No reply captured"), "muted"
 	}
 	return tr("等待回复"), "muted"
 }
@@ -74,6 +78,7 @@ func (a *app) recentDrawer(c *ui.Context, k tokens) {
 	recentAnchorSeen = [2]bool{recentAnchorSeen[1], false}
 	if !a.drawerOpen {
 		delete(popOpenAt, "recent-drawer")
+		a.drawerQuery = ""
 		return
 	}
 	at, opened := popOpenAt["recent-drawer"]
@@ -97,12 +102,18 @@ func (a *app) recentDrawer(c *ui.Context, k tokens) {
 		}
 		return notes[i], true
 	}
-	var attention, waiting, settled []store.Delivery
+	var attention, waiting, settled, older []store.Delivery
+	q := strings.ToLower(strings.TrimSpace(a.drawerQuery))
 	for _, d := range all {
+		if q != "" && !a.deliveryMatches(d, q) {
+			continue
+		}
 		_, has := reply(d)
 		switch {
-		case d.Status == "failed" || d.Status == "blocked" || d.Status == "unconfirmed":
+		case d.Status == "failed" || d.Status == "blocked" || d.Status == "unconfirmed" || d.Unconfirmed:
 			attention = append(attention, d)
+		case d.Status == "sent" && !has && now.Sub(d.At) > store.ResultWindow:
+			older = append(older, d)
 		case d.Status == "sent" && !has:
 			waiting = append(waiting, d)
 		default:
@@ -149,13 +160,22 @@ func (a *app) recentDrawer(c *ui.Context, k tokens) {
 				})
 				return
 			}
-			ui.Scroll(c).Grow(1).Margin(8, 0, 0, 0).Scrollbars(false).Children(func() {
+			ui.Row(c).Height(28).Margin(8, 0, 0, 0).Padding(0, 8).Gap(6).Radius(rr(8)).Background(k.track).AlignItems(ui.Center).Children(func() {
+				licon(c, "search", 12, k.muted)
+				ui.TextInputBase(c, &a.drawerQuery).Grow(1).Font(fontSans).FontSize(12).FixedLineHeight(17).TextColor(k.fg).PlaceholderColor(k.muted).
+					Placeholder(trAs("搜应用或原卡文字", "Search by app or card text")).Label(trAs("搜索发送记录", "Search sends"))
+			})
+			if len(attention)+len(waiting)+len(settled)+len(older) == 0 {
+				text(c, trAs("没有匹配的记录", "No matching sends"), 12, 17, 400, k.muted).Margin(24, 0, 0, 0).TextAlign(ui.Center)
+				return
+			}
+			ui.Scroll(c).Grow(1).Margin(4, 0, 0, 0).Scrollbars(false).Children(func() {
 				ui.Column(c).Gap(6).Children(func() {
 					for _, sec := range []struct {
 						label string
 						list  []store.Delivery
 						hint  bool
-					}{{tr("需处理"), attention, false}, {tr("等待回复"), waiting, true}, {tr("已完成"), settled, false}} {
+					}{{tr("需处理"), attention, false}, {tr("等待回复"), waiting, true}, {tr("已完成"), settled, false}, {trAs("更早", "Earlier"), older, false}} {
 						if len(sec.list) == 0 {
 							continue
 						}
@@ -185,9 +205,10 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 			if name == "" {
 				name = tr("未识别目标")
 			}
+			a.targetIcon(c, k, macos.FrontApp{BundleID: d.TargetBundle})
 			text(c, name, 12, 17, 500, k.fg).SingleLine().Grow(1).Basis(0)
 			tipOf(c, text(c, timeAgoShort(d.At, now), 10, 14, 400, k.muted).FontFeatures("tnum"), clockText(d.At, "2006-01-02 15:04:05"))
-			label, tone := deliveryStatus(d, hasReply)
+			label, tone := deliveryStatus(d, hasReply, now)
 			fg, bg, icon := k.muted, k.track, "clock-3"
 			switch tone {
 			case "warning":
@@ -215,34 +236,25 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 					licon(c, "message-square-reply", 12, k.ok)
 					text(c, tr("回复已入库"), 10, 14, 400, k.muted)
 				})
-				if footLink(c, k, tr("打开"), "open-"+d.ID) {
+				if footAct(c, k, "open-"+d.ID, "", tr("打开")).Clicked() {
 					a.openDetail(res)
 				}
 			})
 		}
-		ui.Row(c).Margin(8, 0, 0, 0).Padding(6, 4, 0, 4).Gap(12).BorderWidth(1, 0, 0, 0).BorderColor(k.inputBorder.Alpha(0.5)).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Margin(8, 0, 0, 0).Padding(4, 0, 0, 0).Gap(4).BorderWidth(1, 0, 0, 0).BorderColor(k.inputBorder.Alpha(0.5)).AlignItems(ui.Center).Children(func() {
 			cands := store.ResultCandidates(d, notes)
 			if a.cmpSnaps[d.ID] != nil {
-				cl := tipOf(c, ui.Row(c).Gap(3).AlignItems(ui.Center).Key("cmp-"+d.ID).Role(ui.RoleButton).Label(tr("对比")), tr("查看这次发送的原文与实际发送内容对比"))
-				cl.AnimatePose(ui.Pose{Scale: pressScale(cl.Pressed(), 0.94)}, tweenControl)
-				fg := k.muted
-				if cl.Hovered() {
-					fg = k.fg
-				}
-				cl.Children(func() {
-					licon(c, "columns-2", 11, fg)
-					text(c, tr("对比"), 10, 14, 400, fg)
-				})
+				cl := tipOf(c, footAct(c, k, "cmp-"+d.ID, "columns-2", tr("对比")), tr("查看这次发送的原文与实际发送内容对比"))
 				if cl.Clicked() {
 					a.openDeliveryCompare(d.ID)
 				}
 			}
 			if d.Status == "sent" {
-				label := tr("手动选择回复")
+				label := trAs("选回复", "Pick reply")
 				if hasReply {
 					label = tr("更换回复")
 				}
-				pick := ui.Box(c).Key("pick-" + d.ID)
+				pick := footAct(c, k, "pick-"+d.ID, "message-square-reply", label, "chevron-down")
 				pick.Menu(func(m *ui.Menu) {
 					if len(cands) == 0 {
 						m.Item(tr("发送后 30 分钟内没有来自该应用的捕获")).Disabled(true)
@@ -259,13 +271,12 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 						}
 					}
 				})
-				pick.Children(func() { text(c, label, 10, 14, 400, k.muted) })
 			}
-			if d.Status == "unconfirmed" && footLink(c, k, a.confirmLabel(d.SourceIDs), "ok-"+d.ID) {
+			if d.Status == "unconfirmed" && footAct(c, k, "ok-"+d.ID, "check", a.confirmLabel(d.SourceIDs)).Clicked() {
 				a.confirmDelivered(d.ID)
 			}
 			if (d.Status == "failed" || d.Status == "blocked" || d.Status == "unconfirmed") && len(src) > 0 {
-				if footLink(c, k, tr("重新准备"), "re-"+d.ID) {
+				if footAct(c, k, "re-"+d.ID, "refresh-cw", tr("重新准备")).Clicked() {
 					a.drawerOpen = false
 					a.outRetry = true // 统计里的「重试次数」（同 Tauri retry-prepared）
 					a.showHUD("info", tr("已重新准备，确认后再发送"))
@@ -275,21 +286,8 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 				}
 			}
 			ui.Spacer(c)
-			more := tipOf(c, ui.Row(c).Gap(2).AlignItems(ui.Center).Key("more-"+d.ID), tr("更多信息")).Role(ui.RoleButton).Label(tr("更多信息"))
 			open := a.drawerMore[d.ID]
-			more.AnimatePose(ui.Pose{Scale: pressScale(more.Pressed(), 0.94)}, tweenControl)
-			mc := k.muted
-			if more.Hovered() {
-				mc = k.fg
-			}
-			more.Children(func() {
-				text(c, tr("更多"), 10, 14, 400, mc)
-				chev := "chevron-down"
-				if open {
-					chev = "chevron-up"
-				}
-				licon(c, chev, 12, mc)
-			})
+			more := tipOf(c, footAct(c, k, "more-"+d.ID, "", tr("更多"), map[bool]string{true: "chevron-up", false: "chevron-down"}[open]), tr("更多信息")).Label(tr("更多信息"))
 			if more.Clicked() {
 				a.drawerMore[d.ID] = !open
 			}
@@ -331,6 +329,38 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 			})
 		}
 	})
+}
+
+// deliveryMatches：应用名或原卡现在的文字里有 q（记录本身不存正文）。
+func (a *app) deliveryMatches(d store.Delivery, q string) bool {
+	if strings.Contains(strings.ToLower(d.TargetName), q) {
+		return true
+	}
+	return slices.ContainsFunc(d.SourceIDs, func(id string) bool {
+		n, ok := a.store.Note(id)
+		return ok && strings.Contains(strings.ToLower(n.Title+"\n"+n.Text), q)
+	})
+}
+
+// footAct：记录行脚的操作：图标 + 11 号字，悬停加底色；trail 是末尾的箭头（弹菜单 / 展开）。
+func footAct(c *ui.Context, k tokens, key, icon, label string, trail ...string) ui.Element {
+	b := ui.Row(c).Height(22).Padding(0, 6).Gap(4).Radius(rr(6)).AlignItems(ui.Center).Key("fl-" + key).Role(ui.RoleButton).Label(label)
+	b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), 0.94)}, tweenControl)
+	fg := k.muted
+	if b.Hovered() {
+		b.Background(k.hoverBg)
+		fg = k.fg
+	}
+	b.Children(func() {
+		if icon != "" {
+			licon(c, icon, 11, fg)
+		}
+		text(c, label, 11, 16, 400, fg).SingleLine()
+		for _, t := range trail {
+			licon(c, t, 11, fg)
+		}
+	})
+	return b
 }
 
 func footLink(c *ui.Context, k tokens, label, key string) bool {

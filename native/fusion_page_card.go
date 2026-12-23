@@ -314,7 +314,7 @@ func (a *app) fuseCardDrop(f *fusion) {
 	f.waitLeave = fuseOverSpine(fuseCursor(), fusePanelRect(f.frame, fuseSpineW, false))
 	a.closeGroupPeek("卡片收起", false)
 	a.closeClipPeek("卡片收起", false)
-	a.menuOpen, a.quickOpen, a.secMenuOpen = false, false, ""
+	a.menuOpen, a.quickOpen, a.pickOpen, a.secMenuOpen = false, false, false, ""
 	a.remindPick, a.clipPick, a.pasteAs = "", "", pasteAsState{}
 	a.saveDraftState()
 	a.remaskAll() // 秘文：收起即回遮罩

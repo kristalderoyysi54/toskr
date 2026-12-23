@@ -42,6 +42,9 @@ func (a *app) focusTask(id string) {
 			}
 		}
 	}
+	if a.taskSub == 0 && here(ag.earlier) {
+		a.earlierAll = true // 往日未完成只露出前两条
+	}
 	a.openTaskEdit(t)
 	a.rowJump, a.rowJumpAt = "task-"+id, time.Time{}
 }

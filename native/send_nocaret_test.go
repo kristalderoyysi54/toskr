@@ -45,7 +45,7 @@ func TestFinishDeliverUnverifiedStaysOpen(t *testing.T) {
 		t.Fatalf("%v %v", err, tt.Texts())
 	}
 	tt.Frame()
-	if d = a.store.Deliveries()[0]; d.Status != "sent" || !mustNote(t, a, n.ID).Done || !tt.HasText("手动选择回复") {
+	if d = a.store.Deliveries()[0]; d.Status != "sent" || !mustNote(t, a, n.ID).Done || !tt.HasText("选回复") {
 		t.Fatalf("%+v %v", d, tt.Texts())
 	}
 }

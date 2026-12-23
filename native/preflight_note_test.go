@@ -41,11 +41,7 @@ func TestImageNoteCheckedBeforeSend(t *testing.T) {
 		t.Errorf("预览里要有备注：%q %v", a.pfAssembled(), tt.Texts())
 	}
 	shotLD(t, a, tt, "pf-image-note")
-	if err := tt.Click("一键全部替换"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	_ = tt.Click("发送")
+	mustClick(t, tt, "全部替换并发送")
 	waitFor(t, func() bool { sys.pmu.Lock(); defer sys.pmu.Unlock(); return len(sys.pngs) > 1 })
 	for _, s := range sys.sent() {
 		if strings.Contains(s, mail) || strings.Contains(s, "星河项目") {

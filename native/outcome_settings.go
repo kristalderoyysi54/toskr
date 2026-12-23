@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"time"
@@ -19,6 +20,7 @@ type outcomeUI struct {
 	profile string // 空 = 全部发送方案
 	recipe  string // 空 = 全部 AI 处理
 	detail  bool   // 「趋势和详细数据」展开
+	why     bool   // 「没贴成」的原因展开
 }
 
 var outcomeRecipes = []struct{ id, label string }{
@@ -28,25 +30,20 @@ var outcomeRecipes = []struct{ id, label string }{
 var outcomeRanges = []struct{ id, label string }{{"7d", "近 7 天"}, {"30d", "近 30 天"}, {"all", "全部保留期"}}
 
 var outcomeReasonLabel = map[string]string{
-	"target-not-ready":     "目标不可用",
-	"draft-target-changed": "目标已变化",
-	"target_exited":        "目标已退出",
-	"privacy_incomplete":   "超出隐私扫描上限",
-	"paste_failed":         "粘贴失败",
-	"enter_failed":         "回车失败",
-	"restored":             "完整恢复",
-	"restoredPartial":      "部分恢复",
-	"skippedUserChanged":   "保留用户新复制内容",
-	"nothingToRestore":     "无需恢复",
-	"restoreFailed":        "恢复失败",
-	"notOwned":             "剪贴板所有权已变化",
-}
-
-func fmtPercent(m store.OutcomeMetrics) string {
-	if m.Attempts == 0 {
-		return "—"
-	}
-	return fmt.Sprintf("%d%%", int(math.Round(m.SuccessRate*100)))
+	"target-not-ready":           "目标不可用",
+	"profile-needs-confirmation": "换应用后没选方案",
+	"draft-target-changed":       "目标已变化",
+	"source-changed":             "预检期间原卡被改",
+	"target_exited":              "目标已退出",
+	"privacy_incomplete":         "超出隐私扫描上限",
+	"paste_failed":               "粘贴失败",
+	"enter_failed":               "回车失败",
+	"restored":                   "完整恢复",
+	"restoredPartial":            "部分恢复",
+	"skippedUserChanged":         "保留用户新复制内容",
+	"nothingToRestore":           "无需恢复",
+	"restoreFailed":              "恢复失败",
+	"notOwned":                   "剪贴板所有权已变化",
 }
 
 func fmtOutcomeDuration(d time.Duration) string {
@@ -147,19 +144,25 @@ func (a *app) outcomeSummaryRow(c *ui.Context, k tokens, s settingsTokens, m sto
 			}
 		}}
 	}
-	unresolved := max(0, m.Attempts-m.Sent)
-	hint1 := tr("接收与提交未确认")
-	if unresolved > 0 {
-		hint1 = fmt.Sprintf(tr("受阻或失败 %d 次"), unresolved)
+	failed := 0
+	for _, v := range []map[string]int{m.Blocked, m.Failed} {
+		for _, n := range v {
+			failed += n
+		}
 	}
-	hint2 := tr("不代表目标接收率")
-	if m.Insufficient {
-		hint2 = tr("样本仍较少")
+	hint1 := ""
+	if check := m.Attempts - m.Sent - failed; check > 0 { // 贴了但没法核实的
+		hint1 = fmt.Sprintf(trAs("另有 %d 次待核对", "%d more to check"), check)
+	}
+	hint2 := ""
+	if failed > 0 {
+		hint2 = trAs("看原因", "See why")
 	}
 	hint3 := tr("未发现需替换内容")
 	if m.Findings > 0 {
 		hint3 = fmt.Sprintf(tr("共发现 %d 项"), m.Findings)
 	}
+	times := func(n int) string { return fmt.Sprintf(trAs("%s 次", "%s"), capCount(n)) }
 	note := ""
 	switch {
 	case m.Workflow >= 0:
@@ -171,24 +174,43 @@ func (a *app) outcomeSummaryRow(c *ui.Context, k tokens, s settingsTokens, m sto
 		text(c, trn("共 %d 次尝试", m.Attempts), 11, 16, 400, k.muted).SingleLine()
 	}, below: func() {
 		ui.Row(c).Gap(8).Children(func() {
-			outcomeMetric(c, k, s, tr("按键执行完成"), capCount(m.Sent), hint1)
-			outcomeMetric(c, k, s, tr("按键执行完成率"), fmtPercent(m), hint2)
-			outcomeMetric(c, k, s, tr("已保护敏感内容"), capCount(m.Redactions), hint3)
+			outcomeMetric(c, k, s, tr("已粘贴"), times(m.Sent), hint1)
+			b := outcomeMetric(c, k, s, trAs("没贴成", "Not pasted"), times(failed), hint2)
+			if failed > 0 {
+				b.Key("outcome-why").Role(ui.RoleButton).Label(trAs("没贴成的原因", "Why it wasn't pasted"))
+				if b.Hovered() {
+					b.Background(k.track)
+				}
+				if b.Clicked() {
+					a.outUI.why = !a.outUI.why
+				}
+			}
+			outcomeMetric(c, k, s, trAs("替换敏感内容", "Sensitive items replaced"), fmt.Sprintf(trAs("%s 处", "%s"), capCount(m.Redactions)), hint3)
 		})
+		if a.outUI.why && failed > 0 {
+			why := maps.Clone(m.Blocked)
+			for key, n := range m.Failed {
+				why[key] += n
+			}
+			ui.Row(c).Children(func() { outcomeDistribution(c, k, s, trAs("没贴成的原因", "Why it wasn't pasted"), why) })
+		}
+		text(c, trAs("只统计粘贴，是否收到以目标应用为准", "Counts pastes only. Check the target app to see what arrived"), 11, 16, 400, k.muted).Wrap()
 		if note != "" {
 			text(c, note, 11, 16, 400, k.muted).Wrap()
 		}
 	}}
 }
 
-func outcomeMetric(c *ui.Context, k tokens, s settingsTokens, label, value, hint string) {
-	ui.Column(c).Grow(1).Basis(0).Padding(8, 10).Gap(2).Radius(rr(10)).Background(s.card).Border(1, s.cardBorder).Children(func() {
+func outcomeMetric(c *ui.Context, k tokens, s settingsTokens, label, value, hint string) ui.Element {
+	b := ui.Column(c).Grow(1).Basis(0).Padding(8, 10).Gap(2).Radius(rr(10)).Background(s.card).Border(1, s.cardBorder)
+	b.Children(func() {
 		text(c, label, 11, 16, 400, k.muted).SingleLine()
 		text(c, value, 17, 22, 600, k.fg).SingleLine()
 		if hint != "" {
 			text(c, hint, 10, 14, 400, k.muted).SingleLine()
 		}
 	})
+	return b
 }
 
 func outcomeGroup(c *ui.Context, k tokens, title string, body func()) {
@@ -198,12 +220,13 @@ func outcomeGroup(c *ui.Context, k tokens, title string, body func()) {
 	})
 }
 
-// outcomeDetails：筛选 + 发送过程 / 用时 / 隐私与结果 / 原因与结果 / 每日发送（同 Tauri OutcomeMetricsDetails）。
+// outcomeDetails：筛选 + 发送过程 / 用时 / 剪贴板结果 / 每日发送（同 Tauri OutcomeMetricsDetails）。
 func (a *app) outcomeDetails(c *ui.Context, k tokens, s settingsTokens, st store.Settings, m store.OutcomeMetrics) {
 	ui.Column(c).Gap(12).Children(func() {
 		ui.Row(c).Gap(8).Wrap().Children(func() { // 同 Tauri flex-wrap：发送方案 + AI 处理两个筛选并排
 			label := tr("全部发送方案")
-			for _, p := range st.TargetProfiles {
+			_, profiles, _ := st.ProfileConfig() // 没改过方案时也有内置的两个
+			for _, p := range profiles {
 				if p.ID == a.outUI.profile {
 					label = profileName(p)
 				}
@@ -212,7 +235,7 @@ func (a *app) outcomeDetails(c *ui.Context, k tokens, s settingsTokens, st store
 				if mm.Item(tr("全部发送方案")).Radio(a.outUI.profile == "").Chosen() {
 					a.outUI.profile = ""
 				}
-				for _, p := range st.TargetProfiles {
+				for _, p := range profiles {
 					if mm.Item(profileName(p)).Radio(a.outUI.profile == p.ID).Chosen() {
 						a.outUI.profile = p.ID
 					}
@@ -248,46 +271,28 @@ func (a *app) outcomeDetails(c *ui.Context, k tokens, s settingsTokens, st store
 			outcomeMetric(c, k, s, tr("发送到回收（中位）"), fmtOutcomeDuration(m.SendToResult), "")
 			outcomeMetric(c, k, s, tr("完整流程（中位）"), fmtOutcomeDuration(m.Workflow), "")
 		})
-		outcomeGroup(c, k, tr("隐私与结果"), func() {
-			outcomeMetric(c, k, s, tr("发现敏感内容"), capCount(m.Findings), "")
-			outcomeMetric(c, k, s, tr("已保护敏感内容"), capCount(m.Redactions), "")
-		})
-		dists := []struct {
-			title string
-			v     map[string]int
-		}{{tr("阻止原因"), m.Blocked}, {tr("失败原因"), m.Failed}, {tr("剪贴板结果"), m.Clipboard}}
-		dists = slices.DeleteFunc(dists, func(d struct {
-			title string
-			v     map[string]int
-		}) bool {
-			return len(d.v) == 0
-		})
-		if len(dists) > 0 {
-			outcomeGroup(c, k, tr("原因与结果"), func() {
-				for _, d := range dists {
-					outcomeDistribution(c, k, s, d.title, d.v)
-				}
-			})
+		if len(m.Clipboard) > 0 {
+			ui.Row(c).Children(func() { outcomeDistribution(c, k, s, tr("剪贴板结果"), m.Clipboard) })
 		}
 		a.outcomeDaily(c, k, s, m)
 	})
 }
 
-func outcomeDistribution(c *ui.Context, k tokens, s settingsTokens, title string, v map[string]int) {
-	keys := make([]string, 0, len(v))
-	for key := range v {
-		keys = append(keys, key)
+func outcomeDistribution(c *ui.Context, k tokens, s settingsTokens, title string, codes map[string]int) {
+	v := map[string]int{} // 按显示的名字合并；没有中文名的代号都归到「其他原因」
+	for code, n := range codes {
+		if l, ok := outcomeReasonLabel[code]; ok {
+			v[tr(l)] += n
+		} else {
+			v[trAs("其他原因", "Other")] += n
+		}
 	}
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(v))
 	ui.Column(c).Grow(1).Basis(0).MinWidth(150).Padding(8, 10).Gap(4).Radius(rr(10)).Background(s.card).Border(1, s.cardBorder).Children(func() {
 		text(c, title, 12, 17, 500, k.fg)
 		for _, key := range keys {
 			ui.Row(c).Gap(8).Children(func() {
-				label := key
-				if l, ok := outcomeReasonLabel[key]; ok {
-					label = tr(l)
-				}
-				text(c, label, 11, 16, 400, k.muted).SingleLine().Grow(1).Basis(0)
+				text(c, key, 11, 16, 400, k.muted).SingleLine().Grow(1).Basis(0)
 				text(c, capCount(v[key]), 11, 16, 400, k.fg).SingleLine()
 			})
 		}

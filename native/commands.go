@@ -37,6 +37,10 @@ var cmdAlias = map[string]string{
 	"page-notes":        "笔记 内容 消息 秘文 biji bj neirong nr notes",
 	"page-clipboard":    "剪贴板 剪切板 粘贴板 复制历史 jiantie jt clipboard",
 	"page-tasks":        "任务 提醒 今天 待办 订阅 账单 renwu rw tixing tx jintian todo tasks",
+	"sub-today":         "日程 时间轴 jintian jt today",
+	"sub-tasks":         "待办 清单 renwu rw todo tasks",
+	"sub-bills":         "账单 扣款 还款 dingyue dy zhangdan zd bills subscriptions",
+	"join":              "会议 开会 入会 huiyi hy meeting join",
 	"add-section":       "加分组 分类 文件夹 xinjian fenzu fz folder group",
 	"recent":            "历史 发过 jilu fasong history",
 	"settings":          "偏好 选项 shezhi sz preferences settings",
@@ -156,11 +160,14 @@ func (a *app) commandItems(raw string) []cmdItem {
 		}})
 	}
 	st := a.store.Settings()
+	acts = append(a.joinCommands(), acts...) // 会快开了：排最前
 	goPage := func(page int) string { return fmt.Sprintf(trAs("切到%s页", "Go to %s"), tr(pageLabel(st, page))) } // 名字跟着页签
 	acts = append(acts,
 		cmdItem{id: "page-notes", group: "动作", label: goPage(pageNotes), shortcut: "⌘←→", run: func() { a.switchPage(pageNotes) }},
 		cmdItem{id: "page-clipboard", group: "动作", label: goPage(pageClip), run: func() { a.switchPage(pageClip) }},
 		cmdItem{id: "page-tasks", group: "动作", label: goPage(pageTasks), run: func() { a.switchPage(pageTasks) }},
+		cmdItem{id: "sub-today", group: "动作", label: trAs("打开今天", "Open Today"), run: func() { a.openTaskSub(0) }},
+		cmdItem{id: "sub-tasks", group: "动作", label: trAs("打开任务", "Open Tasks"), run: func() { a.openTaskSub(1) }},
 		cmdItem{id: "add-section", group: "动作", label: tr("新建分组"), run: func() {
 			a.switchPage(pageNotes)
 			a.noteSub, a.newSecOn, a.newSec = 0, true, ""
@@ -168,6 +175,10 @@ func (a *app) commandItems(raw string) []cmdItem {
 		cmdItem{id: "recent", group: "动作", label: tr("最近发送记录"), run: func() { a.drawerOpen = true }},
 		cmdItem{id: "settings", group: "动作", label: tr("打开设置"), shortcut: "⌘,", run: a.openSettings},
 	)
+	if st.SubscriptionsEnabled {
+		i := slices.IndexFunc(acts, func(it cmdItem) bool { return it.id == "sub-tasks" })
+		acts = slices.Insert(acts, i+1, cmdItem{id: "sub-bills", group: "动作", label: trAs("打开订阅", "Open Subscriptions"), run: func() { a.openTaskSub(2) }})
+	}
 	acts = append(acts, a.sharedActions()...)
 	if q == "" {
 		if ids := a.cmdRecents(); len(ids) >= cmdRecentMin {

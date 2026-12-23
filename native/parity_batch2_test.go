@@ -12,11 +12,14 @@ import (
 	"github.com/toskr/native/internal/store"
 )
 
-// 同 Tauri TargetLensBar：目标未识别时头部给「重新识别发送目标」，点了采信前台应用。
+// 目标未识别时点目标条选应用；列表右上角的「重新识别发送目标」采信前台应用。
 func TestRefreshTargetButton(t *testing.T) {
 	a, tt := testApp(t, "早上好")
 	a.target = macos.FrontApp{}
 	tt.Frame()
+	mustClick(t, tt, "选择应用")
+	tt.Frame()
+	tt.Advance(time.Second)
 	mustClick(t, tt, "重新识别发送目标")
 	if a.target.PID != 42 || a.target.Name != "Cursor" {
 		t.Fatalf("应采信前台应用 %+v", a.target)

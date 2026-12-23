@@ -1556,7 +1556,7 @@ func (a *app) fuseSetOpen(open bool) {
 		f.tools.answer.stop()
 		a.closeGroupPeek("侧脊收回", false)
 		a.closeClipPeek("侧脊收回", false)
-		a.menuOpen, a.quickOpen, a.secMenuOpen = false, false, ""
+		a.menuOpen, a.quickOpen, a.pickOpen, a.secMenuOpen = false, false, false, ""
 	}
 	a.fuseSlidePanel()
 	a.fuseSpineZ() // 展开成面板时置顶，收回时跟着外框
@@ -2132,7 +2132,7 @@ func (a *app) fuseHoverTick(f *fusion) {
 	selecting := a.chosen.Len() > 1 && (a.chosen.Len() != len(f.priorPick) ||
 		slices.ContainsFunc(f.priorPick, func(id string) bool { return !a.chosen.Has(id) }))
 	if f.tools.picking != nil || !f.armed || a.fuseHoldPanel() || f.editing || selecting || fuseMouseDown() ||
-		a.gp.sec != "" || a.cp.id != "" || a.quickOpen || a.secMenuOpen != "" || (f.tools.visible && f.tools.edit != nil) {
+		a.gp.sec != "" || a.cp.id != "" || a.quickOpen || a.pickOpen || a.secMenuOpen != "" || (f.tools.visible && f.tools.edit != nil) {
 		f.awayAt = time.Time{}
 		return
 	}

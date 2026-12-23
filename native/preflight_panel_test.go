@@ -92,7 +92,7 @@ func TestPreflightConfirmRawWarnOnly(t *testing.T) {
 	}
 }
 
-// 列表里点「替换为占位符」会改写副本：同一帧后续行不能再拿旧区间切片（曾因此越界崩溃）。
+// 列表里点「替换」会改写副本：同一帧后续行不能再拿旧区间切片（曾因此越界崩溃）。
 func TestPreflightReplaceClickInList(t *testing.T) {
 	a, tt := testApp(t, "预检演示 联系 demo.user"+"@example.com 手机：13800138000")
 	a.target = macos.FrontApp{PID: 42, Name: "Cursor"}
@@ -102,7 +102,7 @@ func TestPreflightReplaceClickInList(t *testing.T) {
 	tt.Advance(time.Second) // 对话框 / 弹层从触发处长开，播完再点
 	_ = tt.Click("逐项处理")
 	tt.Frame()
-	if err := tt.Click("替换为占位符"); err != nil {
+	if err := tt.Click("替换"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

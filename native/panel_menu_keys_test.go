@@ -237,7 +237,7 @@ func TestCommandAliases(t *testing.T) {
 	})
 	first := func(q string) string { return cmdLabels(a.commandItems(q))[0] }
 	for q, want := range map[string]string{
-		"笔记": "切到笔记页", "内容": "切到笔记页", "任务": "切到任务页", "提醒": "切到任务页", "今天": "切到任务页",
+		"笔记": "切到笔记页", "内容": "切到笔记页", "任务": "切到任务页", "提醒": "切到任务页", "今天": "打开今天",
 		"jietu": "区域截图", "截屏": "区域截图", "升级": "检查更新", "rb": "写日报", "图钉": "保持面板展开", "勿扰": "开启隐身模式（不弹捕获提示）", "夜间": "主题：深色",
 	} {
 		if got := first(q); got != want {
@@ -260,7 +260,7 @@ func TestCommandAliases(t *testing.T) {
 		t.Error("任务页没有页内搜索，不列")
 	}
 	for id := range cmdAlias { // 别名表里没有写错的编号
-		if !slices.ContainsFunc([]string{"send-", "preflight-", "scene-seal", "boss", "shade-all", "clip-", "collect-", "stealth-", "theme-", "fusion"}, func(p string) bool { return strings.HasPrefix(id, p) }) &&
+		if !slices.ContainsFunc([]string{"send-", "preflight-", "scene-seal", "boss", "shade-all", "clip-", "collect-", "stealth-", "theme-", "fusion", "join"}, func(p string) bool { return strings.HasPrefix(id, p) }) &&
 			!slices.ContainsFunc(append(a.commandItems(""), cmdItem{id: "search"}), func(it cmdItem) bool { return it.id == id }) {
 			t.Errorf("别名「%s」对不上任何命令", id)
 		}

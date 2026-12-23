@@ -418,7 +418,7 @@ func (a *app) todayView(c *ui.Context, k tokens, now time.Time) {
 		nBills = billsDueToday(a.store.Bills(), now) + len(billsOverdue(a.store.Bills(), now))
 	}
 	upcoming := a.upcomingAllDay(now)
-	a.todayStatsLine(c, k, ag, nBills, len(events), st)
+	a.todayStatsLine(c, k, ag, nBills, len(events))
 	if a.eveningCardOn(ag, now) {
 		a.eveningCard(c, k, ag, now)
 	} else {
@@ -461,12 +461,13 @@ func (a *app) todayView(c *ui.Context, k tokens, now time.Time) {
 		ec.Children(func() {
 			ui.Row(c).Height(16).Padding(0, 4, 0, 2).Gap(4).AlignItems(ui.Center).Children(func() {
 				text(c, tr("往日未完成"), 11, 16, 600, k.danger).LetterSpacing(0.88)
-				countBadge(c, len(ag.earlier), k.danger, k.danger.Alpha(0.1))
+				countBadge(c, len(ag.earlier), k.danger, k.danger.Alpha(0.1)) // 收起几条时也是总数
+				a.earlierFold(c, k, len(ag.earlier))
 				ui.Spacer(c)
 				a.triageLink(c, k, "earlier", ag.earlier, triageThreshold)
 				a.postponeAll(c, k, ag.earlier)
 			})
-			for _, t := range ag.earlier {
+			for _, t := range a.earlierShown(ag.earlier) {
 				a.taskRow(c, k, t, now)
 			}
 		})
@@ -488,9 +489,9 @@ func (a *app) todayView(c *ui.Context, k tokens, now time.Time) {
 	}
 	allDay = append(allDay, upcoming...) // 之后几天的全天日程跟在今天的后面（左侧标「明天」/ 周几）
 	if len(allDay) > 0 {
-		ui.Column(c).Gap(4).Children(func() {
+		ui.Row(c).Wrap().Gap(4).AlignItems(ui.Center).Padding(0, 0, 0, 2).Key("today-allday").Children(func() {
 			for _, e := range allDay {
-				a.allDayRow(c, k, e, allDayLabel(e, now))
+				a.allDayChip(c, k, e, now)
 			}
 		})
 	}
@@ -845,8 +846,9 @@ func (a *app) taskRow(c *ui.Context, k tokens, t store.Task, now time.Time) {
 	}
 	card.Transition(move)
 	k.th.ListRow(card)
+	_, sent := a.taskSentTo(t)
 	if !open {
-		card.Height(38)
+		card.Height(map[bool]float32{true: 53, false: 38}[sent])
 	}
 	if open && card.PressedOutside() { // 同 Tauri TaskRow 行外 mousedown：点到别处就保存并收起（弹层算在卡内）
 		id := t.ID
@@ -862,10 +864,12 @@ func (a *app) taskRow(c *ui.Context, k tokens, t store.Task, now time.Time) {
 	} else {
 		card.Background(k.card)
 	}
-	if a.taskFocus == t.ID && a.page == pageTasks { // 键盘焦点环（同 Tauri focus ring）
+	focused := a.taskFocus == t.ID && a.page == pageTasks
+	if focused { // 键盘焦点环（同 Tauri focus ring）
 		card.Border(2, stok(c).primary.Alpha(0.6))
 	}
 	a.jumpRow(c, card, "task-"+t.ID)
+	a.navScroll(card, t.ID)
 	hovered := card.Hovered()
 	lifted(card, k, hovered) // TaskRow：悬停抬起，150ms
 	card.ContextMenu(func(m *ui.Menu) { a.taskMenu(c, m, t) })
@@ -956,14 +960,20 @@ func (a *app) taskRow(c *ui.Context, k tokens, t store.Task, now time.Time) {
 						}
 						return false
 					})
+				a.taskHoverActs(c, k, t)
 			} else {
-				title := text(c, t.Text, 13, 18, 400, k.fg).SingleLine().Grow(1).Basis(0).Role(ui.RoleButton).Label(t.Text)
-				if done {
-					title.TextColor(k.muted).Strikethrough()
-				}
-				if title.Clicked() && !a.taskChooseClick(t.ID, title.ClickModifiers()) {
-					a.openTaskEdit(t)
-				}
+				ui.Row(c).Grow(1).Basis(0).Height(24).AlignItems(ui.Center).Children(func() {
+					title := text(c, t.Text, 13, 18, 400, k.fg).SingleLine().Grow(1).Basis(0).Role(ui.RoleButton).Label(t.Text)
+					if done {
+						title.TextColor(k.muted).Strikethrough()
+					}
+					if title.Clicked() && !a.taskChooseClick(t.ID, title.ClickModifiers()) {
+						a.openTaskEdit(t)
+					}
+					if hovered || focused { // 浮在标题末尾上，不占位置
+						ui.Row(c).Absolute().Right(0).Top(2).Height(20).Padding(0, 2, 0, 6).Gap(6).AlignItems(ui.Center).Background(k.card).Radius(rr(6)).Children(func() { a.taskHoverActs(c, k, t) })
+					}
+				})
 			}
 			if t.Recurrence != "" {
 				licon(c, "repeat", 12, k.repeatIcon)
@@ -990,17 +1000,57 @@ func (a *app) taskRow(c *ui.Context, k tokens, t store.Task, now time.Time) {
 			if !open {                // 同 Tauri：有到期是紧迫色 chip（已完成也显示），没有时悬停露出「⏰ 到期」；展开态挪到编辑区常显
 				a.dueTrigger(c, k, t, now, hovered)
 			}
-			if !done && !t.Spark && ghostIconButton(c, k, "tsend-"+t.ID, "send", tr("发到对话（标题、备注与检查项）；发出后转为进行中"), 16, 12, false, hovered).Clicked() { // B5
-				a.send([]store.Note{taskAsNote(t)})
-			}
-			if ghostIconButton(c, k, "tdel-"+t.ID, "trash-2", tr("删除任务"), 16, 12, true, hovered).Clicked() {
-				if removed, pos, ok := a.store.DeleteTask(t.ID); ok {
-					a.showHUDStep("ok", tr("已删除 1 个任务"), func() { _ = a.store.RestoreTask(removed, pos) })
-				}
-			}
 		})
+		if sent {
+			a.taskSentLine(c, k, t, now)
+		}
 		if open {
 			a.taskEditor(c, k, t)
+		}
+	})
+}
+
+// taskHoverActs：发到对话 / 删除，悬停或键盘焦点在这一行时出现。
+func (a *app) taskHoverActs(c *ui.Context, k tokens, t store.Task) {
+	if t.Status != "done" && !t.Spark && ghostIconButton(c, k, "tsend-"+t.ID, "send", tr("发到对话（标题、备注与检查项）；发出后转为进行中"), 16, 12, false, true).Clicked() { // B5
+		a.send([]store.Note{taskAsNote(t)})
+	}
+	if ghostIconButton(c, k, "tdel-"+t.ID, "trash-2", tr("删除任务"), 16, 12, true, true).Clicked() {
+		if removed, pos, ok := a.store.DeleteTask(t.ID); ok {
+			a.showHUDStep("ok", tr("已删除 1 个任务"), func() { _ = a.store.RestoreTask(removed, pos) })
+		}
+	}
+}
+
+// taskSentTo：进行中的任务最近一次成功发给了谁。
+func (a *app) taskSentTo(t store.Task) (store.Delivery, bool) {
+	if t.Status != "doing" {
+		return store.Delivery{}, false
+	}
+	d, ok := a.lastSent["task:"+t.ID]
+	return d, ok
+}
+
+// taskSentLine：标题下一行小字「→ Claude · 12 分钟前　看回复」。
+func (a *app) taskSentLine(c *ui.Context, k tokens, t store.Task, now time.Time) {
+	d, _ := a.taskSentTo(t)
+	link := func(key, label, tip string) bool {
+		b := tipOf(c, ui.Row(c).Height(14).Padding(0, 3).Radius(4).AlignItems(ui.Center).Key(key+t.ID).Role(ui.RoleButton).Label(tip), tip)
+		col := hoverLink(b, k)
+		b.Children(func() { text(c, label, 10, 14, 400, col).SingleLine() })
+		return b.Clicked()
+	}
+	ui.Row(c).Height(14).Margin(1, 0, 0, 37).AlignItems(ui.Center).Key("tsent-" + t.ID).Children(func() {
+		if link("tsent-app-", "→ "+cmpOr(d.TargetName, tr("未识别目标")), trAs("切到这个应用", "Switch to this app")) {
+			if i := slices.IndexFunc(runningTargets(), func(x macos.AppInfo) bool { return x.BundleID == d.TargetBundle }); i >= 0 {
+				a.sys.Activate(runningTargets()[i].PID)
+			} else {
+				a.showHUD("info", fmt.Sprintf(trAs("%s 没在运行", "%s isn't running"), d.TargetName))
+			}
+		}
+		text(c, "· "+timeAgoShort(d.At, now), 10, 14, 400, k.muted).SingleLine()
+		if n, ok := a.store.Note(d.ResultNoteID); ok && link("tsent-reply-", trAs("看回复", "See reply"), trAs("打开收回来的回复", "Open the captured reply")) {
+			a.openDetail(n)
 		}
 	})
 }
