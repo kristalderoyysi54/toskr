@@ -48,7 +48,7 @@ func TestLongEditorOCR(t *testing.T) {
 	if l, ok := tt.Find("发到 Microsof…"); !ok || l.X < 600 {
 		t.Fatalf("发送链接 %+v %v", l, tt.Texts())
 	}
-	if r, ok := tt.Find("复制为表格"); !ok || r.X+r.W > 900-12 || r.H > 20 {
+	if r, ok := tt.Find("复制为表格"); !ok || r.X+r.W > longEditFullW-12 || r.H > 20 {
 		t.Fatalf("链接行不出界、不折行 %+v", r)
 	}
 	a.target = macos.FrontApp{}
@@ -87,7 +87,7 @@ func TestLongEditorOCR(t *testing.T) {
 	}
 	if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" {
 		for _, dark := range []bool{false, true} {
-			v := ui.NewTester(func(c *ui.Context) { a.longEditorView(c, le) }, 900, 600)
+			v := ui.NewTester(func(c *ui.Context) { a.longEditorView(c, le) }, longEditFullW, 600)
 			v.SetDark(dark)
 			v.Frame()
 			v.Frame()

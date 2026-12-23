@@ -88,6 +88,10 @@
 70. 发送目标与补救：① 手动点目标条选一个应用，再切到别的应用、唤出面板 → 目标回到自动识别；在选好之后、面板收起之前切前台 → 目标不变 ② 发到一个卡住没反应的应用 → 失败提示带「重试」，应用恢复后点它能发到，5 分钟内有效 ③ 「同时发到…」三家，关掉其中一家 → 气泡写哪家没发到，点「补发 1 家」只发那一家 ④ 预检里有命中时按 ⌘⏎ → 全部替换后直接发出；刚弹出就按（误连按）不发
 71. 到期与任务：① 一条、两条任务到期各一次 → 按钮在一排里，每一颗的下沿都点得到，点气泡下方空处点到的是后面的窗口；悬停「今晚」写出 20:00 ② 两条时点「逐条处理」→ 面板打开并直接逐条处理 ③ 任务行里点「→ Claude」→ 切到那个应用的窗口 ④ 到期弹层打字「周五 10:30」回车 → 设好；按 Esc 只关弹层，面板还在；中文输入法选字时回车不误设
 72. 会议与账单：① 日历里建一条带会议链接的日程（链接写在备注里），开始前 10 分钟 → 今天页卡片、时间块、⌘K 都有「加入会议」，点了用默认浏览器打开 ② 目录里的订阅标记取消 → 气泡「去官网」打开对的网站；iCloud 点「管理订阅」→ 到 App Store 的订阅管理 ③ 消费分析「导出 CSV」→ 用 Numbers 和 Excel 打开中文不乱码
+73. 截图取色与出图：① 在内建广色域屏上截一块纯色，放大镜的色值与「数码测色计」（选 sRGB）相差不超过 2；诊断日志有没有「色彩配置…已换算到 sRGB」都记下来 ② 存下来的图和原画面并排看，颜色一致
+74. 截图发送：① 遮罩里按 ⌘⏎ → 截图结束，图贴进当前目标，「剪贴」里也有一条 ② 编辑窗（窗口置顶）点发送 → 目标应用收到图，编辑窗没有挡住粘贴 ③ 钉图右键「发到 …」→ 发完钉图还在原处 ④ 用 ⌘⏎ 写完一段标注文字时连按两下 → 不会发出去
+75. 长截屏与钉图：① 长截屏放着不动 2 分钟 → 自动结束并说明原因；一直滚到上限 → 预览里先提醒，结束后说明后面的没截到 ② 菜单栏「收起全部钉图」→ 再截一次图、再秒切一次工作台，收起的都不会冒出来；「显示全部钉图」回到原位 ③ 双击关掉一张钉图 → 气泡点「撤销」，回到原来的位置、大小和透明度
+76. 图内翻译与编辑窗：① 截一块全是中文的画面点翻译 → 变成英文；日文画面在没配 AI 时写「本机只能翻中英文」 ② 按住翻译按钮 → 图上临时显示原文，松开回到译文 ③ 编辑窗里触控板捏合放大、按住空格拖动 → 画面跟手，指针下的内容不漂
 
 ## 发版后
 
@@ -235,6 +239,14 @@ AI、最近发送与统计
 - 到期弹层直接写时间、三段摘要；到期气泡一排按钮都在能点的高度里、逐条处理 — `TestDuePopoverTyping` `TestTaskDuePopover` `TestDueHUDButtonsOneRow` `TestDueReminderHUD`
 - 任务行的操作与去向、速记里的「每周一三五」、逐条处理六格 — `TestParseQuickWeekdays`，另有 `tasks_row_test.go`
 - 账单：改备注不动还款日、恢复不补记、补填开始日期；往期改、删、补与撤销；CSV；取消后的官网入口 — `TestBillEditKeepsLedger` `TestBillHistoryEditAndCSV` `TestCancelBillOffersSite`
+
+截图（12-23 清单第 6 批）
+
+- 数字键选工具、方向键挪标注、⌘⏎ 发送（写完文字时多按的一下不算）、清掉的标注 ⌘Z 找回 — `TestShotNumberAndArrowKeys` `TestShotCmdEnterSends` `TestShotTextAndCallout` `TestShotClearedRestore`
+- 工具条选工具前后位置不变、放不下时进选区内侧底部；结果写在选区旁；聚光灯框内像素不变；放大镜两行色值 — `TestShotToolbarStaysPut` `TestShotFrameBarTop` `TestShotSayPlace` `TestShotSpotlightKeepsPixels` `TestShotLoupeTwoLines`
+- 带 Display P3 配置的截图换算到 sRGB — `TestScreenshotColorProfile`
+- 翻译换方向、非中英文的说明、三格切换、按住看原文、取消后再点不重新请求；识别面板的空结果与二维码 — `TestTranslateDirections` `TestShotTranslateSwitchAndPeek` `TestShotOCREmptyAndQR`
+- 编辑窗缩放、平移、按键，复查打码时不能改；长截屏停止原因；钉图收起与撤销关闭；设置页跳到快捷键 — `TestLongEditorZoomAndPan` `TestLongEditorKeysAndVerifying` `TestLongStopAndLeftNotes` `TestPinStowAndUndoClose` `TestShotSettingsKeyJump`
 
 融合规则与应用状态
 

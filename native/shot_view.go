@@ -7,10 +7,12 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/diag"
+	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/shot"
 	"github.com/toskr/native/internal/store"
 )
@@ -21,8 +23,10 @@ const (
 	shotDragSlop    = 3.0 // 起拖阈值：更短的按放视为单击（选中悬停窗口）
 	shotLoupeSample = 15  // 放大镜取样边长（冻结帧像素）
 	shotLoupeSize   = 120.0
-	shotLoupePanelH = shotLoupeSize + 44
-	shotToolbarWEst = 826.0 // 工具条宽度估值：选区右缘离左边不足此宽时改为贴左
+	shotLoupePanelH = shotLoupeSize + 58
+	shotToolbarWEst = 868.0 // 工具条宽度估值：选区右缘离左边不足此宽时改为贴左
+	shotToolbarH    = 44.0  // 工具条一行按钮的高度
+	shotToolbarFull = 72.0  // 带样式行的高度：放哪一侧一律按它算，选工具后不换边
 	shotFrameBarW   = 480.0
 	shotFrameBarH   = 38.0 // 30 的按钮上下各留 4
 	shotBarGap      = 8.0  // 浮条与选框、浮条之间的间隔（尺寸条、工具条、识别面板、操作提示共用）
@@ -63,6 +67,9 @@ type shotEditor struct {
 	undoOps      []shotUndoOp
 	redoOps      []shotUndoOp
 	nudgeAt      time.Time
+	typedAt      time.Time    // 上次写完标注文字（justTyped）
+	nudged       *shot.Shape  // 刚用方向键挪过的标注（连按并成一步）
+	cleared      *shotCleared // Esc 清掉的选区与标注，⌘Z 放回（shot_keys.go）
 	snapGuides   shot.SnapGuides
 	draft        *shot.Shape
 	editing      *shot.TextDraft
@@ -74,11 +81,13 @@ type shotEditor struct {
 	gotPointer   bool // 收到过真实指针事件（之后光标以事件为准）
 	sampled      string
 	copiedAt     time.Time
+	copiedRGB    bool // 刚复制的是 rgb() 那一行
 	sectionMenu  bool
 	notice       string
 	noticeAt     time.Time
 	tip          string // 悬停中的工具条按钮说明
 	tipRect      ui.Rect
+	tipBar       ui.Rect // 工具条（含样式行）：说明出在它外侧，不盖住另一行
 	tipAt        time.Time
 	tipShownAt   time.Time // 上次提示可见的时间：短时间内移到相邻按钮直接显示
 	tipHidden    string    // 点过的按钮：收起说明直到移开
@@ -95,6 +104,10 @@ type shotEditor struct {
 	translating  bool
 	translateGen int
 	translated   *shotTranslateJob
+	trans        *shot.Shape // 取消掉的译文：选区没变，再点直接放回（shot_translate.go）
+	transSel     shot.Rect
+	peekAt       time.Time // 正按着翻译按钮看原文
+	peeked       bool      // 这一下是看原文，松手不取消
 }
 
 func (e *shotEditor) reset() { *e = shotEditor{} }
@@ -194,6 +207,7 @@ func (e *shotEditor) setHist(next shot.History) {
 		e.undoOps = append(e.undoOps, shotUndoOp{})
 		e.redoOps = nil
 		e.nudgeAt = time.Time{}
+		e.cleared = nil
 	}
 	e.hist = next
 }
@@ -204,12 +218,18 @@ func (e *shotEditor) pushSelUndo(prev shot.Rect) {
 	e.hist.Redo = nil
 }
 
-func (e *shotEditor) canUndo() bool { return len(e.undoOps) > 0 || len(e.hist.Undo) > 0 }
+func (e *shotEditor) canUndo() bool {
+	return len(e.undoOps) > 0 || len(e.hist.Undo) > 0 || e.cleared != nil
+}
 func (e *shotEditor) canRedo() bool { return len(e.redoOps) > 0 || len(e.hist.Redo) > 0 }
 
 func (e *shotEditor) undo() {
 	e.nudgeAt = time.Time{}
 	if len(e.undoOps) == 0 {
+		if len(e.hist.Undo) == 0 && e.cleared != nil {
+			e.restoreCleared()
+			return
+		}
 		e.hist = shot.Undo(e.hist)
 		return
 	}
@@ -249,7 +269,13 @@ func (e *shotEditor) redo() {
 	e.undoOps = append(e.undoOps, shotUndoOp{})
 }
 
+// justTyped：刚写完标注文字。⌘⏎ 既是「写完」又是「发送」，写完时多按的那一下不能把截图发出去。
+func (e *shotEditor) justTyped() bool { return time.Since(e.typedAt) < 600*time.Millisecond }
+
 func (e *shotEditor) commitEditing() {
+	if e.editing != nil || e.note != nil {
+		e.typedAt = time.Now()
+	}
 	if e.editing != nil {
 		e.setHist(shot.CommitText(e.hist, *e.editing))
 		e.editing = nil
@@ -261,6 +287,9 @@ func (e *shotEditor) commitEditing() {
 }
 
 func (e *shotEditor) clearSel() {
+	if e.sel != nil && len(e.hist.Shapes) > 0 {
+		e.cleared = &shotCleared{*e.sel, e.hist, e.undoOps, e.redoOps}
+	}
 	e.sel, e.ocr = nil, nil
 	e.hist = shot.History{}
 	e.undoOps, e.redoOps = nil, nil
@@ -690,7 +719,7 @@ func (a *app) shotCopyColor(c *ui.Context, d *shotDisplay, rgb bool) {
 		v = fmt.Sprintf("rgb(%d, %d, %d)", col.R, col.G, col.B)
 	}
 	a.copyShotColor(v)
-	e.copiedAt = c.Now()
+	e.copiedAt, e.copiedRGB = c.Now(), rgb
 	c.After(900 * time.Millisecond)
 	if d.win != nil {
 		d.win.Invalidate()
@@ -721,6 +750,10 @@ func (a *app) shotKeys(c *ui.Context, d *shotDisplay) {
 	if e.sectionMenu {
 		return
 	}
+	if t, ok := shotToolKey(c); ok && e.sel != nil {
+		e.pickTool(t)
+		return
+	}
 	switch {
 	case c.Shortcut(ui.Cmd, ui.KeyZ):
 		e.undo()
@@ -730,12 +763,20 @@ func (a *app) shotKeys(c *ui.Context, d *shotDisplay) {
 		e.replacePicked(e.pickedShape(), nil)
 	case c.Shortcut(ui.Alt, ui.KeyEnter):
 		a.shotOpenEditor(d)
+	case c.Shortcut(ui.Cmd, ui.KeyEnter) && !e.justTyped():
+		a.shotConfirm(d, shotSend, "")
 	case c.Shortcut(0, ui.KeyEnter) || c.Shortcut(ui.Cmd, ui.KeyC):
 		a.shotConfirm(d, shotSave, "")
 	case c.Shortcut(0, ui.KeyC):
 		a.shotCopyColor(c, d, false)
 	case c.Shortcut(ui.Shift, ui.KeyC):
 		a.shotCopyColor(c, d, true)
+	}
+	if e.pickedShape() != nil { // 选中标注时方向键挪标注，不挪选区
+		if dx, dy, ok := arrowStep(c); ok {
+			e.nudgeShape(c.Now(), dx, dy, d.W, d.H)
+		}
+		return
 	}
 	if e.sel == nil || e.tool != "" {
 		return
@@ -758,7 +799,7 @@ func (a *app) shotKeys(c *ui.Context, d *shotDisplay) {
 					if !merged {
 						e.pushSelUndo(prev)
 					}
-					e.nudgeAt = now
+					e.nudgeAt, e.nudged = now, nil
 					e.sel = &r
 					e.ocr = nil
 				}
@@ -784,6 +825,14 @@ func shotColors(c *ui.Context) shotPalette {
 		p.border, p.accent, p.hover = gray(0.922, 1), gray(0.97, 1), gray(0, 0.05)
 	}
 	return p
+}
+
+// swatch：黑、白色块的描边，和工具条底色的对比不低于 3:1。
+func (p shotPalette) swatch() ui.Color {
+	if p.k.dark {
+		return gray(0.65, 1)
+	}
+	return gray(0.6, 1)
 }
 
 func (p shotPalette) float(e ui.Element) ui.Element {
@@ -815,6 +864,9 @@ func (a *app) shotView(c *ui.Context, d *shotDisplay) {
 		active = hover
 	}
 	shapes := shot.WithNoteDraft(e.editShapes(), e.note)
+	if tl := e.translation(); tl != nil && !e.peekAt.IsZero() { // 按着翻译按钮：临时看原文
+		shapes = replaceShape(shapes, tl, nil)
+	}
 	if e.editing != nil && e.editing.Orig != nil {
 		shapes = replaceShape(shapes, e.editing.Orig, nil) // 改已有文字时原文字先藏起来，由输入框显示
 	}
@@ -846,31 +898,38 @@ func (a *app) shotView(c *ui.Context, d *shotDisplay) {
 			text(c, fmt.Sprintf("%d × %d", int(pr.W), int(pr.H)), 10, 14, 400, colWhite).Font(fontMono).FontFeatures("tnum")
 		})
 	}
-	toolbarH := 44.0
+	e.clearedHint(c)
+	toolbarH := shotToolbarH
 	styleKind, styleInk, styleLv := a.shotStyleTarget(e)
 	showStyle := styleKind != "" && styleKind != shot.Spotlight
-	if showStyle {
-		toolbarH = 84
-	}
 	var toolbarTop float64
+	styleUp := false
 	if e.sel != nil {
-		s := e.sel
-		if s.Y+s.H+shotBarGap+toolbarH <= d.H {
-			toolbarTop = s.Y + s.H + shotBarGap
-		} else {
-			toolbarTop = math.Max(s.Y-shotBarGap-toolbarH, 0)
+		toolbarTop, styleUp = shotToolbarPlace(*e.sel, d.H)
+	}
+	if showStyle { // 样式行加在远离选区的一侧，按钮行不动
+		toolbarH = shotToolbarFull
+		if styleUp {
+			toolbarTop -= shotToolbarFull - shotToolbarH
 		}
 	}
 	if e.sel != nil && !e.dragging {
+		frameTop := shotFrameBarTop(*e.sel, toolbarTop)
 		if e.ocr == nil { // 识别面板开着时收起尺寸条：两者都贴选区上沿，窄处会叠在一起，且此时用不到圆角阴影
-			a.shotFrameBar(c, d, pal, pr, fr, shotFrameBarTop(*e.sel, toolbarTop, toolbarH))
+			a.shotFrameBar(c, d, pal, pr, fr, frameTop)
+		}
+		if e.noticeAt.IsZero() {
+			e.noticeAt = c.Now()
 		}
 		if left := 2500*time.Millisecond - c.Now().Sub(e.noticeAt); e.notice != "" && left > 0 {
 			c.After(left)
-			ui.Row(c).Absolute().Left(f32(e.sel.X)).Top(f32(math.Max(shotBarGap, toolbarTop-shotBarGap-shotNoticeH))).Height(shotNoticeH).Padding(0, 8).AlignItems(ui.Center).Radius(rr(8)).Background(gray(0, 0.75)).PassThrough().
-				Children(func() { text(c, e.notice, 11, 16, 400, colWhite) })
+			top := toolbarTop - shotBarGap - shotNoticeH
+			if top < shotBarGap { // 工具条在选区上方又贴着屏幕上沿：写到尺寸条下面
+				top = frameTop + shotFrameBarH + shotBarGap
+			}
+			shotNotice(c, e.sel.X, top, e.notice)
 		}
-		a.shotToolbar(c, d, pal, toolbarTop, toolbarH, showStyle, styleKind, styleInk, styleLv)
+		a.shotToolbar(c, d, pal, toolbarTop, toolbarH, showStyle, styleUp, styleKind, styleInk, styleLv)
 		if a.shot == nil || d.bm == nil { // 工具条动作结束了截图
 			return
 		}
@@ -976,7 +1035,7 @@ func (a *app) paintShotBase(p *ui.Painter, d *shotDisplay, active *shot.Rect, sh
 		if e.draft != nil {
 			all = append(slices.Clip(shapes), e.draft)
 		}
-		p.Clip(uiRect(*e.sel), 0, func() { drawShapes(p, d, all, *e.sel) })
+		p.Clip(uiRect(*e.sel), 0, func() { drawShapes(p, d, all, *e.sel, false) })
 	}
 	if e.sel != nil {
 		if pk := e.pickedShape(); pk != nil {
@@ -1057,35 +1116,61 @@ func (a *app) shotLoupe(c *ui.Context, d *shotDisplay) {
 			p.Stroke(ui.Rect{X: r.X + float32(half)*cell, Y: r.Y + float32(half)*cell, W: cell, H: cell}, ui.RGBA(56, 132, 255, 0.9), 0, 1)
 		})
 		ui.Column(c).Padding(4, 6).Gap(2).Children(func() {
-			mono := func(s string) { text(c, s, 10, 14, 400, colWhite).Font(fontMono).FontFeatures("tnum") }
-			mono(fmt.Sprintf("%d, %d", int(math.Round(cur.X*d.sx)), int(math.Round(cur.Y*d.sy))))
-			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-				sw := ui.Box(c).Size(8, 8).Radius(2).Border(1, gray(1, 0.5))
+			mono := func(s string) ui.Element {
+				return text(c, s, 10, 14, 400, colWhite).Font(fontMono).FontFeatures("tnum").SingleLine()
+			}
+			ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				mono(fmt.Sprintf("%d, %d", int(math.Round(cur.X*d.sx)), int(math.Round(cur.Y*d.sy))))
+				sw := ui.Box(c).Size(10, 10).Radius(2).Border(1, gray(1, 0.5))
 				if e.sampled != "" {
 					sw.Background(shotColor(e.sampled))
 				}
-				if left := 900*time.Millisecond - c.Now().Sub(e.copiedAt); !e.copiedAt.IsZero() && left > 0 {
-					c.After(left)
-					mono(tr("已复制"))
-				} else {
-					mono(e.sampled + "  C · ⇧C RGB")
-				}
 			})
+			if e.sampled == "" {
+				return
+			}
+			left := 900*time.Millisecond - c.Now().Sub(e.copiedAt)
+			copied := !e.copiedAt.IsZero() && left > 0
+			if copied {
+				c.After(left)
+			}
+			col := shotColor(e.sampled)
+			for _, r := range []struct {
+				v, key string
+				rgb    bool
+			}{{e.sampled, "C", false}, {fmt.Sprintf("%d, %d, %d", col.R, col.G, col.B), "⇧C", true}} {
+				ui.Row(c).Height(15).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+					if copied && e.copiedRGB == r.rgb {
+						mono(tr("已复制"))
+					} else {
+						mono(r.v)
+					}
+					text(c, r.key, 9, 12, 500, gray(1, 0.8)).SingleLine().Padding(0, 3).Radius(3).Background(gray(1, 0.14)).Border(1, gray(1, 0.18))
+				})
+			}
 		})
 	})
 }
 
-// shotFrameBarTop：尺寸条的纵向位置。与选框的间隔同下方工具条（shotBarGap），且不与工具条重叠：
-// 工具条在选区下方 → 尺寸条贴选区上沿外侧，上方放不下就进选区内侧；
-// 工具条被挤到选区上方 → 尺寸条进选区内侧，工具条盖进选区时再让到工具条下面。
-func shotFrameBarTop(s shot.Rect, toolbarTop, toolbarH float64) float64 {
-	if toolbarTop >= s.Y+s.H { // 工具条在下方
-		if s.Y >= shotFrameBarH+shotBarGap {
-			return s.Y - shotBarGap - shotFrameBarH
-		}
-		return s.Y + shotBarGap
+// shotToolbarPlace：按钮那一行放哪里，styleUp = 样式行加在它上面。选区下方 → 上方 → 都放不下就进选区内侧、
+// 离底边 8（不占菜单栏和刘海那一行）。一律按带样式行的高度判断，选工具前后在同一侧。
+func shotToolbarPlace(s shot.Rect, dH float64) (top float64, styleUp bool) {
+	switch {
+	case s.Y+s.H+shotBarGap+shotToolbarFull <= dH:
+		return s.Y + s.H + shotBarGap, false
+	case s.Y-shotBarGap-shotToolbarFull >= 0:
+		return s.Y - shotBarGap - shotToolbarH, true
 	}
-	return math.Max(s.Y+shotBarGap, toolbarTop+toolbarH+shotBarGap)
+	return s.Y + s.H - shotBarGap - shotToolbarH, true
+}
+
+// shotFrameBarTop：尺寸条的纵向位置。与选框的间隔同工具条（shotBarGap），且不与工具条重叠：
+// 工具条在选区上方 → 尺寸条进选区内侧；否则贴选区上沿外侧，上方放不下也进内侧。
+func shotFrameBarTop(s shot.Rect, toolbarTop float64) float64 {
+	if toolbarTop > s.Y && s.Y >= shotFrameBarH+shotBarGap {
+		return s.Y - shotBarGap - shotFrameBarH
+	}
+	return s.Y + shotBarGap
 }
 
 // shotFrameBar：选区上方：尺寸 + 圆角 / 阴影开合按钮，展开后跟滑块（参照 iShot）。
@@ -1179,6 +1264,9 @@ func shotTipLabel(tip string) string {
 			tip = l
 		}
 	}
+	if n := len(tip); n > 2 && tip[n-2] == ' ' && tip[n-1] >= '0' && tip[n-1] <= '9' { // 工具的数字键（shotToolTip）
+		tip = tip[:n-2]
+	}
 	return tip
 }
 
@@ -1189,12 +1277,15 @@ func (a *app) shotButton(c *ui.Context, d *shotDisplay, pal shotPalette, key, ic
 	if disabled {
 		b.Opacity(0.45)
 	} else {
-		if b.Hovered() || pressed {
+		if b.Hovered() {
 			bg, fg = pal.hover, pal.fg
+		}
+		if pressed { // 正在用的：浅蓝底加蓝图标，和悬停的灰底分得开
+			bg, fg = pal.on(), pal.primary
 		}
 		b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), 0.94)}, tweenControl)
 	}
-	if iconColor != nil {
+	if iconColor != nil && !pressed {
 		fg = *iconColor
 	}
 	fadeColor(b, "bg", bg, tweenControl)
@@ -1208,30 +1299,32 @@ func (a *app) shotButton(c *ui.Context, d *shotDisplay, pal shotPalette, key, ic
 	return b
 }
 
+// on：选中的工具、粗细用的浅蓝底。
+func (p shotPalette) on() ui.Color { return p.primary.Alpha(0.16) }
+
 func shotSep(c *ui.Context, pal shotPalette) {
 	ui.Box(c).Size(1, 16).Margin(0, 2).Background(pal.border)
 }
 
-func (a *app) shotToolbar(c *ui.Context, d *shotDisplay, pal shotPalette, top, h float64, showStyle bool, styleKind shot.Kind, styleInk string, styleLv int) {
+func (a *app) shotToolbar(c *ui.Context, d *shotDisplay, pal shotPalette, top, h float64, showStyle, styleUp bool, styleKind shot.Kind, styleInk string, styleLv int) {
 	e := &d.ed
 	s := e.sel
-	bar := ui.Column(c).Absolute().Top(f32(top)).Height(f32(h)).Padding(0, 8).Gap(6).Radius(rr(10)).Justify(ui.Center).Cursor(ui.CursorDefault)
+	bar := ui.Column(c).Absolute().Top(f32(top)).Height(f32(h)).Padding(7, 8).Gap(8).Radius(rr(10)).Cursor(ui.CursorDefault)
+	e.tipBar = bar.Bounds()
 	if s.X+s.W < shotToolbarWEst {
 		bar.Left(4)
 	} else {
 		bar.Right(f32(math.Max(d.W-(s.X+s.W), 0)))
 	}
-	hasTranslation := slices.ContainsFunc(e.hist.Shapes, func(s *shot.Shape) bool { return s.Kind == shot.Translate })
+	hasTranslation := e.translation() != nil
 	pal.float(bar).Children(func() {
+		if showStyle && styleUp {
+			a.shotStyleRow(c, d, pal, styleKind, styleInk, styleLv)
+		}
 		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-			for _, t := range shotTools {
-				if a.shotButton(c, d, pal, string(t.tool), t.icon, tr(t.tip), e.tool == t.tool, false, nil).Clicked() {
-					e.commitEditing()
-					if e.tool == t.tool {
-						e.tool = ""
-					} else {
-						e.tool = t.tool
-					}
+			for i, t := range shotTools {
+				if a.shotButton(c, d, pal, string(t.tool), t.icon, shotToolTip(i), e.tool == t.tool, false, nil).Clicked() {
+					e.pickTool(t.tool)
 				}
 			}
 			shotSep(c, pal)
@@ -1250,13 +1343,15 @@ func (a *app) shotToolbar(c *ui.Context, d *shotDisplay, pal shotPalette, top, h
 			}
 			trTip := tr("图内翻译")
 			if hasTranslation {
-				trTip = tr("取消翻译")
+				trTip = tr("取消翻译") + trAs(" · 按住看原文", " · Hold for the original")
 			}
 			trIcon := "languages"
 			if e.translating {
 				trIcon = "loader-circle"
 			}
-			if a.shotButton(c, d, pal, "translate", trIcon, trTip, hasTranslation, e.translating, nil).Clicked() && !e.translating {
+			tb := a.shotButton(c, d, pal, "translate", trIcon, trTip, hasTranslation, e.translating, nil)
+			e.peekOriginal(c, hasTranslation && tb.Pressed())
+			if tb.Clicked() && !e.translating && !e.peeked {
 				a.shotTranslate(c, d)
 			}
 			scanIcon := "shield" // 识别敏感文字并打码（用户 2026-12-01：替代原「打码编辑」——存图后再开打码窗）
@@ -1267,19 +1362,7 @@ func (a *app) shotToolbar(c *ui.Context, d *shotDisplay, pal shotPalette, top, h
 				e.commitEditing()
 				a.redactScan(d, *e.sel, d.win)
 			}
-			for _, act := range []struct {
-				act       shotAction
-				icon, tip string
-			}{
-				{shotPin, "pin", "钉在屏幕上"},
-				{shotSend, "send", "发送到当前目标"},
-				{shotSaveAs, "download", "另存为…"},
-			} {
-				if a.shotButton(c, d, pal, string(act.act), act.icon, tr(act.tip), false, false, nil).Clicked() {
-					a.shotConfirm(d, act.act, "")
-					return
-				}
-			}
+			shotSep(c, pal) // 左边是继续处理，右边是截图去哪里
 			if a.shotButton(c, d, pal, "edit", "app-window", tr("在编辑窗中打开 ⌥⏎"), false, false, nil).Clicked() {
 				a.shotOpenEditor(d)
 				return
@@ -1288,14 +1371,27 @@ func (a *app) shotToolbar(c *ui.Context, d *shotDisplay, pal shotPalette, top, h
 				e.commitEditing()
 				e.sectionMenu = true
 			}
+			for _, act := range []struct {
+				act       shotAction
+				icon, tip string
+			}{
+				{shotSaveAs, "download", tr("另存为…")},
+				{shotPin, "pin", tr("钉在屏幕上")},
+				{shotSend, "send", a.shotSendTip()},
+			} {
+				if a.shotButton(c, d, pal, string(act.act), act.icon, act.tip, false, false, nil).Clicked() {
+					a.shotConfirm(d, act.act, "")
+					return
+				}
+			}
 			shotSep(c, pal)
 			if a.shotButton(c, d, pal, "cancel", "x", tr("取消 Esc"), false, false, nil).Clicked() {
 				a.endShot(true)
 				return
 			}
-			a.shotCheckButton(c, d, pal, tr("完成 ⏎ · 编辑 ⌥⏎ · 长按选分组"), false, func() { a.shotConfirm(d, shotSave, "") })
+			a.shotCheckButton(c, d, pal, tr("完成"), tr("完成"), tr("复制并存入「剪贴」 ⏎ · 长按选分组"), false, func() { a.shotConfirm(d, shotSave, "") })
 		})
-		if showStyle {
+		if showStyle && !styleUp {
 			a.shotStyleRow(c, d, pal, styleKind, styleInk, styleLv)
 		}
 	})
@@ -1323,11 +1419,39 @@ func (a *app) shotToolbar(c *ui.Context, d *shotDisplay, pal shotPalette, top, h
 	}
 }
 
-// shotCheckButton：✓ 完成；长按或右键选择存入的分组。
-func (a *app) shotCheckButton(c *ui.Context, d *shotDisplay, pal shotPalette, tip string, disabled bool, done func()) {
+// shotSendTip：发送按钮的说明写出发到哪里。
+func (a *app) shotSendTip() string {
+	if _, _, ready := a.sendLinkLabel(); !ready {
+		return tr("发送到当前目标") + " ⌘⏎"
+	}
+	return trAs("把截图发到 ", "Send screenshot to ") + a.target.Name + " ⌘⏎" // 识别面板里另有「发到 X」，那个发的是文字
+}
+
+// shotCheckButton：主按钮「✓ 完成」；长按或右键选择存入的分组。busy = 正在复查打码：换成转圈，点了不动。
+func (a *app) shotCheckButton(c *ui.Context, d *shotDisplay, pal shotPalette, word, label, tip string, busy bool, done func()) {
 	e := &d.ed
-	primary := pal.primary
-	b := a.shotButton(c, d, pal, "done", "check", tip, false, disabled, &primary)
+	b := ui.Row(c).Height(30).Padding(0, 10, 0, 8).Gap(4).Radius(rr(8)).AlignItems(ui.Center).Shrink(0).Key("sb-done").Label(label).Role(ui.RoleButton)
+	bg, fg := pal.primary, colWhite
+	if contrast(bg, colBlack) > contrast(bg, colWhite) {
+		fg = colBlack
+	}
+	if b.Hovered() && !busy {
+		bg = pal.hover.Over(bg)
+	}
+	fadeColor(b, "bg", bg, tweenControl)
+	b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed() && !busy, 0.96)}, tweenControl)
+	b.Children(func() {
+		if busy {
+			licon(c, "loader-circle", 14, fg).Rotate(b.Loop("spin", time.Second, ui.Linear) * 360)
+		} else {
+			licon(c, "check", 14, fg)
+		}
+		text(c, word, 12, 17, 600, fg).SingleLine()
+	})
+	a.shotTipTarget(c, d, b, tip)
+	if busy {
+		return
+	}
 	now := c.Now()
 	switch {
 	case b.Pressed():
@@ -1352,9 +1476,7 @@ func (a *app) shotCheckButton(c *ui.Context, d *shotDisplay, pal shotPalette, ti
 			e.checkLong = false
 			return
 		}
-		if !disabled {
-			done()
-		}
+		done()
 	}
 }
 
@@ -1428,11 +1550,13 @@ func (a *app) shotStyleRow(c *ui.Context, d *shotDisplay, pal shotPalette, kind 
 				break
 			}
 			b := ui.Box(c).Size(20, 20).Radius(rr(6)).Center().Key(fmt.Sprintf("lv-%d", i)).Label(lvTips[i]).Role(ui.RoleButton)
+			dot := pal.fg
 			if lv == i {
-				b.Background(pal.accent)
+				b.Background(pal.on())
+				dot = pal.primary
 			}
 			sz := float32(4 + i*3)
-			b.Children(func() { ui.Box(c).Size(sz, sz).Radius(sz / 2).Background(pal.fg) })
+			b.Children(func() { ui.Box(c).Size(sz, sz).Radius(sz / 2).Background(dot) })
 			a.shotTipTarget(c, d, b, lvTips[i])
 			if b.Clicked() {
 				apply(ink, i)
@@ -1443,7 +1567,7 @@ func (a *app) shotStyleRow(c *ui.Context, d *shotDisplay, pal shotPalette, kind 
 				ui.Box(c).Size(1, 16).Background(pal.border)
 			}
 			for _, f := range redactFills {
-				b := ui.Box(c).Size(16, 16).Radius(rr(6)).Center().Border(1, pal.border).Key("fill-" + f.tip).Label(tr(f.tip)).Role(ui.RoleButton)
+				b := ui.Box(c).Size(16, 16).Radius(rr(6)).Center().Border(1, pal.swatch()).Key("fill-" + f.tip).Label(tr(f.tip)).Role(ui.RoleButton)
 				switch f.val {
 				case redactBlack:
 					b.Background(ui.RGB(shot.RedactBlack[0], shot.RedactBlack[1], shot.RedactBlack[2]))
@@ -1468,7 +1592,11 @@ func (a *app) shotStyleRow(c *ui.Context, d *shotDisplay, pal shotPalette, kind 
 		ui.Box(c).Size(1, 16).Background(pal.border)
 		for _, col := range shot.Colors {
 			on := col == ink
-			b := ui.Box(c).Size(16, 16).Radius(rr(6)).Background(shotColor(col)).Border(1, pal.border).Key("ink-" + col).Label(tr(shotColorNames[col])).Role(ui.RoleButton)
+			edge := pal.border
+			if col == "#FFFFFF" || col == "#000000" { // 和工具条底色分不开的两块描一圈看得见的边
+				edge = pal.swatch()
+			}
+			b := ui.Box(c).Size(16, 16).Radius(rr(6)).Background(shotColor(col)).Border(1, edge).Key("ink-" + col).Label(tr(shotColorNames[col])).Role(ui.RoleButton)
 			if on {
 				b.DrawOver(func(p *ui.Painter, r ui.Rect) {
 					p.Stroke(ui.Rect{X: r.X - 3, Y: r.Y - 3, W: r.W + 6, H: r.H + 6}, pal.primary, 9, 2)
@@ -1562,7 +1690,9 @@ func (a *app) shotCallouts(c *ui.Context, d *shotDisplay, shapes []*shot.Shape, 
 			Key(fmt.Sprintf("cl-%d", n)).Label(fmt.Sprintf(tr("批注 %d 说明"), n)).
 			ContextMenu(func(m *ui.Menu) {
 				if m.Item(tr("复制说明")).Chosen() {
-					a.copyText(note)
+					a.sys.Write([]macos.Item{{macos.TypeString: []byte(note)}}, false)
+					done := trn("已复制 %d 字", utf8.RuneCountInString(note))
+					a.shotSay(&d.ed, "ok", done, done)
 				}
 			}).
 			Children(func() {
@@ -1666,11 +1796,15 @@ func (a *app) shotHoverTip(c *ui.Context, d *shotDisplay, W, H float64) {
 	tip := ui.Box(c).Absolute().Left(f32(cx)-w/2).Width(w).Padding(4, 8).Center().Radius(rr(8)).
 		Background(gray(0, 0.82)).Border(1, gray(1, 0.14)).
 		Shadow(0, 4, 10, -2, gray(0, 0.22)).PassThrough().Key("shot-hover-tip").Role(ui.RoleTooltip)
-	const gap = 12.0
-	if float64(r.Y+r.H)+gap+float64(h)+4 < H {
-		tip.Top(r.Y + r.H + gap)
+	below, above, up := r.Y+r.H+12, r.Y-12-h, false
+	if b := e.tipBar; r.X >= b.X && r.Y >= b.Y && r.X+r.W <= b.X+b.W && r.Y+r.H <= b.Y+b.H { // 工具条里的：说明出在整条外侧，上面一行的往上、下面一行的往下
+		below, above = b.Y+b.H+5, b.Y-5-h
+		up = r.Y+r.H/2 < b.Y+b.H/2-2 && above >= 4
+	}
+	if !up && float64(below+h)+4 < H {
+		tip.Top(below)
 	} else {
-		tip.Top(f32(math.Max(4, float64(r.Y)-gap-float64(h))))
+		tip.Top(max(4, above))
 	}
 	tip.Children(func() { text(c, e.tip, 11, 16, 400, colWhite).TextAlign(ui.Center).Wrap() })
 }

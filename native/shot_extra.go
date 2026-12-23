@@ -9,7 +9,6 @@ import (
 	"image/png"
 	"math"
 	"os"
-	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -44,6 +43,9 @@ type shotOCR struct {
 	cur     int   // 当前定位到 found 里的第几个
 	reveal  bool  // 下一帧把当前那行滚进视野
 	fanOpen bool  // 标注窗：「同时发到…」勾选应用的浮层开着
+	// 有译文时的三格切换（shot_translate.go）：0 原文 1 译文 2 对照；trans 是原文 → 译文
+	mode  int
+	trans map[string]string
 }
 
 // shotTranslateJob：识别出的行（选区像素坐标）与 AI 逐行译文，等下一帧（有排版上下文）再生成覆盖。
@@ -187,7 +189,7 @@ func shotOCRPanelPlace(s shot.Rect, dW, dH, toolbarTop, toolbarH, h float64) (le
 		above, below := toolbarTop-g-h, toolbarTop+toolbarH+g
 		okAbove, okBelow := above >= g, below+h <= dH-g
 		switch {
-		case toolbarTop >= s.Y+s.H && okAbove, !okBelow && okAbove: // 工具条在选区下方：面板留在选区旁、收到工具条上面
+		case toolbarTop > s.Y && okAbove, !okBelow && okAbove: // 工具条在选区下方或内侧底部：面板收到工具条上面
 			top = above
 		case okBelow:
 			top = below
@@ -212,13 +214,19 @@ func (a *app) shotOCRPanel(c *ui.Context, d *shotDisplay, pal shotPalette, toolb
 		o.panelH = float64(b.H)
 		c.Invalidate()
 	}
+	noText := !o.busy && len(o.lines) == 0 && strings.TrimSpace(o.text) == ""
 	pal.float(panel).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			title := tr("识别结果")
 			if o.busy {
 				title = o.busyTitle()
 			}
-			text(c, title, 11, 16, 400, pal.muted)
+			text(c, title, 12, 17, 600, pal.fg).SingleLine()
+			if n := len(o.lines); !o.busy && n > 0 {
+				text(c, trn("%d 行", n), 10, 14, 500, pal.muted).FontFeatures("tnum").Padding(1, 6).Radius(rr(6)).Background(pal.hover).SingleLine()
+			}
+			ui.Spacer(c)
+			o.transSwitch(c, pal, e.translation())
 			x := ui.Box(c).Size(20, 20).Radius(rr(8)).Center().Label(tr("关闭")).Role(ui.RoleButton)
 			if x.Hovered() {
 				x.Background(pal.hover)
@@ -232,6 +240,23 @@ func (a *app) shotOCRPanel(c *ui.Context, d *shotDisplay, pal shotPalette, toolb
 		if e.ocr == nil {
 			return
 		}
+		if noText {
+			if len(o.qr) == 0 { // 没认出来：只说结果和下一步
+				msg := trAs("这块没有认出文字", "No text found here")
+				if o.err != tr("未识别到文字") {
+					msg = o.err
+				}
+				ui.Column(c).Padding(10, 0, 6, 0).Gap(4).AlignItems(ui.Center).Children(func() {
+					text(c, msg, 12, 17, 400, pal.muted).SingleLine()
+					if linkButton(c, pal.k, "shot-ocr-again", trAs("重新框选", "Select again")) {
+						e.clearSel()
+					}
+				})
+				return
+			}
+			a.shotOCRExtras(c, pal, o, "", a.copyShotText, a.openShotURL)
+			return
+		}
 		if !o.busy && len(o.lines) > 1 {
 			ocrFindBox(c, o, pal, st)
 		}
@@ -239,51 +264,66 @@ func (a *app) shotOCRPanel(c *ui.Context, d *shotDisplay, pal shotPalette, toolb
 		ta := ui.TextAreaBase(c, &o.text).Grow(1).Lines(5, 18).Padding(6).Radius(rr(6)).Border(1, pal.border).Background(st.input).
 			Font(fontSans).FontSize(12).FixedLineHeight(17).TextColor(pal.fg).ReadOnly(o.busy).AutoFocus()
 		take, partial := ocrTake(ta, o.text)
-		if o.err != "" {
-			text(c, o.err, 11, 16, 400, pal.k.amberText)
+		a.shotOCRExtras(c, pal, o, tr("在选区里点选或拖框，只取其中几行"), a.copyShotText, a.openShotURL)
+		if a.shot == nil || o.busy { // 点二维码结束了截图 / 还没有结果
+			return
 		}
-		a.shotOCRExtras(c, d, pal, tr("在选区里点选或拖框，只取其中几行"), a.copyShotText)
-		ui.Row(c).Gap(6).Justify(ui.End).Children(func() {
-			empty := strings.TrimSpace(take) == ""
-			if md, ok := tableFromLines(o.pickedLines()); ok && !partial && shotTextButton(c, st, tr("复制为表格"), false) { // 选中的行排得像表格：复制为 Markdown 表
-				a.copyShotText(md)
-			}
-			label := tr("复制")
-			if partial { // 文本框里选了一段：复制 / 存入只取这段
-				label = trn("复制选中的 %d 字", utf8.RuneCountInString(take))
-			}
-			if shotTextButton(c, st, label, empty) { // 只复制、不入库；与「存入」一样结束截图，气泡回报
-				a.copyShotText(take)
-			}
-			if shotTextButton(c, st, tr("存入「剪贴」"), empty) {
-				a.saveShotText(take)
-			}
+		empty := strings.TrimSpace(take) == ""
+		acts := ui.Column(c).Gap(4)
+		if empty {
+			acts.Opacity(0.5)
+		}
+		acts.Children(func() {
+			ui.Row(c).Children(func() {
+				label := tr("复制")
+				if partial { // 文本框里选了一段：复制 / 发送 / 存入只取这段
+					label = trn("复制选中的 %d 字", utf8.RuneCountInString(take))
+				}
+				if pfButton(c, pal.k, "shot-ocr-copy", label, "", true, true) && !empty { // 只复制、不入库；与「存入」一样结束截图，气泡回报
+					a.copyShotText(take)
+				}
+			})
+			ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				label, _, _ := a.sendLinkLabel()
+				if linkButton(c, pal.k, "shot-ocr-send", label) && !empty && a.shot != nil {
+					front, id := a.shot.front, a.shot.frontID
+					a.endShot(false)
+					a.sendOCRText(take, front, id)
+				}
+				linkSep(c, pal.k)
+				if linkButton(c, pal.k, "shot-ocr-save", tr("存入「剪贴」")) && !empty && a.shot != nil {
+					a.saveShotText(take)
+				}
+				if md, ok := tableFromLines(o.pickedLines()); ok && !partial && o.mode == 0 { // 选中的行排得像表格：复制为 Markdown 表
+					linkSep(c, pal.k)
+					if linkButton(c, pal.k, "shot-ocr-table", tr("复制为表格")) && a.shot != nil {
+						a.copyShotText(md)
+					}
+				}
+			})
 		})
 	})
 }
 
-// shotTextButton：Button default 变体 xs（h-6 px-2 rounded-lg text-label）。
-func shotTextButton(c *ui.Context, s settingsTokens, label string, disabled bool) bool {
-	b := ui.Row(c).Height(24).Padding(0, 8).Radius(rr(10)).Border(1, s.btnBorder).AlignItems(ui.Center).Key("tb-" + label).Role(ui.RoleButton).Label(label)
-	bg := s.btn
-	if disabled {
-		b.Opacity(0.5)
-	} else if b.Hovered() {
-		bg = s.btnHover
-	}
-	fadeColor(b, "bg", bg, tweenControl).Shadow(0, 1, 2, 0, s.btnShadow)
-	b.Children(func() { text(c, label, 11, 16, 500, s.btnFg) })
-	return b.Clicked() && !disabled
+// openShotURL：二维码里的网址——先结束截图，浏览器才不会开在遮罩下面。
+func (a *app) openShotURL(u string) {
+	a.endShot(false)
+	openURL(u)
 }
 
 // shotTranslate：图内翻译：识别各行 → 本机系统翻译（不可用时退回 AI）逐行翻译 → 只抹原文笔画、译文盖回原处。再点一次去掉。
 func (a *app) shotTranslate(c *ui.Context, d *shotDisplay) {
 	e := &d.ed
-	if slices.ContainsFunc(e.hist.Shapes, func(s *shot.Shape) bool { return s.Kind == shot.Translate }) {
-		e.setHist(shot.CommitShapes(e.hist, slices.DeleteFunc(slices.Clone(e.hist.Shapes), func(s *shot.Shape) bool { return s.Kind == shot.Translate })))
+	if s := e.translation(); s != nil {
+		e.trans = s
+		e.setHist(shot.CommitShapes(e.hist, replaceShape(e.hist.Shapes, s, nil)))
 		return
 	}
 	if e.sel == nil || e.translating {
+		return
+	}
+	if e.trans != nil && e.transSel == *e.sel { // 刚取消的那份还对得上：不再识别和请求
+		e.setHist(shot.PushShape(e.hist, e.trans))
 		return
 	}
 	img, pr := d.crop(*e.sel)
@@ -369,16 +409,22 @@ func (a *app) applyTranslation(c *ui.Context, d *shotDisplay) {
 	}
 	if job.err != "" {
 		e.flash(c, job.err)
+	}
+	if job.out == nil {
 		return
 	}
 	pad := math.Round(shot.TranslatePad * d.sx)
 	var items []shot.TranslatedLine
 	for i, l := range job.lines {
+		if job.out[i] == l.Text { // 没翻的行留着原图，只记下文字供对照
+			items = append(items, shot.TranslatedLine{Text: l.Text, Src: l.Text})
+			continue
+		}
 		patch, bg := erasePatch(d.img, job.pr.X+l.X, job.pr.Y+l.Y, l.W, l.H, pad)
 		w, h := l.W/d.sx, l.H/d.sy
 		txt := job.out[i]
 		items = append(items, shot.TranslatedLine{
-			X: job.sel.X + l.X/d.sx, Y: job.sel.Y + l.Y/d.sy, W: w, H: h, Text: txt, Patch: patch,
+			X: job.sel.X + l.X/d.sx, Y: job.sel.Y + l.Y/d.sy, W: w, H: h, Text: txt, Src: l.Text, Patch: patch,
 			FG: shot.ContrastText(float64(bg[0]), float64(bg[1]), float64(bg[2])),
 			FontSize: shot.FitFontSize(w, h, func(size float64) float64 {
 				tw, _ := c.MeasureText(0, ui.Span{Text: txt, Font: shotFont, Size: f32(size), Weight: 500})
@@ -387,6 +433,7 @@ func (a *app) applyTranslation(c *ui.Context, d *shotDisplay) {
 		})
 	}
 	e.setHist(shot.PushShape(e.hist, &shot.Shape{Kind: shot.Translate, Items: items}))
+	e.transSel = job.sel
 }
 
 // erasePatch：只抹掉文字笔画：识别框外扩 pad 像素，取外圈亮度中位数的像素色当背景，

@@ -72,7 +72,7 @@ func TestShotOCRPanelEsc(t *testing.T) {
 	shotSelect(t, tt, d)
 	d.ed.ocr = &shotOCR{text: "识别出的文字"}
 	tt.Frame()
-	if !tt.HasText("识别结果") || !tt.HasText("存入「剪贴」") {
+	if !tt.HasText("识别结果") || !tt.HasText("存入「剪贴」") || !tt.HasText("发回对话") {
 		t.Fatalf("文字面板 %v", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -285,9 +285,12 @@ func TestShotFrameBarTop(t *testing.T) {
 		{"工具条在下、上方放得下", shot.Rect{X: 20, Y: 100, W: 200, H: 80}, 188, 54},
 		{"工具条在下、上方放不下", shot.Rect{X: 20, Y: 20, W: 200, H: 80}, 108, 28},
 		{"工具条被挤到上方", shot.Rect{X: 20, Y: 150, W: 200, H: 140}, 98, 158},
-		{"全屏选区、工具条盖在顶部", shot.Rect{X: 0, Y: 0, W: 400, H: 300}, 0, 52},
+		{"全屏选区、工具条在内侧底部", shot.Rect{X: 0, Y: 0, W: 400, H: 300}, 248, 8},
 	} {
-		got := shotFrameBarTop(tc.sel, tc.toolbarTop, th)
+		if top, _ := shotToolbarPlace(tc.sel, 300); top != tc.toolbarTop {
+			t.Fatalf("%s：工具条在 %v", tc.name, top)
+		}
+		got := shotFrameBarTop(tc.sel, tc.toolbarTop)
 		if got != tc.w {
 			t.Fatalf("%s：%v，应为 %v", tc.name, got, tc.w)
 		}
@@ -312,7 +315,7 @@ func TestShotOCRPanelPlace(t *testing.T) {
 		{"右侧放得下、工具条贴选区右缘", shot.Rect{X: 300, Y: 200, W: 500, H: 300}, 508, 808, 200},
 		{"选区靠左且矮：工具条贴左伸到面板下面，面板收到工具条上方", shot.Rect{X: 40, Y: 300, W: 300, H: 100}, 408, 348, 160},
 		{"选区靠右：面板换到左侧", shot.Rect{X: 700, Y: 100, W: 480, H: 300}, 408, 372, 100},
-		{"全屏选区：进内侧右上，让到工具条下面", shot.Rect{X: 0, Y: 0, W: 1200, H: 600}, 0, 872, 52},
+		{"全屏选区：进内侧右上，收在工具条上面", shot.Rect{X: 0, Y: 0, W: 1200, H: 600}, 548, 872, 8},
 	} {
 		left, top := shotOCRPanelPlace(tc.sel, dW, dH, tc.toolbarTop, th, h)
 		if left != tc.left || top != tc.top {

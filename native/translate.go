@@ -8,8 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 
@@ -47,7 +50,7 @@ func translateReason(err error) localTranslateReason {
 }
 
 // translateLocal 可替换（测试）。
-var translateLocal = func(lines []string) ([]string, error) {
+var translateLocal = func(lines []string, target string) ([]string, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -56,14 +59,10 @@ var translateLocal = func(lines []string) ([]string, error) {
 	if _, err := os.Stat(helper); err != nil {
 		return nil, errTranslateHelperMissing
 	}
-	return runTranslateHelper(helper, lines)
+	return runTranslateHelper(helper, lines, target)
 }
 
-func runTranslateHelper(helper string, lines []string) ([]string, error) {
-	target := "zh-Hans"
-	if langEN.Load() {
-		target = "en"
-	}
+func runTranslateHelper(helper string, lines []string, target string) ([]string, error) {
 	in, _ := json.Marshal(map[string]any{"target": target, "lines": lines})
 	// 辅助程序自身 8 秒超时，这里多留余量；系统翻译服务偶尔不应答，不能让图内翻译一直挂着
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
@@ -97,15 +96,24 @@ func runTranslateHelper(helper string, lines []string) ([]string, error) {
 // 返回译文，或遮罩上短提示 errMsg；hint 为遮罩关掉后弹的引导（缺离线语言包）。
 func translateTexts(cfg ai.Config, texts []string) (out []string, errMsg, hint string) {
 	started := time.Now()
-	out, err := translateLocal(texts)
+	to, back := "zh-Hans", "en"
+	if langEN.Load() {
+		to, back = back, to
+	}
+	out, err := translateLocal(texts, to)
+	if err == nil && slices.Equal(out, texts) { // 没有外语行：整块都是界面语言，换个方向
+		out, err = translateLocal(texts, back)
+	}
 	if err == nil {
 		diag.Push("图内翻译走本机 %d 行 %dms", len(texts), time.Since(started).Milliseconds())
-		return out, "", ""
+		return translateRest(cfg, texts, slices.Clone(out))
 	}
 	diag.Push("本机翻译不可用（%v），改用 AI", err)
 	needsPack := translateReason(err) == localDownload
 	out, err = translateLines(cfg, texts)
 	switch {
+	case err == nil && slices.Equal(out, texts):
+		return nil, trAs("没有需要翻译的文字", "Nothing to translate"), ""
 	case err == nil:
 		// AI 顶上了：只提醒一次可改走本机（Tauri 记在 localStorage，原生按进程记）
 		if needsPack && langPackHinted.CompareAndSwap(false, true) {
@@ -119,6 +127,42 @@ func translateTexts(cfg ai.Config, texts []string) (out []string, errMsg, hint s
 	}
 	diag.Push("图内翻译失败：%v", err)
 	return nil, tr("翻译失败"), ""
+}
+
+// translateRest：本机只管中英两种，其余语言的行交给 AI；AI 用不了就说明，已经翻好的照样给。
+func translateRest(cfg ai.Config, texts, out []string) ([]string, string, string) {
+	var rest []int
+	var sub []string
+	for i, t := range texts {
+		if out[i] == t && otherLanguage(t) {
+			rest, sub = append(rest, i), append(sub, t)
+		}
+	}
+	msg := ""
+	if len(rest) > 0 {
+		got, err := translateLines(cfg, sub)
+		for j := range got {
+			out[rest[j]] = got[j]
+		}
+		if err != nil {
+			diag.Push("图内翻译：%d 行不是中英文，AI 没翻成：%v", len(rest), err)
+			msg = trAs("本机只能翻中英文", "On-device translation covers Chinese and English only")
+		}
+	}
+	if slices.Equal(out, texts) {
+		if msg == "" {
+			msg = trAs("没有需要翻译的文字", "Nothing to translate")
+		}
+		return nil, msg, ""
+	}
+	return out, msg, ""
+}
+
+// otherLanguage：有中文、英文之外的文字（假名、韩文、西里尔、带重音的拉丁字母等）。
+func otherLanguage(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool {
+		return r > unicode.MaxASCII && unicode.IsLetter(r) && !unicode.Is(unicode.Han, r) && (r < 0xFF21 || r > 0xFF5A) // 全角字母不算
+	})
 }
 
 // ---- 设置页「本机翻译」状态（同 Tauri local_translate_status + SettingsView LocalTranslateRow）----

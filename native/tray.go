@@ -56,7 +56,8 @@ func (a *app) trayKey() string {
 	st := a.store.Settings()
 	collecting, _, _ := a.collect.snapshot()
 	late, list := a.trayOverdue()
-	return fmt.Sprint(a.shortcut, st.ClipboardWatch, a.clipResumeAt(), st.Stealth, st.ScreenshotOff, a.permState(), collecting, a.mini != nil, late, list)
+	shown, stowed := a.pinCounts()
+	return fmt.Sprint(a.shortcut, st.ClipboardWatch, a.clipResumeAt(), st.Stealth, st.ScreenshotOff, a.permState(), collecting, a.mini != nil, late, list, shown, stowed)
 }
 
 // clipResumeAt：剪贴板收集几点恢复（没在暂停为空），隔天的带上日子。
@@ -138,6 +139,9 @@ func (a *app) refreshTray() {
 		items = append(items, &mygo.MenuItem{Label: tr("区域截图"), Click: func(*mygo.MenuItem, *mygo.Window) { a.screenshot() }})
 	}
 	items = append(items, &mygo.MenuItem{Label: a.miniAction(), Click: func(*mygo.MenuItem, *mygo.Window) { a.panelUpdate(a.miniToggle) }})
+	for _, it := range a.pinStowItems() {
+		items = append(items, &mygo.MenuItem{Label: it.label, Click: func(*mygo.MenuItem, *mygo.Window) { a.panelUpdate(it.run) }})
+	}
 	items = append(items, mygo.Separator())
 	if st.ClipboardWatch { // 采集模式（A3）
 		if on, _, _ := a.collect.snapshot(); on {

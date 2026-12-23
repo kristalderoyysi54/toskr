@@ -63,7 +63,7 @@ func TestShotAltEnterOpensEditor(t *testing.T) {
 		t.Fatal("带过去的标注是起点，不应能撤销成空")
 	}
 
-	v := ui.NewTester(func(c *ui.Context) { a.longEditorView(c, le) }, 900, 600)
+	v := ui.NewTester(func(c *ui.Context) { a.longEditorView(c, le) }, longEditFullW, 600)
 	v.Frame()
 	v.Key(0, ui.KeyEnter)
 	v.Frame()
@@ -137,7 +137,7 @@ func TestShotEditorEscUndoAndRestorePanel(t *testing.T) {
 		t.Fatalf("⌥⏎ 转标注窗时面板先不恢复、来源记下 reopen editor=%v restored=%d", le != nil, *restored)
 	}
 
-	v := ui.NewTester(func(c *ui.Context) { a.longEditorView(c, le) }, 900, 600)
+	v := ui.NewTester(func(c *ui.Context) { a.longEditorView(c, le) }, longEditFullW, 600)
 	v.Frame()
 	v.Key(0, ui.KeyEscape)
 	v.Frame()
@@ -153,7 +153,7 @@ func TestShotEditorEscUndoAndRestorePanel(t *testing.T) {
 	if le2 == le || le2.d.img != le.d.img || len(le2.d.ed.hist.Shapes) != 1 || a.longGone != nil || !le2.origin.reopen {
 		t.Fatalf("撤销应原样重开 same=%v shapes=%d", le2 == le, len(le2.d.ed.hist.Shapes))
 	}
-	v2 := ui.NewTester(func(c *ui.Context) { a.longEditorView(c, le2) }, 900, 600)
+	v2 := ui.NewTester(func(c *ui.Context) { a.longEditorView(c, le2) }, longEditFullW, 600)
 	v2.Frame()
 	v2.Key(0, ui.KeyEnter)
 	v2.Frame()

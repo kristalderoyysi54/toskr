@@ -23,21 +23,21 @@ import (
 // ⌘C 复制、双击或 Esc 关闭、右键菜单（复制 / 存入 / 另存为 / 识别文字 / 透明度 / 原大小 / 关闭）。
 
 type pinWin struct {
-	img      *image.RGBA
-	bm       *ui.Bitmap
-	w, h     float64 // 原大小（pt）
-	factor   float64
-	alpha    int // 透明度 %
-	zoomAt   time.Time
-	original *image.RGBA // 编辑标注前的原图（「还原原图」）
-	caption  string      // 图上批注的说明：存入「剪贴」/ 分组时作正文，另存为时可复制
-	origCaption string   // 编辑标注前的说明
-	win      *mygo.Window
-	frame    pinFrame // 拖动 / 缩放读写的窗口框（即 win；测试换成假窗口）
-	closing  bool
-	rs       pinResize     // 拖动中：平移或缩放把手与起点
-	closeReq bool          // 双击关闭，留到下一帧执行
-	editors  []*longEditor // 开过的标注窗（关了的 closed）
+	img         *image.RGBA
+	bm          *ui.Bitmap
+	w, h        float64 // 原大小（pt）
+	factor      float64
+	alpha       int // 透明度 %
+	zoomAt      time.Time
+	original    *image.RGBA // 编辑标注前的原图（「还原原图」）
+	caption     string      // 图上批注的说明：存入「剪贴」/ 分组时作正文，另存为时可复制
+	origCaption string      // 编辑标注前的说明
+	win         *mygo.Window
+	frame       pinFrame // 拖动 / 缩放读写的窗口框（即 win；测试换成假窗口）
+	closing     bool
+	rs          pinResize     // 拖动中：平移或缩放把手与起点
+	closeReq    bool          // 双击关闭，留到下一帧执行
+	editors     []*longEditor // 开过的标注窗（关了的 closed）
 }
 
 // editing：有标注窗开着，✓ 时要写回这张钉图。
@@ -129,6 +129,7 @@ func (a *app) pinAdd(p *pinWin, bounds mygo.Rectangle) {
 	p.bm = ui.NewBitmap(p.img)
 	a.pins = append(a.pins, p)
 	pinOpen(a, p, bounds)
+	pinsChanged(a)
 }
 
 // pinOpen：给钉图开窗（测试替换）。在 init 里赋值：钉图菜单一路引用回这里，写在声明里是初始化环。
@@ -162,6 +163,7 @@ func (a *app) closePin(p *pinWin) {
 	if p.win != nil { // 无头测试没有真窗口
 		p.win.Destroy()
 	}
+	pinsChanged(a)
 }
 
 // hideAllPins：收起屏上的钉图，返回收起的那些（截图时隐藏 Toskr、秒切工作台共用）。
@@ -203,14 +205,14 @@ func (p *pinWin) zoom(at time.Time, f, ax, ay float64) {
 func (a *app) pinView(c *ui.Context, p *pinWin) {
 	c.Root().Background(ui.Transparent)
 	if c.Shortcut(0, ui.KeyEscape) {
-		a.closePin(p)
+		a.pinDismiss(p)
 		return
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyC) {
 		a.pinCopy(p)
 	}
 	if p.closeReq {
-		a.closePin(p)
+		a.pinDismiss(p)
 		return
 	}
 	border := stok(c).primary.Alpha(0.4)
@@ -226,7 +228,7 @@ func (a *app) pinView(c *ui.Context, p *pinWin) {
 		}).
 		ContextMenu(func(m *ui.Menu) { a.pinMenu(c, m, p) })
 	if el.DoubleClicked() { // 无窗口（测试）时按下不被拖动接管，双击走这里
-		a.closePin(p)
+		a.pinDismiss(p)
 		return
 	}
 	pinHandles(c, p)
@@ -334,6 +336,12 @@ func (a *app) pinCopy(p *pinWin) {
 
 func (a *app) pinMenu(c *ui.Context, m *ui.Menu, p *pinWin) {
 	w, h := p.img.Rect.Dx(), p.img.Rect.Dy()
+	send := func() { a.storeShot(p.png(), w, h, shotSend, "", p.caption, "", "") } // 发完钉图留在原处
+	if _, _, ready := a.sendLinkLabel(); !ready {
+		m.Submenu(tr("发送到…"), func(sm *ui.Menu) { a.sendTargetMenu(sm, false, send) })
+	} else if m.Item(fmt.Sprintf(tr("发到 %s"), a.target.Name)).Chosen() {
+		send()
+	}
 	if m.Item(tr("编辑标注…")).Chosen() {
 		a.pinEdit(p)
 	}
@@ -381,13 +389,14 @@ func (a *app) pinMenu(c *ui.Context, m *ui.Menu, p *pinWin) {
 		p.zoom(time.Now(), 1, 0, 0)
 	}
 	m.Separator()
+	if m.Item(trAs("收起全部钉图", "Hide all pins")).Chosen() {
+		a.pinStow()
+	}
 	if m.Item(tr("关闭")).Chosen() {
-		a.closePin(p)
+		a.pinDismiss(p)
 	}
 	if m.Item(tr("关闭全部钉图")).Chosen() {
-		for _, q := range slices.Clone(a.pins) {
-			a.closePin(q)
-		}
+		a.pinDismiss(slices.Clone(a.pins)...)
 	}
 }
 

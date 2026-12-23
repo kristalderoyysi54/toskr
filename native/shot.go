@@ -146,7 +146,16 @@ func captureRect(r mygo.Rectangle) (*image.RGBA, error) {
 		return nil, err
 	}
 	defer rf.Close()
-	src, err := png.Decode(bufio.NewReader(rf)) // 边读边解：不把整个 PNG（5K 屏约 25MB）先读进内存
+	br := bufio.NewReaderSize(rf, 64<<10)
+	head, _ := br.Peek(64 << 10)
+	if profile := pngProfile(head); needsSRGB(profile) { // 广色域屏：像素是显示器色域下的数值，换算到 sRGB 再用
+		if img := macos.PNGToSRGB(path); img != nil {
+			diag.Push("截图: 色彩配置「%s」已换算到 sRGB", profile)
+			return img, nil
+		}
+		diag.Push("截图: 色彩配置「%s」换算失败，照原数值用", profile)
+	}
+	src, err := png.Decode(br) // 边读边解：不把整个 PNG（5K 屏约 25MB）先读进内存
 	if err != nil {
 		return nil, err
 	}

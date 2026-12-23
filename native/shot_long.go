@@ -32,7 +32,8 @@ type longCapture struct {
 
 	mu      sync.Mutex
 	preview shot.LongPreview
-	pw, ph  int // 已拼尺寸（像素）
+	pw, ph  int     // 已拼尺寸（像素）
+	left    float64 // 到长度上限还能拼几屏
 	stalled bool
 	bm      *ui.Bitmap // 预览位图（主线程用）
 	bmRows  int
@@ -123,13 +124,17 @@ func (a *app) runLong(lc *longCapture) {
 	a.panel.Update(func() {
 		lc.frameWin.Destroy()
 		lc.panelWin.Destroy()
-		if err != nil {
+		if err != nil && (st == nil || st.TotalH <= h) { // 一屏都没拼出来：没有可留的
 			diag.Push("长截屏失败：%v", err)
 			a.showHUD("warn", tr("长截屏失败，详情见诊断日志"))
 			if lc.reopen {
 				restorePanelFn(a)
 			}
 			return
+		}
+		if err != nil {
+			diag.Push("长截屏中断，保留已拼的部分：%v", err)
+			st.Flush()
 		}
 		ms := time.Since(started).Milliseconds()
 		n := max(int64(stats.Frames), 1)
@@ -143,13 +148,41 @@ func (a *app) runLong(lc *longCapture) {
 		}
 		img := &image.RGBA{Pix: st.Out, Stride: st.W * 4, Rect: image.Rect(0, 0, st.W, st.TotalH)}
 		a.openLongEditor(img, float64(st.W)/r.W, lc.display, longOrigin{front: lc.front, frontID: lc.frontID, reopen: lc.reopen})
+		if kind, msg := longStopNote(stop, err); msg != "" {
+			a.showHUD(kind, msg)
+		}
 	})
+}
+
+// longStopNote：不是用户按「完成」结束的，说明为什么。没截到的用警告类，隐身时也能看到。
+func longStopNote(stop shot.Stop, err error) (kind, msg string) {
+	switch {
+	case err != nil:
+		return "warn", trAs("截取中断，已保留前面的部分", "Capture interrupted. The part so far was kept")
+	case stop == shot.StopLimit:
+		return "warn", trAs("已到长度上限，后面的内容没有截到", "Length limit reached. The rest was not captured")
+	case stop == shot.StopIdle:
+		return "info", trAs("2 分钟没有新内容，已自动结束", "Nothing new for 2 minutes, so capture ended")
+	}
+	return "", ""
+}
+
+// longLeftNote：快到长度上限时，预览卡片里提醒还能截多少。
+func longLeftNote(left float64) string {
+	switch {
+	case left >= 1.5:
+		return ""
+	case left >= 0.5:
+		return trAs("还能再截约 1 屏", "About 1 more screen fits")
+	}
+	return trAs("快到长度上限了", "Almost at the length limit")
 }
 
 func (lc *longCapture) stitched(a *app, st *shot.Stitcher) {
 	lc.mu.Lock()
 	lc.preview.Extend(st.Out, st.W, st.TotalH, st.Origin)
 	lc.pw, lc.ph = st.W, st.TotalH
+	lc.left = float64(shot.LongMaxPixels/st.W-st.TotalH) / float64(max(st.H, 1))
 	lc.mu.Unlock()
 	lc.refresh()
 }
@@ -230,7 +263,7 @@ func (a *app) longPreviewView(c *ui.Context, lc *longCapture) {
 		lc.preview.Pixels(img.Pix)
 		lc.bm, lc.bmRows = ui.NewBitmap(img), lc.preview.Rows
 	}
-	pw, ph, stalled := lc.pw, lc.ph, lc.stalled
+	pw, ph, left, stalled := lc.pw, lc.ph, lc.left, lc.stalled
 	lc.mu.Unlock()
 	ui.Column(c).Fill().Padding(0, 6, 6, 6).Gap(8).Children(func() {
 		// 按操作栏实际占用后的剩余高度缩放，提示换行时仍显示完整长图。
@@ -256,6 +289,9 @@ func (a *app) longPreviewView(c *ui.Context, lc *longCapture) {
 					text(c, fmt.Sprintf("%d × %d", pw, ph), 11, 16, 500, pal.muted).Font(fontMono).FontFeatures("tnum").SingleLine()
 				}
 			})
+			if note := longLeftNote(left); note != "" && pw > 0 {
+				text(c, note, 11, 16, 500, pal.k.amberText).SingleLine()
+			}
 			tip := ""
 			ui.Row(c).Gap(8).Children(func() {
 				lc.actionButton(c, pal, shot.StopCancelled, &tip)

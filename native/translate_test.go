@@ -12,7 +12,7 @@ import (
 func stubLocal(t *testing.T, f func([]string) ([]string, error)) {
 	t.Helper()
 	old := translateLocal
-	translateLocal = f
+	translateLocal = func(l []string, _ string) ([]string, error) { return f(l) }
 	t.Cleanup(func() { translateLocal = old; langPackHinted.Store(false) })
 }
 
@@ -40,7 +40,7 @@ func TestTranslateTextsLocalFirstThenFallback(t *testing.T) {
 
 // 真辅助程序（系统翻译框架）：语言包未装 / 系统不支持时跳过。
 func TestTranslateHelperReal(t *testing.T) {
-	out, err := runTranslateHelper("resources/darwin/"+translateHelperName, []string{"Hello world", "12345"})
+	out, err := runTranslateHelper("resources/darwin/"+translateHelperName, []string{"Hello world", "12345"}, "zh-Hans")
 	if err != nil {
 		if r := translateReason(err); r != localUnknown {
 			t.Skipf("本机翻译不可用：%v", err)

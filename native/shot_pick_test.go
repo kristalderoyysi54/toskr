@@ -115,7 +115,7 @@ func TestShotOCRPickLines(t *testing.T) {
 	if md, ok := tableFromLines(o.pickedLines()); !ok || !strings.Contains(md, "| 视频会员 | ¥68 |") {
 		t.Fatalf("%v %s", ok, md)
 	}
-	if !tt.HasText("复制为表格") || !tt.HasText("打开链接") || !tt.HasText("复制内容") || !tt.HasText("已选 4 / 6 行") {
+	if !tt.HasText("复制为表格") || !tt.HasText("打开") || !tt.HasText("已选 4 / 6 行") {
 		t.Fatalf("%v", tt.Texts())
 	}
 	if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" {

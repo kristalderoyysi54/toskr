@@ -151,7 +151,19 @@ func clampLv(lv int) int { return min(max(lv, 0), 2) }
 // drawShapes：马赛克 → 图内翻译 → 聚光灯压暗 → 其余标注。clip 外的部分由调用方裁掉。
 // 压暗盖在打码与译文之上：只有聚光灯框内保持原亮度，框外的打码区域同样压暗（用户 2026-11-09 指定；
 // 原先先压暗后画马赛克，打码处会像被高亮）。框内按「原图 + 打码 + 译文」裁切重画，打码不会被原图盖回明文。
-func drawShapes(p *ui.Painter, d *shotDisplay, shapes []*shot.Shape, clip shot.Rect) {
+// exact：出图（外面套着 pt → 像素的放大）时位图缩回像素坐标、逐像素地画；照 pt 画会先取缩小一半的图层再放大，字就发虚。
+func drawShapes(p *ui.Painter, d *shotDisplay, shapes []*shot.Shape, clip shot.Rect, exact bool) {
+	bitmap := func(bm *ui.Bitmap, src, dst ui.Rect) {
+		if !exact {
+			p.ImageRegion(bm, src, dst, ui.ImageOptions{})
+			return
+		}
+		sx, sy := f32(d.sx), f32(d.sy)
+		px := func(v float32) float32 { return float32(math.Round(float64(v))) }
+		p.Transform(ui.Scaling(1/sx, 1/sy), 0, 0, func() {
+			p.ImageRegion(bm, src, ui.Rect{X: px(dst.X * sx), Y: px(dst.Y * sy), W: src.W, H: src.H}, ui.ImageOptions{})
+		})
+	}
 	content := func() {
 		for _, s := range shapes {
 			if s.Kind == shot.Mosaic {
@@ -169,9 +181,12 @@ func drawShapes(p *ui.Painter, d *shotDisplay, shapes []*shot.Shape, clip shot.R
 				continue
 			}
 			for _, it := range s.Items {
+				if it.Src != "" && it.Src == it.Text {
+					continue
+				}
 				pad := shot.TranslatePad
 				if it.Patch != nil {
-					p.ImageRegion(d.ed.patchBitmap(it.Patch), ui.Rect{}, ui.Rect{X: f32(it.X - pad), Y: f32(it.Y - pad), W: f32(it.W + pad*2), H: f32(it.H + pad*2)}, ui.ImageOptions{})
+					bitmap(d.ed.patchBitmap(it.Patch), ui.Rect{W: float32(it.Patch.Rect.Dx()), H: float32(it.Patch.Rect.Dy())}, ui.Rect{X: f32(it.X - pad), Y: f32(it.Y - pad), W: f32(it.W + pad*2), H: f32(it.H + pad*2)})
 				}
 				sp := ui.Span{Text: it.Text, Font: shotFont, Size: f32(it.FontSize), Weight: 500, Color: shotColor(it.FG)}
 				_, h := p.MeasureText(0, sp)
@@ -194,7 +209,11 @@ func drawShapes(p *ui.Painter, d *shotDisplay, shapes []*shot.Shape, clip shot.R
 				continue
 			}
 			p.Clip(uiRect(b), 0, func() {
-				p.ImageRegion(d.bm, ui.Rect{X: f32(b.X * d.sx), Y: f32(b.Y * d.sy), W: f32(b.W * d.sx), H: f32(b.H * d.sy)}, uiRect(b), ui.ImageOptions{})
+				if exact { // 整张原图按 1:1 画、由聚光灯框裁切，框不在整像素上也不重采样
+					bitmap(d.bm, ui.Rect{W: float32(d.pxW), H: float32(d.pxH)}, ui.Rect{})
+				} else {
+					bitmap(d.bm, ui.Rect{X: f32(b.X * d.sx), Y: f32(b.Y * d.sy), W: f32(b.W * d.sx), H: f32(b.H * d.sy)}, uiRect(b))
+				}
 				content()
 			})
 		}
@@ -292,7 +311,7 @@ func renderShot(d *shotDisplay, sel shot.Rect, shapes []*shot.Shape, fr shotFram
 					return
 				}
 				t := ui.Translation(f32(-pr.X/d.sx), f32(-pr.Y/d.sy)).Then(ui.Scaling(f32(d.sx), f32(d.sy))).Then(ui.Translation(f32(pad), f32(pad)))
-				p.Transform(t, 0, 0, func() { drawShapes(p, d, shapes, sel) })
+				p.Transform(t, 0, 0, func() { drawShapes(p, d, shapes, sel, true) })
 			})
 		})
 	}, w, h, 1)

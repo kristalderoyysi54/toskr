@@ -23,7 +23,7 @@ func longTest(t *testing.T, pin *pinWin) (*app, *longEditor, *ui.Tester) {
 	}
 	d := &shotDisplay{W: 400, H: 1500, pxW: 800, pxH: 3000, sx: 2, sy: 2, img: img, bm: ui.NewBitmap(img)}
 	le := &longEditor{d: d, z: 1, origin: longOrigin{front: "Safari", pin: pin}}
-	tt := ui.NewTester(func(c *ui.Context) { a.longEditorView(c, le) }, 900, 600)
+	tt := ui.NewTester(func(c *ui.Context) { a.longEditorView(c, le) }, longEditFullW, 600)
 	tt.Frame()
 	return a, le, tt
 }
@@ -274,12 +274,12 @@ func TestLongEditorToolbarFits(t *testing.T) {
 		tt := ui.NewTester(func(c *ui.Context) { a.longEditorView(c, le) }, tc.w, 600)
 		tt.Frame()
 		done, ok := tt.Find("完成")
-		if !ok || done.W != 30 || done.X+done.W > float32(tc.w)-8 {
+		if !ok || done.W < 56 || done.X+done.W > float32(tc.w)-8 {
 			t.Fatalf("w=%d ✓ 应完整在窗内 %+v", tc.w, done)
 		}
-		label := longSizeLabel(shot.Rect{W: 99999, H: 99999}, le.z)
+		label := "99999 × 99999"
 		sz, ok := tt.Find(label)
-		if !ok || sz.H != 16 || !strings.HasSuffix(label, "%") {
+		if zoom, ok2 := tt.Find("显示比例"); !ok || sz.H != 16 || !ok2 || zoom.H != 22 {
 			t.Fatalf("w=%d 尺寸标签应单行且带比例 %q %+v %v", tc.w, label, sz, tt.Texts())
 		}
 		_, more := tt.Find("更多操作")
@@ -328,20 +328,6 @@ func TestLongEditorMoreMenu(t *testing.T) {
 	a.shotFrameOpen = false
 }
 
-// 图比窗口宽才显示比例；放得下时只有尺寸。
-func TestLongSizeLabel(t *testing.T) {
-	r := shot.Rect{W: 1200, H: 800}
-	if got := longSizeLabel(r, 1); got != "1200 × 800" {
-		t.Fatal(got)
-	}
-	if got := longSizeLabel(r, 0.62); got != "1200 × 800 · 62%" {
-		t.Fatal(got)
-	}
-	if got := longSizeLabel(r, 0.001); got != "1200 × 800 · 1%" {
-		t.Fatal(got)
-	}
-}
-
 // longPageOrigin：选好画框类工具后在窗口 (wx, wy) 按下、丢掉草稿再松开，量出滚动为 0 时图片左上角在窗口里的位置（显示 pt）。
 // 按下处换算成图片 pt 的正是 X1 / Y1：局部 = 窗口 − 原点 + 滚动量，图片 pt = 局部 / z。
 func longPageOrigin(t *testing.T, le *longEditor, tt *ui.Tester, wx, wy float32) (ox, oy float32) {
@@ -381,7 +367,7 @@ func TestLongEditorDragAutoScroll(t *testing.T) {
 	tt.Frame()
 	z := float32(le.z)
 	ox, oy := longPageOrigin(t, le, tt, 450, 200)
-	if z != 1 || ox != 250 {
+	if z != 1 || ox != (longEditFullW-400)/2 {
 		t.Fatalf("400pt 宽的图应原大居中 z=%v ox=%v", z, ox)
 	}
 	imgY := func(wy float32) float64 { return float64((wy - oy + le.scroll.Y) / z) }

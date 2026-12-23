@@ -521,7 +521,7 @@ func init() { // 今天页时间块与专注（today_blocks.go）
 func init() { // 截图识别文字：选行 / 二维码 / 表格（shot_pick.go）
 	for k, v := range map[string]string{
 		"识别出的文字行": "Recognized text lines", "在选区里点选或拖框，只取其中几行": "Click or drag in the selection to take only some lines", "已选 %d / %d 行": "%d of %d {line|lines} selected",
-		"二维码内容": "QR code content", "打开链接": "Open link", "复制内容": "Copy content", "复制为表格": "Copy as table",
+		"二维码内容": "QR code content", "打开链接": "Open link", "复制为表格": "Copy as table",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

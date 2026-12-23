@@ -46,6 +46,7 @@ type Shape struct {
 type TranslatedLine struct {
 	X, Y, W, H float64
 	Text       string
+	Src        string      // 原文；和译文一样的行不盖回图上
 	Patch      *image.RGBA // 识别框外扩 TranslatePad 的补丁（冻结帧像素尺寸）
 	FG         string
 	FontSize   float64

@@ -49,7 +49,7 @@ func (o *shotOCR) pickedLines() []macos.OCRLine {
 func (o *shotOCR) syncText() {
 	var ts []string
 	for _, l := range o.pickedLines() {
-		ts = append(ts, l.Text)
+		ts = append(ts, o.lineText(l.Text)...)
 	}
 	o.text = strings.Join(ts, "\n")
 }
@@ -262,10 +262,8 @@ func isWebURL(s string) bool {
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
-// shotOCRExtras：文字面板里的附加行——选择计数、二维码内容。hint 为未选行时的提示，copy 复制二维码内容。
-func (a *app) shotOCRExtras(c *ui.Context, d *shotDisplay, pal shotPalette, hint string, copy func(string)) {
-	o := d.ed.ocr
-	st := stok(c)
+// shotOCRExtras：文字面板里的附加行——选择计数、二维码内容。hint 为未选行时的提示，copy / open 复制、打开二维码内容。
+func (a *app) shotOCRExtras(c *ui.Context, pal shotPalette, o *shotOCR, hint string, copy, open func(string)) {
 	if len(o.lines) > 1 {
 		if n := len(o.picked); n > 0 {
 			cnt := 0
@@ -284,11 +282,10 @@ func (a *app) shotOCRExtras(c *ui.Context, d *shotDisplay, pal shotPalette, hint
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Key("ocr-qr-" + itoa(i)).Children(func() {
 			licon(c, "scan-text", 12, pal.muted)
 			tipOf(c, text(c, q, 11, 16, 400, pal.fg).SingleLine().Grow(1).Basis(0), q)
-			if isWebURL(q) {
-				if shotTextButton(c, st, tr("打开链接"), false) {
-					openURL(q)
-				}
-			} else if shotTextButton(c, st, tr("复制内容"), false) {
+			if isWebURL(q) && linkButton(c, pal.k, "qr-open", tr("打开")) {
+				open(q)
+			}
+			if linkButton(c, pal.k, "qr-copy", tr("复制")) {
 				copy(q)
 			}
 		})

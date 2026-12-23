@@ -153,7 +153,7 @@ func (a *app) redactScan(d *shotDisplay, sel shot.Rect, win *mygo.Window) {
 		update(func() {
 			e.scanning = false
 			if err != nil {
-				a.showHUD("warn", fmt.Sprintf(tr("识别失败：%v"), errText(err)))
+				a.shotSay(e, "warn", tr("识别失败，再点一次"), fmt.Sprintf(tr("识别失败：%v"), errText(err)))
 				return
 			}
 			_, lv := a.shotStyle(shot.Mosaic)
@@ -175,13 +175,13 @@ func (a *app) redactScan(d *shotDisplay, sel shot.Rect, win *mygo.Window) {
 			switch {
 			case added > 0:
 				e.setHist(shot.CommitShapes(e.hist, shapes))
-				a.showHUD("ok", trn("已打码 %d 处敏感文字 · ⌘Z 撤销", added))
+				a.shotSay(e, "ok", trn("已打码 %d 处 · ⌘Z 撤销", added), trn("已打码 %d 处敏感文字 · ⌘Z 撤销", added))
 			case found > 0:
-				a.showHUD("info", tr("识别到的敏感文字都已遮挡"))
+				a.shotSay(e, "info", tr("识别到的敏感文字都已遮挡"), tr("识别到的敏感文字都已遮挡"))
 			case len(lines) == 0:
-				a.showHUD("warn", tr("没有读到文字，无法检查，请用马赛克手动框选"))
+				a.shotSay(e, "warn", tr("没有读到文字，无法检查"), tr("没有读到文字，无法检查，请用马赛克手动框选"))
 			default:
-				a.showHUD("info", tr("没有发现敏感文字，可以用马赛克手动框选"))
+				a.shotSay(e, "info", tr("没有发现敏感文字"), tr("没有发现敏感文字，可以用马赛克手动框选"))
 			}
 		})
 	})

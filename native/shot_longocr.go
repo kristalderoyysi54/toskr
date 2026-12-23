@@ -101,7 +101,7 @@ func (a *app) longOCRPanel(c *ui.Context, le *longEditor, pal shotPalette) {
 		if o.err != "" {
 			text(c, o.err, 11, 16, 400, k.amberText)
 		}
-		a.shotOCRExtras(c, d, pal, tr("在图上点选或拖框，只取其中几行"), a.copyText)
+		a.shotOCRExtras(c, pal, o, tr("在图上点选或拖框，只取其中几行"), a.copyText, openURL)
 		empty := strings.TrimSpace(take) == ""
 		acts := ui.Column(c).Gap(4)
 		if empty {
@@ -143,36 +143,14 @@ func (a *app) longOCRPanel(c *ui.Context, le *longEditor, pal shotPalette) {
 func (a *app) ocrSendLinks(c *ui.Context, k tokens, o *shotOCR, take string, empty bool, at longOrigin) {
 	menu := func(m *ui.Menu) {
 		m.Item(tr("发送到…")).Disabled(true)
-		apps := runningTargets()
-		for _, app := range apps {
-			if m.Item(app.Name).Disabled(empty).Chosen() {
-				if a.adoptTarget(app) {
-					a.sendOCRText(take, at.front, at.frontID)
-				} else {
-					a.showHUD("warn", tr("该应用暂不可作为发送目标"))
-				}
-			}
-		}
-		if len(apps) == 0 {
-			m.Item(tr("暂无其他可用应用")).Disabled(true)
-		}
-		if len(apps) >= 2 {
+		if a.sendTargetMenu(m, empty, func() { a.sendOCRText(take, at.front, at.frontID) }) >= 2 {
 			m.Separator()
 			if m.Item(tr("同时发到…")).Disabled(empty).Chosen() { // 勾 2–3 个应用依次发送，回复可并排对比
 				o.fanOpen = true
 			}
 		}
 	}
-	ready := a.target.PID != 0 && a.target.Name != ""
-	label, tip := tr("发回对话"), tr("选择发送目标")
-	if ready {
-		name := a.target.Name
-		short := name
-		if rs := []rune(name); len(rs) > 9 {
-			short = string(rs[:8]) + "…"
-		}
-		label, tip = fmt.Sprintf(tr("发到 %s"), short), tr("发送到 ")+name+" ⌘⏎"
-	}
+	label, tip, ready := a.sendLinkLabel()
 	ui.Row(c).AlignItems(ui.Center).Children(func() {
 		b := ui.Row(c).Padding(2, 2, 2, 6).Radius(rr(6)).Key("long-ocr-send").Role(ui.RoleButton).Label(label)
 		col := hoverLink(b, k)
@@ -188,6 +166,37 @@ func (a *app) ocrSendLinks(c *ui.Context, k tokens, o *shotOCR, take string, emp
 		v.Children(func() { licon(c, "chevron-down", 11, vc) })
 		v.Menu(menu)
 	})
+}
+
+// sendTargetMenu：列出能发的应用，选了就换成它并 send；返回列了几个。
+func (a *app) sendTargetMenu(m *ui.Menu, disabled bool, send func()) int {
+	apps := runningTargets()
+	for _, app := range apps {
+		if m.Item(app.Name).Disabled(disabled).Chosen() {
+			if a.adoptTarget(app) {
+				send()
+			} else {
+				a.showHUD("warn", tr("该应用暂不可作为发送目标"))
+			}
+		}
+	}
+	if len(apps) == 0 {
+		m.Item(tr("暂无其他可用应用")).Disabled(true)
+	}
+	return len(apps)
+}
+
+// sendLinkLabel：「发到 <目标>」与悬停全名；没有目标时 ready = false。
+func (a *app) sendLinkLabel() (label, tip string, ready bool) {
+	name := a.target.Name
+	if a.target.PID == 0 || name == "" {
+		return tr("发回对话"), tr("选择发送目标"), false
+	}
+	short := name
+	if rs := []rune(name); len(rs) > 9 {
+		short = string(rs[:8]) + "…"
+	}
+	return fmt.Sprintf(tr("发到 %s"), short), tr("发送到 ") + name, true
 }
 
 // ocrFanPicker：识别结果里的「同时发到」——勾应用（最多 3 个，与详情窗同一份勾选），全宽主按钮发出，取消降为文字链接。

@@ -573,6 +573,15 @@ func (a *app) settingsView(c *ui.Context) {
 			}
 			return [][]setSection{{
 				{title: tr("截图"), rows: []setRow{
+					{title: tr("截图快捷键"), control: func() { // 只跳转：录制都在「快捷键」页（用户 2026-12-01）
+						key := keyLabel(st.ScreenshotKey)
+						if key == "" {
+							key = trAs("未设置", "Not set")
+						}
+						if disclosure(c, k, "jump-shot-key", key, false) {
+							a.setJump = "快捷键"
+						}
+					}},
 					{title: tr("截图时隐藏 Toskr"), hint: tr("截图里不出现 Toskr 的面板和钉图"),
 						control: setToggle(st.ShotHideSelf, func(s *store.Settings, v bool) { s.ShotHideSelf = v })},
 					{title: tr("截图线条颜色"), control: func() { a.crosshairControl(c, k) }},

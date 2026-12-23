@@ -40,7 +40,7 @@ func TestShotToolbarHoverTip(t *testing.T) {
 		t.Fatalf("刚移上去不应立刻出说明 %v", tt.Texts())
 	}
 	tt.Advance(450 * time.Millisecond)
-	if countText(tt, "矩形") != 2 || d.ed.tip != "矩形" {
+	if countText(tt, "矩形 2") != 1 || d.ed.tip != "矩形 2" {
 		t.Fatalf("悬停 400ms 后应自动出说明 tip=%q texts=%v", d.ed.tip, tt.Texts())
 	}
 
@@ -51,7 +51,7 @@ func TestShotToolbarHoverTip(t *testing.T) {
 	}
 	tt.Move(r2.X+r2.W/2, r2.Y+r2.H/2)
 	tt.Frame()
-	if countText(tt, "椭圆") != 2 || d.ed.tip != "椭圆" {
+	if countText(tt, "椭圆 3") != 1 || d.ed.tip != "椭圆 3" {
 		t.Fatalf("相邻按钮应热切出说明 tip=%q texts=%v", d.ed.tip, tt.Texts())
 	}
 
@@ -76,7 +76,7 @@ func TestShotToolbarHoverTip(t *testing.T) {
 	tt.Move(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
 	tt.Advance(450 * time.Millisecond)
-	if countText(tt, "矩形") != 2 || d.ed.tip != "矩形" {
+	if countText(tt, "矩形 2") != 1 || d.ed.tip != "矩形 2" {
 		t.Fatalf("移开再悬停回来应重新显示说明 tip=%q texts=%v", d.ed.tip, tt.Texts())
 	}
 
