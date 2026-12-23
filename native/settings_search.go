@@ -59,8 +59,107 @@ func rowHit(r setRow, q string) bool {
 	if r.matches(q) {
 		return true
 	}
+	if want, ok := parseCombo(q); ok && slices.ContainsFunc(r.keys, want.in) {
+		return true
+	}
 	for _, x := range setRowAlias {
 		if setAliasHit(x.words, q) && strings.Contains(r.title, tr(x.title)) {
+			return true
+		}
+	}
+	return false
+}
+
+// keyCombo：搜索词里的组合键。只写了修饰键时 key 为空，匹配所有带着它们的。
+type keyCombo struct {
+	mods string // 用到的修饰键，按 ⌃⌥⇧⌘ 排
+	key  string // 主键，写法见 comboKey
+}
+
+const comboMods = "⌃⌥⇧⌘"
+
+var comboWords = map[string]string{
+	"ctrl": "⌃", "control": "⌃", "alt": "⌥", "opt": "⌥", "option": "⌥", "shift": "⇧", "cmd": "⌘", "command": "⌘",
+}
+
+// comboNames：同一个主键的几种写法归成一种。
+var comboNames = map[string]string{
+	"空格": "SPACE", "ENTER": "⏎", "RETURN": "⏎", "回车": "⏎", "↩": "⏎", "DELETE": "⌫", "BACKSPACE": "⌫", "退格": "⌫", "ESCAPE": "ESC",
+	"UP": "↑", "DOWN": "↓", "LEFT": "←", "RIGHT": "→", "上": "↑", "下": "↓", "左": "←", "右": "→",
+}
+
+func comboKey(s string) string {
+	s = strings.ToUpper(s)
+	if name := comboNames[s]; name != "" {
+		return name
+	}
+	return s
+}
+
+func sortMods(mods string) (out string) {
+	for _, m := range comboMods {
+		if strings.ContainsRune(mods, m) {
+			out += string(m)
+		}
+	}
+	return out
+}
+
+// parseCombo 认「⌃⌥M」「ctrl alt m」「Cmd+Shift+C」。只写一个修饰键的英文名（shift）当普通词。
+func parseCombo(q string) (keyCombo, bool) {
+	var mods, key string
+	sym := false
+	for _, w := range strings.FieldsFunc(strings.ToLower(q), func(r rune) bool { return r == ' ' || r == '+' }) {
+		rest := strings.TrimLeft(w, comboMods)
+		if rest != w {
+			mods += strings.TrimSuffix(w, rest)
+			sym = true
+		}
+		for _, part := range comboParts(rest) {
+			if m := comboWords[part]; m != "" {
+				mods += m
+			} else if part != "" && key == "" {
+				key = comboKey(part)
+			} else if part != "" {
+				return keyCombo{}, false
+			}
+		}
+	}
+	mods = sortMods(mods)
+	return keyCombo{mods, key}, mods != "" && (key != "" || sym || len([]rune(mods)) > 1)
+}
+
+// comboParts：「ctrl-alt-m」按 - 拆开；单独的 - 是减号键。
+func comboParts(w string) []string {
+	if len(w) < 2 {
+		return []string{w}
+	}
+	return strings.Split(w, "-")
+}
+
+// in：label（「⌃⌥M」「⌘← →」「⌃⌥1–9」这类写法）里有没有这个组合键。
+func (q keyCombo) in(label string) bool {
+	first := ""
+	for i, way := range keyCaps(label) {
+		last := len(way) - 1
+		mods := strings.Join(way[:last], "")
+		if i == 0 {
+			first = mods
+		} else if mods == "" { // 「⌘← →」的第二种按法也带 ⌘
+			mods = first
+		}
+		mods = sortMods(mods)
+		if q.key == "" {
+			if !slices.ContainsFunc([]rune(q.mods), func(m rune) bool { return !strings.ContainsRune(mods, m) }) {
+				return true
+			}
+			continue
+		}
+		key := comboKey(way[last])
+		if r := []rune(key); len(r) == 3 && (r[1] == '-' || r[1] == '–') && len(q.key) == 1 && q.key[0] >= byte(r[0]) && q.key[0] <= byte(r[2]) {
+			key = q.key // 「1–9」里的任一个数字
+		}
+		if mods == q.mods && key == q.key {
 			return true
 		}
 	}

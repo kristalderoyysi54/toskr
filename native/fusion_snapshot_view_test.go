@@ -394,7 +394,8 @@ func TestSceneSettings(t *testing.T) {
 				a.setJump = "快捷键"
 				set := ui.NewTester(a.settingsView, w, 900)
 				settled(set, dark)
-				for _, want := range []string{trAs("封存当前现场", "Set scene aside"), "⌃⌥S"} {
+				field := fmt.Sprintf(tr("%s快捷键：%s，点击录制"), tr("封存当前现场"), "⌃⌥S")
+				for _, want := range []string{trAs("封存当前现场", "Set scene aside"), field} {
 					if r, ok := set.Find(want); !ok || r.X < 0 || r.X+r.W > float32(w) {
 						t.Errorf("%s 宽 %d 应有 %q：%+v %v", lang, w, want, r, set.Texts())
 					}

@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/diag"
+	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -19,8 +20,17 @@ import (
 const bossKeyDefault = "Alt+Shift+D" // 设置里存空。原来是 ⇧⌘G，和访达、浏览器、编辑器撞得多，换掉了（用户 2026-12-22）
 
 var ( // 测试替换：无 App 运行时不能注册
-	hotkeyOn  = func(acc string, fn func()) error { return mygo.GlobalShortcut.Register(acc, fn) }
-	hotkeyOff = func(acc string) { mygo.GlobalShortcut.Unregister(acc) }
+	hotkeyOn = func(acc string, fn func()) error {
+		if hotkeyTaken(acc) { // 注册会成功，但按了没反应
+			return errors.New("被别的应用独占")
+		}
+		return mygo.GlobalShortcut.Register(acc, fn)
+	}
+	hotkeyOff   = func(acc string) { mygo.GlobalShortcut.Unregister(acc) }
+	hotkeyTaken = func(acc string) bool {
+		code, flags, ok := accelKeycode(acc)
+		return ok && macos.HotKeyTaken(code, flags)
+	}
 )
 
 // bossKeyOf：老板键现在是什么。没录过用默认；默认和用户录给别的动作的撞了就当没有（同 fuseKeyOf）。

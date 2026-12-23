@@ -86,6 +86,29 @@ func (a *app) settingsShortcuts() []panelKey {
 	return slices.DeleteFunc(a.shortcutList(), func(p panelKey) bool { return p.full == "" })
 }
 
+// keyCaps：清单里的键拆成键帽，几种按法各一组：「⌘[ / ⌘]」是两组，「⇧⇧ Shift」是按两次「⇧ Shift」。
+func keyCaps(key string) (ways [][]string) {
+	sym, name, _ := strings.Cut(key, " ")
+	if r := []rune(sym); len(r) == 2 && r[0] == r[1] {
+		one := string(r[0]) + " " + name
+		return [][]string{{one, one}}
+	}
+	for _, way := range strings.Fields(strings.ReplaceAll(key, " / ", " ")) {
+		var caps []string
+		rest := strings.TrimLeft(way, "⌃⌥⇧⌘")
+		for _, mod := range strings.TrimSuffix(way, rest) {
+			caps = append(caps, string(mod))
+		}
+		if name := keyNames[rest]; name != "" {
+			rest = name
+		} else if len(rest) == 1 {
+			rest = strings.ToUpper(rest)
+		}
+		ways = append(ways, append(caps, tr(rest)))
+	}
+	return ways
+}
+
 // keyRow / keyGroup：速查层里的一行、一组。
 type keyRow struct{ key, label string }
 
@@ -231,10 +254,56 @@ func held(flag uint64) bool { return heldMods == nil || heldMods()&flag != 0 }
 
 const altHoldDelay = 650 * time.Millisecond // 同 Tauri：按住 ⌥ 650ms 才弹，避免 ⌥ 组合键误触
 
-// keycap 是键帽（11px、浅底细描边）。
-func keycap(c *ui.Context, k tokens, label string, minW float32) {
-	ui.Box(c).MinWidth(minW).Height(18).Padding(0, 6).Radius(4).Background(k.track).Border(1, k.fg.Alpha(0.1)).Center().
-		Children(func() { text(c, tr(label), 11, 14, 500, k.fg).SingleLine() })
+func capLine(k tokens) ui.Color { return k.fg.Alpha(0.25) }
+
+// capStyle：h 高的键帽里的字号、左右留白（用户 2026-12-23 给的样式：描边、不铺底）。单个符号、字母不留白，一律正方。
+func capStyle(label string, h float32) (size, pad float32) {
+	size, pad = 11, 5
+	if h == capBig {
+		size, pad = 13, 6
+	}
+	if len([]rune(label)) == 1 {
+		pad = 0
+	}
+	return size, pad
+}
+
+// keycap 画一格键帽，h 是 capBig 或 capSmall。
+func keycap(c *ui.Context, k tokens, label string, h float32, line ui.Color) {
+	size, pad := capStyle(label, h)
+	ui.Box(c).MinWidth(h).Height(h).Padding(0, pad).Radius(rr(h/4)).Border(1, line).Center().Shrink(0).
+		Children(func() { text(c, label, size, size+4, 500, k.fg).SingleLine() })
+}
+
+const keyGap, keyOr = 3, 2 // 键帽之间；「/」两边各再多留的
+
+// keycaps 画一个快捷键：一键一格，几种按法之间画「/」。
+func keycaps(c *ui.Context, k tokens, key string, h float32) {
+	ui.Row(c).Gap(keyGap).AlignItems(ui.Center).Shrink(0).Children(func() {
+		for i, way := range keyCaps(key) {
+			if i > 0 {
+				text(c, "/", 11, 16, 400, k.muted).Margin(0, keyOr)
+			}
+			for _, label := range way {
+				keycap(c, k, label, h, capLine(k))
+			}
+		}
+	})
+}
+
+// keycapsW：keycaps 画出来有多宽。
+func keycapsW(c *ui.Context, key string, h float32) float32 {
+	w := float32(-keyGap)
+	for i, way := range keyCaps(key) {
+		if i > 0 {
+			w += textW(c, "/", 11, 400) + 2*keyOr + keyGap
+		}
+		for _, label := range way {
+			size, pad := capStyle(label, h)
+			w += max(h, textW(c, label, size, 500)+2*pad+2) + keyGap // 2：左右描边
+		}
+	}
+	return w
 }
 
 // shortcutHelp：只按住 ⌥ 达 650ms 时，在面板底部浮出这一页用得上的快捷键；松开即收。
@@ -275,10 +344,10 @@ func (a *app) shortcutHelp(c *ui.Context, k tokens) {
 		Key("shortcut-help").ZIndex(1).Transition(fade).Label(tr("快捷键")).Children(func() { // ZIndex：退场副本压在页面上淡出，不沉到内容底下
 		ui.Row(c).Gap(gap).AlignItems(ui.Start).Children(func() {
 			for _, col := range columns {
-				capW := float32(40) // 键帽同宽，说明才对得齐
+				capW := float32(40) // 这一列键帽占同样宽，说明才对得齐
 				for _, g := range col {
 					for _, r := range g.rows {
-						capW = max(capW, textW(c, tr(r.key), 11, 500)+14)
+						capW = max(capW, keycapsW(c, r.key, capSmall))
 					}
 				}
 				ui.Column(c).Grow(1).Basis(0).Children(func() {
@@ -288,7 +357,7 @@ func (a *app) shortcutHelp(c *ui.Context, k tokens) {
 						}
 						for _, r := range g.rows {
 							ui.Row(c).Height(line).Gap(8).AlignItems(ui.Center).Children(func() {
-								ui.Row(c).Width(capW).Children(func() { keycap(c, k, r.key, 0) })
+								ui.Row(c).Width(capW).Shrink(0).Children(func() { keycaps(c, k, r.key, capSmall) })
 								text(c, r.label, 11, 16, 400, k.muted).SingleLine().Grow(1).Basis(0)
 							})
 						}

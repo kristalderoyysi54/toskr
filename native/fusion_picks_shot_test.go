@@ -35,7 +35,7 @@ func TestFusePicksShots(t *testing.T) {
 		a.setJump = "快捷键"
 		set := ui.NewTester(a.settingsView, 1040, 900)
 		settled(set, dark)
-		for _, want := range []string{"进入 / 退出", "加入前台窗口", "移除当前窗口", "上一个 / 下一个应用", "最大化 / 还原"} {
+		for _, want := range []string{"进入 / 退出", "加入前台窗口", "移除当前窗口", "上一个应用", "下一个应用", "最大化 / 还原"} {
 			if _, ok := set.Find(want); !ok {
 				t.Fatalf("快捷键页应有 %q：%v", want, set.Texts())
 			}
@@ -90,13 +90,13 @@ func TestFusePicksShots(t *testing.T) {
 	}
 }
 
-// 快捷键页融合各行去掉说明后，搜「融合」仍能搜到全部六行；改名后的「手机推送（Bark）」「离线文字识别」能搜到。
+// 快捷键页融合各行去掉说明后，搜「融合」仍能搜到各行；改名后的「手机推送（Bark）」「离线文字识别」能搜到。
 func TestFuseSettingsSearch(t *testing.T) {
 	agentTestHome(t)
 	a, _, _, _ := fuseTestApp(t)
 	set := ui.NewTester(a.settingsView, 1040, 1400)
 	for q, want := range map[string][]string{
-		"融合":   {"进入 / 退出", "加入前台窗口", "移除当前窗口", "上一个 / 下一个应用", "最大化 / 还原", "启动时恢复上次融合"},
+		"融合":   {"进入 / 退出", "加入前台窗口", "移除当前窗口", "上一个应用", "下一个应用", "最大化 / 还原", "启动时恢复上次融合"},
 		"Bark": {"手机推送（Bark）"},
 		"文字识别": {"离线文字识别"},
 	} {

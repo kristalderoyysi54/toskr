@@ -201,7 +201,11 @@ func ptSection(c *ui.Context, k tokens, s settingsTokens, sec setSection) {
 								tightText(c, label, 13, 18, w, ptBlack)
 							}
 							if r.hint != "" {
-								text(c, r.hint, 11, 16, 400, ptMuted).Wrap()
+								col := ptMuted
+								if r.alert {
+									col = k.amberText
+								}
+								text(c, r.hint, 11, 16, 400, col).Wrap()
 							}
 						})
 						if r.control != nil {
@@ -222,6 +226,9 @@ func ptSection(c *ui.Context, k tokens, s settingsTokens, sec setSection) {
 			ui.Box(c).Absolute().Left(8).Top(-8).Height(16).Padding(0, 4).Background(ptG300).Children(func() {
 				text(c, title, 13, 18.2, 700, ptBlack).SingleLine().Margin(-1.1, 0, 0, 0) // CSS 行高 16 小于自然行高，上移半行距
 			})
+			if sec.action != nil {
+				ui.Row(c).Absolute().Right(8).Top(-10).Height(20).AlignItems(ui.Center).Background(ptG300).Children(sec.action)
+			}
 		}
 	})
 	if sec.footer != "" {

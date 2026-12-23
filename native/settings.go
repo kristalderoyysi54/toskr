@@ -85,6 +85,8 @@ func (a *app) createSettingsWin(place func(o *mygo.WindowOptions)) {
 	diagWin.Store(a.settingsWin)   // 诊断页实时刷新用（diag.Push 可能在任意 goroutine）
 	a.settingsWin.OnFocus(func() { // 回到窗口时重查：可能刚在系统设置里授权，或下完语言包
 		a.refreshLocalTranslate(false)
+		a.retryKeys()
+		a.checkSysKeys()
 		a.permPolled = time.Time{}
 		a.querySysPerms()
 		a.queryAIKey()
@@ -400,12 +402,12 @@ func (a *app) settingsView(c *ui.Context) {
 		}},
 		// 快捷键页只放按键录制（用户 2026-12-01）：划词捕获、截图、排除名单搬到「捕获」页；双击触发键留一行只读入口
 		{label: "快捷键", icon: "keyboard", sections: [][]setSection{{
-			{title: tr("全局快捷键"), rows: []setRow{
-				{title: tr("开关面板"), hint: tr("点一下再按新组合，⌫ 清除"), control: func() { a.hotkeyField(c, k, hotkeySlots[0]) }},
-				{title: tr("截图"), hidden: st.ScreenshotOff, control: func() { a.hotkeyField(c, k, hotkeySlots[1]) }},
-				{title: tr("新建笔记"), control: func() { a.hotkeyField(c, k, hotkeySlots[2]) }},
-				{title: tr("回一句进度"), hint: trAs("挑一句粘贴到聊天里，不按回车", "Pastes a one-line update. You press Return"), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyProgress]) }},
-				{title: tr("收成小窗"), hint: trAs("收起最前面的窗口，再按一次放回", "Shrinks the front window. Press again to restore it"), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyMini]) }},
+			{title: tr("全局快捷键"), action: a.keysReset(c, k, "global", 0, 1, 2, hotkeyProgress, hotkeyMini), rows: []setRow{
+				a.hotkeyRow(c, k, 0, setRow{title: tr("开关面板")}),
+				a.hotkeyRow(c, k, 1, setRow{title: tr("截图"), hidden: st.ScreenshotOff}),
+				a.hotkeyRow(c, k, 2, setRow{title: tr("新建笔记")}),
+				a.hotkeyRow(c, k, hotkeyProgress, setRow{title: tr("回一句进度"), hint: trAs("挑一句粘贴到聊天里，不按回车", "Pastes a one-line update. You press Return")}),
+				a.hotkeyRow(c, k, hotkeyMini, setRow{title: tr("收成小窗"), hint: trAs("收起最前面的窗口，再按一次放回", "Shrinks the front window. Press again to restore it")}),
 				{title: tr("双击触发键"), hint: tr("在「捕获 › 划词捕获」里改"), control: func() {
 					if disclosure(c, k, "jump-trigger", fmt.Sprintf(tr("%s 连按两次"), modifierLabels[a.setModifier]), false) {
 						a.setJump = "划词捕获"
@@ -413,46 +415,22 @@ func (a *app) settingsView(c *ui.Context) {
 				}},
 			}},
 			// 分组标题已是「融合」，行上不再写说明；没有说明的行把「融合：…」放进 tip，搜「融合」仍能搜到（tip 只在有说明时显示）
-			{title: tr("融合"), footer: trAs("固定：⌘1–9 切换窗口，⌘0 总览", "Fixed: ⌘1–9 switch windows, ⌘0 all windows"), rows: []setRow{
-				{title: tr("进入 / 退出"), tip: tr(hotkeySlots[5].label), control: func() { a.hotkeyField(c, k, hotkeySlots[5]) }},
-				{title: tr("加入前台窗口"), tip: tr(hotkeySlots[6].label), control: func() { a.hotkeyField(c, k, hotkeySlots[6]) }},
-				{title: tr("移除当前窗口"), tip: tr(hotkeySlots[7].label), control: func() { a.hotkeyField(c, k, hotkeySlots[7]) }},
-				{title: trAs("上一个 / 下一个应用", "Previous / next app"), hint: tr("融合开着时占用此组合键"), tip: tr(hotkeySlots[4].label) + " · " + tr(hotkeySlots[3].label), control: func() {
-					ui.Row(c).Gap(6).Children(func() {
-						a.hotkeyField(c, k, hotkeySlots[4])
-						a.hotkeyField(c, k, hotkeySlots[3])
-					})
-				}},
-				{title: trAs("最大化 / 还原", "Maximize / restore"), tip: tr(hotkeySlots[8].label), control: func() { a.hotkeyField(c, k, hotkeySlots[8]) }},
-				{title: trAs("下一份组合", "Next set"), hint: trAs("融合开着时，按组合列表的顺序换", "Cycles saved sets while Fusion is on"), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyNextSet]) }},
-				{title: trAs("上一份组合", "Previous set"), tip: tr(hotkeySlots[hotkeyPrevSet].label), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyPrevSet]) }},
-				{title: trAs("数字键直达组合", "Jump to set by number"), hint: a.fuseDigitsHint(), tip: tr(hotkeySlots[hotkeySetDigits].label), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeySetDigits]) }},
-				{title: trAs("全部蒙上 / 放开", "Cover / show all"), hint: trAs("给融合里的窗口都盖上磨砂", "Frosts every window in Fusion"), hidden: st.ShadeOff, control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyShade]) }},
-				{title: tr("秒切工作台"), hint: a.bossKeyHint(), hidden: st.BossOff, control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyBoss]) }},
-				{title: tr("封存当前现场"), hint: trAs("收起窗口、笔记和钉图，之后点卡片恢复", "Puts away windows, notes and pins until you restore them"), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyScene]) }},
+			{title: tr("融合"), action: a.keysReset(c, k, "fusion", 5, 6, 7, 4, 3, 8, hotkeyNextSet, hotkeyPrevSet, hotkeySetDigits, hotkeyShade, hotkeyBoss, hotkeyScene), footer: trAs("固定：⌘1–9 切换窗口，⌘0 总览", "Fixed: ⌘1–9 switch windows, ⌘0 all windows"), rows: []setRow{
+				a.hotkeyRow(c, k, 5, setRow{title: tr("进入 / 退出"), tip: tr(hotkeySlots[5].label)}),
+				a.hotkeyRow(c, k, 6, setRow{title: tr("加入前台窗口"), tip: tr(hotkeySlots[6].label)}),
+				a.hotkeyRow(c, k, 7, setRow{title: tr("移除当前窗口"), tip: tr(hotkeySlots[7].label)}),
+				a.hotkeyRow(c, k, 4, setRow{title: trAs("上一个应用", "Previous app"), hint: tr("融合开着时占用此组合键"), tip: tr(hotkeySlots[4].label)}),
+				a.hotkeyRow(c, k, 3, setRow{title: trAs("下一个应用", "Next app"), hint: tr("融合开着时占用此组合键"), tip: tr(hotkeySlots[3].label)}),
+				a.hotkeyRow(c, k, 8, setRow{title: trAs("最大化 / 还原", "Maximize / restore"), tip: tr(hotkeySlots[8].label)}),
+				a.hotkeyRow(c, k, hotkeyNextSet, setRow{title: trAs("下一份组合", "Next set"), hint: trAs("融合开着时，按组合列表的顺序换", "Cycles saved sets while Fusion is on")}),
+				a.hotkeyRow(c, k, hotkeyPrevSet, setRow{title: trAs("上一份组合", "Previous set"), tip: tr(hotkeySlots[hotkeyPrevSet].label)}),
+				a.hotkeyRow(c, k, hotkeySetDigits, setRow{title: trAs("数字键直达组合", "Jump to set by number"), hint: a.fuseDigitsHint(), tip: tr(hotkeySlots[hotkeySetDigits].label)}),
+				a.hotkeyRow(c, k, hotkeyShade, setRow{title: trAs("全部蒙上 / 放开", "Cover / show all"), hint: trAs("给融合里的窗口都盖上磨砂", "Frosts every window in Fusion"), hidden: st.ShadeOff}),
+				a.hotkeyRow(c, k, hotkeyBoss, setRow{title: tr("秒切工作台"), hint: a.bossKeyHint(), hidden: st.BossOff}),
+				a.hotkeyRow(c, k, hotkeyScene, setRow{title: tr("封存当前现场"), hint: trAs("收起窗口、笔记和钉图，之后点卡片恢复", "Puts away windows, notes and pins until you restore them")}),
 			}},
 			{title: tr("面板内快捷键"), rows: []setRow{
-				{title: tr("面板内快捷键"), hint: trn("%d 项 · 面板里长按 ⌥ 也能速查", len(a.settingsShortcuts())), control: func() {
-					label := "展开"
-					if a.setShortcutsOpen {
-						label = "收起"
-					}
-					if button(c, s, label) {
-						a.setShortcutsOpen = !a.setShortcutsOpen
-					}
-				}, below: func() {
-					if !a.setShortcutsOpen {
-						return
-					}
-					ui.Column(c).Gap(6).Margin(6, 0, 0, 0).Children(func() {
-						for _, r := range a.settingsShortcuts() {
-							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-								text(c, tr(r.full), 12, 17, 400, k.fg).SingleLine().Grow(1).Basis(0)
-								keycap(c, k, r.key, 0)
-							})
-						}
-					})
-				}},
+				a.panelKeysRow(c, k, s),
 			}},
 		}}},
 		// 捕获：把内容收进来的三种方式（划词 / 剪贴板 / 截图），截图子页签随「区域截图」开关出现

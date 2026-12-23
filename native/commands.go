@@ -164,7 +164,7 @@ func (a *app) commandItems(raw string) []cmdItem {
 	acts = append(a.joinCommands(), acts...)                                                                   // 会快开了：排最前
 	goPage := func(page int) string { return fmt.Sprintf(trAs("切到%s页", "Go to %s"), tr(pageLabel(st, page))) } // 名字跟着页签
 	acts = append(acts,
-		cmdItem{id: "page-notes", group: "动作", label: goPage(pageNotes), shortcut: "⌘←→", run: func() { a.switchPage(pageNotes) }},
+		cmdItem{id: "page-notes", group: "动作", label: goPage(pageNotes), shortcut: "⌘← →", run: func() { a.switchPage(pageNotes) }},
 		cmdItem{id: "page-clipboard", group: "动作", label: goPage(pageClip), run: func() { a.switchPage(pageClip) }},
 		cmdItem{id: "page-tasks", group: "动作", label: goPage(pageTasks), run: func() { a.switchPage(pageTasks) }},
 		cmdItem{id: "sub-today", group: "动作", label: trAs("打开今天", "Open Today"), run: func() { a.openTaskSub(0) }},
@@ -619,7 +619,7 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 				a.cmdHover.reveal = true
 			}
 			if !k.th.KeyHint(c, "Esc", k.fg) {
-				keycap(c, k, "Esc", 0)
+				keycaps(c, k, "Esc", capSmall)
 			}
 		})
 		sc := ui.Scroll(c).Grow(1).Shrink(1).Scrollbars(false).TrackScroll(&a.cmdScroll).Children(func() {
@@ -665,7 +665,7 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 						}
 						if it.shortcut != "" {
 							if !k.th.KeyHint(c, it.shortcut, fg) {
-								keycap(c, k, it.shortcut, 0)
+								keycaps(c, k, it.shortcut, capSmall)
 							}
 						}
 					})

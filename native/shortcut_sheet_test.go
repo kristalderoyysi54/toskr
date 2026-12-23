@@ -132,7 +132,7 @@ func TestShortcutSheetFits(t *testing.T) {
 	b.setJump = "快捷键"
 	st := ui.NewTester(b.settingsView, 1040, 1200)
 	st.Frame()
-	if !st.HasText("上一个 / 下一个应用") || !st.HasText("固定：⌘1–9 切换窗口，⌘0 总览") {
+	if !st.HasText("上一个应用") || !st.HasText("固定：⌘1–9 切换窗口，⌘0 总览") {
 		t.Fatal("设置里缺融合的固定键说明")
 	}
 	shotLD(t, b, st, "keys-settings")

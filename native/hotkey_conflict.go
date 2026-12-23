@@ -118,7 +118,35 @@ func symFlags(m ui.Modifiers) uint64 {
 	return f
 }
 
-// hotkeyConflict：按键组合与系统快捷键或应用通用命令冲突时返回提示，否则 ""。user 是系统快捷键配置（nil = 读不到，只按默认值判断）。
+// sysKeyOwner：系统快捷键里谁用着这个组合键，没有为 ""。user 是系统快捷键配置（nil = 读不到，只按默认值判断）。
+func sysKeyOwner(code int, flags uint64, user map[int]symEntry) string {
+	known := map[int]bool{}
+	for _, h := range defaultSysHotkeys {
+		known[h.id] = true
+		if e, ok := user[h.id]; ok {
+			if e.enabled && e.code == code && e.mods&symMods == flags {
+				return h.name
+			}
+			continue
+		}
+		if h.code == code && h.mods == flags {
+			return h.name
+		}
+	}
+	for id, e := range user { // 其余系统快捷键（含用户自己设的）
+		if !known[id] && e.enabled && e.code == code && e.mods&symMods == flags {
+			return "键盘快捷键"
+		}
+	}
+	for _, h := range fixedSysHotkeys {
+		if h.code == code && h.mods == flags {
+			return h.name
+		}
+	}
+	return ""
+}
+
+// hotkeyConflict：按键组合与系统快捷键或应用通用命令冲突时返回提示，否则 ""。user 同 sysKeyOwner。
 func hotkeyConflict(mods ui.Modifiers, key ui.Key, user map[int]symEntry) string {
 	code, ok := keyCodes[key]
 	if !ok {
@@ -126,31 +154,8 @@ func hotkeyConflict(mods ui.Modifiers, key ui.Key, user map[int]symEntry) string
 	}
 	f := symFlags(mods)
 	label := keyLabel(func() string { acc, _ := accelFrom(mods, key); return acc }())
-	taken := func(name string) string {
+	if name := sysKeyOwner(code, f, user); name != "" {
 		return fmt.Sprintf(tr("%s 已被系统「%s」占用，请换一个"), label, tr(name))
-	}
-	known := map[int]bool{}
-	for _, h := range defaultSysHotkeys {
-		known[h.id] = true
-		if e, ok := user[h.id]; ok {
-			if e.enabled && e.code == code && e.mods&symMods == f {
-				return taken(h.name)
-			}
-			continue
-		}
-		if h.code == code && h.mods == f {
-			return taken(h.name)
-		}
-	}
-	for id, e := range user { // 其余系统快捷键（含用户自己设的）
-		if !known[id] && e.enabled && e.code == code && e.mods&symMods == f {
-			return taken("键盘快捷键")
-		}
-	}
-	for _, h := range fixedSysHotkeys {
-		if h.code == code && h.mods == f {
-			return taken(h.name)
-		}
 	}
 	arrow := key == ui.KeyLeft || key == ui.KeyRight || key == ui.KeyUp || key == ui.KeyDown // ⌘← 等是文本编辑的行首行尾
 	if f == symCmd && (key >= ui.KeyA && key <= ui.KeyZ || key >= ui.Key0 && key <= ui.Key9 || punctKeys[key] != "" || arrow) {

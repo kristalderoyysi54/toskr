@@ -181,6 +181,9 @@ func (a *app) fuseDigitsHold(want []string) (failed []string) {
 		}
 		a.digitHeld[i] = acc
 	}
+	if len(want) > 0 {
+		a.keyMark(fuseDigitsID, want[0], len(failed) > 0)
+	}
 	if len(want) != len(old) {
 		diag.Push("融合：数字键直达组合快捷键占着 %d 个", len(want)-len(failed))
 	}

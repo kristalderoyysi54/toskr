@@ -22,7 +22,7 @@ func TestShortcutHelpAndQuickBadges(t *testing.T) {
 	}
 	tt.Advance(700 * time.Millisecond)
 	tt.Frame()
-	if !tt.HasText("命令面板") || !tt.HasText("⌘1-9") {
+	if !tt.HasText("命令面板") || !tt.HasText("1-9") {
 		t.Fatalf("长按 ⌥ 应弹速查 %v", tt.Texts())
 	}
 	tt.HoldModifiers(0)

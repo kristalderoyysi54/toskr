@@ -315,6 +315,8 @@ type app struct {
 	taskSecFocus                           bool                      // 进入分组改名的首帧聚焦
 	taskSecClickSeq                        int                       // 分组名单击延迟折叠的序号（双击作废前一次单击）
 	recordingKey                           string                    // 设置里正在录制的全局快捷键（panel / shot / newnote）
+	keyFailed                              map[string]string         // 注册不上的快捷键：hotkeySlot.id → 组合键（hotkey_trouble.go）
+	keySys                                 map[string]string         // 和系统快捷键撞了的：组合键 → 系统里的名字
 	altSince                               time.Time                 // 只按住 ⌥ 的起点（长按 650ms 弹快捷键速查）
 	collect                                collectState              // 采集模式（A3）
 	ocrSeen                                map[string]string         // 剪贴图片 ID → 已排队识别的图片文件（A2，主线程）

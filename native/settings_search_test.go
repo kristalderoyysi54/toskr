@@ -140,3 +140,68 @@ func TestNoStaleSettingsPath(t *testing.T) {
 		}
 	}
 }
+
+func TestParseCombo(t *testing.T) {
+	for q, want := range map[string]keyCombo{
+		"⌃⌥M": {"⌃⌥", "M"}, "⌥⌃m": {"⌃⌥", "M"}, "ctrl alt m": {"⌃⌥", "M"}, "Ctrl+Option+M": {"⌃⌥", "M"}, "ctrl-alt-m": {"⌃⌥", "M"},
+		"Cmd+Shift+C": {"⇧⌘", "C"}, "command 1": {"⌘", "1"}, "⌘ 回车": {"⌘", "⏎"}, "cmd enter": {"⌘", "⏎"}, "ctrl shift 空格": {"⌃⇧", "SPACE"},
+		"⌃⌥": {"⌃⌥", ""}, "ctrl alt": {"⌃⌥", ""}, "⌥": {"⌥", ""}, "⌘-": {"⌘", "-"}, "alt left": {"⌥", "←"},
+	} {
+		if got, ok := parseCombo(q); !ok || got != want {
+			t.Errorf("%q → %+v %v，应为 %+v", q, got, ok, want)
+		}
+	}
+	for _, q := range []string{"", "m", "截图", "shift", "option", "Option key works", "control 音量 大小", "F5"} {
+		if got, ok := parseCombo(q); ok {
+			t.Errorf("%q 不是组合键：%+v", q, got)
+		}
+	}
+	for _, c := range []struct {
+		q, label string
+		want     bool
+	}{
+		{"⌃⌥M", "⌃⌥M", true}, {"⌃⌥M", "⌃⌥⇧M", false}, {"⌃⌥M", "⌃⌥N", false}, {"⌃⌥", "⌃⌥⇧M", true}, {"⌃⌥", "⌃M", false}, {"⌃⌥M", "", false},
+		{"⌃⌥7", "⌃⌥1–9", true}, {"⌃⌥0", "⌃⌥1–9", false}, {"cmd 3", "⌘1-9", true}, {"cmd right", "⌘← →", true}, {"⌥⌘→", "⌥⌘← →", true},
+		{"cmd ]", "⌘[ / ⌘]", true}, {"ctrl shift space", "⌃⇧空格", true}, {"⌘↩", "⌘⏎", true}, {"cmd delete", "⌘⌫", true},
+	} {
+		want, _ := parseCombo(c.q)
+		if want.in(c.label) != c.want {
+			t.Errorf("%q 在 %q 里应为 %v", c.q, c.label, c.want)
+		}
+	}
+}
+
+// 按组合键搜：找到用着它的那一行；面板内的只列搜到的几条，不用先展开。
+func TestSettingsSearchByCombo(t *testing.T) {
+	a, set := searchApp(t)
+	t.Cleanup(func() { setLanguage("zh", nil) })
+	a.patchSettings(func(s *store.Settings) { s.NewNoteKey, s.FuseSetDigits = "Ctrl+Shift+Space", "Ctrl+Alt+1" })
+	for _, lang := range []string{"zh", "en"} {
+		setLanguage(lang, nil)
+		for q, want := range map[string]string{
+			"⌃⇧空格": "新建笔记", "ctrl shift space": "新建笔记", "⇧⌘C": "开关面板", "ctrl+alt+a": "截图", "⌃⌥7": "数字键直达组合", "cmd k": "命令面板（动作 / 搜索卡片与任务）",
+		} {
+			a.setQuery = q
+			set.Frame()
+			if want == "数字键直达组合" {
+				want = trAs(want, "Jump to set by number")
+			}
+			if !set.HasText(tr(want)) || set.HasText(tr("没有匹配的设置")) {
+				t.Errorf("%s 搜「%s」应有「%s」：%v", lang, q, tr(want), set.Texts())
+			}
+			if set.HasText(tr("撤销上一步操作")) || set.HasText(tr("回一句进度")) {
+				t.Errorf("%s 搜「%s」列出了不相干的：%v", lang, q, set.Texts())
+			}
+		}
+	}
+	setLanguage("zh", nil)
+	a.setQuery = "⌃⌥Q"
+	if set.Frame(); !set.HasText("没有匹配的设置") {
+		t.Fatal("没人用的组合键应说没有", set.Texts())
+	}
+	a.patchSettings(func(s *store.Settings) { s.ScreenshotOff = true })
+	a.setQuery = "⌃⌥A"
+	if set.Frame(); !set.HasText("没有匹配的设置") {
+		t.Fatal("截图关着，那一行不显示", set.Texts())
+	}
+}

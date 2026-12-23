@@ -414,6 +414,7 @@ func (a *app) observeFront() {
 	}
 	a.lastFront = f
 	diag.Push("外部前台 → %s pid=%d", f.BundleID, f.PID)
+	a.retryKeys()
 	if f.BundleID == "" || f.PID == a.target.PID {
 		return // 无身份的浮层不当目标（同 Tauri observe_unavailable 保留旧目标）
 	}

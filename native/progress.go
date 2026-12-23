@@ -490,7 +490,7 @@ func progressLine(c *ui.Context, k tokens, i int, line string) bool {
 	}
 	b.Children(func() {
 		text(c, line, 13, 19, weight, k.fg).Wrap().Pretty().MaxLines(3).Grow(1).Basis(0)
-		keycap(c, k, itoa(i+1), 0)
+		keycaps(c, k, itoa(i+1), capSmall)
 	})
 	return b.Clicked()
 }

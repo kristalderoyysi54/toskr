@@ -62,7 +62,9 @@ func stok(c *ui.Context) settingsTokens {
 // setRow 是卡片里的一行：左侧标题（可带说明），右侧控件；below 画在标题下方的整宽内容（文本框、列表等）。
 type setRow struct {
 	title, hint string
-	tip         string // 说明的悬停全文（说明只留一行，细节放这里）
+	tip         string   // 说明的悬停全文（说明只留一行，细节放这里）
+	alert       bool     // 说明写的是有问题要处理：琥珀色
+	keys        []string // 这一行的快捷键，搜索时按组合键也能找到
 	control     func()
 	below       func()
 	foldBelow   bool    // below 是点开才出现的：出现时向下展开、收起时折回（foldTransition）
@@ -77,6 +79,7 @@ type setRow struct {
 
 type setSection struct {
 	title      string
+	action     func() // 小标题右边的操作（如「恢复默认」）
 	rows       []setRow
 	intro      string // 小标题下面的一句说明
 	footer     string // 卡片下方的汇总说明（同 Tauri Group footer）
@@ -344,7 +347,14 @@ func settingsSection(c *ui.Context, k tokens, s settingsTokens, sec setSection) 
 	ui.Column(c).Gap(8).Key("sec-" + title + sec.intro + sec.key).Children(func() {
 		if title != "" {
 			ui.Column(c).Gap(2).Padding(0, 2).Children(func() {
-				text(c, title, 13, 18, 600, k.fg)
+				if sec.action == nil {
+					text(c, title, 13, 18, 600, k.fg)
+				} else {
+					ui.Row(c).Height(18).AlignItems(ui.Center).Children(func() {
+						text(c, title, 13, 18, 600, k.fg).SingleLine().Grow(1).Basis(0)
+						sec.action()
+					})
+				}
 				if sec.intro != "" {
 					text(c, sec.intro, 12, 17, 400, k.muted).Wrap()
 				}
@@ -396,7 +406,11 @@ func settingsSection(c *ui.Context, k tokens, s settingsTokens, sec setSection) 
 								tightText(c, r.title, 13, 18, 400, k.fg)
 							}
 							if r.hint != "" {
-								h := text(c, r.hint, 11, 16, 400, k.muted).Wrap()
+								col := k.muted
+								if r.alert {
+									col = k.amberText
+								}
+								h := text(c, r.hint, 11, 16, 400, col).Wrap()
 								if r.tip != "" {
 									tipOf(c, h, r.tip)
 								}

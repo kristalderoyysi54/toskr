@@ -51,7 +51,7 @@ func TestShadeSettings(t *testing.T) {
 	if got := a.store.Settings().PrivateApps; !slices.Equal(got, []string{bossClaude}) {
 		t.Fatalf("移除后名单：%v", got)
 	}
-	need(page("快捷键", "set-shade-keys"), true, "全部蒙上 / 放开", "⌃⌥M")
+	need(page("快捷键", "set-shade-keys"), true, "全部蒙上 / 放开", "融合：全部蒙上 / 放开快捷键：⌃⌥M，点击录制")
 
 	a.setShadeEnabled(false)
 	if st := a.store.Settings(); !st.ShadeOff || !hotkeySlots[hotkeyShade].off(st) || len(shadeApps(st)) != 0 {
