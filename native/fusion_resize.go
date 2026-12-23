@@ -283,6 +283,7 @@ func (a *app) fuseResizeApply(f *fusion, r *fuseResize) {
 							pair.shares[d], pair.shares[d+1] = got, sum-got
 						}
 						f.previewRegion()
+						a.shadeFollow()
 					}
 				}
 				fr := fuseHug(int(math.Round(got.X)), int(math.Round(got.Y)), int(math.Round(got.W)), int(math.Round(got.H)))

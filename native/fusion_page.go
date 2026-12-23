@@ -235,7 +235,13 @@ func (a *app) fuseRailFace(c *ui.Context, s *fuseSlot, size float32, ink fuseInk
 		return ui.Box(c).Size(size, size).Radius(size*.24).Background(ui.RGB(255, 248, 230)).Border(1, ui.RGBA(166, 98, 0, 60)).Center().
 			Children(func() { licon(c, "file-text", size*.62, ui.RGB(166, 98, 0)) })
 	}
+	if a.shadeHides(s) {
+		return ui.Box(c).Size(size, size).Center().Key("shade").Transition(fuseSwapTr(c)).Children(func() { licon(c, "eye-off", size*.78, ink.muted) })
+	}
 	if img := a.appIcon(s.Bundle); img != nil {
+		if a.shadePrivate(s.Bundle) { // 遮着和揭开之间淡入淡出
+			return ui.Image(c, img).Size(size, size).Key("face").Transition(fuseSwapTr(c))
+		}
 		return ui.Image(c, img).Size(size, size)
 	}
 	first := "·"
@@ -251,7 +257,7 @@ func (a *app) fuseRailPage(c *ui.Context, ground ui.Color, f *fusion, it fuseRai
 	ink := fuseInkOn(ground)
 	names := make([]string, len(it.slots))
 	for i, s := range it.slots {
-		names[i] = s.App
+		names[i] = a.slotName(s)
 		if s.own != nil {
 			names[i] = s.Title
 		}

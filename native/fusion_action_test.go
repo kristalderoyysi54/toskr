@@ -358,7 +358,7 @@ func TestFuseActionSpine(t *testing.T) {
 	if err := tt.Click("打开笔记文件夹 · 规范"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.fuse.open || a.fuse.tools.visible || a.noteFilter != g {
+	if a.fuse.open || a.fuse.card.icon != "folder" || a.noteFilter != g {
 		t.Fatal("没有打开应用文件夹")
 	}
 }

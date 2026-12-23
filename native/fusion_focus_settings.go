@@ -23,7 +23,7 @@ func (a *app) focusLockSection(c *ui.Context, k tokens, s settingsTokens, st sto
 			}},
 		{title: trAs("心流组合", "Flow set"), icon: "layers-2", hidden: !st.FocusHideSocial,
 			hint:    trAs("开始专注时切到它，结束换回", "Opens when you focus. Your windows return after."),
-			control: func() { a.roleSetPicker(c, k, s, fuseRoleFlow, "flow-set", trAs("心流组合", "Flow set")) }},
+			control: func() { a.roleSetPicker(c, k, s, fuseRoleFlow, "flow-set", trAs("心流组合", "Flow set"), "") }},
 		{title: trAs("社交应用", "Social apps"), icon: "eye-off", hidden: !st.FocusHideSocial,
 			hint: trAs("心流组合里的应用不会隐藏", "Apps in the flow set stay visible"),
 			below: func() {

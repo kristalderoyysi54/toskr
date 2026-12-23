@@ -68,6 +68,7 @@ func (a *app) panelView(c *ui.Context) {
 	}
 	if a.fuse == nil && a.fuseBye != nil { // 退出融合后面板还在侧脊的位置：照退出前的侧脊画着一起淡掉（fusion_bye.go）
 		c.Root().Background(ui.Transparent)
+		a.fuseCardNoGhost(c)
 		a.fuseByeDraw(a.fuseBye, func() { a.fuseSpineView(c, k) })
 		return
 	}
@@ -77,6 +78,12 @@ func (a *app) panelView(c *ui.Context) {
 		if !f.open || f.slide.opacity > 0 {
 			a.fuseSpineView(c, k)
 		}
+		if !f.open && f.cardOn() {
+			a.fuseCardView(c, k, f)
+			a.warmDraw(c, k)
+			return
+		}
+		a.fuseCardNoGhost(c) // 侧脊之后：点格子当场打开卡片时，这一帧画的是卡片
 		if !f.open && f.slide.content == 0 {
 			a.warmDraw(c, k)
 			return
@@ -429,7 +436,11 @@ func (a *app) searchRow(c *ui.Context, k tokens) {
 		Enter: &ui.Motion{Y: -8, Scale: 0.9}, Exit: &ui.Motion{Y: -8, Scale: 0.9}})
 	row.Children(func() {
 		licon(c, "search", 12, k.muted)
-		if ui.TextInputBase(c, &a.query).Bind(&a.search).Grow(1).Font(fontSans).FontSize(12).Placeholder(tr("搜索卡片…")).Focus().Changed() {
+		ph := tr("搜索卡片…")
+		if a.page == pageNotes && a.noteSub == 0 {
+			ph = tr("搜索卡片、分组…")
+		}
+		if ui.TextInputBase(c, &a.query).Bind(&a.search).Grow(1).Font(fontSans).FontSize(12).Placeholder(ph).Focus().Changed() {
 			a.selected = 0
 			a.reload()
 		}

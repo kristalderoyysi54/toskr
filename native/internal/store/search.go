@@ -56,7 +56,17 @@ func SearchAt(notes []Note, q string, now time.Time) []Note {
 	if strings.TrimSpace(q) == "" {
 		return notes
 	}
+	return search(notes, ParseSearch(q), now)
+}
+
+// SearchFilters 只按过滤词（app: / #标签 / 已发送…）过滤，不看普通文字：分组名命中搜索词时用它列出整组。
+func SearchFilters(notes []Note, q string) []Note {
 	sq := ParseSearch(q)
+	sq.Text = ""
+	return search(notes, sq, time.Now())
+}
+
+func search(notes []Note, sq SearchQuery, now time.Time) []Note {
 	text := strings.ToLower(sq.Text)
 	wd := (int(now.Weekday()) + 6) % 7 // 周一 = 0
 	y, m, d := now.Date()

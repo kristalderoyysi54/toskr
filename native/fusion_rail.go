@@ -231,7 +231,7 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 								}
 								m.Separator()
 								for _, x := range it.slots { // 单个窗口那格右键的「移除」，这里逐扇给
-									name := x.App
+									name := a.slotName(x)
 									if x.own != nil {
 										name = x.Title
 									}
@@ -275,6 +275,7 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 									}
 								}
 							})
+							a.shadeMarkMenu(m, s)
 							a.fuseHookMenu(m, s)
 							if f.ungrouped(s) {
 								if m.Item(trAs("加入当前组", "Add to This Set")).Chosen() {

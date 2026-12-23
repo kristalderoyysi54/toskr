@@ -17,7 +17,9 @@ import (
 //   - 状态：8 正在生成、2 命令在跑、3 完成、6 被停止、7 出错
 //   - 一轮做完 = 最后一步是「模型回复 · 完成」；已结束的会话最后一步全是它，被停止的以「模型回复 · 被停止」结尾
 const (
+	agStepAsk   = 14
 	agStepReply = 15
+	agStepWake  = 101
 	agRunning   = 2
 	agDone      = 3
 	agCanceled  = 6
@@ -27,7 +29,7 @@ const (
 	agGap = 5 * time.Minute
 )
 
-// antigravityActive：会话最后一步是这样时，这一轮还没做完。fresh = 最近 agGap 内写过这个会话。
+// antigravityActive：会话最后一步是这样时，这一轮还没做完。fresh = 库还开着，而且最近 agGap 内写过（agWritten）。
 func antigravityActive(stepType, status int32, fresh bool) bool {
 	switch {
 	case status == agGenerate || status == agRunning:
@@ -56,9 +58,9 @@ func AntigravityRunning(dir string, startedMs int64, now time.Time) (running boo
 			continue
 		}
 		path := filepath.Join(dir, e.Name())
-		at := modTime(path)
-		if w := modTime(path + "-wal"); w.After(at) { // 一轮当中只有 WAL 在变
-			at = w
+		at, wal := modTime(path), agWritten(path)
+		if wal.After(at) { // 一轮当中只有 WAL 在变
+			at = wal
 		}
 		if at.UnixMilli() < startedMs {
 			continue
@@ -69,11 +71,20 @@ func AntigravityRunning(dir string, startedMs int64, now time.Time) (running boo
 			ok = ok && now.Sub(at) > agGap
 			continue
 		}
-		if antigravityActive(stepType, status, now.Sub(at) <= agGap) {
+		if antigravityActive(stepType, status, now.Sub(wal) <= agGap) {
 			return true, fmt.Sprintf("%.8s %d:%d", e.Name(), stepType, status), true
 		}
 	}
 	return false, "", ok
+}
+
+// agWritten：会话库最近一次写入、还没合并的时刻；没有就是零值。一轮当中写入都留在 -wal 里，做完约 30 秒后合并并删掉。
+// 空的 -wal 只说明库被打开过：反重力会一次打开所有旧会话，每个都冒出一个空文件（2026-12-22 实机 33 个），时间不能当成写入。
+func agWritten(path string) time.Time {
+	if fi, err := os.Stat(path + "-wal"); err == nil && fi.Size() > 0 {
+		return fi.ModTime()
+	}
+	return time.Time{}
 }
 
 func modTime(path string) time.Time {

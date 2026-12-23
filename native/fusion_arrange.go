@@ -81,7 +81,7 @@ func (a *app) fuseArrangeBar(c *ui.Context, k tokens, f *fusion, v *fuseOverview
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 			for i, s := range p.slots {
 				width := w * float32(p.shares[i])
-				label := fuseSplitName(f, s)
+				label := a.fuseSplitName(f, s)
 				pane := ui.Row(c).Key("pick-" + itoa(int(s.ID))).Width(width).Height(42).Radius(rr(8)).AlignItems(ui.Center).Gap(5).Center().Clip().
 					Role(ui.RoleButton).Label(trAs("移动 ", "Move ") + label).Cursor(ui.CursorGrab).Drag(fuseArrangeDrag{s})
 				bg := k.track

@@ -68,12 +68,19 @@ func fuseTestApp(t *testing.T, texts ...string) (*app, *ui.Tester, *fakeFuseHost
 		fuseSys, fuseRestorePath, fuseAsync, fuseWorkArea, fuseCursor, fuseNow, fuseSysDark = oSys, oPath, oAsync, oWork, oCursor, oNow, oDark
 		fuseCanCapture, fuseSetZ, fuseMouseDown, fuseDropZone, fuseDisplays, fuseAppNames = oCan, oZ, oDown, oZone, oDisp, oNames
 	})
-	oStart := fuseProcStart
+	oStart, oRegulars := fuseProcStart, fuseRegulars
 	fuseProcStart = func(pid int32) int64 { return int64(pid) * 1000 } // 假进程号，不问系统
-	t.Cleanup(func() { fuseProcStart = oStart })
+	fuseRegulars = func() (bundles []string) {                         // 同上，不问真的运行中应用
+		for _, w := range h.wins {
+			bundles = append(bundles, w.win.Bundle)
+		}
+		return bundles
+	}
+	t.Cleanup(func() { fuseProcStart, fuseRegulars = oStart, oRegulars })
 	oAudio := fuseAudio
 	fuseAudio = &fakeAudio{uid: "扬声器", can: true} // 不碰这台机器的声音
 	t.Cleanup(func() { fuseAudio = oAudio })
+	fakeShades(t)
 	a, tt := testApp(t, texts...)
 	a.target = macos.FrontApp{PID: 42, BundleID: "com.example.cursor", Name: "Cursor"}
 	return a, tt, h, &now

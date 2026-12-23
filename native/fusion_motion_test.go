@@ -49,7 +49,7 @@ func TestFuseDrawerFocusAndInterrupt(t *testing.T) {
 	tt := ui.NewTester(a.panelView, 380, 560)
 	tt.UseScreenReader()
 	tt.Frame()
-	if err := tt.Click("打开笔记"); err != nil {
+	if err := tt.Click("打开 Toskr"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -58,15 +58,24 @@ func TestFuseDrawerFocusAndInterrupt(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if f.open || !tt.Focused("打开笔记") {
+	if f.open || !tt.Focused("打开 Toskr") {
 		t.Fatal("Esc 收回后应将面板内焦点归还给原入口")
+	}
+	mustClick(t, tt, "打开笔记")
+	if !f.cardOn() || f.open || !tt.Focused("笔记") {
+		t.Fatal("卡片打开后焦点应位于卡片标题")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if f.cardOn() || !tt.Focused("打开笔记") {
+		t.Fatal("Esc 收起卡片后焦点应回到那一格")
 	}
 	f.slide = fusePanelSlide{active: true, frame: mygo.Rectangle{X: 292, Width: 88, Height: 560}, opacity: .7}
 	tt.Frame()
-	if err := tt.Click("打开任务"); err != nil || !f.open || a.page != pageTasks {
-		t.Fatalf("收回中点击入口应当立即重新打开，%v", err)
+	if err := tt.Click("打开任务"); err != nil || !f.cardOn() || f.slide.active || a.page != pageTasks {
+		t.Fatalf("收回中点击入口应当立即打开卡片，%v", err)
 	}
-	a.fuseSetOpen(false)
+	a.fuseCardClose("测试")
 	tt.Frame()
 	if err := tt.Click("当前窗口的融合工具"); err != nil {
 		t.Fatal(err)

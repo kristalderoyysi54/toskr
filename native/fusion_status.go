@@ -102,6 +102,32 @@ type fuseClaudeWindow struct {
 	id   uint32
 }
 
+// fuseClaudeBusy：窗口上看得到有项目或会话在跑（云端跑的项目没有会话进程，也没有钩子事件）。
+// 不改动会话事件。没读到（Sure=false）连着三拍才收掉，也不当成做完。做完时用户不在看，就留一个「已完成」，看过才消（fuseSeen）。
+func (a *app) fuseClaudeBusy(f *fusion, w fuseClaudeWindow, work macos.ClaudeWork) {
+	s := w.slot
+	if a.fuse != f || !slices.Contains(f.slots, s) || s.ID != w.id || s.PID != w.pid || s.Bundle != macos.ClaudeDesktop {
+		return
+	}
+	before := f.stateOf(s)
+	watched := a.fuseWatched(s.PID)
+	if work.Done && !watched && !s.claudeSaw {
+		s.claudeDone = true
+	}
+	if work.Stopped { // 确认做完要再等一拍：记住停下那一刻在不在看，看着它停下、随即切走的不再打勾
+		s.claudeSaw = watched
+	}
+	if work.Busy || work.Sure || !s.claudeBusy {
+		s.claudeBusy, s.claudeBusyMisses = work.Busy, 0
+	} else if s.claudeBusyMisses++; s.claudeBusyMisses >= 3 {
+		s.claudeBusy = false
+	}
+	if after := f.stateOf(s); before != after {
+		diag.Push("融合: Claude 窗口 %d 的状态 %s → %s（窗口上有项目或会话在跑=%t，可核对=%t，做完=%t）", w.id, fuseStateNames[before], fuseStateNames[after], work.Busy, work.Sure, work.Done)
+		a.fuseRepaint()
+	}
+}
+
 // Stop 只结束当前轮次。独立保留后台命令计数，不改动会话事件和已读状态。
 func (a *app) fuseClaudeStatus(f *fusion, w fuseClaudeWindow, count int, known bool, tasks ...macos.ClaudeTask) {
 	s := w.slot
@@ -181,12 +207,14 @@ func (a *app) fuseFeel(f *fusion) {
 				for _, w := range *windows {
 					count, known := 0, true
 					var tasks []macos.ClaudeTask
+					var work macos.ClaudeWork
 					if enabled {
-						count, known, tasks = claude.Read(agentHome(), w.pid, w.id, len(*windows) == 1)
+						count, known, tasks, work = claude.Read(agentHome(), w.pid, w.id, len(*windows) == 1)
 					}
 					mygo.RunOnMain(func() {
 						if f.claudeWindows.Load() == windows {
 							a.fuseClaudeStatus(f, w, count, known, tasks...)
+							a.fuseClaudeBusy(f, w, work)
 						}
 					})
 				}
@@ -253,7 +281,12 @@ func (a *app) fuseSeen() {
 		diag.Push("融合: %s 的状态 有更新 → 已看", f.cur.Bundle)
 		a.fuseRepaint()
 	}
-	if f.agents.seen(f.cur) {
+	lines := f.agents.seen(f.cur)
+	if len(lines) > 0 {
+		agentKeepSeen(lines)
+	}
+	if len(lines) > 0 || f.cur.claudeDone {
+		f.cur.claudeDone = false
 		diag.Push("融合: %s 的状态 已完成 → 已看", f.cur.Bundle)
 		a.fuseRepaint()
 	}
@@ -264,7 +297,10 @@ var fuseStateNames = map[fuseState]string{fuseQuiet: "空闲", fuseNews: "有更
 // 只在已关联的窗口上显示任务，Dock 提醒仍属于整个应用。
 func (f *fusion) stateOf(s *fuseSlot) fuseState {
 	st := f.agents.of(s)
-	if (s.claudeTasks > s.claudeServices || (f.codexRun && f.codexSlot.Load() == s) || (f.agRun && f.agSlot.Load() == s)) && fuseRank(st) < fuseRank(fuseRun) {
+	if s.claudeDone && fuseRank(st) < fuseRank(fuseDone) {
+		st = fuseDone
+	}
+	if (s.claudeTasks > s.claudeServices || s.claudeBusy || (f.codexRun && f.codexSlot.Load() == s) || (f.agRun && f.agSlot.Load() == s)) && fuseRank(st) < fuseRank(fuseRun) {
 		return fuseRun
 	}
 	if st != fuseQuiet {

@@ -150,14 +150,15 @@ func TestFuseSpineActions(t *testing.T) {
 	click := func(label string) {
 		t.Helper()
 		a.fuseSetOpen(false)
+		a.fuseCardClose("测试")
 		tt := ui.NewTester(a.panelView, fuseSpineW, 560)
 		tt.Frame()
 		tt.Frame()
 		if err := tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
-		if !a.fuse.open {
-			t.Fatalf("点 %s 没有展开", label)
+		if page := label != "打开 Toskr" && label != "当前窗口的融合工具"; a.fuse.cardOn() != page || a.fuse.open == page {
+			t.Fatalf("点 %s：各页的格子出单页卡片，其余展开面板；卡片=%v 展开=%v", label, a.fuse.cardOn(), a.fuse.open)
 		}
 	}
 	click("打开剪贴板")
@@ -200,8 +201,13 @@ func TestFuseSpineActions(t *testing.T) {
 	t.Cleanup(func() { inboxDrawer = old })
 	a.store.AddSection("项目")
 	click("打开收件箱")
+	if a.drawerMode() || a.noteFilter != store.SectionInbox {
+		t.Fatal("收件箱卡片应只筛出收件箱，不借抽屉")
+	}
+	a.fuseCardClose("测试")
+	a.fuseShowMain(pageNotes, true)
 	if !a.drawerMode() || !a.inboxDrawerOpen() {
-		t.Fatal("收件箱应打开笔记页的现有抽屉")
+		t.Fatal("放不下卡片时，完整面板里收件箱应打开笔记页的现有抽屉")
 	}
 	click("当前窗口的融合工具")
 	if !a.fuse.tools.visible {
@@ -678,15 +684,14 @@ func TestFuseSpineFolder(t *testing.T) {
 	a.patchSettings(func(s *store.Settings) { s.UIZoom = 100 })
 	tt := ui.NewTester(a.panelView, fuseSpineW, 560)
 	settled(tt, false)
-	if err := tt.Click(folder); err != nil || !f.open || a.noteFilter != id {
+	if err := tt.Click(folder); err != nil || f.card.icon != "folder" || a.noteFilter != id {
 		t.Fatal("文件夹未打开绑定分组", err, a.noteFilter)
 	}
-	a.fuseSetOpen(false)
 	settled(tt, false)
 	if err := tt.Click("打开笔记"); err != nil || a.noteFilter != "" || a.page != pageNotes {
 		t.Fatal("笔记入口需要能返回全部笔记", err, a.noteFilter)
 	}
-	a.fuseSetOpen(false)
+	a.fuseCardClose("测试")
 	a.fuseSetFolder(f.cur.Bundle, "")
 	settled(tt, false)
 	inbox, _ := tt.Find("打开收件箱")

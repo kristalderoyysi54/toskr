@@ -130,7 +130,8 @@ func (a *app) fuseFocusView(c *ui.Context, k tokens, f *fusion, ground ui.Color)
 // fuseFocusCard：侧栏里一扇窗口——缩略图（没图时应用图标），下面应用名和状态。状态只用胶囊表达，颜色只落在胶囊上；
 // 缩略图的描边只在悬停、键盘焦点时出现（侧栏里没有「当前」那扇，它在舞台上）。返回点了没有、键盘焦点在不在它上面。
 func (a *app) fuseFocusCard(c *ui.Context, k tokens, f *fusion, s *fuseSlot, w, th float32, ground ui.Color, ink fuseInk) (clicked, keyed bool) {
-	thumb := f.focus.thumbs[s]
+	thumb, name, hides := a.slotShot(s, f.focus.thumbs[s]), a.slotName(s), a.shadeHides(s)
+	icon, glyph := a.slotFace(s)
 	if s.away {
 		thumb = nil
 	}
@@ -154,6 +155,10 @@ func (a *app) fuseFocusCard(c *ui.Context, k tokens, f *fusion, s *fuseSlot, w, 
 		pillBg = pillFg.Alpha(.16)
 	}
 	card := ui.Column(c).Width(w).Gap(5).Key("focus-card-" + itoa(int(s.ID)))
+	label := name + " · " + status
+	if a.shadePeek(c, "focus-", s, card.Hovered()) {
+		name = s.App
+	}
 	if b := card.Bounds(); b.W > 0 {
 		if f.focus.cards == nil {
 			f.focus.cards = map[*fuseSlot]ui.Rect{}
@@ -171,13 +176,16 @@ func (a *app) fuseFocusCard(c *ui.Context, k tokens, f *fusion, s *fuseSlot, w, 
 			ui.Box(c).Fill().Radius(rr(9)).Clip().Center().Background(ink.track).Children(func() {
 				if thumb != nil {
 					ui.Image(c, thumb).Fill().Fit(ui.Cover)
+					if hides {
+						shadeBadge(c, k, 28)
+					}
 					return
 				}
 				ui.Column(c).AlignItems(ui.Center).Gap(6).Children(func() {
-					if img := a.appIcon(s.Bundle); img != nil {
-						ui.Image(c, img).Size(32, 32)
+					if icon != nil {
+						ui.Image(c, icon).Size(32, 32)
 					} else {
-						licon(c, "app-window", 22, ink.muted)
+						licon(c, glyph, 22, ink.muted)
 					}
 					if away := fuseAwayName(s.absence); away != "" {
 						text(c, away, 11, 15, 500, ink.muted)
@@ -186,15 +194,16 @@ func (a *app) fuseFocusCard(c *ui.Context, k tokens, f *fusion, s *fuseSlot, w, 
 			})
 		})
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Padding(0, 2).Children(func() {
-			if img := a.appIcon(s.Bundle); img != nil {
-				ui.Image(c, img).Size(14, 14).Shrink(0)
+			if icon != nil {
+				ui.Image(c, icon).Size(14, 14).Shrink(0)
+			} else if hides {
+				licon(c, glyph, 13, ink.muted)
 			}
-			text(c, s.App, 12, 16, 600, ink.fg).Grow(1).Basis(0).SingleLine()
+			text(c, name, 12, 16, 600, ink.fg).Grow(1).Basis(0).SingleLine()
 			if state != fuseQuiet {
 				text(c, status, 10, 14, 600, pillFg).Padding(0, 5).Radius(5).Background(pillBg).Shrink(0).SingleLine()
 			}
 		})
-		label := s.App + " · " + status
 		btn = ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Role(ui.RoleButton).Focusable().
 			Label(label).Description(trAs("换到主窗口", "Make main window"))
 	})

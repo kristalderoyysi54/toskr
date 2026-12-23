@@ -272,34 +272,66 @@ func (a *app) groupsOf(notes []store.Note) []noteGroup {
 			all = append(all, notes[i])
 		}
 	}
-	all = store.Search(all, a.query)
-	a.blurBySection(all) // 分组默认模糊：显示用副本按模糊画
+	named := a.namedSections()
+	var rest []store.Note // 名字命中的分组里，内容没命中的那些
+	hits := store.Search(all, a.query)
+	if len(named) > 0 {
+		hit := make(map[string]bool, len(hits))
+		for i := range hits {
+			hit[hits[i].ID] = true
+		}
+		for _, n := range store.SearchFilters(all, a.query) {
+			if named[n.Section] && !hit[n.ID] {
+				rest = append(rest, n)
+			}
+		}
+	}
+	a.blurBySection(hits) // 分组默认模糊：显示用副本按模糊画
+	a.blurBySection(rest)
+	fill := func(g *noteGroup, from []store.Note) {
+		var open []store.Note
+		for _, n := range from {
+			switch {
+			case n.Section != g.sec.ID:
+			case n.Done:
+				g.done = append(g.done, n)
+			default:
+				open = append(open, n)
+			}
+		}
+		switch g.sec.Sort { // 同值保持手动顺序
+		case store.SortSent:
+			slices.SortStableFunc(open, func(x, y store.Note) int { return y.SendCount - x.SendCount })
+		case store.SortRecent: // 没发过的（零值）自然排在最后
+			slices.SortStableFunc(open, func(x, y store.Note) int { return y.SentAt.Compare(x.SentAt) })
+		}
+		g.open = append(g.open, open...)
+	}
 	var out []noteGroup
 	for _, s := range a.store.Sections() {
 		if s.ID == store.SectionClipboard || (a.noteFilter != "" && a.noteFilter != doneFilter && s.ID != a.noteFilter) {
 			continue
 		}
 		g := noteGroup{sec: s}
-		for _, n := range all {
-			if n.Section != s.ID {
-				continue
-			}
-			if n.Done {
-				g.done = append(g.done, n)
-			} else {
-				g.open = append(g.open, n)
-			}
-		}
+		fill(&g, hits) // 内容命中的在前
+		fill(&g, rest)
 		if a.query != "" && len(g.open)+len(g.done) == 0 {
 			continue // 同 Tauri：搜索时隐藏没有命中的分组
 		}
-		switch s.Sort { // 同值保持手动顺序
-		case store.SortSent:
-			slices.SortStableFunc(g.open, func(x, y store.Note) int { return y.SendCount - x.SendCount })
-		case store.SortRecent: // 没发过的（零值）自然排在最后
-			slices.SortStableFunc(g.open, func(x, y store.Note) int { return y.SentAt.Compare(x.SentAt) })
-		}
 		out = append(out, g)
+	}
+	return out
+}
+
+// namedSections：名字含搜索词的分组——整组列出（用户 2026-12-22：按文件夹名搜索）。没有普通文字（只写了过滤词）时为空。
+func (a *app) namedSections() map[string]bool {
+	q := store.SearchFreeText(a.query)
+	if q == "" {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, s := range filterSections(a.noteSections(), q) {
+		out[s.ID] = true
 	}
 	return out
 }
@@ -346,7 +378,7 @@ func (a *app) notesList(c *ui.Context, k tokens) {
 		a.rowDragLast, a.rowDragID = a.rowDragID, ""
 		a.quickDragLast, a.quickDragID = a.quickDragID, ""
 		if a.rowDragLast == "" && len(a.dockNaming) == 0 { // 坞收起：翻页 / 翻页计时 / 指针在坞上 复位
-			a.dockFor, a.dockPage, a.dockEdge, a.dockUnder = "", 0, dockEdge{}, false
+			a.dockFor, a.dockPage, a.dockEdge, a.dockUnder, a.dockOver = "", 0, dockEdge{}, false, ""
 		}
 		// 分组坞钉在列表最上方：视口让出一条，滚动量同步补上，列表内容原地不动
 		if on := a.dockOn(); on != a.dockWas {
@@ -417,8 +449,11 @@ func (a *app) notesList(c *ui.Context, k tokens) {
 				margin := 600 + a.foldSpanNow(c)
 				a.vis = visWindow{top: a.noteScroll.Y - margin, bottom: a.noteScroll.Y + vh + margin}
 				a.visView = visWindow{top: a.noteScroll.Y, bottom: a.noteScroll.Y + vh}
+				if a.secReveal != "" && a.secRevealAt.IsZero() { // 这一帧就要滚到别处：那里的行也先建好，不空一帧
+					a.vis = visWindow{top: -1e9, bottom: 1e9}
+				}
 				y := float32(4)
-				if a.noteFilter != "" && a.noteFilter != doneFilter {
+				if a.noteFilterOn() {
 					y += 26 + 8 // 筛选条
 				}
 				total := 0
@@ -462,9 +497,17 @@ func (a *app) notesList(c *ui.Context, k tokens) {
 	})
 }
 
+// noteFilterOn：列表顶上要不要出筛选条。单页卡片的标题已经是这个分组时不出。
+func (a *app) noteFilterOn() bool {
+	if f := a.fuse; f.cardOn() && (f.card.icon == "inbox" || f.card.icon == "folder") {
+		return false
+	}
+	return a.noteFilter != "" && a.noteFilter != doneFilter
+}
+
 // noteFilterBar：「只看此组」时列表顶上的筛选条：分组色点 + 名 + 「显示全部」。
 func (a *app) noteFilterBar(c *ui.Context, k tokens) {
-	if a.noteFilter == "" || a.noteFilter == doneFilter {
+	if !a.noteFilterOn() {
 		return
 	}
 	var sec store.Section
@@ -618,10 +661,68 @@ func (a *app) foldSpanNow(c *ui.Context) float32 {
 	return 0
 }
 
+// searching：笔记页正按搜索词过滤。
+func (a *app) searching() bool { return strings.TrimSpace(a.query) != "" }
+
+// secShut：分组现在是否按折叠显示。搜索时有命中的分组一律展开，直接列出笔记，不用再点开文件夹（用户 2026-12-22）；
+// 只影响显示：存下的折叠状态不动，清空搜索就恢复原样。搜索期间点组头只临时收起这一组。
+func (a *app) secShut(s store.Section) bool {
+	if a.searching() {
+		return a.searchFold[s.ID]
+	}
+	return s.Collapsed
+}
+
+// setSecShut：折叠 / 展开一个分组；搜索期间只记在 searchFold 里，不存盘。
+func (a *app) setSecShut(s store.Section, shut bool) {
+	if a.searching() {
+		a.setSearchFold(shut, s.ID)
+		return
+	}
+	s.Collapsed = shut
+	_ = a.store.UpdateSection(s)
+}
+
+func (a *app) setSearchFold(shut bool, keys ...string) {
+	if a.searchFold == nil {
+		a.searchFold = map[string]bool{}
+	}
+	for _, k := range keys {
+		a.searchFold[k] = shut
+	}
+	a.reload()
+}
+
+// clickSectionHead：点文件夹图标 / 组名。平时点开一个、其余收起；搜索时各组互不影响。
+func (a *app) clickSectionHead(s store.Section) {
+	if shut := a.secShut(s); shut && !a.searching() {
+		a.openOnlySection(s.ID)
+	} else {
+		a.setSecShut(s, !shut)
+	}
+}
+
+const searchDoneMax = 20 // 搜索时「已完成」命中不超过这么多条就直接列出；更多的仍收着（展开后不做窗口化，太多会卡）
+
+func doneFoldKey(sec string) string { return "done-" + sec }
+
+// doneShown：组底「已完成」是否展开。
+func (a *app) doneShown(g noteGroup) bool {
+	if a.searching() {
+		if shut, ok := a.searchFold[doneFoldKey(g.sec.ID)]; ok {
+			return !shut
+		}
+		if len(g.done) <= searchDoneMax {
+			return true
+		}
+	}
+	return a.doneOpen[g.sec.ID]
+}
+
 // sectionFoldCounts：笔记页当前列出的分组里展开 / 折叠的各有几个。
 func (a *app) sectionFoldCounts() (open, shut int) {
 	for _, g := range a.noteGroups {
-		if g.sec.Collapsed {
+		if a.secShut(g.sec) {
 			shut++
 		} else {
 			open++
@@ -632,6 +733,10 @@ func (a *app) sectionFoldCounts() (open, shut int) {
 
 // foldAllSections：笔记页列出的分组一起折叠 / 展开（状态逐组存，与单独点区头同一字段）。
 func (a *app) foldAllSections(fold bool) {
+	if a.searching() {
+		a.setSearchFold(fold, a.secOrder...)
+		return
+	}
 	ids := map[string]bool{}
 	for _, g := range a.noteGroups {
 		ids[g.sec.ID] = true
@@ -698,7 +803,7 @@ func (a *app) commitFoldOnly() {
 
 // sectionBlock 构建一个分组块，top 为它在列表内容里的纵坐标，返回块高（与布局一致：区头 20 + 间距 6 + 卡片列 + 底 4）。
 func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) float32 {
-	collapsed := g.sec.Collapsed
+	collapsed := a.secShut(g.sec)
 	bodyH := func() float32 { // 展开时区头以下的高度；-1 = 不固定
 		if len(g.open) == 0 && len(g.done) == 0 {
 			return 6 + emptySecH
@@ -709,7 +814,7 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 		}
 		if len(g.done) > 0 {
 			h += 18
-			if a.doneOpen[g.sec.ID] {
+			if a.doneShown(g) {
 				return -1 // 已完成展开：高度不固定，不做窗口化
 			}
 		}
@@ -758,6 +863,17 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 		slot.Transition(ui.ElementTransition{Colors: true})
 	}
 	sortTrack(&a.secSort, slot, g.sec.ID)
+	if a.secReveal == g.sec.ID { // 从 ⌘K 跳来：组头滚到列表顶；展开动画走完前内容还没长够，要跟着再对齐
+		if a.secRevealAt.IsZero() {
+			a.secRevealAt = c.Now()
+		}
+		slot.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
+		if c.Now().Sub(a.secRevealAt) > foldTransition.Duration+60*time.Millisecond {
+			a.secReveal = ""
+		} else {
+			c.Invalidate()
+		}
+	}
 	shift := a.secSort.offset(a.secOrder, g.sec.ID, 8) // 让位目标：窗口化时连平移后的位置一起算可见
 	slot.Children(func() {
 		col := ui.Column(c).Gap(6).Padding(0, 0, 4, 0).Radius(rr(8)).Key("sec-" + g.sec.ID)
@@ -790,12 +906,11 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 			if over {
 				head.Background(stok(c).primary.Alpha(0.12))
 			}
-			if collapsed && a.groupPeekHover(c, head, g, over || head.Dragging() || a.secSort.active != "" || a.headRename == g.sec.ID || a.secMenuOpen == g.sec.ID) && !over {
+			if collapsed && !a.searching() && a.groupPeekHover(c, head, g, over || head.Dragging() || a.secSort.active != "" || a.headRename == g.sec.ID || a.secMenuOpen == g.sec.ID) && !over {
 				head.Background(stok(c).primary.Alpha(0.1)) // 悬停 / 速览开着：分组头选中浅底
 			}
 			if a.dragHover(c, g.sec.ID, over, collapsed) {
-				g.sec.Collapsed = false
-				_ = a.store.UpdateSection(g.sec)
+				a.setSecShut(g.sec, false)
 			}
 			if d, ok := ui.Drop[noteDrag](head); ok {
 				if d.quick {
@@ -815,12 +930,7 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 				}
 				b.Children(func() { foldFolder(c, collapsed && a.gp.sec != g.sec.ID, over, 14, folderCol) }) // 速览开着：文件夹打开、不放大，同点击展开（用户 2026-11-19）；拖卡片悬停仍放大提示可放入
 				if b.Clicked() {
-					if collapsed {
-						a.openOnlySection(g.sec.ID) // 点开一个，其余收起
-					} else {
-						g.sec.Collapsed = true
-						_ = a.store.UpdateSection(g.sec)
-					}
+					a.clickSectionHead(g.sec)
 				}
 				a.sectionHeadName(c, k, g.sec)
 				if g.sec.KeepAfterSend { // 文字小胶囊（原灰星与卡上「常用」的星撞了意思）
@@ -934,14 +1044,18 @@ func (a *app) sectionBlock(c *ui.Context, k tokens, g noteGroup, top float32) fl
 }
 
 func (a *app) doneRow(c *ui.Context, k tokens, g noteGroup) {
-	open := a.doneOpen[g.sec.ID]
+	open := a.doneShown(g)
 	r := ui.Row(c).Height(18).Padding(2, 4).Gap(4).AlignItems(ui.Center).Key("done-" + g.sec.ID).Transition(rowFollow) // 上面的行增删时跟着平移
 	r.Children(func() {
 		foldChevronSized(c, !open, 10, k.muted)
 		text(c, tr("已完成 ")+capCount(len(g.done)), 10, 14, 400, k.muted)
 	})
 	if r.Clicked() {
-		a.doneOpen[g.sec.ID] = !open
+		if a.searching() {
+			a.setSearchFold(open, doneFoldKey(g.sec.ID))
+		} else {
+			a.doneOpen[g.sec.ID] = !open
+		}
 	}
 	if open {
 		ui.Column(c).Gap(4).Key("done-body-" + g.sec.ID).Transition(foldTransition).Children(func() {
@@ -1882,7 +1996,13 @@ func (a *app) sectionHeadName(c *ui.Context, k tokens, s store.Section) {
 	if a.gp.sec != s.ID && a.gp.arm != s.ID { // 合上的分组悬停出速览：不再叠一个提示气泡
 		tipOf(c, name, fmt.Sprintf(tr("%s · 拖动调整分组顺序 · 点击折叠/展开（吸顶时回到组首） · 双击重命名"), sectionName(s)))
 	}
-	name.Children(func() { text(c, sectionName(s), 11, 16, 600, k.muted).LetterSpacing(0.88).SingleLine() })
+	name.Children(func() { // 名字命中搜索词时加琥珀底：看得出整组是因为名字列出来的
+		col := k.muted
+		if a.namedSections()[s.ID] {
+			col = k.fg // 灰字压在琥珀底上看不清
+		}
+		highlightText(c, k, sectionName(s), a.query, 11, 16, col).FontWeight(600).LetterSpacing(0.88).SingleLine()
+	})
 	switch {
 	case name.DoubleClicked():
 		a.secClickSeq++
@@ -1900,13 +2020,8 @@ func (a *app) sectionHeadName(c *ui.Context, k tokens, s store.Section) {
 					return
 				}
 				for _, x := range a.store.Sections() {
-					switch {
-					case x.ID != id:
-					case x.Collapsed:
-						a.openOnlySection(id) // 点开一个，其余收起
-					default:
-						x.Collapsed = true
-						_ = a.store.UpdateSection(x)
+					if x.ID == id {
+						a.clickSectionHead(x)
 					}
 				}
 			})

@@ -242,12 +242,15 @@ func (h *fakeFuseHost) Raise(id uint32) error {
 	if h.noRaise {
 		return nil
 	}
-	for i, v := range h.order {
-		if v == id {
-			h.order = append([]uint32{id}, append(h.order[:i:i], h.order[i+1:]...)...)
-			break
-		}
+	if !slices.Contains(h.order, id) {
+		return nil
 	}
+	rest := slices.DeleteFunc(h.order, func(v uint32) bool { return v == id })
+	top := 0 // 置前只到自己那一层的最上面：层更高的窗口仍在它上面
+	for top < len(rest) && h.wins[rest[top]] != nil && h.wins[rest[top]].layer > h.wins[id].layer {
+		top++
+	}
+	h.order = slices.Insert(rest, top, id)
 	return nil
 }
 

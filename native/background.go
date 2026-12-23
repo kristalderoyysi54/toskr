@@ -36,7 +36,8 @@ func (a *app) startBackground() {
 			})
 		}
 		if a.panel != nil {
-			a.panel.Update(a.clipTick) // 关机期间到点的含密钥剪贴立即补删，不等第一个 30 秒
+			a.panel.Update(a.clipTick)      // 关机期间到点的含密钥剪贴立即补删，不等第一个 30 秒
+			a.panel.Update(a.sceneWakeTick) // 关着的时候到点的「明早叫我」
 		}
 		for now := range time.Tick(reminderTick) {
 			if !now.Before(nextBackup) {
@@ -49,6 +50,9 @@ func (a *app) startBackground() {
 				a.panel.Update(a.refreshTray) // 暂停到点后托盘回到「暂停」子菜单、剩余分钟更新
 				a.panel.Update(a.focusTick)   // 专注到点提醒、菜单栏剩余分钟
 				a.panel.Update(a.clipTick)    // 剪贴页状态条剩余分钟、到点消失
+				a.panel.Update(a.offworkTick) // 到下班时间出收工卡
+				a.panel.Update(a.sceneWakeTick)
+				a.panel.Update(a.worklogTick) // 今天的时间条
 			}
 			if now.Sub(lastHouse) > time.Hour {
 				a.housekeeping()

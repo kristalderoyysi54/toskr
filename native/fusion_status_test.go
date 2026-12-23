@@ -261,6 +261,128 @@ func TestFuseClaudeBackgroundStatus(t *testing.T) {
 	check(0, fuseDone)
 }
 
+// Claude 里的项目在云端跑：没有本机会话进程，也没有钩子事件，只有窗口上看得到（2026-12-22 用户反馈一直显示空闲）。
+func TestFuseClaudeProjectRunning(t *testing.T) {
+	a, _, _, _ := fuseTestApp(t)
+	a.sys = &frontSys{front: macos.FrontApp{PID: 42}}
+	a.fuseEnterTarget()
+	f := a.fuse
+	s := f.cur
+	s.App, s.Bundle = "Claude", macos.ClaudeDesktop
+	f.sync()
+	w := (*f.claudeWindows.Load())[0]
+	check := func(want fuseState) {
+		t.Helper()
+		if got := f.stateOf(s); got != want {
+			t.Fatalf("状态 %v，期望 %v", fuseStateNames[got], fuseStateNames[want])
+		}
+	}
+	a.fuseClaudeBusy(f, w, macos.ClaudeWork{Busy: true, Sure: true})
+	check(fuseRun)
+	tt := ui.NewTester(a.fuseFrameView, 520, 420)
+	tt.Frame()
+	if _, ok := tt.Find("Claude · 运行中"); !ok { // 不是后台命令，不带条数
+		t.Fatal("左栏没有显示运行中", tt.Texts())
+	}
+	// 一两拍读不到不算结束，连着三拍读不到才收掉
+	for range 2 {
+		a.fuseClaudeBusy(f, w, macos.ClaudeWork{})
+		check(fuseRun)
+	}
+	a.fuseClaudeBusy(f, w, macos.ClaudeWork{Busy: true, Sure: true})
+	for range 2 {
+		a.fuseClaudeBusy(f, w, macos.ClaudeWork{})
+		check(fuseRun)
+	}
+	a.fuseClaudeBusy(f, w, macos.ClaudeWork{})
+	check(fuseQuiet)
+	// 读到了、确实没在跑：当场收掉
+	a.fuseClaudeBusy(f, w, macos.ClaudeWork{Busy: true, Sure: true})
+	a.fuseClaudeBusy(f, w, macos.ClaudeWork{Sure: true})
+	check(fuseQuiet)
+	// 本机会话等确认时以等确认为准；会话做完了但项目还在跑，仍是运行中，项目停了才露出已完成
+	f.agents.apply("claude ask 500 turn")
+	a.fuseOwned(map[int32]int32{500: 42}, nil)
+	a.fuseClaudeBusy(f, w, macos.ClaudeWork{Busy: true, Sure: true})
+	check(fuseAsk)
+	f.agents.apply("claude done 500 turn")
+	check(fuseRun)
+	a.fuseClaudeBusy(f, w, macos.ClaudeWork{Sure: true})
+	check(fuseDone)
+	// 窗口已换：迟到的结果不收
+	w.id++
+	a.fuseClaudeBusy(f, w, macos.ClaudeWork{Busy: true, Sure: true})
+	check(fuseDone)
+}
+
+// 项目跑完：用户不在看就留一个「已完成」，看过才消；看着它停下的不打勾；停了但不是做完（等处理、读不到）也不打勾。
+func TestFuseClaudeProjectDone(t *testing.T) {
+	run, stop := macos.ClaudeWork{Busy: true, Sure: true}, macos.ClaudeWork{Busy: true, Sure: true, Stopped: true}
+	done, off := macos.ClaudeWork{Sure: true, Done: true}, macos.ClaudeWork{Sure: true}
+	away, here := &frontSys{front: macos.FrontApp{PID: 43}}, &frontSys{front: macos.FrontApp{PID: 42}}
+	setup := func() (*app, *fusion, fuseClaudeWindow, func(fuseState)) {
+		a, _, _, _ := fuseTestApp(t)
+		a.sys = away
+		a.fuseEnterTarget()
+		f := a.fuse
+		f.cur.App, f.cur.Bundle = "Claude", macos.ClaudeDesktop
+		f.sync()
+		return a, f, (*f.claudeWindows.Load())[0], func(want fuseState) {
+			t.Helper()
+			if got := f.stateOf(f.cur); got != want {
+				t.Fatalf("状态 %v，期望 %v", fuseStateNames[got], fuseStateNames[want])
+			}
+		}
+	}
+
+	a, f, w, check := setup()
+	a.fuseClaudeBusy(f, w, run)
+	a.fuseClaudeBusy(f, w, stop)
+	check(fuseRun) // 还没确认，不先闪成空闲
+	a.fuseClaudeBusy(f, w, done)
+	check(fuseDone)
+	a.fuseClaudeBusy(f, w, off)
+	check(fuseDone)
+	a.fuseSeen() // 没在看：不消
+	check(fuseDone)
+	tt := ui.NewTester(a.fuseFrameView, 520, 420)
+	tt.Frame()
+	if _, ok := tt.Find("Claude · 已完成"); !ok {
+		t.Fatal("左栏没有显示已完成", tt.Texts())
+	}
+	a.fuseClaudeBusy(f, w, run) // 又跑起来：先显示在跑
+	check(fuseRun)
+	a.fuseClaudeBusy(f, w, off)
+	a.sys = here
+	a.fuseSeen()
+	check(fuseQuiet)
+
+	// 看着它停下、随即切走
+	a, f, w, check = setup()
+	a.sys = here
+	a.fuseClaudeBusy(f, w, run)
+	a.fuseClaudeBusy(f, w, stop)
+	a.sys = away
+	a.fuseClaudeBusy(f, w, done)
+	check(fuseQuiet)
+	a.fuseClaudeBusy(f, w, run) // 下一轮没在看：照常打勾
+	a.fuseClaudeBusy(f, w, stop)
+	a.fuseClaudeBusy(f, w, done)
+	check(fuseDone)
+
+	// 停下来等用户处理；一直读不到
+	a, f, w, check = setup()
+	a.fuseClaudeBusy(f, w, run)
+	a.fuseClaudeBusy(f, w, stop)
+	a.fuseClaudeBusy(f, w, off)
+	check(fuseQuiet)
+	a.fuseClaudeBusy(f, w, run)
+	for range 3 {
+		a.fuseClaudeBusy(f, w, macos.ClaudeWork{})
+	}
+	check(fuseQuiet)
+}
+
 func TestFuseClaudeServices(t *testing.T) {
 	a, _, _, now := fuseTestApp(t)
 	a.sys = &frontSys{front: macos.FrontApp{PID: 42}}

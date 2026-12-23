@@ -142,8 +142,6 @@ func (a *app) sceneRow(c *ui.Context, k tokens, v *sceneView, x *sceneCard) {
 		return
 	}
 	row.Children(func() {
-		n := len(x.Scene.Set.Members)
-		line := sceneTime(time.UnixMilli(x.At), a.now()) + " · " + trn("%d 个窗口", n)
 		room, _ := c.Size()
 		room -= 2*14 + 2*8 + 92 + 10 // 名称能占多宽：去掉抽屉和卡片的内边距、色条、间距
 		if hot {
@@ -151,22 +149,7 @@ func (a *app) sceneRow(c *ui.Context, k tokens, v *sceneView, x *sceneCard) {
 		}
 		hit := ui.Row(c).Grow(1).Basis(0).Height(68).Gap(10).AlignItems(ui.Center).Role(ui.RoleButton).
 			Label(fmt.Sprintf(trAs("恢复「%s」", "Restore “%s”"), x.Name)).Focusable()
-		hit.Children(func() {
-			a.sceneBars(c, x)
-			ui.Column(c).Grow(1).Basis(0).Gap(1).Children(func() {
-				name := text(c, x.Name, 12, 17, 600, k.fg).SingleLine()
-				if textW(c, x.Name, 12, 600) > room { // 放得下就不出提示：它会盖住上一张卡片
-					tipOf(c, name, x.Name)
-				}
-				text(c, line, 11, 15, 400, k.muted).SingleLine()
-				if notes, pins := x.notes(), len(x.Pins); notes+pins > 0 {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Margin(1, 0, 0, 0).Children(func() {
-						sceneMark(c, k, "notebook-pen", notes)
-						sceneMark(c, k, "pin", pins)
-					})
-				}
-			})
-		})
+		hit.Children(func() { a.sceneFace(c, k, x, room) })
 		if hit.Clicked() {
 			a.sceneSoon(func() { a.sceneOpen(x.ID) })
 		}
@@ -179,6 +162,29 @@ func (a *app) sceneRow(c *ui.Context, k tokens, v *sceneView, x *sceneCard) {
 			}
 		}
 	})
+}
+
+// sceneFace：卡片的内容——缩样、名称、时间和窗口数、笔记 / 钉图数。抽屉和侧脊浮层共用；room 是名称能占的宽。
+func (a *app) sceneFace(c *ui.Context, k tokens, x *sceneCard, room float32) {
+	a.sceneBars(c, x)
+	ui.Column(c).Grow(1).Basis(0).Gap(1).Children(func() {
+		name := text(c, x.Name, 12, 17, 600, k.fg).SingleLine()
+		if textW(c, x.Name, 12, 600) > room { // 放得下就不出提示：它会盖住上一张卡片
+			tipOf(c, name, x.Name)
+		}
+		text(c, x.line(a.now()), 11, 15, 400, k.muted).SingleLine()
+		if notes, pins := x.notes(), len(x.Pins); notes+pins > 0 {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Margin(1, 0, 0, 0).Children(func() {
+				sceneMark(c, k, "notebook-pen", notes)
+				sceneMark(c, k, "pin", pins)
+			})
+		}
+	})
+}
+
+// line：「14:15 · 3 个窗口」。
+func (x *sceneCard) line(now time.Time) string {
+	return sceneTime(time.UnixMilli(x.At), now) + " · " + trn("%d 个窗口", len(x.Scene.Set.Members))
 }
 
 func sceneMark(c *ui.Context, k tokens, icon string, n int) {
@@ -245,6 +251,10 @@ func (a *app) sceneMenu(m *ui.Menu) {
 		if it.Chosen() {
 			a.sceneSoon(a.sceneSeal)
 		}
+		if n > 0 { // 直接点一张就换过去，不用先展开面板再开抽屉
+			m.Submenu(trAs("切换到现场", "Switch to scene"), a.sceneSwitchMenu).
+				Subtitle(trAs("当前现场会先封存", "Sets this scene aside first"))
+		}
 	}
 	it := m.Item(trAs("现场快照…", "Scenes…"))
 	if n > 0 {
@@ -252,5 +262,14 @@ func (a *app) sceneMenu(m *ui.Menu) {
 	}
 	if it.Chosen() {
 		a.sceneSoon(a.sceneViewOpen)
+	}
+}
+
+// sceneSwitchMenu：「切换到现场」子菜单，顺序同抽屉。
+func (a *app) sceneSwitchMenu(m *ui.Menu) {
+	for _, x := range a.sceneCards() {
+		if m.Item(x.Name).ID("scene-" + x.ID).Subtitle(x.line(a.now())).Chosen() {
+			a.sceneSoon(func() { a.sceneOpen(x.ID) })
+		}
 	}
 }

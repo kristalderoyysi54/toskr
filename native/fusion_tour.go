@@ -50,7 +50,7 @@ var fuseTourOff bool
 
 // tourBlocked：这些时候不出卡；已经出着的先藏起来，结束后接着出。
 func (f *fusion) tourBlocked() bool {
-	return f.overview != nil || f.shot || f.parked || f.moving() || f.resize != nil || f.open || f.railDrag != nil || f.tools.picking != nil
+	return f.overview != nil || f.shot || f.parked || f.moving() || f.resize != nil || f.busy() || f.railDrag != nil || f.tools.picking != nil
 }
 
 func (f *fusion) tourShown() bool { return f.tour != nil && !f.tourBlocked() }
@@ -141,12 +141,13 @@ func (a *app) fuseTourTick(f *fusion) {
 	a.fuseTourStart(f)
 }
 
-// fuseTourReplay：融合 ▾ 菜单或设置里点「融合介绍」。
+// fuseTourReplay：设置里点「融合介绍 · 重看」。
 func (a *app) fuseTourReplay() {
 	f := a.fuse
 	if f == nil {
 		return
 	}
+	a.fuseCardClose("融合介绍")
 	if f.open {
 		a.fuseSetOpen(false)
 	}

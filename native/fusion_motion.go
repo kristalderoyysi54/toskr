@@ -13,9 +13,10 @@ import (
 type fusePanelSlide struct {
 	active, keyboard, reduced bool
 	leavingTools              bool
+	fromCard                  bool // 从单页卡片换成完整面板：从侧脊开始滑，不从加宽的窗口开始
 	motion                    *fusePanelMotion
 	frame                     mygo.Rectangle // 屏幕坐标下实际可见、可点击的部分
-	opacity, content          float32        // 侧脊与面板内容；底板始终不透明
+	opacity, content          float32        // 侧脊与面板内容；底板不淡
 }
 
 type fusePanelMotion struct {
@@ -71,7 +72,7 @@ func (s fusePanelSlide) sample(to mygo.Rectangle, open bool, t float64) fusePane
 func (a *app) fuseResetSlide(f *fusion) {
 	if f.slide.active && a.panel != nil {
 		a.panel.SetInputRegion(nil)
-		a.panel.SetVibrancy(vibrancyFor(a.store.Settings().Glass))
+		f.cardHit = nil
 	}
 	f.slide = fusePanelSlide{reduced: f.slide.reduced}
 }
@@ -91,6 +92,9 @@ func (a *app) fuseSlidePanel() {
 	canvas := a.panel.Bounds()
 	if !from.active {
 		from.frame = canvas
+		if from.fromCard {
+			from.frame.X, from.frame.Width = canvas.X+canvas.Width-fuseSpineW, fuseSpineW
+		}
 		if f.open {
 			from.opacity = 1
 		} else {
@@ -111,7 +115,6 @@ func (a *app) fuseSlidePanel() {
 	f.slide.motion = m
 	if first {
 		a.panel.SetHasShadow(false)
-		a.panel.SetVibrancy(mygo.VibrancyNone)
 	}
 	if f.open && canvas != to {
 		a.placed = to
@@ -153,6 +156,8 @@ func (a *app) fuseSlideHit(hit mygo.Rectangle) {
 }
 
 // 侧脊停在右端，底板和面板内容共用同一个偏移。不要叠加独立面板的显隐弹簧。
+// 底板是一块跟着滑的玻璃（fuseGlass），滑动中和停稳后是同一个元素：融合期间不用整窗材质——滑动时窗口已是展开的宽度，
+// 整窗材质会铺满还没滑到的地方，滑完再换材质又会闪一下。
 func (a *app) fusePanelGround(c *ui.Context, k tokens) float32 {
 	f := a.fuse
 	s := &f.slide
@@ -170,22 +175,30 @@ func (a *app) fusePanelGround(c *ui.Context, k tokens) float32 {
 			c.AnimationFrame()
 		}
 	}
-	bg := k.window
-	bg.A = 255
-	if !s.active && f.open {
-		c.Root().Background(bg)
-		return 0
-	}
 	c.Root().Background(ui.Transparent)
-	if !s.active {
+	if !s.active && !f.open {
+		f.groundOn = false
 		return 0
 	}
 	w, h := c.Size()
 	dx := float32(0)
-	if !s.reduced {
+	if s.active && !s.reduced {
 		dx = max(0, w-float32(s.frame.Width)/c.Zoom())
 	}
-	ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Radius(rr(18)).Background(bg).Translate(dx, 0).PassThrough()
+	at := dx
+	if f.groundOn {
+		at = f.groundDX
+	}
+	if at != dx {
+		c.AnimationFrame() // 下一帧玻璃跟到位
+	}
+	f.groundOn, f.groundDX = true, dx
+	g := a.fuseGlass(k, "面板底", &f.glassLogged)
+	layer := func(key string, m ui.Material, dx float32) {
+		ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Radius(rr(18)).Material(m).Key(key).ZIndex(-1).Translate(dx, 0).PassThrough()
+	}
+	layer("fuse-ground-glass", fuseGlassPlace{g}, at)
+	layer("fuse-ground", fuseGlassFill{g}, dx)
 	return dx
 }
 

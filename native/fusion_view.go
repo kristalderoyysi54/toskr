@@ -92,14 +92,14 @@ func (a *app) fuseFrameView(c *ui.Context) {
 	var overviewKey bool
 	// keys：左下角退出按钮的位置（融合介绍圈它）
 	var keys ui.Rect
-	button := func(icon, tip string, y float32) bool { // 按钮按它那一处的底色配
+	button := func(icon, tip string, y float32) ui.Element { // 按钮按它那一处的底色配
 		kk, ink := k, fuseInkOn(groundAt(y))
 		kk.fg, kk.muted, kk.track = ink.fg, ink.muted, ink.track
-		b := a.iconButtonElement(c, kk, icon, btn, 15, tip)
+		b := a.iconButtonElement(c.Key("rail-"+icon), kk, icon, btn, 15, tip)
 		if icon == "log-out" {
 			keys = b.Bounds()
 		}
-		return b.Clicked()
+		return b
 	}
 	var pick, detach *fuseSlot
 	var drop func()
@@ -164,12 +164,22 @@ func (a *app) fuseFrameView(c *ui.Context) {
 	}).Children(func() {
 		ui.Column(c).Width(fuseRailW).FillHeight().Padding(top, 0, top, 0).Gap(gap).AlignItems(ui.Center).Children(func() {
 			// 总览在左栏顶上，不随图标列滚动；退出单独留在底部，两者分开不误点（用户 2026-12-14）
-			// 总览和焦点合成一枚：点了开关总览，悬停右边展开「总览 | 焦点」（fusion_view_menu.go）
+			// 总览和焦点合成一枚：点了开关总览，悬停右边展开「总览 | 焦点」和外框的大小、位置（fusion_view_menu.go）
 			var railFocus bool
 			toggle, railFocus, overviewKey = a.fuseViewButton(c, k, f, fuseInkOn(groundAt(top+btn/2)), btn, top+btn/2, gap)
 			focusToggle = focusToggle || railFocus
 			pick, detach, drop = a.fuseRailList(c, f, top+btn+gap, gap, groundAt)
-			exit = button("log-out", tr("退出融合，全部放回原位"), fh-top-btn/2)
+			// 融合选项：不用先展开侧脊就能封存、切换现场和组合（用户 2026-12-22）。这一格一直在，不随悬停和总览显隐：
+			// 菜单的选择下一帧才送达，那时它得还在。
+			more := button("menu", trAs("融合选项 · 切换现场和组合", "Fusion options · Switch scenes and sets"), fh-top-btn-gap-btn/2)
+			if more.Hovered() {
+				a.fuseScout() // 菜单打开前先把窗口列好
+			}
+			more.Menu(func(m *ui.Menu) {
+				f.railMenu = true
+				a.fuseOptionsMenu(m)
+			})
+			exit = button("log-out", tr("退出融合，全部放回原位"), fh-top-btn/2).Clicked()
 		})
 		// 焦点侧栏：在洞外、外框这一层里（外框淡出时一起淡），总览之下。字和描边按侧栏那一边的外框底色配
 		if ff := f.focus; ff != nil {
@@ -207,14 +217,20 @@ func (a *app) fuseFrameView(c *ui.Context) {
 	}
 	add = add || stripAdd
 	a.fusePreviewView(c, k, f)
-	if menuOverview, menuFocus := a.fuseViewMenuView(c, k, f); menuOverview || menuFocus {
+	if menuOverview, menuFocus, reframe := a.fuseViewMenuView(c, k, f); menuOverview || menuFocus || reframe != nil {
 		toggle, focusToggle = toggle || menuOverview, focusToggle || menuFocus
-		a.fuseViewPick = fuseViewOverview // 按钮换成选的这项：之后直接点就是它
-		if menuFocus {
+		switch { // 按钮换成选的这项：之后直接点就是它。外框的大小和位置不算视图，不记
+		case reframe != nil:
+			drop = reframe
+		case menuFocus:
 			a.fuseViewPick = fuseViewFocus
+		default:
+			a.fuseViewPick = fuseViewOverview
 		}
 		f.closeViewMenu() // 点完就收：总览开着时整窗接鼠标，关总览后不能把分段条的矩形带回来
 	}
+	a.fuseScenePopView(c, k, f)
+	a.fuseOffworkView(c, k, f)
 	a.fuseTourView(c, k, f, keys)
 	fuseSplitOutView(c, f)
 	if tip := f.spineTip; tip.label != "" {
@@ -223,7 +239,7 @@ func (a *app) fuseFrameView(c *ui.Context) {
 			// 在按钮之间换时滑过去，出现 / 消失时淡入淡出
 			box := ui.Box(c).AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).MarginEnd(8).PassThrough().Role(ui.RoleTooltip).
 				Key("spine-tip").Transition(fuseFadeTr(c, ui.Motion{Opacity: 0, X: 4}))
-			fuseRailTip(c, box, k, tip.label)
+			fuseRailTip(c, box, k, tip.label, tip.more)
 		})
 	}
 	if f.railDrag != nil {
@@ -287,14 +303,21 @@ func (a *app) fuseFrameView(c *ui.Context) {
 	}
 }
 
-func fuseRailTip(c *ui.Context, t ui.Element, k tokens, desc string) {
+func fuseRailTip(c *ui.Context, t ui.Element, k tokens, desc string, more ...string) {
 	w, _ := c.Size()
 	t.MaxWidth(min(270, w-fuseRailW-fuseSpineW-fusePad-16)).Padding(5, 9).Radius(rr(6)).Background(k.fg.Alpha(.95))
 	textColor := ui.RGB(255, 255, 255)
 	if k.dark {
 		textColor = ui.RGB(22, 23, 25)
 	}
-	t.Children(func() { text(c, desc, 12, 16, 500, textColor).Wrap() })
+	t.Children(func() {
+		text(c, desc, 12, 16, 500, textColor).Wrap()
+		for _, m := range more {
+			if m != "" {
+				text(c, m, 11, 15, 400, textColor.Alpha(.72)).Wrap()
+			}
+		}
+	})
 }
 
 // fuseMatView：底板——垫在当前窗口正下方、和外框同一个颜色的一块。
@@ -334,12 +357,23 @@ func fuseAwayName(reason macos.Absence) string {
 }
 
 // 悬停时才刷新计时。先列正在执行的任务，常驻服务排在后面。
-func fuseClaudeTooltip(c *ui.Context, t ui.Element, k tokens, s *fuseSlot, tip string) {
+func fuseClaudeTooltip(c *ui.Context, t ui.Element, k tokens, s *fuseSlot, tip string, words *fuseWords) {
 	w, h := c.Size()
+	if words != nil {
+		h -= 150
+	}
 	limit := max(1, int((h-72)/68))
 	t.Width(min(304, w-58)).Padding(10, 12).Gap(7).Radius(rr(12)).Background(k.card.Alpha(1)).
 		Border(1, k.floatBorder).Shadow(0, 8, 24, -4, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).Children(func() {
-		text(c, tip, 12, 17, 600, k.fg).SingleLine().FillWidth()
+		if words == nil {
+			text(c, tip, 12, 17, 600, k.fg).SingleLine().FillWidth()
+		} else {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				text(c, tip, 12, 17, 600, k.fg).SingleLine().Grow(1).Basis(0)
+				text(c, ago(words.at, fuseNow()), 11, 15, 400, k.muted).SingleLine().Shrink(0)
+			})
+			fuseWordsText(c, k, words)
+		}
 		shown := 0
 		now := fuseNow()
 		for _, service := range []bool{false, true} {
@@ -387,8 +421,8 @@ func (f *fusion) multiWindow(s *fuseSlot) bool {
 // 取不到图标时用应用名首字。ground 是这一格所在那一处的底色。
 func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, s *fuseSlot, index int) ui.Element {
 	ink := fuseInkOn(ground)
-	cur, name, st := s == f.cur, s.App, f.stateOf(s)
-	multi := f.multiWindow(s)
+	cur, name, st, hides := s == f.cur, a.slotName(s), f.stateOf(s), a.shadeHides(s)
+	multi := f.multiWindow(s) && !hides
 	if s.own != nil { // 停进来的笔记窗：按笔记标题认（fusion_own.go）
 		name, multi = s.Title+trAs(" · 笔记", " · Note"), false
 	}
@@ -431,8 +465,11 @@ func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, s *fuseSlot
 		fuseGroupHintView(c, cell)
 	}
 	// 提示放在轨道右侧，避免挡住分类标题和上一格图标。
-	// 任何应用都查：有两个以上窗口才出预览，否则照旧出文字提示。有后台任务时那张任务卡优先。
-	if s.claudeTasks == 0 && cell.Hovered() && !cell.Pressed() && a.fuseCanPreview(f) {
+	// 任何应用都查：有两个以上窗口才出预览，否则出它最后说的话（要先在设置里打开）或照旧出文字提示。有后台任务时那张任务卡优先。
+	if hides && f.preview != nil && f.preview.slot == s {
+		f.closePreview()
+	}
+	if cell.Hovered() && !cell.Pressed() && !hides && (s.claudeTasks == 0 || a.store.Settings().FuseLastWords) && a.fuseCanPreview(f) {
 		// 滑过其他图标时立即让出尚未显示的预览，已经展开的浮层保留原有移出宽限。
 		if p := f.preview; p != nil && p.slot != s && p.rect.Width == 0 {
 			f.closePreview()
@@ -441,17 +478,24 @@ func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, s *fuseSlot
 			f.preview = &fusePreview{slot: s, y: int(r.Y + r.H/2), since: fuseNow()}
 		}
 	}
-	// 文字提示一直在，直到查出两个以上窗口才让给预览：现在每个应用都查，查的那一小会儿不该压住状态提示。
-	if p := f.preview; p == nil || p.slot != s || !p.ready || len(p.rows) < 2 {
+	if a.shadePeek(c, "rail-", s, cell.Hovered()) {
+		shown = s.App + shown[len(name):]
+	}
+	// 文字提示一直在，直到浮层真的出来才让给它：现在每个应用都查，查的那一小会儿不该压住状态提示。
+	if p := f.preview; p == nil || p.slot != s || p.rect.Width == 0 {
 		ui.TooltipBase(c, cell, func(t ui.Element) {
 			k := tok(c)
 			t.AttachTo(cell, ui.AnchorEnd, ui.AnchorStart).MarginStart(10)
-			if s.claudeTasks > 0 {
+			if s.claudeTasks > 0 && !hides {
 				header := shown
 				if away == "" && !multi && (st == fuseService || st == fuseRun && s.claudeTasks > s.claudeServices) {
 					header = s.App + " · " + trn("%d 个后台命令", s.claudeTasks)
 				}
-				fuseClaudeTooltip(c, t, k, s, header)
+				var words *fuseWords
+				if p != nil && p.slot == s {
+					words = p.words
+				}
+				fuseClaudeTooltip(c, t, k, s, header, words)
 				return
 			}
 			fuseRailTip(c, t, k, shown)

@@ -67,7 +67,11 @@ func (a *app) fuseTrail(s *fuseSlot, from, to macos.Rect) {
 			start = next
 		}
 	}
-	l.blocks = append(l.blocks, fuseTrailBlock{from: from, to: to, tint: s.tint, tinted: s.tinted, bundle: s.Bundle, start: start})
+	bundle := s.Bundle
+	if a.shadeHides(s) { // 只飞色块，不带图标
+		bundle = ""
+	}
+	l.blocks = append(l.blocks, fuseTrailBlock{from: from, to: to, tint: s.tint, tinted: s.tinted, bundle: bundle, start: start})
 	l.win.Invalidate()
 }
 

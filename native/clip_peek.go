@@ -205,7 +205,7 @@ func (a *app) openClipPeek(n store.Note, rect ui.Rect, inGP bool) {
 	a.cpEnsureWin()
 	p.enterArm = !p.win.IsVisible() // 已显示（含离场中、换行）不重播进场
 	p.wa, p.panelB = d.WorkArea, pb
-	p.origin, p.hostB, p.hostLeft = mygo.Point{X: pb.X, Y: pb.Y}, pb, true
+	p.origin, p.hostB, p.hostLeft = mygo.Point{X: pb.X, Y: pb.Y}, a.pageHost(), true
 	if inGP && a.gp.win != nil { // 弹框里的行：卡片接在弹框外侧（弹框在面板左边就再往左），不压住弹框
 		wb, f := a.gp.win.Bounds(), a.gp.frame
 		p.origin = mygo.Point{X: wb.X, Y: wb.Y}

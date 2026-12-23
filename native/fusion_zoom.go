@@ -19,7 +19,7 @@ func fuseFills(r, work mygo.Rectangle) bool {
 }
 
 // fuseZoomBy：外框最大化 ⇄ 还原，各入口共用。双击外框的边 / 角或左栏、侧脊的留白时 work 按点下处的屏幕，
-// 快捷键和融合选项菜单按外框所在的屏幕（fuseZoomFrame）。
+// 快捷键和左栏视图按钮按外框所在的屏幕（fuseZoomFrame）。
 func (a *app) fuseZoomBy(f *fusion, work mygo.Rectangle, via string) bool {
 	want := f.zoomTarget(work)
 	return a.fuseReframe(f, &fuseResize{work: work, want: want}, via+map[bool]string{true: "最大化", false: "还原"}[want == work])
@@ -93,7 +93,7 @@ func (f *fusion) frameWork() mygo.Rectangle {
 	return fuseWorkArea(mygo.Point{X: f.frame.X + f.frame.Width/2, Y: f.frame.Y + f.frame.Height/2})
 }
 
-// fuseZoomFrame：快捷键、菜单——没有点下的位置，按外框所在的屏幕。
+// fuseZoomFrame：快捷键、左栏视图按钮——没有点下的位置，按外框所在的屏幕。
 // fuseFrameFree：快捷键可能在别的手势中途按下：按着鼠标（拖窗口、拖左栏图标、拖外框）、窗口拖入中、走查 / 总览开着、
 // 外框不在当前桌面或不在屏上时不动；菜单项同样过这一关。
 func (a *app) fuseZoomFrame(via string) {
@@ -114,7 +114,7 @@ func (a *app) fuseFrameFree(how string) *fusion {
 	return f
 }
 
-// 铺到屏幕（融合选项菜单）：单个窗口时系统的贴半屏 / 填充会带着外框走（fuseSettle），并排时系统挪动的那扇会被放回原位，
+// 铺到屏幕（左栏视图按钮的小卡）：单个窗口时系统的贴半屏 / 填充会带着外框走（fuseSettle），并排时系统挪动的那扇会被放回原位，
 // 外框只能靠这里或拖边铺到半边。
 const (
 	fuseTileLeft = iota
@@ -137,7 +137,7 @@ func fuseTileRect(work mygo.Rectangle, tile int) mygo.Rectangle {
 	return mygo.Rectangle{X: work.X + (work.Width-w)/2, Y: work.Y + (work.Height-h)/2, Width: w, Height: h}
 }
 
-// fuseTiled：外框现在就在那一块（差 fuseFillSlack 以内：应用按字符格取整），菜单里给它打勾。
+// fuseTiled：外框现在就在那一块（差 fuseFillSlack 以内：应用按字符格取整），小卡里那一格是选中态。
 func fuseTiled(r, tile mygo.Rectangle) bool {
 	near := func(a, b int) bool { return max(a-b, b-a) <= fuseFillSlack }
 	return near(r.X, tile.X) && near(r.Y, tile.Y) && near(r.Width, tile.Width) && near(r.Height, tile.Height)
@@ -145,7 +145,7 @@ func fuseTiled(r, tile mygo.Rectangle) bool {
 
 // fuseTileFrame：外框铺到它所在屏幕的那一块。铺右半边时应用不肯变窄就按右缘对齐（pinRight），不伸出屏幕。
 func (a *app) fuseTileFrame(tile int) {
-	how := "融合菜单铺到" + fuseTileNames[tile]
+	how := "视图按钮铺到" + fuseTileNames[tile]
 	if f := a.fuseFrameFree(how); f != nil {
 		work := f.frameWork()
 		a.fuseReframe(f, &fuseResize{work: work, want: fuseTileRect(work, tile), pinRight: tile == fuseTileRight}, how)

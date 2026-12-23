@@ -12,10 +12,11 @@ import (
 	"github.com/toskr/native/internal/store"
 )
 
-// 秒切工作台的全局快捷键：默认 ⇧⌘G，设置 › 快捷键 里可以重录，⌫ 恢复默认，不想用就关总开关。
-// 全局快捷键先于前台应用拿到按键（⇧⌘G 在访达里是「前往文件夹」），所以只在用得上时占着：总开关开着，并且指定了工作组合或要隐藏的应用。
+// 秒切工作台的全局快捷键：默认 ⌥⇧D，设置 › 快捷键 里可以重录，⌫ 恢复默认，不想用就关总开关。
+// 全局快捷键先于前台应用拿到按键（⌥⇧D 平时用来打特殊字符），所以只在用得上时占着：总开关开着，并且开过融合，
+// 或者指定了工作组合、要隐藏的应用。
 
-const bossKeyDefault = "Shift+Cmd+G" // 设置里存空
+const bossKeyDefault = "Alt+Shift+D" // 设置里存空。原来是 ⇧⌘G，和访达、浏览器、编辑器撞得多，换掉了（用户 2026-12-22）
 
 var ( // 测试替换：无 App 运行时不能注册
 	hotkeyOn  = func(acc string, fn func()) error { return mygo.GlobalShortcut.Register(acc, fn) }
@@ -27,16 +28,21 @@ func bossKeyOf(st store.Settings) string {
 	if st.BossKey != "" {
 		return st.BossKey
 	}
-	used := []string{st.PanelHotkey, st.ScreenshotKey, st.NewNoteKey, st.FuseToggleKey, st.FuseAddKey, st.FuseDetachKey, st.FuseZoomKey, st.SceneSaveKey}
-	for _, v := range []*string{st.FuseNextKey, st.FusePrevKey} {
+	if slices.Contains(recordedKeys(st), bossKeyDefault) {
+		return ""
+	}
+	return bossKeyDefault
+}
+
+// recordedKeys：用户自己录过的各个全局快捷键。
+func recordedKeys(st store.Settings) []string {
+	used := []string{st.PanelHotkey, st.ScreenshotKey, st.NewNoteKey, st.BossKey, st.FuseToggleKey, st.FuseAddKey, st.FuseDetachKey, st.FuseZoomKey, st.SceneSaveKey, st.FuseNextSetKey, st.FusePrevSetKey, st.ProgressKey}
+	for _, v := range []*string{st.FuseNextKey, st.FusePrevKey, st.ShadeKey} {
 		if v != nil {
 			used = append(used, *v)
 		}
 	}
-	if slices.Contains(used, bossKeyDefault) {
-		return ""
-	}
-	return bossKeyDefault
+	return used
 }
 
 func setBossKey(st *store.Settings, acc string) {
@@ -46,9 +52,9 @@ func setBossKey(st *store.Settings, acc string) {
 	st.BossKey = acc
 }
 
-// bossReady：指定了工作组合，或者有要隐藏的应用。
+// bossReady：按下去有东西可留、可藏——开过融合，或者指定了工作组合、要隐藏的应用。
 func (a *app) bossReady() bool {
-	return len(a.store.Settings().PrivateApps) > 0 || a.fuseRoleSet(fuseRoleWork) != nil
+	return a.bossHasFusion() || len(a.store.Settings().PrivateApps) > 0 || a.fuseRoleSet(fuseRoleWork) != nil
 }
 
 // bossKeyWant：此刻该占用的组合键，空 = 不占。人在工作台上时总占着，否则没有键切回。
@@ -60,7 +66,7 @@ func (a *app) bossKeyWant() string {
 	return bossKeyOf(st)
 }
 
-// bossKeySync：总开关、工作组合、要隐藏的应用变了之后，注册或让出组合键。界面线程。
+// bossKeySync：总开关、工作组合、要隐藏的应用变了，或第一次开融合之后，注册或让出组合键。界面线程。
 func (a *app) bossKeySync() {
 	want := a.bossKeyWant()
 	if want == a.bossHeld {
@@ -74,7 +80,9 @@ func (a *app) bossKeySync() {
 	a.bossFailed = ""
 	if a.bossKeyHold(want) != nil {
 		a.bossFailed = want
-		a.showHUD("warn", fmt.Sprintf(tr("%s 用不了，可能被别的应用占用"), keyLabel(want)))
+		if st := a.store.Settings(); st.BossKey != "" || len(st.PrivateApps) > 0 || a.fuseRoleSet(fuseRoleWork) != nil { // 什么都没设过的人不知道有这个键：只在设置里说
+			a.showHUD("warn", fmt.Sprintf(tr("%s 用不了，可能被别的应用占用"), keyLabel(want)))
+		}
 	}
 }
 
@@ -126,10 +134,13 @@ func (a *app) bossKeyRebind(acc string) error {
 
 // bossKeyHint：设置 › 快捷键 里这一行的说明。
 func (a *app) bossKeyHint() string {
+	if a.bossFailed != "" {
+		return trAs("被别的应用占用了，请换一个", "In use by another app. Choose another.")
+	}
 	if a.bossReady() {
 		return trAs("没开融合时也能用", "Works outside Fusion too")
 	}
-	return trAs("指定工作组合或要隐藏的应用后生效", "Choose a work set or apps to hide first")
+	return trAs("打开过一次融合后生效", "Works once you have opened a Fusion")
 }
 
 // bossAction：命令面板和融合菜单里这一项现在叫什么；空 = 总开关关着，不出。

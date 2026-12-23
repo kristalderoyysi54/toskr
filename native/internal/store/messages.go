@@ -391,6 +391,12 @@ func (s *Store) IMLedgerCodec() (seal, open func([]byte) ([]byte, error)) {
 		func(b []byte) ([]byte, error) { return Open(s.key, PurposeIMWatch, b) }
 }
 
+// WorkLogCodec：今天的时间条（worklog.go）加解密。
+func (s *Store) WorkLogCodec() (seal, open func([]byte) ([]byte, error)) {
+	return func(b []byte) ([]byte, error) { return Seal(s.key, PurposeWorkLog, b) },
+		func(b []byte) ([]byte, error) { return Open(s.key, PurposeWorkLog, b) }
+}
+
 // SceneCodec：融合现场快照（元数据与钉图图片）加解密。
 func (s *Store) SceneCodec() (seal, open func([]byte) ([]byte, error)) {
 	return func(b []byte) ([]byte, error) { return Seal(s.key, PurposeScene, b) },

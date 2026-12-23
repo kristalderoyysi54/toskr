@@ -127,6 +127,9 @@ func (a *app) hudPanel() mygo.Rectangle {
 		return mygo.Rectangle{}
 	}
 	if a.panel != nil && a.panel.IsVisible() {
+		if f.cardWide() && !a.hudOverCard(f) {
+			return a.fusePanelHit() // 旁边开着单页卡片：照旧指着侧脊顶上的 logo
+		}
 		return a.panel.Bounds() // 展开动画一开始，原生窗口就已占到最终宽度。
 	}
 	// 直接拖应用标题栏时，侧栏暂时藏起，按同一扇窗口的最新位置跟随。
@@ -135,6 +138,12 @@ func (a *app) hudPanel() mygo.Rectangle {
 		return fusePanelRect(fuseHug(int(r.X), int(r.Y), int(r.W), int(r.H)), fuseSpineW, false)
 	}
 	return mygo.Rectangle{}
+}
+
+// hudOverCard：气泡摆在侧脊旁会压住单页卡片（卡片拖高了、外框矮），改排到卡片左边。
+func (a *app) hudOverCard(f *fusion) bool {
+	h := fusePanelRect(f.frame, fuseSpineW, false).Height
+	return f.cardOn() && a.fuseCardBox(f).Y < fuseSpinePad+fuseSpineCellH(h)/2-hudTipY+hudH+28
 }
 
 const hudTipY = 24 // 气泡上留白 8 点，尖角对齐第一行中心

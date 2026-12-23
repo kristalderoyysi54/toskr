@@ -33,6 +33,7 @@ func popoverOf(c *ui.Context, anchor ui.Element, key string, open *bool, fn func
 		popAnchor(c, anchor, key)
 		return ui.Element{}
 	}
+	popShown++
 	at, ok := popOpenAt[key]
 	if !ok {
 		at = c.Now()

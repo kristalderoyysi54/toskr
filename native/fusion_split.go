@@ -625,6 +625,7 @@ func (a *app) fusePlaceSplitAs(f *fusion, p *fuseSplit, active *fuseSlot, quiet 
 		f.previewRegion()
 		f.sync()
 		f.want, f.wantAt = active, fuseNow()
+		a.shadeStage()
 		f.uncover()
 		f.still, f.loose = 0, false
 		// 外接屏切换桌面后，底板可能仍属于旧桌面。只在缺席时让它回到当前桌面，再排到几扇之下。

@@ -17,6 +17,7 @@ import (
 type pageWarm struct {
 	want []int             // 等着排的页，一帧排一页
 	at   map[int]time.Time // 各页上次画过或排过的时刻
+	full bool              // 接着要开的是完整面板，不是侧脊旁的单页卡片：两种宽度不一样
 	undo func()            // 还原排之前的滚动位置：藏着排的视口高度和真页面差一点，滚到底时会被夹走几点
 }
 
@@ -77,6 +78,7 @@ func (a *app) warmSpine(now time.Time, panel, note bool) {
 	if f := a.fuse; f == nil || f.open || f.slide.active {
 		return
 	}
+	a.warm.full = true
 	if panel {
 		a.warmPage(now, a.page)
 	}
@@ -114,6 +116,9 @@ func (a *app) warmDraw(c *ui.Context, k tokens) {
 	y := scroll.Y
 	a.warm.undo = func() { scroll.Y = y }
 	w, _ := panelSize(a.store.Settings())
+	if f := a.fuse; f != nil && !f.open && !a.warm.full && a.fuseCardFits(f) {
+		w = a.fuseCardWidth(f)
+	}
 	_, h := c.Size()
 	ui.Column(c).Absolute().Left(0).Top(0).Size(float32(w)/c.Zoom(), h).Opacity(0).Disabled(true).DimDisabled(false).
 		IgnoreInput(true).AccessHidden(true).Key("page-warm").Children(func() {

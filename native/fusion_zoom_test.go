@@ -1,7 +1,6 @@
 package main
 
 import (
-	"slices"
 	"testing"
 	"time"
 
@@ -92,30 +91,57 @@ func TestFuseZoomTargetSlack(t *testing.T) {
 	}
 }
 
-// 融合选项菜单：「最大化」铺满，菜单随之变成「还原」，再选回到原来大小。
+// viewMenuPick：悬停左栏视图按钮，在小卡里点标签是 label 的那格。
+func viewMenuPick(t *testing.T, a *app, label string) {
+	t.Helper()
+	f := a.fuse
+	tt := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
+	settled(tt, false)
+	hoverViewMenu(t, a, tt)
+	rect := f.viewMenu.rect
+	if !viewMenuInRegion(f, rect) || rect.Y+rect.Height > f.frame.Height || rect.X+rect.Width > f.frame.Width {
+		t.Fatalf("小卡应整张在外框里、接鼠标 %+v 外框 %+v", rect, f.frame)
+	}
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	if f.viewMenu != nil || viewMenuInRegion(f, rect) {
+		t.Fatal("点完应收起小卡、撤掉接鼠标的区域")
+	}
+}
+
+// 左栏视图按钮的小卡：「最大化」铺满，那一格随之变成「还原」，再点回到原来大小。不改按钮记住的视图，也不展开侧脊。
 func TestFuseZoomMenu(t *testing.T) {
-	a, tt, h, _ := fuseTestApp(t)
+	a, _, h, _ := fuseTestApp(t)
 	fuseAddWin(a, h, 8, 43, "Ghostty", fuseWinB)
 	a.fuseEnterTarget()
 	f := a.fuse
 	start := f.frame
-	a.fuseSetOpen(true)
-	openFuseEntry(t, tt, fuseOpenMenu...)
-	if err := tt.ChooseMenuItem("最大化"); err != nil {
-		t.Fatal(err)
-	}
+	viewMenuPick(t, a, "最大化融合外框")
 	if f.frame != fuseTestWork {
-		t.Fatalf("菜单最大化未铺满 %+v", f.frame)
+		t.Fatalf("最大化未铺满 %+v", f.frame)
 	}
-	restore := slices.Clone(fuseOpenMenu)
-	restore[slices.Index(restore, "最大化")] = "还原"
-	a.fuseSetOpen(true)
-	openFuseEntry(t, tt, restore...)
-	if err := tt.ChooseMenuItem("还原"); err != nil {
-		t.Fatal(err)
-	}
+	viewMenuPick(t, a, "还原融合外框")
 	if f.frame != start {
-		t.Fatal("菜单还原未回到原来大小", f.frame, start)
+		t.Fatal("还原未回到原来大小", f.frame, start)
+	}
+	if a.fuseViewPick != fuseViewNone || f.open || f.overview != nil || f.focus != nil {
+		t.Fatal("改外框大小不该动视图和侧脊", a.fuseViewPick)
+	}
+}
+
+// 最矮最窄的外框：小卡缩进外框里，四格都点得到。
+func TestFuseViewMenuSmallFrame(t *testing.T) {
+	a, _, _, _ := fuseTestApp(t)
+	a.fuseEnterTarget()
+	f := a.fuse
+	a.fuseReframe(f, &fuseResize{work: fuseTestWork, want: mygo.Rectangle{X: 100, Y: 100, Width: fuseFloorW, Height: fuseFloorH}}, "测试")
+	if f.frame.Width != fuseFloorW || f.frame.Height != fuseFloorH {
+		t.Fatal("准备：外框应缩到最小", f.frame)
+	}
+	viewMenuPick(t, a, "在屏幕上居中")
+	if f.frame != fuseTileRect(fuseTestWork, fuseTileCenter) {
+		t.Fatal("未居中", f.frame)
 	}
 }
 
@@ -237,25 +263,14 @@ func TestFuseZoomRestoreSurvivesExit(t *testing.T) {
 	}
 }
 
-// 融合选项菜单 › 铺到屏幕：左半边、右半边、居中（80%）。铺过之后最大化再还原回到铺的那块（铺到屏幕会清掉之前最大化记的还原位置）。
+// 左栏视图按钮的小卡：左半边、右半边、居中（80%）。铺过之后最大化再还原回到铺的那块（铺到屏幕会清掉之前最大化记的还原位置）。
 // 铺右半边时应用不肯变窄：按右缘对齐，外框不伸出屏幕。按着鼠标时不动。
 func TestFuseTileMenu(t *testing.T) {
-	a, tt, h, _ := fuseTestApp(t)
+	a, _, h, _ := fuseTestApp(t)
 	fuseAddWin(a, h, 8, 43, "Ghostty", fuseWinB)
 	a.fuseEnterTarget()
 	f := a.fuse
-	choose := func(tile string) {
-		t.Helper()
-		items := slices.Clone(fuseOpenMenu)
-		if f.zoomTarget(fuseTestWork) != fuseTestWork {
-			items[slices.Index(items, "最大化")] = "还原"
-		}
-		a.fuseSetOpen(true)
-		openFuseEntry(t, tt, items...)
-		if err := tt.ChooseMenuItem("铺到屏幕", tile); err != nil {
-			t.Fatal(err)
-		}
-	}
+	choose := func(label string) { t.Helper(); viewMenuPick(t, a, label) }
 	left := mygo.Rectangle{X: 0, Y: 25, Width: 756, Height: 920}
 	center := mygo.Rectangle{X: 151, Y: 117, Width: 1209, Height: 736}
 	if fuseTileRect(fuseTestWork, fuseTileLeft) != left || fuseTileRect(fuseTestWork, fuseTileCenter) != center ||
@@ -263,7 +278,7 @@ func TestFuseTileMenu(t *testing.T) {
 		t.Fatal("铺到屏幕的三块算错了")
 	}
 	a.fuseZoomKey() // 先最大化：铺到屏幕后还原不再回到最大化之前
-	choose("左半边")
+	choose("铺到屏幕左半边")
 	if f.frame != left || h.wins[f.cur.ID].win.Frame != f.stage || !fuseTiled(f.frame, left) {
 		t.Fatalf("未铺到左半边 %+v", f.frame)
 	}
@@ -272,12 +287,12 @@ func TestFuseTileMenu(t *testing.T) {
 	if f.frame != left {
 		t.Fatalf("最大化再还原应回到左半边 %+v", f.frame)
 	}
-	choose("居中")
+	choose("在屏幕上居中")
 	if f.frame != center {
 		t.Fatalf("未居中 %+v", f.frame)
 	}
 	h.wins[f.cur.ID].minW = 700 // 右半边的舞台只有 652 宽
-	choose("右半边")
+	choose("铺到屏幕右半边")
 	if right := f.frame.X + f.frame.Width; right != fuseTestWork.X+fuseTestWork.Width || f.frame.Width != 700+fuseRailW+fuseGap+fuseSpineW+fusePad {
 		t.Fatalf("应用不肯变窄时应按右缘对齐：外框 %+v", f.frame)
 	}

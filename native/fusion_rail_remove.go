@@ -43,7 +43,9 @@ func (a *app) fuseRailRemoveView(c *ui.Context, s *fuseSlot) {
 			Shadow(0, 2, 6, -1, k.floatShadowB).Children(func() {
 			text(c, trAs("移除", "Remove"), 12, 16, 600, k.fg).SingleLine()
 		})
-		if img := a.appIcon(s.Bundle); img != nil {
+		if a.shadeHides(s) {
+			ui.Box(c).Size(30, 30).Center().Radius(rr(8)).Background(k.card).Border(1, k.floatBorder).Children(func() { licon(c, "eye-off", 16, k.muted) })
+		} else if img := a.appIcon(s.Bundle); img != nil {
 			ui.Image(c, img).Size(32, 32)
 		} else {
 			// 图标异步载入，指针不动时浮窗也要能从首字换回图标。

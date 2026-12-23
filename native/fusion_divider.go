@@ -62,7 +62,7 @@ func (a *app) fuseDividerAt(c *ui.Context, f *fusion, i int, r mygo.Rectangle) *
 	var solo *fuseSlot
 	b.ContextMenu(func(m *ui.Menu) {
 		for j, s := range f.split.slots {
-			name := s.App
+			name := a.slotName(s)
 			if s.own != nil {
 				name = s.Title
 			}

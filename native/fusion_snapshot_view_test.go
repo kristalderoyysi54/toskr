@@ -289,8 +289,8 @@ func TestSceneSpine(t *testing.T) {
 	tt := ui.NewTester(a.panelView, fuseSpineW, 560)
 	settled(tt, false)
 	mustClick(t, tt, "打开现场快照")
-	if !a.fuse.open || a.shelf.view == nil {
-		t.Fatal("应展开并打开抽屉")
+	if a.fuse.open || a.fuse.scenePop == nil {
+		t.Fatal("应弹出卡片浮层，不展开面板")
 	}
 }
 

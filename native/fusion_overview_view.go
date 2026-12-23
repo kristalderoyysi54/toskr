@@ -318,6 +318,8 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 	if title == "" {
 		title = s.Title
 	}
+	thumb, name := a.slotShot(s, card.thumb), a.slotName(s)
+	icon, glyph := a.slotFace(s)
 	away := fuseAwayName(s.absence)
 
 	state := f.stateOf(s)
@@ -326,7 +328,7 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 		status = trAs("需要你处理", "Needs attention")
 	}
 	// 读屏带 ⌘N（第 10 个起没有 ⌘ 数字键）；卡上的序号按住 ⌘ 才浮出（fuseOverviewNumbers）
-	desc := s.App + " · " + status
+	desc := name + " · " + status
 	if item.number > 0 {
 		desc += " · ⌘" + itoa(item.number)
 	}
@@ -336,6 +338,12 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 		item.alpha *= .4
 	}
 	tile := ui.Column(c).Opacity(item.alpha).Width(w).Gap(6).Key("overview-slot-" + itoa(int(s.ID)))
+	if a.shadeHides(s) {
+		title = trAs("鼠标停半秒看名字", "Hover to see the name")
+		if a.shadePeek(c, "tile-", s, tile.Hovered()) {
+			name, title = s.App, shadeTitle()
+		}
+	}
 	accent := stok(c).primary
 	line := ui.Transparent
 	selected := !v.selecting && s == f.cur
@@ -354,13 +362,13 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 				}
 				v.enter.from = preview.Bounds()
 			}
-			if card.thumb != nil && !s.away {
+			if thumb != nil && !s.away {
 				return
 			}
 			preview.Children(func() {
 				ui.Column(c).AlignItems(ui.Center).Gap(8).Children(func() {
 					size := float32(30)
-					if a.appIcon(s.Bundle) != nil {
+					if icon != nil {
 						size = 38
 					}
 					item.icon = ui.Box(c).Size(size, size)
@@ -377,10 +385,12 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 		})
 		ui.Column(c).FillWidth().Padding(0, 6).Gap(2).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				if img := a.appIcon(s.Bundle); img != nil {
-					ui.Image(c, img).Size(18, 18).Shrink(0)
+				if icon != nil {
+					ui.Image(c, icon).Size(18, 18).Shrink(0)
+				} else if glyph == "eye-off" {
+					licon(c, glyph, 16, k.muted)
 				}
-				text(c, s.App, 13, 19, 600, k.fg).Grow(1).Basis(0).SingleLine()
+				text(c, name, 13, 19, 600, k.fg).Grow(1).Basis(0).SingleLine()
 				side := ""
 				switch i, n := f.split.index(s), f.split.count(); {
 				case v.selecting: // 选横排时序号在卡片角上
@@ -412,7 +422,7 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 					text(c, status, 11, 16, 600, fg).Padding(1, 6).Background(bg).Radius(5).Shrink(0).SingleLine()
 				}
 			})
-			if title != "" && title != s.App {
+			if title != "" && title != name {
 				text(c, title, 11, 16, 400, k.muted).FillWidth().SingleLine()
 			} else {
 				ui.Box(c).Height(16)
@@ -546,44 +556,11 @@ func (a *app) fuseOverviewPick(f *fusion, s *fuseSlot) {
 }
 
 // fuseOverviewGlass：总览底和主面板一样，是液态玻璃加一层半透明面板色（用户 2026-12-14：原来的实色底发黑不好看）。
-// 系统玻璃模糊的是外框后面的真实窗口。以下情况用不透明的主题色：没有系统玻璃（macOS 26 以前、减少透明度）、
-// 玻璃设为「无」、不透明主题；以及点开窗口放大到位之后——预览已盖满舞台，接着要淡出露出真窗口，
+// 除了 fuseGlass 里那几种情况，点开窗口放大到位之后也用不透明的主题色——预览已盖满舞台，接着要淡出露出真窗口，
 // 而系统玻璃不跟元素透明度，留着它淡出到最后会一下消失。面板透明度为 0（等首图、减弱动态收起）时
 // 也关掉：透明度 0 在 mygo 里不算不可见，系统玻璃照样放上去。
-type fuseOverviewGlass struct {
-	on           bool
-	style        int
-	tint, opaque ui.Color
-	v            *fuseOverview // 每次打开总览记一次系统玻璃是否生效
-}
-
-func (a *app) fuseOverviewGlass(k tokens, v *fuseOverview, shown bool) fuseOverviewGlass {
-	g := fuseOverviewGlass{opaque: ui.RGB(k.window.R, k.window.G, k.window.B), tint: k.window, v: v}
-	glass := a.store.Settings().Glass
-	if !shown || k.th.Opaque() || glass == "none" || v.zoom != nil && v.zoom.position >= 1 {
-		return g
-	}
-	g.on = true
-	if glass == "clear" {
-		g.style = 1
-	}
-	g.tint = k.window.Alpha(float32(a.store.Settings().PanelAlpha() / 0.62)) // 与主面板同一浓度（Alpha 是相乘）
+func (a *app) fuseOverviewGlass(k tokens, v *fuseOverview, shown bool) fuseGlass {
+	g := a.fuseGlass(k, "总览底", &v.glassLogged)
+	g.on = g.on && shown && (v.zoom == nil || v.zoom.position < 1)
 	return g
-}
-
-func (g fuseOverviewGlass) NativeGlass() (ui.NativeGlassSpec, bool) {
-	return ui.NativeGlassSpec{Style: g.style}, g.on
-}
-
-func (g fuseOverviewGlass) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
-	native := p.NativeGlassSupported() && !p.Preferences().ReduceTransparency
-	if g.on && g.v != nil && g.v.glassLogged.CompareAndSwap(false, true) {
-		diag.Push("融合: 总览底 系统玻璃=%t（支持=%t 减少透明度=%t）", native, p.NativeGlassSupported(), p.Preferences().ReduceTransparency)
-	}
-	if g.on && native {
-		p.Hole(box, radii) // 系统玻璃从这里透上来
-		p.Fill(box, g.tint, radii[0])
-		return
-	}
-	p.Fill(box, g.opaque, radii[0])
 }

@@ -199,14 +199,19 @@ func (a *app) pasteAsPopover(c *ui.Context, k tokens) {
 	last := a.store.Settings().ClipPasteAs[store.ClipSourceKey(n)]
 	p := stok(c).primary
 	white := ui.RGB(255, 255, 255)
-	w, h := c.Size()
+	page := a.pageBox(c)
+	w, h := page.W, page.H
 	close := func() { a.pasteAs = pasteAsState{} }
 	ui.Overlay(c, func() {
-		if ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Background(k.fg.Alpha(0.06)).Key("pasteas-dim").Clicked() {
+		dim := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Key("pasteas-dim")
+		dim.Children(func() {
+			ui.Box(c).Absolute().Left(page.X).Top(page.Y).Size(w, h).Radius(a.pageRadius()).Background(k.fg.Alpha(0.06)).PassThrough()
+		})
+		if dim.Clicked() {
 			close()
 		}
 		pw := min(float32(320), w-16)
-		pop := floatSurface(ui.Column(c).Absolute().Left((w-pw)/2).Top(max(56, h*0.18)).Width(pw).Padding(12).Gap(8).Radius(rr(12)).Key("pasteas-pop"), k)
+		pop := floatSurface(ui.Column(c).Absolute().Left(page.X+(w-pw)/2).Top(page.Y+max(56, h*0.18)).Width(pw).Padding(12).Gap(8).Radius(rr(12)).Key("pasteas-pop"), k)
 		switch {
 		case pop.OverlayShortcut(0, ui.KeyEscape):
 			close()

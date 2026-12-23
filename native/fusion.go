@@ -107,6 +107,9 @@ type fusion struct {
 	retrySet       *fuseSet // 恢复时有窗口暂缺，供组合下次重试，成员顺序变化后失效
 	tools          fuseTools
 	slide          fusePanelSlide
+	glassLogged    atomic.Bool // 展开的面板：系统玻璃是否生效记过一次（fusion_glass.go）
+	groundOn       bool        // 上一帧画了面板底板，偏移是 groundDX
+	groundDX       float32
 	spineTip       fuseSpineTip
 	spineFocus     string // 侧脊打开的入口，收回时还原面板内的焦点
 	panelFocus     bool
@@ -131,6 +134,7 @@ type fusion struct {
 
 	open        bool      // 侧脊已展开成面板
 	menuAt      time.Time // 融合 ▾ 菜单打开 / 送达选择的时刻：菜单开着和关掉后片刻不收回侧脊（fuseMenuHeld）
+	railMenu    bool      // 融合菜单是从左栏打开的：点按让外框拿了键盘，菜单关掉后要还（fuseRailMenuTick）
 	groupWait   int       // 进入后数到 fuseGroupWait 再看台前调度编组（fuseGroupTick）
 	groupDone   bool      // 这个融合已经看过要不要编组
 	groupSeen   []uint32  // 上一拍不在当前组的成员；连着 fuseGroupSteady 拍不变才动手（groupSteady）
@@ -169,6 +173,17 @@ type fusion struct {
 	viewMenu *fuseViewMenu // 左栏视图按钮悬停展开的「总览 | 焦点」（fusion_view_menu.go）
 
 	fusePicker
+
+	// 侧脊「现场」格点开的卡片浮层（fusion_scene_pop.go）；nil = 没开
+	scenePop *fuseScenePop
+
+	card     fusePageCard     // 侧脊旁的单页卡片（fusion_page_card.go）
+	cardHit  []mygo.Rectangle // 面板窗口现在接鼠标的部分；nil = 整窗（fuseCardRegion）
+	spineMid map[string]int   // 侧脊各格的中心，距侧脊上沿（按图标名）
+
+	offwork    *fuseOffwork // 收工卡（fusion_offwork.go）；nil = 没开
+	offworkAt  offworkSpot  // 侧脊「下班」格在哪；half 为 0 = 没有这一格
+	offworkMin int          // 上次按哪一分钟画的倒计时
 }
 
 type fusePicker struct {
@@ -206,6 +221,9 @@ type fuseSlot struct {
 	claudeTasks, claudeMisses int // 后台命令数、连续未读到状态的次数
 	claudeDetails             []macos.ClaudeTask
 	claudeServices            int
+	claudeBusy                bool // 窗口上看得到有项目或会话在跑（fuseClaudeBusy）
+	claudeBusyMisses          int
+	claudeDone, claudeSaw     bool // 项目做完了、用户还没看；它停下时用户正看着
 
 	tint   ui.Color      // 取到的边缘色（上沿的主色）：它在最上面时外框和侧脊的底色
 	edge   [4][]fuseStop // 四条边沿途的颜色（fuseTints.edge）；都空 = 整个外框就是 tint
@@ -214,6 +232,8 @@ type fuseSlot struct {
 	// 上次取色（不论取没取到）时窗口的宽、是不是在并排里：各边沿途的位置按这个宽算，并排换了宽度要按新宽度再取（tintDue）
 	tintW     float64
 	tintSplit bool
+
+	frost *ui.Bitmap // 私密窗口糊掉的缩略图（fusion_shade_face.go）
 }
 
 const (
@@ -755,6 +775,7 @@ func (a *app) fuseSetCur(s *fuseSlot, why string) {
 	if s.stale || !s.tinted {
 		f.tintWait = fuseSwitchTicks
 	}
+	a.shadeStage()
 	a.fuseRepaint()
 	diag.Push("融合: 当前窗口 → %s（%s）", s.Bundle, why)
 }
@@ -783,6 +804,7 @@ func (a *app) fuseSwitch(s *fuseSlot) {
 	a.watchStalls(time.Second)
 	f.want, f.wantAt, f.cover = s, fuseNow(), changed || f.cover
 	if grow != nil {
+		grow.pics[0].bmp = a.slotShot(s, grow.pics[0].bmp)
 		f.photo = grow
 	}
 	f.pickID.Store(s.ID)
@@ -1023,6 +1045,7 @@ func (a *app) fuseMoveTo(fr mygo.Rectangle) {
 	if f.mat != nil && !f.matLag { // 合拢时底板晚一步：先留在原处盖着其余窗口（fuseMatLand）
 		f.mat.SetBounds(stage)
 	}
+	a.shadeFollow()
 	a.fuseApplyPanel()
 }
 
@@ -1144,6 +1167,8 @@ func (a *app) fuseCastOff(why string, grab bool) {
 	f.grab.Store(grab)
 	if f.open {
 		a.fuseSetOpen(false)
+	} else if !f.card.pin {
+		a.fuseCardClose("外框淡出")
 	}
 	a.fuseSetPark(f.park | fuseParkAdrift)
 	if f.win != nil {
@@ -1294,6 +1319,7 @@ func (a *app) fuseShotHide() {
 		return
 	}
 	a.fuseSetOpen(false)
+	a.fuseCardClose("截图")
 	f.closeOverview()
 	f.shot = true
 	f.setSpineTip(fuseSpineTip{})
@@ -1351,6 +1377,8 @@ func (a *app) fuseTakePanel() {
 	a.edge, a.edgeHidden, a.edgeAway, a.panelHiding = nil, false, 0, false
 	a.panel.SetAlwaysOnTop(true)
 	a.fuseApplyPanel()
+	// 融合期间的玻璃画在底板上（fusePanelGround），退出时换回整窗材质
+	a.panel.SetVibrancy(mygo.VibrancyNone)
 	a.fuseYieldKey() // 从命令面板进来时面板拿着键盘：让给停靠的应用
 	if !a.panel.IsVisible() {
 		a.panel.ShowInactive()
@@ -1377,10 +1405,14 @@ func (a *app) fuseApplyPanel() {
 	a.followHUD()
 	// 收着的侧脊是外框的一部分：不要窗口阴影和描边（否则像一颗浮在外框上的胶囊，影子还落在应用窗口上）。展开成面板时照常有
 	a.panel.SetHasShadow(f.open)
+	a.fuseCardRegion(f)
 }
 
 func (a *app) fusePanelBounds() mygo.Rectangle {
 	f := a.fuse
+	if f.cardWide() {
+		return a.fuseCardWindow(f)
+	}
 	w, _ := panelSize(a.store.Settings())
 	r := fusePanelRect(f.frame, w, f.open)
 	if f.open { // 展开的面板收进屏内：融合被拖到屏幕边缘之外时，快捷键叫出来的面板也要看得见
@@ -1395,6 +1427,14 @@ func (a *app) fusePanelBounds() mygo.Rectangle {
 func (a *app) fusePanelHit() mygo.Rectangle {
 	if f := a.fuse; f != nil && f.slide.active && f.slide.frame.Width > 0 {
 		return f.slide.frame
+	}
+	if a.fuse != nil && a.fuse.cardWide() { // 旁边开着卡片：只算侧脊那一条
+		r := a.fusePanelBounds()
+		if a.panel != nil && a.panel.IsVisible() {
+			r = a.panel.Bounds()
+		}
+		r.X, r.Width = r.X+r.Width-fuseSpineW, fuseSpineW
+		return r
 	}
 	if a.panel != nil && a.panel.IsVisible() {
 		return a.panel.Bounds()
@@ -1447,6 +1487,17 @@ func (a *app) fuseMenuHeld() bool {
 	return false
 }
 
+// fuseRailMenuTick：左栏的融合菜单关掉后，把键盘还给停靠的应用。总览和介绍自己要用外框的键盘，不还。
+func (a *app) fuseRailMenuTick(f *fusion) {
+	if !f.railMenu || a.fuseMenuHeld() {
+		return
+	}
+	f.railMenu = false
+	if f.overview == nil && f.tour == nil {
+		f.yieldFrameKey()
+	}
+}
+
 // fuseSetOpen 展开或收回侧脊。收回时若面板拿着键盘，让给停靠的应用。
 func (a *app) fuseSetOpen(open bool) {
 	f := a.fuse
@@ -1460,6 +1511,9 @@ func (a *app) fuseSetOpen(open bool) {
 	f.editing = false
 	f.panelFocus = open
 	if open {
+		f.slide.fromCard = f.cardWide()
+		a.fuseCardDrop(f)
+		f.card.fading = false
 		f.setSpineTip(fuseSpineTip{})
 		f.cancelScope()
 		f.closeOverview()
@@ -1692,6 +1746,18 @@ func (a *app) fuseTick() {
 		}
 		if a.fuse == f && f.viewMenu != nil {
 			a.fuseViewMenuTick(f)
+		}
+		if a.fuse == f && f.scenePop != nil {
+			a.fuseScenePopTick(f)
+		}
+		if a.fuse == f && f.cardOn() {
+			a.fuseCardTick(f)
+		}
+		if a.fuse == f {
+			a.fuseOffworkTick(f)
+		}
+		if a.fuse == f {
+			a.fuseRailMenuTick(f)
 		}
 		if a.fuse == f && (len(f.tools.markerHits) > 0 || f.tools.hover.id != "") {
 			a.fuseMarkerTick(f)
@@ -2023,7 +2089,7 @@ func (a *app) fuseHoverTick(f *fusion) {
 		if !over && !f.slide.active {
 			a.warmIdle()
 		}
-		if !over || f.waitLeave || f.slide.active || fuseMouseDown() { // 底部按钮只点按，拖入经过不展开
+		if !over || f.waitLeave || f.slide.active || fuseMouseDown() || f.cardOn() { // 底部按钮只点按，拖入经过不展开；卡片开着时点「Toskr」才换成完整面板
 			f.hoverN = 0
 		} else if f.hoverN++; f.hoverN >= fuseHoverTicks {
 			a.fuseSetOpen(true)
@@ -2206,6 +2272,7 @@ func (a *app) fuseExit(why string) {
 
 // fuseClose：关掉外框和底板，面板恢复原样。窗口放不放回由调用方管。
 func (a *app) fuseClose(f *fusion) {
+	a.fuseCardDrop(f)
 	a.fuseDismissBatch()
 	a.fuseNaming, a.shelf.view = nil, nil
 	f.dropGuide.close()
@@ -2228,6 +2295,7 @@ func (a *app) fuseClose(f *fusion) {
 	}
 	f.stash = nil
 	f.closeOverview()
+	a.shadeAllEnd()
 	if f.mat != nil {
 		f.mat.Close()
 	}
@@ -2277,6 +2345,7 @@ func (a *app) fuseRetryDesktop() {
 // fuseGiveBackAsync：把分出去的窗口放回原位。要等应用答复、可能重试：不占界面线程。
 // 放回之前它们记在 a.fuseOwed 里（所以也在恢复清单里）；没放回的留着，下次启动再放。期间不接受再摆窗口进来。
 func (a *app) fuseGiveBackAsync(h fuseHost, docks []fuseDock) {
+	a.shadePart(docks)
 	if len(docks) == 0 {
 		if err := a.fuseSaveRestore(); err != nil {
 			diag.Push("融合: 恢复清单没写成: %v", err)
@@ -2333,7 +2402,12 @@ func (a *app) fuseReleasePanel(f *fusion) {
 	if a.panel == nil {
 		return
 	}
+	if f.cardHit != nil {
+		f.cardHit = nil
+		a.panel.SetInputRegion(nil)
+	}
 	a.panel.SetAlwaysOnTop(!a.store.Settings().PanelNotOnTop)
+	a.panel.SetVibrancy(vibrancyFor(a.store.Settings().Glass))
 	a.panel.SetHasShadow(true)
 	a.panel.SetResizable(true)
 	a.applySizeLimits()

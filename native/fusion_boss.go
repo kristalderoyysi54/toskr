@@ -14,6 +14,7 @@ import (
 )
 
 // 秒切工作台：按一次全局快捷键，系统静音、隐藏私密应用和钉图，工作组合铺满屏幕；再按一次原样切回。
+// 没指定工作组合时留下现在的融合（没开就打开上一次的），其余应用全部隐藏（用户 2026-12-22：不用先去设置也能用）。
 // 不走「打开组合」那条路：它会开选窗和总览、启动没在运行的应用，都要等。
 
 type fuseBoss struct {
@@ -63,9 +64,9 @@ func (a *app) fuseBossKey() {
 func (a *app) fuseBossStart() {
 	h := a.fuseDragHost()
 	private := func(bundle string) bool { return len(h.Running(bundle)) > 0 }
-	if a.fuseRoleSet(fuseRoleWork) == nil && !slices.ContainsFunc(a.store.Settings().PrivateApps, private) {
-		diag.Push("秒切工作台: 没指定工作组合，也没有要隐藏的应用")
-		a.showHUD("info", trAs("请先在「设置 › 融合」指定工作组合", "Choose a work set in Settings › Fusion first"))
+	if a.fuseRoleSet(fuseRoleWork) == nil && !a.bossHasFusion() && !slices.ContainsFunc(a.store.Settings().PrivateApps, private) {
+		diag.Push("秒切工作台: 没指定工作组合、没有融合可以留下，也没有要隐藏的应用")
+		a.showHUD("info", trAs("先打开一次融合，这个键才知道该留下哪些窗口", "Open a Fusion once, so this key knows which windows to keep"))
 		return
 	}
 	a.fuseClearWay()
@@ -99,14 +100,24 @@ func (a *app) fuseBossGo(b *fuseBoss) {
 	a.fuseBossMute(b)
 
 	ns := a.fuseRoleSet(fuseRoleWork)
-	if ns != nil && !h.Trusted() {
+	stay := ns == nil && (b.scene.fused() || len(b.last.Members) > 0)
+	if (ns != nil || stay) && !h.Trusted() {
 		a.showHUD("warn", tr("融合需要辅助功能授权"))
-		ns = nil
+		ns, stay = nil, false
+	}
+	var q fuseQuietOpen
+	hide := slices.Concat(st.PrivateApps, a.fuseHideLeft(fuseHideBoss)) // 切回、专注放回到一半的重新藏好
+	switch {
+	case ns != nil:
+		q = fuseQuietOpen{set: ns.Set, titles: ns.Titles, named: ns.Name}
+	case stay:
+		q = b.stay(st.PrivateApps)
+		hide = append(hide, fuseRegulars()...)
 	}
 	inWork := func(bundle string) bool {
-		return ns != nil && slices.ContainsFunc(ns.Set.Members, func(m fuseMember) bool { return m.Bundle == bundle })
+		return slices.ContainsFunc(q.set.Members, func(m fuseMember) bool { return m.Bundle == bundle })
 	}
-	hide := slices.DeleteFunc(slices.Concat(st.PrivateApps, a.fuseHideLeft(fuseHideBoss)), inWork) // 工作组合里正在用的不藏；切回、专注放回到一半的重新藏好
+	hide = slices.DeleteFunc(hide, inWork) // 工作组合里正在用的不藏
 
 	work := fuseWorkArea(fuseCursor())
 	b.kept, b.grown = nil, false
@@ -118,27 +129,25 @@ func (a *app) fuseBossGo(b *fuseBoss) {
 			a.fuseExit("秒切工作台")
 		}
 	}
-	b.opened = b.kept == nil && ns != nil
+	b.opened = b.kept == nil && len(q.set.Members) > 0
 	n := a.fuseHideApps(fuseHideBoss, hide, a.fuseBossHid(b))
 	b.pins = append(b.pins, a.hideAllPins()...)
-	diag.Push("秒切工作台: 切过去，工作组合=%v 沿用现在的融合=%v 隐藏应用 %d 个 钉图 %d 张", ns != nil, b.kept != nil, n, len(b.pins))
+	diag.Push("秒切工作台: 切过去，工作组合=%v 没指定、留下融合=%v 沿用现在的融合=%v 隐藏应用 %d 个 钉图 %d 张", ns != nil, stay, b.kept != nil, n, len(b.pins))
 
 	if !b.opened {
 		b.busy = false
-		if b.kept != nil && ns != nil && !fuseFills(f.frame, work) {
+		if b.kept != nil && (ns != nil || stay) && !fuseFills(f.frame, work) {
 			b.grown = a.fuseZoomBy(f, work, "秒切工作台")
 		}
 		return
 	}
-	set := ns.Set
-	set.Members = slices.Clone(set.Members)
-	if set.Unzoom.Width == 0 {
-		set.Unzoom = set.Frame // 双击外框还能还原成存的大小
+	q.set.Members = slices.Clone(q.set.Members)
+	if q.set.Unzoom.Width == 0 {
+		q.set.Unzoom = q.set.Frame // 双击外框还能还原成存的大小
 	}
-	set.Frame = work
-	q := fuseQuietOpen{set: set, titles: ns.Titles, named: ns.Name,
-		// 私密名单里的应用也在工作组合里时，标题认不准就当它暂缺，不能把私密的那扇摆上来
-		guess: func(bundle string) bool { return !slices.Contains(st.PrivateApps, bundle) }}
+	q.set.Frame = work
+	// 私密名单里的应用也在工作组合里时，标题认不准就当它暂缺，不能把私密的那扇摆上来
+	q.guess = func(bundle string) bool { return !slices.Contains(st.PrivateApps, bundle) }
 	a.fuseWhenFree(fuseBossTries, live, func() {
 		a.fuseOpenQuiet(q, live, func(slots []*fuseSlot) {
 			b.busy = false
@@ -146,12 +155,56 @@ func (a *app) fuseBossGo(b *fuseBoss) {
 			case a.fuse != nil:
 			case a.deliverBusy: // 等了 5 秒还没发完：融合这时不接新的窗口
 				a.showHUD("warn", trAs("正在发送，工作组合没能打开", "Still sending. The work set was not opened."))
+			case stay:
+				a.showHUD("warn", trAs("上次融合的窗口都没打开", "No windows from your last Fusion are open"))
 			default:
 				a.showHUD("warn", trAs("工作组合的窗口都没打开", "No windows from the work set are open"))
 			}
 			diag.Push("秒切工作台: 工作组合已打开=%v 用时 %dms", a.fuse != nil, fuseNow().Sub(start).Milliseconds())
 		})
 	})
+}
+
+// fuseRegulars：有 Dock 图标的运行中应用（包标识，不含 Toskr 自己）。测试替换。
+var fuseRegulars = func() (bundles []string) {
+	for _, app := range macos.RegularApps() {
+		bundles = append(bundles, app.BundleID)
+	}
+	return bundles
+}
+
+// bossHasFusion：开着融合，或记着上一次的。
+func (a *app) bossHasFusion() bool { return a.fuse != nil || len(a.fuseLastSet().Members) > 0 }
+
+// stay：没指定工作组合时留下哪些窗口——切过来之前的融合，没开就是上一次的；private 里的应用不留。
+func (b *fuseBoss) stay(private []string) fuseQuietOpen {
+	q := fuseQuietOpen{set: *b.last}
+	if sc := b.scene; sc.fused() {
+		q = fuseQuietOpen{set: sc.Set, wins: sc.Wins[:len(sc.Set.Members)], named: sc.Named}
+		for _, w := range q.wins {
+			q.titles = append(q.titles, w.Title)
+		}
+	}
+	all := q
+	out := func(m fuseMember) bool { return slices.Contains(private, m.Bundle) }
+	if !slices.ContainsFunc(all.set.Members, out) {
+		return q
+	}
+	q.set.Members, q.wins, q.titles = nil, nil, nil
+	q.set.Active, q.set.Split, q.set.Pages = 0, fuseSavedSplit{}, nil // 横排按成员下标记着：少了成员就不摆，切回时按现场原样摆
+	for i, m := range all.set.Members {
+		if out(m) {
+			continue
+		}
+		if i == all.set.Active {
+			q.set.Active = len(q.set.Members)
+		}
+		q.set.Members = append(q.set.Members, m)
+		if len(all.wins) > 0 {
+			q.wins, q.titles = append(q.wins, all.wins[i]), append(q.titles, all.titles[i])
+		}
+	}
+	return q
 }
 
 // fuseBossHid：这一程里隐藏完应用之后做的。

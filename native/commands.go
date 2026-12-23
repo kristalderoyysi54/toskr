@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 )
 
 // ⌘K 命令面板（同 Tauri CommandPalette / commandItems.ts）：无查询词只给动作；有查询词时动作按文字过滤，
-// 再附卡片 / 任务命中（各最多 6 条）。↑↓ 移动、↵ 执行、Esc 或再按 ⌘K 关闭。
+// 再附笔记分组 / 卡片 / 任务命中（各最多 6 条）；查询词就是某个分组的名字时分组排最前，↵ 直接打开。↑↓ 移动、↵ 执行、Esc 或再按 ⌘K 关闭。
 
 type cmdItem struct {
 	id, group, label, hint, shortcut string
@@ -65,6 +66,24 @@ func (a *app) commandItems(raw string) []cmdItem {
 		if strings.Contains(strings.ToLower(it.label), q) {
 			out = append(out, it)
 		}
+	}
+	var secs []cmdItem
+	exact := false
+	for _, s := range filterSections(a.noteSections(), q) {
+		cnt := a.sectionCount(s.ID)
+		if s.ID == store.SectionInbox && cnt == 0 {
+			continue // 空收件箱在内容页里不出现，跳过去什么也看不到
+		}
+		if len(secs) == cmdMaxHits {
+			break
+		}
+		exact = exact || strings.EqualFold(sectionName(s), q)
+		secs = append(secs, cmdItem{id: "sec:" + s.ID, group: "笔记分组", label: sectionName(s), hint: fmt.Sprintf(tr("%d 条"), cnt), run: func() { a.focusSection(s) }})
+	}
+	if exact {
+		out = append(secs, out...)
+	} else {
+		out = append(out, secs...)
 	}
 	hits := 0
 	for _, n := range a.store.Notes() {
@@ -175,10 +194,23 @@ func (a *app) sharedActions() []cmdItem {
 	if label := a.bossAction(); label != "" {
 		add("boss", label, keyLabel(a.bossKeyWant()), func() { a.sceneSoon(a.fuseBossKey) })
 	}
+	if label := a.shadeAllLabel(); label != "" {
+		add("shade-all", label, keyLabel(shadeKeyOf(st)), func() { a.sceneSoon(a.shadeAllKey) })
+	}
 	if a.fuse != nil {
 		add("scene-seal", tr("封存当前现场"), keyLabel(st.SceneSaveKey), func() { a.sceneSoon(a.sceneSeal) })
 	}
 	add("scene-open", trAs("打开现场快照", "Open scenes"), "", func() { a.sceneSoon(a.sceneViewOpen) })
+	if f := a.fuse; f != nil && f.offworkAt.half > 0 {
+		add("offwork", trAs("收工卡", "Wrap-up card"), "", func() { a.sceneSoon(a.offworkToggle) })
+	} else if !st.WorkOn {
+		add("offwork", trAs("下班倒计时…", "Workday countdown…"), "", func() {
+			a.setJump = "融合"
+			a.openSettings()
+		})
+	}
+	add("daily", trAs("写日报", "Write the daily report"), "", func() { a.sceneSoon(a.openDaily) })
+	add("progress", tr("回一句进度"), keyLabel(st.ProgressKey), func() { a.sceneSoon(a.progressCommand) })
 	switch {
 	case a.fuse != nil: // 融合时侧脊点去别处就收回，没有保持展开
 	case a.pinned:
@@ -284,6 +316,31 @@ func (a *app) focusNote(n store.Note) {
 	}
 }
 
+// focusSection 切到笔记页打开一个分组：清搜索、展开它、组头滚到列表顶，焦点放在第一张卡（别的分组不动）。
+func (a *app) focusSection(s store.Section) {
+	a.switchPage(pageNotes)
+	a.noteSub, a.searchOpen, a.query = 0, false, ""
+	if a.hbar() { // 横栏不分组：用它自己的分组胶囊筛出来
+		a.pickNoteGroup(s.ID)
+		a.reload()
+		return
+	}
+	a.pickNoteGroup("")
+	if s.ID == store.SectionInbox && a.drawerMode() {
+		a.setDrawerOpen(true)
+	} else {
+		if s.Collapsed {
+			s.Collapsed = false
+			_ = a.store.UpdateSection(s)
+		}
+		a.secReveal, a.secRevealAt = s.ID, time.Time{}
+	}
+	a.reload()
+	if i := slices.IndexFunc(a.notes, func(n store.Note) bool { return n.Section == s.ID }); i >= 0 {
+		a.focusAt(i)
+	}
+}
+
 // commandPalette 画命令面板浮层（遮罩点一下关闭）。
 func (a *app) commandPalette(c *ui.Context, k tokens) {
 	if !a.cmdOpen {
@@ -320,7 +377,7 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 			licon(c, "command", 14, k.muted)
 			prev := a.cmdQuery
 			ui.TextInputBase(c, &a.cmdQuery).Grow(1).Font(fontSans).FontSize(13).FixedLineHeight(18).TextColor(k.fg).
-				Placeholder(tr("输入命令，或搜索卡片、任务…")).Focus().OnTextKey(func(key ui.TextKey) bool {
+				Placeholder(tr("输入命令，或搜索分组、卡片、任务…")).Focus().OnTextKey(func(key ui.TextKey) bool {
 				switch key.Key {
 				case ui.KeyEscape:
 					a.cmdOpen = false

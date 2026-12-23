@@ -15,15 +15,15 @@ import (
 // 拖动一行时弹出的「放到哪个分组」坞（用户 2026-11-17，同 tasks/clip-inbox.frag.html 的 .dock）：
 //   - 钉在笔记列表最上方（用户 2026-11-17：插在行旁边常被跟手的卡挡住）：列表视口让出这一条、滚动量同步补上，内容原地不跳
 //   - 跟手的副本是一行小卡（图标 + 标题 + 「N 条」），不再是整张卡，挡不住分组格
-//   - 格里写组内条数；放入后坞停留片刻，数字跳到新值并冒「+N」，确认放进去了
+//   - 格里图标旁写组内条数，名字独占下面整格宽、最多两行（用户 2026-12-22：同一行时「收件箱」都显示不全）；拖到格上时标题行写出完整去向；放入后坞停留片刻，数字跳到新值并冒「+N」，确认放进去了
 //   - 分组按「放入次数多 → 最近放入」排（常去的在第一页），没用过的保持原顺序；文件夹图标带分组色（未设色按位置给默认色）
-//   - 一页 4 个分组格 + 末尾「新建分组」格；分组多于一页时两侧是翻页格，拖上去停 400ms 翻页（停着继续翻）
+//   - 一页 4 个分组格（面板窄时 3 个，dockPerPage）+ 末尾「新建分组」格；分组多于一页时两侧是翻页格，拖上去停 400ms 翻页（停着继续翻）
 //   - 松手在分组格上 = 移入该组顶部（多选时整组一起走），气泡可撤销；松手在「新建分组」上 = 坞留下来就地起名，↵ 建组并放入
 // 拖起的行原位淡到 0.4，跟手的副本是带卡片底与阴影的浮起卡，多选时带「N 条」角标。
 
 const (
-	dockPerPage  = 4
-	dockTileH    = 50
+	dockTileMin  = 56 // 一页放 4 格时一格至少这么宽，不够就只放 3 格
+	dockTileH    = 54 // 图标行 16 + 间距 3 + 名字两行 26，上下各留 4 点多
 	dockArrowW   = 22
 	dockGap      = 6
 	dockH        = 8 + 14 + 6 + dockTileH + 8 + 2 // 内边距 + 标题行 + 间距 + 格 + 内边距 + 描边
@@ -32,6 +32,15 @@ const (
 	dockNewID    = "__new__"
 	dockQuickID  = "__quick__" // 「常用」格：松手 = 设为常用（卡仍留在原分组）
 )
+
+// dockPerPage：一页放几格。面板窄（列表不到 336 宽）时 4 格各只有五十来点，名字多半要省略，改放 3 格（用户 2026-12-22）。
+func dockPerPage(listW, padL, padR float32) int {
+	view := listW - padL - padR - 2 - 2*8 - 2*(dockArrowW+dockGap) // 描边、内边距、两侧翻页格
+	if listW > 0 && (view-3*dockGap)/4 < dockTileMin {
+		return 3
+	}
+	return 4
+}
 
 type dockEdge struct {
 	dir  int // -1 左 / 1 右 / 0 无
@@ -172,7 +181,8 @@ func (a *app) noteDock(c *ui.Context, k tokens, padL, padR float32) {
 	if toQuick {
 		cells++
 	}
-	pages := max((cells+dockPerPage-1)/dockPerPage, 1)
+	per := dockPerPage(a.stick.view.W, padL, padR)
+	pages := max((cells+per-1)/per, 1)
 	a.dockPage = min(a.dockPage, pages-1)
 	cnt := len(dragged)
 	dock.Children(func() {
@@ -181,8 +191,12 @@ func (a *app) noteDock(c *ui.Context, k tokens, padL, padR float32) {
 			if cnt > 1 {
 				title = trn("把 %d 条放到哪个分组", cnt)
 			}
+			if a.dockOver != "" { // 正拖在某一格上（上一帧量到的）：写出完整去向，名字再长也看得到
+				title = a.dockOver
+			}
+			a.dockOver = ""
 			licon(c, "move", 11, p)
-			text(c, title, 10.5, 14, 600, k.fg).Grow(1)
+			text(c, title, 10.5, 14, 600, k.fg).SingleLine().Grow(1).Basis(0)
 			if pages > 1 {
 				for i := range pages {
 					d := ui.Box(c).Height(4).Radius(2).Key("dock-dot-" + itoa(i))
@@ -200,7 +214,7 @@ func (a *app) noteDock(c *ui.Context, k tokens, padL, padR float32) {
 			}
 			view := ui.Box(c).Grow(1).Basis(0).FillHeight().Clip().Key("dock-view")
 			vw := view.Bounds().W
-			tw := max((vw-dockGap*(dockPerPage-1))/dockPerPage, 40)
+			tw := max((vw-dockGap*float32(per-1))/float32(per), 40)
 			view.Children(func() {
 				strip := ui.Row(c).Gap(dockGap).Height(dockTileH).Key("dock-strip")
 				strip.Translate(strip.AnimateTo("x", -float32(a.dockPage)*(vw+dockGap), springControl), 0)
@@ -232,9 +246,12 @@ func (a *app) dockTile(c *ui.Context, k tokens, s store.Section, w float32) {
 	case isQuick:
 		label = tr("设为常用")
 	}
-	t := ui.Column(c).Size(w, dockTileH).Shrink(0).Radius(rr(9)).Gap(3).AlignItems(ui.Center).Justify(ui.Center).Padding(0, 4).
+	t := ui.Column(c).Size(w, dockTileH).Shrink(0).Radius(rr(9)).Gap(3).AlignItems(ui.Center).Justify(ui.Center).Padding(0, 3).
 		Key("dock-" + s.ID).Label(label)
 	_, over := ui.DragOver[noteDrag](t)
+	if over {
+		a.dockOver = label
+	}
 	tint := a.sectionColorOf(s)
 	if isQuick {
 		tint = k.amberText
@@ -253,46 +270,40 @@ func (a *app) dockTile(c *ui.Context, k tokens, s store.Section, w float32) {
 	}
 	t.Background(t.AnimateColor("bg", bg, tweenTw)).Border(1, t.AnimateColor("edge", edge, tweenTw))
 	t.AnimatePose(ui.Pose{Y: map[bool]float32{true: -2}[over], Scale: map[bool]float32{true: 1.04, false: 1}[over]}, springControl)
+	flash := a.dockFlash.sec == s.ID && dragNow().Before(a.dockFlash.until)
 	t.Children(func() {
-		ui.Box(c).Height(16).Center().Children(func() {
+		ui.Row(c).Height(16).Gap(3).AlignItems(ui.Center).Children(func() {
 			switch {
 			case isNew:
 				licon(c, "folder-plus", 16, map[bool]ui.Color{true: p, false: k.muted}[over])
+				return
 			case isQuick:
 				liconFilled(c, "star", 16, tint)
+				return
+			case flash: // 刚放入：图标的位置冒「+N」
+				ui.Box(c).Height(16).MinWidth(16).Center().PassThrough().Key("plus-" + itoa(a.dockFlash.n)).
+					Transition(ui.ElementTransition{Animation: &springModal, Enter: &ui.Motion{Y: 8, Opacity: 0}}).
+					Children(func() { text(c, "+"+capCount(a.dockFlash.n), 11, 14, 700, tint) })
 			case s.ID == store.SectionInbox:
 				licon(c, "inbox", 16, tint)
 			default:
 				liconFilled(c, "folder", 18, tint) // 实心文件夹 + 分组色：一眼区分各组
 			}
+			// 组内条数；刚放入时变成分组色胶囊弹一下
+			cnt := ui.Box(c).Height(14).Radius(7).Center().Shrink(0).Key("cnt")
+			cnt.AnimatePose(ui.Pose{Scale: map[bool]float32{true: 1.2, false: 1}[flash]}, springModal)
+			col := k.muted
+			if flash {
+				cnt.Padding(0, 4).Background(tint)
+				col = ui.RGB(255, 255, 255)
+			}
+			cnt.Children(func() { text(c, capCount(a.sectionCount(s.ID)), 9.5, 12, 600, col) })
 		})
 		fg := k.fg
 		if isNew {
 			fg = k.muted
 		}
-		ui.Row(c).Height(14).Gap(4).AlignItems(ui.Center).MaxWidth(w - 8).Children(func() {
-			text(c, sectionName(s), 11, 14, 600, fg).SingleLine().Shrink(1)
-			if isNew || isQuick {
-				return
-			}
-			// 组内条数；刚放入时变成分组色胶囊弹一下，上方冒「+N」
-			flash := a.dockFlash.sec == s.ID && dragNow().Before(a.dockFlash.until)
-			cnt := ui.Box(c).Height(14).Padding(0, 4).Radius(7).Center().Shrink(0).Key("cnt")
-			cnt.AnimatePose(ui.Pose{Scale: map[bool]float32{true: 1.2, false: 1}[flash]}, springModal)
-			col := k.muted
-			if flash {
-				cnt.Background(tint)
-				col = ui.RGB(255, 255, 255)
-			}
-			cnt.Children(func() {
-				text(c, capCount(a.sectionCount(s.ID)), 9.5, 12, 600, col)
-				if flash {
-					ui.Box(c).Absolute().Right(-2).Top(-15).PassThrough().Key("plus-" + itoa(a.dockFlash.n)).
-						Transition(ui.ElementTransition{Animation: &springModal, Enter: &ui.Motion{Y: 8, Opacity: 0}}).
-						Children(func() { text(c, "+"+capCount(a.dockFlash.n), 10, 12, 700, tint) })
-				}
-			})
-		})
+		text(c, sectionName(s), 11, 13, 600, fg).Wrap().MaxLines(2).TextAlign(ui.Center).MaxWidth(w - 6)
 	})
 	if d, ok := ui.Drop[noteDrag](t); ok {
 		ns := a.dragNotes(d.id)

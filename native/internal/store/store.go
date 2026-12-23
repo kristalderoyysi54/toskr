@@ -175,7 +175,11 @@ type Settings struct {
 	FuseAddKey    string `json:"fuseAddKey,omitempty"`
 	FuseDetachKey string `json:"fuseDetachKey,omitempty"`
 	FuseZoomKey   string `json:"fuseZoomKey,omitempty"`
-	// 秒切工作台（fusion_boss.go）：全局快捷键（空 = 默认的 ⇧⌘G，用得上时才注册）、总开关、触发时要隐藏的私密应用（bundle id）。
+	// 融合开着时换命名组合的全局快捷键（空 = 不注册，默认）：下一份、上一份、数字键直达（存数字 1 的组合键，1–9 用同一套修饰键）
+	FuseNextSetKey string `json:"fuseNextSetKey,omitempty"`
+	FusePrevSetKey string `json:"fusePrevSetKey,omitempty"`
+	FuseSetDigits  string `json:"fuseSetDigits,omitempty"`
+	// 秒切工作台（fusion_boss.go）：全局快捷键（空 = 默认的 ⌥⇧D，用得上时才注册）、总开关、触发时要隐藏的私密应用（bundle id）。
 	// 切到哪份组合存在 fusion-roles.json（fusion_named.go），改名不断
 	BossKey     string   `json:"bossKey,omitempty"`
 	BossOff     bool     `json:"bossOff,omitempty"`
@@ -185,6 +189,17 @@ type Settings struct {
 	FocusHideSocial bool     `json:"focusHideSocial,omitempty"`
 	SocialApps      []string `json:"socialApps,omitempty"`
 	SceneSaveKey    string   `json:"sceneSaveKey,omitempty"`
+	// 私密窗口自动蒙上（fusion_shade.go，名单用上面的 PrivateApps）：总开关（默认开，名单空着时什么都不做）；
+	// 融合里全部蒙上的快捷键（同 FuseNextKey：nil = 默认，"" = 用户清掉了）
+	ShadeOff bool    `json:"shadeOff,omitempty"`
+	ShadeKey *string `json:"shadeKey,omitempty"`
+	// 下班倒计时和收工卡（offwork.go，默认关）：上下班时刻（"09:30" 这样，空 = 9:30 / 18:30）；
+	// 日报的时间条不记了（开着下班倒计时才记，worklog.go）；「回一句进度」的全局快捷键（空 = 不注册）
+	WorkOn      bool   `json:"workOn,omitempty"`
+	WorkStart   string `json:"workStart,omitempty"`
+	WorkEnd     string `json:"workEnd,omitempty"`
+	WorkLogOff  bool   `json:"workLogOff,omitempty"`
+	ProgressKey string `json:"progressKey,omitempty"`
 	// 启动时恢复上次融合（没开着的成员应用会被打开）。默认关
 	FuseRestoreOnLaunch bool `json:"fuseRestoreOnLaunch,omitempty"`
 	// 台前调度开着时，进入融合不再替用户把收在左侧的成员拖进当前组（默认会拖）
@@ -195,6 +210,8 @@ type Settings struct {
 	FuseShelfInset int `json:"fuseShelfInset,omitempty"`
 	// 融合焦点模式的缩略图侧栏放在舞台左边（默认右边）：侧栏顶上的 ⇄ 换边后记下
 	FuseFocusLeft bool `json:"fuseFocusLeft,omitempty"`
+	// 悬停左栏图标时读本机的会话记录，显示它最后说的话。默认关
+	FuseLastWords bool `json:"fuseLastWords,omitempty"`
 	// 第一次进融合的三步走查看过了（或跳过了）：只出现一次
 	FuseTourSeen bool `json:"fuseTourSeen,omitempty"`
 	// 融合的节日装饰：空 = 自动（每年 12 月 1 日到 1 月 6 日出现），"on" = 一直开，"off" = 关
@@ -240,7 +257,10 @@ type Settings struct {
 	AIEndpoint        string       `json:"aiEndpoint"`
 	AIModel           string       `json:"aiModel"`
 	AutoCheckUpdate   *bool        `json:"autoCheckUpdate,omitempty"`   // 自动检查更新（同 Tauri autoCheckUpdate，nil = 默认开）
-	AutoInstallUpdate bool         `json:"autoInstallUpdate,omitempty"` // 发现新版直接后台下载安装（同 Tauri，默认关）
+	AutoInstallUpdate bool         `json:"autoInstallUpdate,omitempty"` // 发现新版直接后台下载，重启后生效（同 Tauri，默认关）
+	AutoRestartUpdate bool         `json:"autoRestartUpdate,omitempty"` // 下载好的新版趁空闲自动重启换上（默认关；要和 AutoInstallUpdate 一起开）
+	UpdateEveryMin    int          `json:"updateEveryMin,omitempty"`    // 多少分钟检查一次更新（UpdateIntervals 之一，0 = 30）
+	UpdateButtonOff   bool         `json:"updateButtonOff,omitempty"`   // 有新版本时标题栏不显示「更新」按钮
 	AIEnabled         *bool        `json:"aiEnabled,omitempty"`         // 「AI 智能」总开关（同 Tauri aiEnabled）；nil = 旧数据，按开启
 	Companion         []string     `json:"companion"`                   // 伴随停靠的应用 bundle id
 	EdgeHide          bool         `json:"edgeHide"`
@@ -393,7 +413,7 @@ func evaluationDefaults() Settings {
 // SchemaVersion：数据文件的格式版本。两种身份（迭代期 / 正式版）可能读写同一份数据，而反序列化会丢掉不认识的字段——
 // 旧版本一保存，新版本写的字段就没了。所以读到比自己新的版本一律只读（ErrNewer）。
 // 给持久化的结构体增删字段时把它 +1（schema_test.go 的字段指纹会在忘了改时失败）。
-const SchemaVersion = 33
+const SchemaVersion = 38
 
 type snapshot struct {
 	Version      int            `json:"version"`
@@ -1270,6 +1290,14 @@ func (p DuePreset) Due(now time.Time) time.Time {
 
 // AutoCheckOn：自动检查更新（未设置时默认开，同 Tauri）。
 func (st Settings) AutoCheckOn() bool { return st.AutoCheckUpdate == nil || *st.AutoCheckUpdate }
+
+// UpdateIntervals：设置「检查更新间隔」的档位（分钟），第一档是默认。
+var UpdateIntervals = []int{30, 60, 6 * 60, 24 * 60}
+
+// UpdateEvery：多久检查一次更新；认不出的值按默认。
+func (st Settings) UpdateEvery() time.Duration {
+	return time.Duration(UpdateIntervals[max(0, slices.Index(UpdateIntervals, st.UpdateEveryMin))]) * time.Minute
+}
 
 // BillDefaultRemind：新建账单默认勾选的提前天数（nil 走 Tauri 默认 [3, 1]）。
 func (s Settings) BillDefaultRemind() []int {

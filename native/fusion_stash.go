@@ -627,7 +627,7 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 			// 侧脊只有 46 点宽：提示同上面各格，交给外框画在侧脊左边（fusion_view.go）
 			ui.TooltipBase(c, b, func(t ui.Element) {
 				t.AccessHidden(true)
-				*hover = fuseSpineTip{tip, tipY}
+				*hover = fuseSpineTip{label: tip, y: tipY}
 			})
 		}
 		hot := b.Hovered()
@@ -688,7 +688,7 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 				if tips {
 					ui.TooltipBase(c, p, func(tt ui.Element) {
 						tt.AccessHidden(true)
-						*hover = fuseSpineTip{sendTip, tipY}
+						*hover = fuseSpineTip{label: sendTip, y: tipY}
 					})
 				}
 				p.Children(func() { licon(c, "send", 9, accent) })

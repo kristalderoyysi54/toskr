@@ -41,6 +41,7 @@ type sceneCard struct {
 	At    int64 // 封存时刻（毫秒）
 	Scene *fuseScene
 	Pins  []scenePin `json:",omitempty"`
+	Wake  int64      `json:",omitempty"` // 到这个时刻提醒恢复（毫秒，收工卡的「明早叫我」）；0 = 不提醒
 }
 
 // sceneShelf：封存着的全部现场。只在界面线程读写。
@@ -277,7 +278,10 @@ func (a *app) sceneStop() { a.shelf.turn, a.shelf.busy = a.shelf.turn+1, false }
 func (a *app) sceneSoon(fn func()) { fuseAsync(func() { a.onMain(fn) }) }
 
 // sceneSeal：封存当前现场（快捷键、菜单、命令、抽屉共用）。
-func (a *app) sceneSeal() {
+func (a *app) sceneSeal() { a.sceneSealWake(time.Time{}) }
+
+// sceneSealWake：封存，到 wake 提醒恢复（零 = 不提醒）。
+func (a *app) sceneSealWake(wake time.Time) {
 	if !a.sceneReady() {
 		return
 	}
@@ -310,14 +314,18 @@ func (a *app) sceneSeal() {
 				a.sceneStop()
 				return
 			}
-			card, pins := a.sceneTake(titles)
+			card, pins := a.sceneTake(titles, wake)
 			if card == nil {
 				a.sceneStop()
 				return
 			}
 			reopen := a.shelf.view != nil && a.fuse.prevShown // 从抽屉里封存、面板还会留在屏上：接着看抽屉
 			live := a.sceneLeave("封存现场", pins)
-			a.showHUD("ok", fmt.Sprintf(trAs("已封存现场：%s", "Set aside: %s"), card.Name)) // 先弹：有应用没藏成时由后一条顶掉
+			said := fmt.Sprintf(trAs("已封存现场：%s", "Set aside: %s"), card.Name)
+			if !wake.IsZero() {
+				said = fmt.Sprintf(trAs("已封存，%s 叫你", "Set aside. Reminder: %s"), wakeText(wake, a.now()))
+			}
+			a.showHUD("ok", said) // 先弹：有应用没藏成时由后一条顶掉
 			n := a.fuseHideApps(fuseHideScene, card.bundles(), func(failed []string) {
 				if !live() { // 藏到一半去了工作台：那边的提示不能被这条顶掉
 					return
@@ -345,7 +353,7 @@ func sceneTitles(h fuseHost) map[uint32]string {
 }
 
 // sceneTake：把现在的现场存成一张卡片，返回卡片和收进去的钉图。先存好再动窗口：没存成时什么都没动，已经提示过，返回 nil。
-func (a *app) sceneTake(titles map[uint32]string) (*sceneCard, []*pinWin) {
+func (a *app) sceneTake(titles map[uint32]string, wake time.Time) (*sceneCard, []*pinWin) {
 	sc, now := a.fuseSceneTake(), a.now()
 	pins := slices.DeleteFunc(sc.Pins, func(p *pinWin) bool {
 		hidden := a.shot != nil && slices.Contains(a.shot.hiddenPins, p) // 截图时暂时藏起的，也在屏上
@@ -358,6 +366,9 @@ func (a *app) sceneTake(titles map[uint32]string) (*sceneCard, []*pinWin) {
 		}
 	}
 	card := &sceneCard{ID: rand.Text(), Name: sceneName(sc, now), At: now.UnixMilli(), Scene: sc}
+	if !wake.IsZero() {
+		card.Wake = wake.UnixMilli()
+	}
 	cards, err := a.sceneCards(), error(nil)
 	if card.Pins, err = a.sceneWritePins(pins); err == nil {
 		err = a.sceneCommit(slices.Insert(slices.Clone(cards), 0, card))
@@ -454,6 +465,32 @@ func (a *app) sceneOpen(id string) {
 	})
 }
 
+// sceneWakeTick：到了「明早叫我」的时间：出气泡，一点就恢复。正忙时等忙完；到点时应用没开着的，启动后补。
+func (a *app) sceneWakeTick() {
+	now := a.now().UnixMilli()
+	due := func(x *sceneCard) bool { return x.Wake > 0 && x.Wake <= now }
+	i := slices.IndexFunc(a.sceneCards(), due)
+	if i < 0 || a.busyWhy() != "" {
+		return
+	}
+	cards := slices.Clone(a.sceneCards())
+	card := cards[i] // 新的在前：几张一起到点时只说最近封存的那张，其余的在「现场」里
+	for j, x := range cards {
+		if due(x) {
+			cp := *x
+			cp.Wake = 0
+			cards[j] = &cp
+		}
+	}
+	err := a.sceneCommit(cards)
+	if err != nil {
+		a.shelf.cards = cards // 没写成也别每 30 秒提醒一次
+	}
+	diag.Push("现场: 到了提醒恢复的时间，销掉提醒: %v", err)
+	a.showHUDForce("due", fmt.Sprintf(trAs("接着做「%s」", "Pick up where you left off: %s"), card.Name))
+	a.hudOfferAction(trAs("恢复现场", "Restore"), "rotate-ccw", func() { a.sceneOpen(card.ID) })
+}
+
 // sceneHasAny：不算应用窗口，卡片里还有能恢复的笔记或钉图。
 func (a *app) sceneHasAny(x *sceneCard) bool {
 	return len(x.Pins) > 0 || slices.ContainsFunc(x.noteIDs(), func(id string) bool { _, ok := a.store.Note(id); return ok })
@@ -474,7 +511,7 @@ func (a *app) sceneSwitch(card *sceneCard, imgs []*image.RGBA, titles map[uint32
 			return
 		}
 		var cur *sceneCard
-		if cur, pins = a.sceneTake(titles); cur == nil {
+		if cur, pins = a.sceneTake(titles, time.Time{}); cur == nil {
 			a.sceneStop()
 			return
 		}

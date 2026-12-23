@@ -78,10 +78,10 @@ func TestAgentApplyAndRank(t *testing.T) {
 	if g.of(slots[0]) != fuseDone {
 		t.Fatal("都做完了")
 	}
-	if !g.seen(slots[0]) || g.of(slots[0]) != fuseQuiet || g.seen(slots[0]) {
+	if len(g.seen(slots[0])) != 2 || g.of(slots[0]) != fuseQuiet || len(g.seen(slots[0])) != 0 {
 		t.Fatal("看过之后已完成消掉")
 	}
-	if g.seen(slots[1]) || g.of(slots[1]) != fuseAsk {
+	if len(g.seen(slots[1])) != 0 || g.of(slots[1]) != fuseAsk {
 		t.Fatal("等确认不因为看了一眼就消")
 	}
 	if !g.apply("codex end 12 a") || g.of(slots[1]) != fuseQuiet {
@@ -323,6 +323,61 @@ func TestFuseAgentFollowsReopenedWindow(t *testing.T) {
 	reopened := f.slots[slices.IndexFunc(f.slots, func(s *fuseSlot) bool { return s.ID == 9 })]
 	if f.stateOf(reopened) != fuseRun {
 		t.Fatalf("重开的 Alma 窗口应接着显示运行中：%v", f.stateOf(reopened))
+	}
+}
+
+// 看过的「已完成」记进事件文件：重进融合、重启应用后回看到同一条完成事件，不再当成没看过（2026-12-22 用户实机，下午做完的会话每次进来都打勾）。
+func TestFuseAgentSeenKept(t *testing.T) {
+	for _, sid := range []string{" s1", ""} { // 带会话号、不带会话号（按进程记）
+		a, _, _, _ := fuseTestApp(t)
+		away, here := &frontSys{front: macos.FrontApp{PID: 43}}, &frontSys{front: macos.FrontApp{PID: 42}}
+		say := func(ev string) {
+			fh, _ := os.OpenFile(agentEventsFile(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+			_, _ = fh.WriteString("claude " + ev + " 500" + sid + "\n")
+			_ = fh.Close()
+		}
+		enter := func(want fuseState) {
+			t.Helper()
+			a.sys = away
+			a.fuseEnterTarget()
+			a.fuseOwned(map[int32]int32{500: 42}, nil)
+			if st := a.fuse.stateOf(a.fuse.cur); st != want {
+				t.Fatalf("会话号 %q：%s，期望 %s", sid, fuseStateNames[st], fuseStateNames[want])
+			}
+		}
+		say("run")
+		say("done")
+		enter(fuseDone)
+		a.fuseExit("测试")
+		enter(fuseDone) // 还没看过：再进来仍然打勾
+		a.sys = here
+		a.fuseSeen()
+		a.fuseExit("测试")
+		enter(fuseQuiet)
+		say("run") // 同一个会话又做完一轮：照常打勾
+		say("done")
+		fuseTicks(a, 1)
+		a.fuseOwned(map[int32]int32{500: 42}, nil)
+		if st := a.fuse.stateOf(a.fuse.cur); st != fuseDone {
+			t.Fatalf("会话号 %q：新做完的一轮应打勾，%s", sid, fuseStateNames[st])
+		}
+	}
+}
+
+// 「看过」只收掉已完成：记下它的时候会话可能已经又跑起来了。
+func TestAgentSeenOnlyDone(t *testing.T) {
+	g := &fuseAgents{}
+	g.apply("claude done 10 a")
+	g.apply("claude run 10 a")
+	if g.apply("claude seen 10 a") || g.sess["claude:a"].state != fuseRun {
+		t.Fatal("又跑起来的不该被收掉")
+	}
+	g.apply("claude done 10 a")
+	if g.apply("claude seen 11 a") || g.apply("claude seen 10 b") || g.sess["claude:a"].state != fuseDone || len(g.sess) != 1 {
+		t.Fatal("进程或会话对不上的不理")
+	}
+	if !g.apply("claude seen 10 a") || g.sess["claude:a"].state != fuseQuiet {
+		t.Fatal("已完成应收掉")
 	}
 }
 

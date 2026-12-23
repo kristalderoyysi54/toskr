@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -156,5 +158,50 @@ func TestFuseViewMenu(t *testing.T) {
 	settled(tt, false)
 	if f.overview == nil {
 		t.Fatal("点视图按钮应开窗口总览")
+	}
+}
+
+// TestFuseViewMenuShots：小卡浅 / 深色、英文、最大化后（还原 + 快捷键）、铺左半边（选中态）、最小外框、Platinum 目检（TOSKR_SHOT_DIR 未设时跳过）。
+func TestFuseViewMenuShots(t *testing.T) {
+	dir := os.Getenv("TOSKR_SHOT_DIR")
+	if dir == "" {
+		t.Skip("set TOSKR_SHOT_DIR")
+	}
+	old := curScheme
+	t.Cleanup(func() { curScheme = old; setLanguage("zh", nil) })
+	for _, v := range []struct {
+		name, lang, scheme string
+		dark               bool
+		prep               func(*app, *fusion)
+	}{
+		{"light", "zh", "", false, nil},
+		{"dark", "zh", "", true, nil},
+		{"en", "en", "", false, nil},
+		{"max-dark", "zh", "", true, func(a *app, f *fusion) { a.fuseZoomKey() }},
+		{"left", "zh", "", false, func(a *app, f *fusion) { a.fuseTileFrame(fuseTileLeft) }},
+		{"small-en", "en", "", true, func(a *app, f *fusion) {
+			a.fuseReframe(f, &fuseResize{work: fuseTestWork, want: mygo.Rectangle{X: 100, Y: 100, Width: fuseFloorW, Height: fuseFloorH}}, "测试")
+		}},
+		{"platinum", "zh", "platinum", false, nil},
+	} {
+		curScheme = old
+		a, _ := focusTestApp(t)
+		if v.scheme != "" {
+			a.setStyleTheme(v.scheme)
+		}
+		f := a.fuse
+		if v.prep != nil {
+			v.prep(a, f)
+		}
+		tt := ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
+		settled(tt, v.dark)
+		hoverViewMenu(t, a, tt)
+		setLanguage(v.lang, nil)
+		f.viewMenu.rect.Width = min(fuseViewMenuW(), f.frame.Width-fuseRailW-12)
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		save(t, filepath.Join(dir, "viewmenu-"+v.name+".png"), tt.Image())
+		setLanguage("zh", nil)
 	}
 }

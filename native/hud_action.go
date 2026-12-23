@@ -5,7 +5,7 @@ import "github.com/egoist/mygo/ui"
 // hudOfferAction：给刚弹出的气泡加一颗操作钮（第二行，与「改发到 …」同款）。点了执行 fn 并收起气泡。
 // 先 showHUD 再调；隐身模式下气泡没弹出来就不挂。
 func (a *app) hudOfferAction(label, icon string, fn func()) {
-	if a.hudKind != "warn" && a.store.Settings().Stealth {
+	if a.hudKind != "warn" && a.hudKind != "due" && a.store.Settings().Stealth {
 		return
 	}
 	a.hudAct, a.hudActLabel, a.hudActIcon = fn, label, icon

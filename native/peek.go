@@ -197,7 +197,7 @@ func (a *app) showPeek(files []string, start, gen int) {
 	}
 	x, y, w, h := peekFrame(cx, cy, d.WorkArea, float64(iw), float64(ih)) // 同 Tauri：原始像素当点数
 	if card, ok := a.peekCard(); ok && a.panel != nil {                   // 速览卡里悬停的图：放大图摆在卡片外侧，不挡面板和卡片（用户 2026-12-01）
-		if bx, by, bw, bh, ok := peekBeside(card, a.panel.Bounds(), cy, d.WorkArea, float64(iw), float64(ih)); ok {
+		if bx, by, bw, bh, ok := peekBeside(card, a.pageHost(), cy, d.WorkArea, float64(iw), float64(ih)); ok {
 			x, y, w, h = bx, by, bw, bh
 		}
 	}

@@ -358,6 +358,7 @@ func (a *app) fuseFocusGrab(f *fusion) {
 				if w.img == nil || s.ID != w.id || s.PID != w.pid || !slices.Contains(f.slots, s) {
 					continue // 没取到时留着上一张
 				}
+				a.shadeFrost(s, w.img)
 				if b := ff.thumbs[s]; b != nil {
 					b.Update(w.img)
 				} else {

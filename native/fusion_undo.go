@@ -66,7 +66,7 @@ func (a *app) fuseDetachByUser(s *fuseSlot) {
 		return
 	}
 	when := fuseNow()
-	a.showHUDUndo("info", fmt.Sprintf(tr("已从融合移除 %s"), s.App), func() {
+	a.showHUDUndo("info", fmt.Sprintf(tr("已从融合移除 %s"), a.slotName(s)), func() {
 		if a.fuseUndoStale(when) {
 			return
 		}

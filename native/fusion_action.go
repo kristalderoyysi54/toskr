@@ -292,7 +292,7 @@ func (a *app) fuseHit(r *fuseRunState, line string, hits int, batch *fuseActionB
 			p.text, p.skip = lines, make([]bool, len(lines))
 			p.reason = trAs("待确认填入", "Review reply")
 		}
-		if f.tools.edit != nil || f.tools.creating || f.tools.picking != nil || f.overview != nil || f.open && !f.tools.visible || a.deliverBusy || a.fuseHoldPanel() {
+		if f.tools.edit != nil || f.tools.creating || f.tools.picking != nil || f.overview != nil || f.busy() && !f.tools.visible || a.deliverBusy || a.fuseHoldPanel() {
 			p.failed = r.flow != nil
 			p.result = trAs("已保留提醒，未打断当前操作", "Alert kept without interrupting your work")
 			return

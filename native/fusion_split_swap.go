@@ -106,6 +106,7 @@ func (a *app) fuseSplitShots(f *fusion, p *fuseSplit) {
 			}
 			a.onMain(func() {
 				if (f.split == p || f.lift == p) && p.shots != nil && s.ID == id {
+					a.shadeFrost(s, img)
 					p.shots[s] = ui.NewBitmap(img)
 					if s.own != nil && s == p.dragged { // 拖去侧脊收回时留着，放回时从侧脊飞出来（fusion_fly.go）
 						s.own.thumb = ui.NewBitmap(fuseHalf(img))
@@ -291,7 +292,7 @@ func (a *app) fuseSplitStandIn(c *ui.Context, k tokens, f *fusion) bool {
 	p := f.dragging()
 	s := p.dragged
 	i := p.index(s)
-	bmp := p.shots[s]
+	bmp := a.slotShot(s, p.shots[s])
 	if bmp == nil || i < 0 || reduceMotion(c) {
 		return false
 	}
@@ -332,11 +333,11 @@ func (a *app) fuseSplitStandIn(c *ui.Context, k tokens, f *fusion) bool {
 				Background(accent.Alpha(.08)).IgnoreInput(true).AccessHidden(true).Key("standin-slot").Transition(fuseSlideMotion(c))
 			continue
 		}
-		pic := p.shots[slot]
+		pic := a.slotShot(slot, p.shots[slot])
 		card := ui.Box(c).Absolute().Left(col.X).Top(col.Y).Size(col.W, col.H).IgnoreInput(true).AccessHidden(true).
 			Key("standin-" + itoa(int(slot.ID))).Transition(fuseSlideMotion(c))
 		bg, fill := ui.RGB(k.card.R, k.card.G, k.card.B), fuseShotFill(slot, k)
-		icon := a.appIcon(slot.Bundle)
+		icon, _ := a.slotFace(slot)
 		card.Draw(func(pt *ui.Painter, r ui.Rect) { // 同截图过渡的画法（fusePhotoView）：松手时接得上
 			pt.Clip(r, 10, func() {
 				if pic == nil {

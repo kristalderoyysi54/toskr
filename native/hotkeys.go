@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -40,13 +41,23 @@ func init() {
 		hotkeySlot{"fusezoom", func(s store.Settings) string { return s.FuseZoomKey }, func(s *store.Settings, v string) { s.FuseZoomKey = v }, (*app).fuseZoomKey, "融合：最大化 / 还原"},
 		hotkeySlot{"boss", bossKeyOf, setBossKey, (*app).fuseBossKey, "秒切工作台"}, // 注册和换绑单走 fusion_boss_key.go：用得上时才占
 		hotkeySlot{"scene", func(s store.Settings) string { return s.SceneSaveKey }, func(s *store.Settings, v string) { s.SceneSaveKey = v }, (*app).sceneSeal, "封存当前现场"},
+		hotkeySlot{"fusenextset", func(s store.Settings) string { return s.FuseNextSetKey }, func(s *store.Settings, v string) { s.FuseNextSetKey = v }, (*app).fuseNextSet, "融合：下一份组合"},
+		hotkeySlot{"fuseprevset", func(s store.Settings) string { return s.FusePrevSetKey }, func(s *store.Settings, v string) { s.FusePrevSetKey = v }, (*app).fusePrevSet, "融合：上一份组合"},
+		hotkeySlot{id: fuseDigitsID, get: func(s store.Settings) string { return s.FuseSetDigits }, label: "融合：数字键直达组合"}, // 一项占九个键，注册和换绑单走 fusion_next_set.go
+		hotkeySlot{"fuseshade", shadeKeyOf, func(s *store.Settings, v string) { s.ShadeKey = &v }, (*app).shadeAllKey, "融合：全部蒙上 / 放开"},
+		hotkeySlot{"progress", func(s store.Settings) string { return s.ProgressKey }, func(s *store.Settings, v string) { s.ProgressKey = v }, (*app).progressKey, "回一句进度"},
 	)
 }
 
 // 在 hotkeySlots 里的下标
 const (
-	hotkeyBoss  = 9  // 秒切工作台
-	hotkeyScene = 10 // 封存当前现场
+	hotkeyBoss      = 9  // 秒切工作台
+	hotkeyScene     = 10 // 封存当前现场
+	hotkeyNextSet   = 11 // 融合：下一份组合
+	hotkeyPrevSet   = 12 // 融合：上一份组合
+	hotkeySetDigits = 13 // 融合：数字键直达组合
+	hotkeyShade     = 14 // 融合：全部蒙上 / 放开
+	hotkeyProgress  = 15 // 回一句进度
 )
 
 // 融合布局里换应用的快捷键：默认 ⌃⌥] / ⌃⌥[。全局快捷键会先于前台应用拿到按键，所以只在融合开着时注册（fuseBindKeys），
@@ -54,10 +65,24 @@ const (
 const (
 	fuseNextDefault = "Ctrl+Alt+]"
 	fusePrevDefault = "Ctrl+Alt+["
+	shadeKeyDefault = "Ctrl+Alt+M" // 融合里的窗口全部蒙上 / 放开（fusion_shade.go）
 )
+
+// shadeKeyOf：没设过用默认，默认已经录给别的动作时就当没有；用户清掉的是空。
+func shadeKeyOf(st store.Settings) string {
+	if st.ShadeKey == nil && slices.Contains(recordedKeys(st), shadeKeyDefault) {
+		return ""
+	}
+	return fuseKeyOf(st, st.ShadeKey, shadeKeyDefault)
+}
 
 // fused：这个快捷键只在融合开着时生效（换应用、分离）。进入 / 退出和加入前台窗口（fusion…）平时也注册。
 func (s hotkeySlot) fused() bool { return strings.HasPrefix(s.id, "fuse") }
+
+// off：这个快捷键管的功能关着，不占组合键。
+func (s hotkeySlot) off(st store.Settings) bool {
+	return s.id == "shot" && st.ScreenshotOff || s.id == "fuseshade" && st.ShadeOff
+}
 
 // fuseKeyOf：融合里换应用的快捷键现在是什么——没设过（nil）用默认，默认和别的全局快捷键撞了就当没有；用户清掉的是空。
 func fuseKeyOf(st store.Settings, v *string, def string) string {
@@ -72,14 +97,19 @@ func fuseKeyOf(st store.Settings, v *string, def string) string {
 
 // fuseBindKeys：进融合时注册换应用的快捷键，退出时注销。
 func (a *app) fuseBindKeys(on bool) {
+	var failed []string
+	if on {
+		failed = a.fuseDigitsSync()
+	} else {
+		a.fuseDigitsHold(nil)
+	}
 	if a.panel == nil {
 		return
 	}
 	st := a.store.Settings()
-	var failed []string
 	for _, s := range hotkeySlots {
 		acc := s.get(st)
-		if !s.fused() || acc == "" {
+		if !s.fused() || acc == "" || s.id == fuseDigitsID || s.off(st) {
 			continue
 		}
 		if !on {
@@ -152,7 +182,7 @@ func (a *app) registerHotkeys() {
 	st := a.store.Settings()
 	for _, s := range hotkeySlots {
 		acc := s.get(st)
-		if acc == "" || s.fused() || (s.id == "shot" && st.ScreenshotOff) || s.id == "boss" {
+		if acc == "" || s.fused() || s.off(st) || s.id == "boss" {
 			continue
 		}
 		if err := a.bindHotkey(s, acc); err != nil {
@@ -185,15 +215,18 @@ func (a *app) setHotkey(slot hotkeySlot, acc string) error {
 		return nil
 	}
 	for _, o := range hotkeySlots {
-		if o.id != slot.id && acc != "" && o.get(st) == acc {
+		if held := o.keys(o.get(st)); o.id != slot.id && acc != "" && slices.ContainsFunc(slot.keys(acc), func(key string) bool { return slices.Contains(held, key) }) {
 			return fmt.Errorf(tr("已被「%s」使用"), tr(o.label))
 		}
+	}
+	if slot.id == fuseDigitsID {
+		return a.fuseDigitsRebind(acc)
 	}
 	if slot.id == "boss" {
 		return a.bossKeyRebind(acc)
 	}
 	if a.panel != nil { // 无 App 运行（视图测试）时只写设置
-		live := !slot.fused() || a.fuse != nil // 融合里换应用的快捷键只在融合开着时注册
+		live := !slot.fused() || a.fuse != nil && !slot.off(st) // 融合里换应用的快捷键只在融合开着时注册
 		if old != "" && live {
 			mygo.GlobalShortcut.Unregister(old)
 		}
@@ -218,7 +251,7 @@ func (a *app) setHotkey(slot hotkeySlot, acc string) error {
 	if slot.id == "panel" {
 		a.shortcut = acc
 	}
-	a.bossKeySync() // 别的动作让出了 ⇧⌘G：老板键的默认又能用了
+	a.bossKeySync() // 别的动作让出了 ⌥⇧D：老板键的默认又能用了
 	return nil
 }
 
@@ -236,8 +269,10 @@ func (a *app) newNoteHotkey() {
 func (a *app) hotkeyField(c *ui.Context, k tokens, slot hotkeySlot) {
 	cur := slot.get(a.store.Settings())
 	recording := a.recordingKey == slot.id
-	label := keyLabel(cur)
+	label := slot.show(cur)
 	switch {
+	case recording && slot.id == fuseDigitsID:
+		label = trAs("修饰键 + 任一数字…", "Modifiers + a digit…")
 	case recording:
 		label = tr("按下新的快捷键…")
 	case cur == "":
@@ -262,22 +297,29 @@ func (a *app) hotkeyField(c *ui.Context, k tokens, slot hotkeySlot) {
 				}
 				return true
 			}
-			acc, ok := accelFrom(ev.Mods, ev.Key)
+			acc, keys, ok := slot.recordable(ev.Mods, ev.Key)
 			if !ok {
 				if ev.Mods&(ui.Cmd|ui.Ctrl|ui.Alt) != 0 { // 带了 ⌘⌃⌥ 仍不认：是这个键不支持，明说而不是静默干等
-					a.showHUD("info", tr("这个键不能用作全局快捷键，请换一个"))
+					msg := tr("这个键不能用作全局快捷键，请换一个")
+					if slot.id == fuseDigitsID {
+						msg = trAs("请按修饰键加一个数字（1–9）", "Press modifiers plus a digit (1–9)")
+					}
+					a.showHUD("info", msg)
 				}
 				return true // 只按了修饰键或缺 ⌘⌃⌥：继续等
 			}
-			if msg := hotkeyConflict(ev.Mods, ev.Key, readSymbolicHotkeys()); msg != "" && acc != slot.get(a.store.Settings()) {
-				a.showHUD("warn", msg) // 撞上系统快捷键 / 应用通用命令：不保存，留在录制态等下一个组合
-				return true
+			sys := readSymbolicHotkeys()
+			for _, key := range keys {
+				if msg := hotkeyConflict(ev.Mods, key, sys); msg != "" && acc != slot.get(a.store.Settings()) {
+					a.showHUD("warn", msg) // 撞上系统快捷键 / 应用通用命令：不保存，留在录制态等下一个组合
+					return true
+				}
 			}
 			a.recordingKey = ""
 			if err := a.setHotkey(slot, acc); err != nil {
-				a.showHUD("warn", fmt.Sprintf(tr("%s 设置失败：%s"), keyLabel(acc), errText(err)))
+				a.showHUD("warn", fmt.Sprintf(tr("%s 设置失败：%s"), slot.show(acc), errText(err)))
 			} else {
-				a.showHUD("ok", fmt.Sprintf(tr("%s快捷键已改为 %s"), tr(slot.label), keyLabel(acc)))
+				a.showHUD("ok", fmt.Sprintf(tr("%s快捷键已改为 %s"), tr(slot.label), slot.show(acc)))
 			}
 			return true
 		})

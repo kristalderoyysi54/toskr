@@ -173,13 +173,13 @@ func (a *app) saveSettings() {
 	st.SocialApps = lines(a.setSocial)
 	_ = a.store.SetSettings(st)
 	a.bossKeySync()
+	a.shadeSync()
 	if a.panel == nil { // 无 App 运行（视图测试）时查询系统语言会阻塞，面板也不存在
 		return
 	}
 	setLanguage(st.Language, mygo.App.PreferredLanguages())
-	if oldGlass != st.Glass {
-		v := vibrancyFor(st.Glass)
-		a.panel.SetVibrancy(v)
+	if oldGlass != st.Glass && a.fuse == nil && a.fuseBye == nil { // 融合里玻璃画在底板上，退出时按新设置换回整窗材质
+		a.panel.SetVibrancy(vibrancyFor(st.Glass))
 	}
 	a.panel.Invalidate()
 }
@@ -358,12 +358,18 @@ func (a *app) settingsView(c *ui.Context) {
 			},
 			{ // 融合布局轨道上的精确状态：把钩子接进 Claude Code / Codex 的配置（agent_hooks.go）
 				{title: tr("应用状态"), intro: tr("接入后，左栏图标显示任务状态"), footer: tr("不记录对话内容"),
-					rows: a.agentHookRows(c, k, s)},
+					rows: append(a.agentHookRows(c, k, s), setRow{
+						title: trAs("悬停显示最后的回答", "Show last reply on hover"), icon: "message-square-text",
+						hint:    trAs("只读本机的会话记录，不保存、不上传", "Reads local session logs. Nothing is saved or sent"),
+						tip:     trAs("支持 Claude Code、Codex 和 Antigravity。正在看的窗口不显示", "Works with Claude Code, Codex and Antigravity. The window you're viewing is skipped"),
+						control: setToggle(st.FuseLastWords, func(s *store.Settings, v bool) { s.FuseLastWords = v })})},
 				// 规则用到的两样：命中后推到手机、框选区域的文字识别
 				{title: tr("规则"), rows: []setRow{a.barkRow(c, k, s), a.localOCRRow(c, k, s)}},
 				a.localOCRFiles(c, k, s),
-				a.bossSection(c, k, s, st, &changed),
+				a.shadeSection(c, k, s, st, &changed),
+				a.bossSection(c, k, s),
 				a.focusLockSection(c, k, s, st, &changed),
+				a.offworkSection(c, k, s, st),
 				{title: trAs("启动", "At launch"), rows: []setRow{
 					{title: tr("启动时恢复上次融合"), hint: tr("未运行的应用会被打开"), icon: "rotate-ccw",
 						control: setToggle(st.FuseRestoreOnLaunch, func(s *store.Settings, v bool) { s.FuseRestoreOnLaunch = v })},
@@ -401,6 +407,7 @@ func (a *app) settingsView(c *ui.Context) {
 				{title: tr("开关面板"), hint: tr("点一下再按新组合，⌫ 清除"), control: func() { a.hotkeyField(c, k, hotkeySlots[0]) }},
 				{title: tr("截图"), hidden: st.ScreenshotOff, control: func() { a.hotkeyField(c, k, hotkeySlots[1]) }},
 				{title: tr("新建笔记"), control: func() { a.hotkeyField(c, k, hotkeySlots[2]) }},
+				{title: tr("回一句进度"), hint: trAs("挑一句粘贴到聊天里，不按回车", "Pastes a one-line update. You press Return"), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyProgress]) }},
 				{title: tr("双击触发键"), hint: tr("在「捕获 › 划词捕获」里改"), control: func() {
 					if disclosure(c, k, "jump-trigger", fmt.Sprintf(tr("%s 连按两次"), modifierLabels[a.setModifier]), false) {
 						a.setJump = "划词捕获"
@@ -415,6 +422,10 @@ func (a *app) settingsView(c *ui.Context) {
 				{title: tr("下一个应用"), hint: tr("融合开着时占用此组合键"), control: func() { a.hotkeyField(c, k, hotkeySlots[3]) }},
 				{title: tr("上一个应用"), tip: tr(hotkeySlots[4].label), control: func() { a.hotkeyField(c, k, hotkeySlots[4]) }},
 				{title: trAs("最大化 / 还原", "Maximize / restore"), tip: tr(hotkeySlots[8].label), control: func() { a.hotkeyField(c, k, hotkeySlots[8]) }},
+				{title: trAs("下一份组合", "Next set"), hint: trAs("融合开着时，按组合列表的顺序换", "Cycles saved sets while Fusion is on"), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyNextSet]) }},
+				{title: trAs("上一份组合", "Previous set"), tip: tr(hotkeySlots[hotkeyPrevSet].label), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyPrevSet]) }},
+				{title: trAs("数字键直达组合", "Jump to set by number"), hint: a.fuseDigitsHint(), tip: tr(hotkeySlots[hotkeySetDigits].label), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeySetDigits]) }},
+				{title: trAs("全部蒙上 / 放开", "Cover / show all"), hint: trAs("给融合里的窗口都盖上磨砂", "Frosts every window in Fusion"), hidden: st.ShadeOff, control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyShade]) }},
 				{title: tr("秒切工作台"), hint: a.bossKeyHint(), hidden: st.BossOff, control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyBoss]) }},
 				{title: tr("封存当前现场"), hint: trAs("收起窗口、笔记和钉图，之后点卡片恢复", "Puts away windows, notes and pins until you restore them"), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyScene]) }},
 			}},

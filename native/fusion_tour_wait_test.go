@@ -86,7 +86,7 @@ func TestFuseTourCovered(t *testing.T) {
 	}
 }
 
-// 融合 ▾ 菜单是原生菜单：打开期间面板失焦。侧脊这时收回就不画菜单按钮，选中的「融合介绍」静默丢失
+// 融合 ▾ 菜单是原生菜单：打开期间面板失焦。侧脊这时收回就不画菜单按钮，选中的那一项静默丢失
 // （用户 2026-12-15：「还是不显示」，日志里一行介绍都没有）。
 func fuseMenuTestApp(t *testing.T) (*app, *ui.Tester, *time.Time, *bool, *time.Time) {
 	t.Helper()
@@ -120,12 +120,12 @@ func TestFuseMenuSurvivesBlur(t *testing.T) {
 		t.Fatal("菜单开着时失焦不该收回侧脊")
 	}
 	*tracking, *ended = false, *now
-	if err := tt.ChooseMenuItem("融合介绍"); err != nil {
+	if err := tt.ChooseMenuItem("存为默认组合"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if f.tour == nil {
-		t.Fatal("选中的「融合介绍」应送达")
+	if a.fuseDefaultSet() == nil || len(a.fuseDefaultSet().Members) == 0 {
+		t.Fatal("选中的「存为默认组合」应送达")
 	}
 }
 

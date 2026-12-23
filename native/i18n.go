@@ -157,7 +157,7 @@ var en = map[string]string{
 	"截图已加入队列": "Screenshot queued", "没有识别到文字": "No text found",
 	"任务到期": "Task due", "账单提醒": "Bill reminder", "完成": "Done", "%s完成": "%s done",
 	"润色": "Polish", "精简": "Shorten", "翻译为英文": "Translate to English", "翻译为中文": "Translate to Chinese", "写成提示词": "Rewrite as prompt",
-	"命令面板": "Command palette", "输入命令，或搜索卡片、任务…": "Type a command, or search cards and tasks…", "没有匹配的命令或卡片": "No matching commands or cards",
+	"命令面板": "Command palette", "输入命令，或搜索分组、卡片、任务…": "Type a command, or search groups, cards and tasks…", "笔记分组": "Note groups", "没有匹配的命令或卡片": "No matching commands or cards",
 	"动作": "Actions", "卡片": "Cards", "发送勾选的 %d 张卡到对话": "Send %d checked {card|cards} to chat", "检查后发送勾选的卡…": "Check, then send checked cards…",
 	"发送焦点卡片到对话": "Send focused card to chat", "检查后发送焦点卡片…": "Check, then send focused card…", "搜索当前页": "Search this page",
 	"切到内容页": "Go to Content", "切到剪贴页": "Go to Clipboard", "切到提醒页": "Go to Reminders", "最近发送记录": "Recent sends", "（无文字）": "(No text)",

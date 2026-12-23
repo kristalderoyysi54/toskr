@@ -158,7 +158,9 @@ func (a *app) openGroupPeek(g noteGroup, rect ui.Rect) {
 		p.sec = ""
 		return
 	}
-	fr := gpFrame(pb, d.WorkArea, rect.Y, gpHeight(len(g.open)))
+	host := a.pageHost()
+	host.Y = pb.Y // rect 是窗口坐标
+	fr := gpFrame(host, d.WorkArea, rect.Y, gpHeight(len(g.open)))
 	a.gpEnsureWin()
 	p.focused = false
 	p.enterArm = !p.win.IsVisible() // 已显示（含离场中、换分组）不重播进场

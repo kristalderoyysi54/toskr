@@ -194,14 +194,11 @@ type fuseOverviewPreview struct {
 
 func (a *app) fuseOverviewImageView(c *ui.Context, k tokens, f *fusion, item fuseOverviewPreview) {
 	v, s := f.overviewShown(), item.slot
-	thumb := v.cards[s].thumb
+	hides, thumb := a.shadeHides(s), a.slotShot(s, v.cards[s].thumb)
 	if s.away {
 		thumb = nil
 	}
-	var icon ui.ImageSource
-	if thumb == nil {
-		icon = a.appIcon(s.Bundle)
-	}
+	icon, glyph := a.slotFace(s)
 	t, alpha := float32(0), item.alpha
 	z := &v.enter
 	if v.zoom != nil && (v.zoom.slot == s || v.zoom.peer == s) {
@@ -280,14 +277,18 @@ func (a *app) fuseOverviewImageView(c *ui.Context, k tokens, f *fusion, item fus
 						dst := ui.Rect{X: inner.X + (inner.W-float32(tw)*sc)/2, Y: inner.Y + (inner.H-float32(th)*sc)/2, W: float32(tw) * sc, H: float32(th) * sc}
 						if reveal >= 1 {
 							p.ImageRegion(thumb, ui.Rect{}, dst, ui.ImageOptions{})
-							return
-						}
-						if icon := a.appIcon(s.Bundle); icon != nil {
-							p.Image(icon, ui.Rect{X: r.X + r.W/2 - 19, Y: r.Y + r.H/2 - 19, W: 38, H: 38}, ui.Contain)
 						} else {
-							p.Icon(lucideIcon("app-window"), ui.Rect{X: r.X + r.W/2 - 15, Y: r.Y + r.H/2 - 15, W: 30, H: 30}, k.muted)
+							if icon != nil {
+								p.Image(icon, ui.Rect{X: r.X + r.W/2 - 19, Y: r.Y + r.H/2 - 19, W: 38, H: 38}, ui.Contain)
+							} else {
+								p.Icon(lucideIcon(glyph), ui.Rect{X: r.X + r.W/2 - 15, Y: r.Y + r.H/2 - 15, W: 30, H: 30}, k.muted)
+							}
+							p.ImageRegion(thumb, ui.Rect{}, dst, ui.ImageOptions{Tint: ui.Color{R: 255, G: 255, B: 255, A: uint8(255*reveal + .5)}})
 						}
-						p.ImageRegion(thumb, ui.Rect{}, dst, ui.ImageOptions{Tint: ui.Color{R: 255, G: 255, B: 255, A: uint8(255*reveal + .5)}})
+						if hides { // 糊掉的图中间的图形，同 shadeBadge
+							p.Fill(ui.Rect{X: r.X + r.W/2 - 16, Y: r.Y + r.H/2 - 16, W: 32, H: 32}, k.card.Alpha(.72*reveal), 16)
+							p.Icon(lucideIcon("eye-off"), ui.Rect{X: r.X + r.W/2 - 8.5, Y: r.Y + r.H/2 - 8.5, W: 17, H: 17}, k.muted)
+						}
 						return
 					}
 					w, h := thumb.Size()
@@ -301,7 +302,10 @@ func (a *app) fuseOverviewImageView(c *ui.Context, k tokens, f *fusion, item fus
 						x = at(from.X+(from.W-base.W*start)/2, to.X)
 						y = at(from.Y+(from.H-base.H*start)/2, to.Y)
 					}
-					img := v.zoomBitmap(s, thumb, base.W*scale)
+					img := thumb
+					if !hides {
+						img = v.zoomBitmap(s, thumb, base.W*scale)
+					}
 					if img != thumb { // 比卡片的图铺得大：换成够用的原生分辨率那张，显示大小不变
 						iw, ih := img.Size()
 						scale *= base.W / float32(iw)
@@ -322,7 +326,7 @@ func (a *app) fuseOverviewImageView(c *ui.Context, k tokens, f *fusion, item fus
 					if icon != nil {
 						p.Image(icon, base, ui.Contain)
 					} else {
-						p.Icon(lucideIcon("app-window"), base, k.muted)
+						p.Icon(lucideIcon(glyph), base, k.muted)
 					}
 				})
 			})

@@ -27,6 +27,7 @@ const (
 	PurposeBackup   Purpose = "backup"
 	PurposeIMWatch  Purpose = "imwatch"
 	PurposeScene    Purpose = "scene" // 融合现场快照与它的钉图
+	PurposeWorkLog  Purpose = "worklog"
 )
 
 func Sealed(b []byte) bool { return len(b) >= 4 && string(b[:4]) == string(magic) }

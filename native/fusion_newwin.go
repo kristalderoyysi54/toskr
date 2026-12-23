@@ -73,7 +73,11 @@ func (a *app) fuseNewWinOffer(f *fusion, id uint32) {
 				return
 			}
 			diag.Push("融合: %s 开了新窗口 %d，提示加入", win.Bundle, id)
-			a.showHUD("info", fmt.Sprintf(tr("%s 开了新窗口"), win.App))
+			name := win.App
+			if a.shadePrivate(win.Bundle) {
+				name = shadeTitle()
+			}
+			a.showHUD("info", fmt.Sprintf(tr("%s 开了新窗口"), name))
 			a.hudOfferAction(tr("加入融合"), "plus", func() {
 				if a.fuse != f {
 					return

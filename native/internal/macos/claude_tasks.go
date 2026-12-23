@@ -41,6 +41,7 @@ type claudeLookup struct {
 // ClaudeTaskReader 只由本轮融合的后台轮询使用。文件存在本身不是任务仍在执行的证据。
 type ClaudeTaskReader struct {
 	active map[string]claudeLookup
+	rows   map[string]int // 侧边栏里在跑的行（名称）→ 连着几拍不写「运行中」了
 }
 
 var claudeOutput = regexp.MustCompile(`^([^/]+)/([a-zA-Z0-9_-]{1,64})/tasks/([a-zA-Z0-9_-]{1,64})\.output$`)

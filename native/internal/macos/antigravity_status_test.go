@@ -3,6 +3,7 @@
 package macos
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,6 +61,31 @@ func TestAntigravityRunning(t *testing.T) {
 		_ = os.Remove(filepath.Join(dir, name+"-wal"))
 		_ = os.Remove(filepath.Join(dir, name+"-shm"))
 	}
+	// 开着库写：和一轮进行当中一样，写入留在 -wal 里还没合并。返回关库（合并并删掉 -wal）。
+	live := func(name, query string) func() {
+		t.Helper()
+		cmd := exec.Command("/usr/bin/sqlite3", "-batch", "-init", "/dev/null", filepath.Join(dir, name))
+		in, _ := cmd.StdinPipe()
+		out, _ := cmd.StdoutPipe()
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.WriteString(in, query+"\n.print ok\n")
+		if b := make([]byte, 3); true {
+			if _, err := io.ReadFull(out, b); err != nil || string(b) != "ok\n" {
+				t.Fatalf("%v %q", err, b)
+			}
+		}
+		if fi, err := os.Stat(filepath.Join(dir, name+"-wal")); err != nil || fi.Size() == 0 {
+			t.Fatal("应有还没合并的写入", err)
+		}
+		return func() {
+			_ = in.Close()
+			_ = cmd.Wait()
+			_ = os.Remove(filepath.Join(dir, name+"-wal"))
+			_ = os.Remove(filepath.Join(dir, name+"-shm"))
+		}
+	}
 	// 和真实会话库一样是 WAL 模式：没有 -wal / -shm 时只读模式要到查询时才报打不开（12-17 实机：一直卡在运行中）
 	const schema = "PRAGMA journal_mode=WAL; CREATE TABLE steps(idx integer PRIMARY KEY, step_type integer, status integer, step_payload blob);"
 	sql("a.db", schema+"INSERT INTO steps VALUES(0,14,3,NULL),(1,15,3,NULL);")
@@ -71,8 +97,19 @@ func TestAntigravityRunning(t *testing.T) {
 	check(false) // 中途停止
 	sql("a.db", "INSERT INTO steps VALUES(2,14,3,NULL),(3,15,3,NULL),(4,132,2,NULL),(5,15,3,NULL);")
 	check(false) // 前面的后台命令还挂着 2，最后一步做完：不算
-	sql("a.db", "INSERT INTO steps VALUES(6,101,3,NULL);")
+	end := live("a.db", "INSERT INTO steps VALUES(6,101,3,NULL);")
 	check(true) // 后台命令结束，模型要接着回
+	end()
+	check(false) // 库已经关上：停在半截就结束了，不会再接着跑
+	// 12-22 实机：反重力一次打开所有旧会话，每个都冒出一个空的 -wal，停在「工具执行完」的旧会话因此亮了 5 分钟运行中
+	sql("a.db", "INSERT INTO steps VALUES(7,132,3,NULL);")
+	_ = os.WriteFile(filepath.Join(dir, "a.db-wal"), nil, 0o600)
+	check(false)
+	// 上次启动时崩在生成当中的会话，这次只是被打开：也不算
+	sql("d.db", schema+"INSERT INTO steps VALUES(0,14,3,NULL),(1,15,8,NULL);")
+	_ = os.Chtimes(filepath.Join(dir, "d.db"), now.Add(-3*time.Hour), now.Add(-3*time.Hour))
+	_ = os.WriteFile(filepath.Join(dir, "d.db-wal"), nil, 0o600)
+	check(false)
 	old := now.Add(-2 * time.Hour)
 	_ = os.Chtimes(filepath.Join(dir, "a.db"), old, old)
 	check(false) // 应用这次启动之前写的不看

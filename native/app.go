@@ -166,6 +166,8 @@ type app struct {
 	bark                        fuseBarkDevice
 	lastSet, defaultSet         *fuseSet           // 上次组合，仅保存在本机
 	namedSets                   []*fuseNamedSet    // 命名组合（fusion_named.go）；nil = 还没从文件读
+	cardHeights                 map[string]int     // 侧脊旁单页卡片每页的高（fusion_page_card.go）；nil = 还没从文件读
+	cardCut                     time.Time          // 这之前不留单页卡片的残影：窗口跟着换了大小，残影会错位
 	fuseNaming                  *fuseNameDraft     // 面板里开着「窗口组合」页（存为 / 管理）
 	fuseStartPicker             fusePicker         // 尚未进入融合时标题栏的候选窗口
 	fuseGiving                  bool               // 正在把分出去的窗口放回原位（期间不接受再摆窗口进来）
@@ -180,7 +182,15 @@ type app struct {
 	boss                        *fuseBoss          // 秒切工作台：切过去期间非空（fusion_boss.go）
 	bossHeld                    string             // 秒切工作台此刻注册着的组合键（fusion_boss_key.go）
 	bossFailed                  string             // 注册不上、已经提示过的那个
+	digitHeld                   []string           // 此刻注册着的「数字键直达组合」，第 i 个到第 i 份；空 = 没注册上（fusion_next_set.go）
+	shade                       shades             // 私密窗口自动蒙上（fusion_shade.go）
 	shelf                       sceneShelf         // 封存着的现场（fusion_snapshot.go）
+	work                        offworkState       // 下班提醒到了哪一步（fusion_offwork.go）
+	worklog                     workLog            // 今天的时间条（worklog.go）
+	daily                       *daily             // 日报草稿（daily.go）
+	dailyWin                    *mygo.Window       // 日报窗
+	dayFacts                    dayFacts           // 最近一次读到的今天的记录
+	progress                    progress           // 回一句进度（progress.go）
 	flock                       *focusLock         // 专注时藏着社交应用：从开始到全部放回期间非空（fusion_focus_lock.go）
 	fuseOwed                    []fuseDock         // 分出去、还没放回原位的窗口（恢复清单里也记着）
 	reloadBuf                   []store.Note       // reload 反复用的那块内存，别处不读
@@ -499,6 +509,10 @@ type app struct {
 	dockEdge       dockEdge
 	dockUnder      bool            // 指针在坞上（不触发列表边缘自动滚动）
 	foldSeen       map[string]bool // 各分组上一帧是否折叠（发现变化 = 刚折叠 / 展开）
+	searchFold     map[string]bool // 搜索期间手动收起（true）/ 展开的分组与「已完成」；换搜索词就清空，不存盘
+	searchFoldFor  string          // searchFold 对应的搜索词
+	secReveal      string          // 要滚到列表顶的分组（⌘K 打开分组），展开动画走完清空
+	secRevealAt    time.Time       // 第一次滚过去的时刻
 	foldSpan       float32         // 刚折叠 / 展开的分组内容高度
 	foldUntil      time.Time       // 折叠动画结束时刻
 	foldOnly       string          // 手风琴：刚点开的分组，下一帧收起其余分组（openOnlySection）
@@ -509,6 +523,7 @@ type app struct {
 	dockNewName    string
 	aliasHits      map[string]aliasHit // 各卡别名命中数缓存（aliasCount）
 	dockFlash      dockFlash           // 放入后坞停留，格里数字冒「+N」
+	dockOver       string              // 正拖在哪一格上（格子的完整去向，坞的标题行用）
 	dockWas        bool                // 上一帧坞是否在（出现 / 收起时补滚动量，列表内容原地不动）
 	rowSettle      string              // 刚放下的行（行高弹回动画期间）
 	rowSettleUntil time.Time
@@ -600,6 +615,10 @@ func (a *app) reload() {
 		if a.noteFilter == doneFilter && !a.hbar() { // 「已完成」胶囊只在横栏有（同 Tauri：竖栏落回全部）
 			a.noteFilter = ""
 		}
+		if a.searchFoldFor != a.query {
+			a.searchFoldFor = a.query
+			clear(a.searchFold)
+		}
 		a.noteGroups = a.groupsOf(all)
 		bar := a.hbar()
 		drawer := a.drawerMode()
@@ -607,7 +626,7 @@ func (a *app) reload() {
 			if drawer && g.sec.ID == store.SectionInbox {
 				continue // 收件箱在底部抽屉里：排到最后（见下）
 			}
-			if !g.sec.Collapsed || bar { // 横栏卡串不分组：折叠的组照样排进串里（同 Tauri stripNotes）
+			if !a.secShut(g.sec) || bar { // 横栏卡串不分组：折叠的组照样排进串里（同 Tauri stripNotes）
 				a.notes = append(a.notes, g.open...)
 			}
 			a.done = append(a.done, g.done...)
@@ -762,6 +781,7 @@ func (a *app) hidePanel() {
 	a.saveDraftState()
 	a.remaskAll() // 秘文：面板收起即回遮罩，明文丢弃
 	if a.fuse != nil {
+		a.fuseCardClose("收起面板")
 		a.fuseSetOpen(false) // 融合时面板不藏：收回侧脊
 		return
 	}
@@ -818,6 +838,7 @@ func (a *app) revealPanel(hold bool) {
 // 隐藏后不抢焦点地重新显示（同 HUD 的 ShowInactive）；期间的失焦不触发自动收起。
 func (a *app) yieldPanelFocus() {
 	if a.fuse != nil { // 融合时发送目标就在面板旁边：收回侧脊并让出键盘
+		a.fuseCardSent()
 		a.fuseSetOpen(false)
 		a.fuseYieldKey()
 		return
@@ -840,6 +861,7 @@ func (a *app) hidePanelNow() {
 	a.remaskAll()
 	a.panelHiding = false
 	if a.fuse != nil { // 融合时面板不藏：收回侧脊并让出键盘
+		a.fuseCardSent()
 		a.fuseSetOpen(false)
 		a.fuseYieldKey()
 		return
@@ -1240,6 +1262,17 @@ func (a *app) rejectBusySend() bool {
 	return true
 }
 
+// noteCaret：读得到焦点输入框的应用记下来，下次读不到就是没有光标（core.CheckNoCaret）。
+func (a *app) noteCaret(bundle string, check core.Check) {
+	if check != core.CheckVerified && check != core.CheckUnchanged {
+		return
+	}
+	if a.caretApps == nil {
+		a.caretApps = map[string]bool{}
+	}
+	a.caretApps[bundle] = true
+}
+
 func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 	if a.rejectBusySend() {
 		return
@@ -1357,12 +1390,7 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 		a.panelUpdate(func() { // 无窗口的测试里排队，由 drainUpdates 执行（多目标发送要靠这段收尾接着发下一个）
 			a.deliverBusy = false // 先放行：多目标发送在这段末尾接着发下一个
 
-			if check == core.CheckVerified || check == core.CheckUnchanged { // 读得到焦点输入框：记下这个应用
-				if a.caretApps == nil {
-					a.caretApps = map[string]bool{}
-				}
-				a.caretApps[target.BundleID] = true
-			}
+			a.noteCaret(target.BundleID, check)
 			prev := a.out // 期间可能已开始准备下一次发送
 			a.out = out
 			var open []string // 发送前未完成的卡：发送后被标记完成的可从状态带撤销

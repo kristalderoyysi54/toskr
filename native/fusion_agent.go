@@ -20,6 +20,7 @@ import (
 //
 // 文件 toskr-agent-events（在默认数据目录），一行一个事件：`<来源> <事件> <进程号> <会话号>`。
 //   - 来源：claude / codex；事件：run（在跑）、ask（等确认 / 等回答）、done（这一轮完了）、idle（没在跑：刚开、被打断）、end（会话结束）
+//     另有 seen：Toskr 自己补的，这个会话的「已完成」用户看过了，重进融合回看时不再打勾
 //   - 进程号是钩子的父进程（Claude Code / Codex 那个进程）：顺着它的父进程往上找，找到哪个停靠应用就归谁
 //   - 行里没有提示词、目录、对话内容——钩子命令只从输入里取会话号（agent_hooks.go）
 //
@@ -59,6 +60,28 @@ type fuseSess struct {
 	bound  bool      // 首次定位时同进程有多个窗口则保留 window=0，这一轮不再猜测
 	at     time.Time // 最近一次事件。回看事件文件重建的会话记的是进融合的时刻（行里没有时间）
 	stale  bool      // 运行中但超过 fuseStaleAfter 没有事件（staleDue 置位，来事件清掉）
+	began  time.Time // 这一轮是从什么时候开始的；零 = 没在跑，或者是回看出来的、不知道
+	asked  time.Time // 从什么时候起等确认；零同上
+}
+
+// mark：状态要变成 st，记下时刻。中途等过确认仍算同一轮；回看事件文件时行里没有时间，留空。
+func (s *fuseSess) mark(st fuseState, fresh, replay bool) {
+	now := fuseNow()
+	if replay {
+		now = time.Time{}
+	}
+	if st != fuseRun && st != fuseAsk {
+		s.began, s.asked = time.Time{}, time.Time{}
+		return
+	}
+	if fresh || s.state != fuseRun && s.state != fuseAsk {
+		s.began, s.asked = now, time.Time{}
+	}
+	if st == fuseRun {
+		s.asked = time.Time{}
+	} else if fresh || s.state != fuseAsk {
+		s.asked = now
+	}
 }
 
 // fuseAgents：钩子报上来的各个会话。界面线程读写。
@@ -67,6 +90,8 @@ type fuseAgents struct {
 	skip  bool                 // 从文件中间开始读的：第一行多半不完整，丢掉
 	sess  map[string]*fuseSess // 来源:会话号 → 会话
 	owner map[int32]int32      // 会话进程 → 它所在的停靠应用的进程（后台每两秒核一次；没有 = 还不知道或不在融合里）
+
+	replay bool // 正在回看进融合之前的事件：不知道是什么时候发生的
 }
 
 // agentRead：从 off 起读事件文件里完整的行。文件变短了（被清空过）从头读。
@@ -104,6 +129,18 @@ func agentRead(path string, off int64) (lines []string, next int64) {
 	return lines, off + int64(end) + 1
 }
 
+const agentSeen = "seen"
+
+// agentKeepSeen：把看过的会话记进事件文件。文件不在就不用记：没有可回看的。测试里 agentEventsFile 指向临时目录。
+func agentKeepSeen(lines []string) {
+	fh, err := os.OpenFile(agentEventsFile(), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return
+	}
+	defer fh.Close()
+	_, _ = fh.WriteString(strings.Join(lines, "\n") + "\n")
+}
+
 var agentEvents = map[string]fuseState{"run": fuseRun, "ask": fuseAsk, "done": fuseDone, "idle": fuseQuiet}
 
 // 事件缺会话号时只认同来源、同进程的唯一活跃会话。没有活跃任务时，
@@ -138,10 +175,21 @@ func (g *fuseAgents) apply(line string) bool {
 	}
 	n, err := strconv.ParseInt(p[2], 10, 32)
 	st, ok := agentEvents[p[1]]
-	if err != nil || n <= 1 || (!ok && p[1] != "end") {
+	if err != nil || n <= 1 || (!ok && p[1] != "end" && p[1] != agentSeen) {
 		return false
 	}
 	pid := int32(n)
+	if p[1] == agentSeen { // 只收掉已完成：记下它的时候会话可能已经又跑起来了
+		if len(p) != 4 {
+			return false
+		}
+		s := g.sess[p[0]+":"+p[3]]
+		if s == nil || s.pid != pid || s.state != fuseDone {
+			return false
+		}
+		s.state, s.window, s.bound = fuseQuiet, 0, false
+		return true
+	}
 	// 钩子只取字母、数字、下划线和短横线，匿名键与纯数字会话号分开。
 	anon := p[0] + ":#" + strconv.FormatInt(n, 10)
 	key, renamed := anon, false
@@ -169,7 +217,9 @@ func (g *fuseAgents) apply(line string) bool {
 		if g.sess == nil {
 			g.sess = map[string]*fuseSess{}
 		}
-		g.sess[key] = &fuseSess{agent: p[0], pid: pid, state: st, at: fuseNow()}
+		s = &fuseSess{agent: p[0], pid: pid, state: st, at: fuseNow()}
+		s.mark(st, true, g.replay)
+		g.sess[key] = s
 		return true
 	}
 	changed := renamed || s.state != st || s.pid != pid
@@ -177,6 +227,7 @@ func (g *fuseAgents) apply(line string) bool {
 		s.window, s.bound = 0, false
 	}
 	changed = changed || s.stale
+	s.mark(st, s.pid != pid, g.replay)
 	s.state, s.pid, s.at, s.stale = st, pid, fuseNow(), false
 	return changed
 }
@@ -253,12 +304,34 @@ func (g *fuseAgents) of(slot *fuseSlot) fuseState {
 	return best
 }
 
+// since：slot 里处于 st 的会话最早从什么时候开始；有一个说不清就不说（零）。
+func (g *fuseAgents) since(slot *fuseSlot, st fuseState) (at time.Time) {
+	for _, s := range g.sess {
+		if s.state != st || s.stale || s.window != slot.ID || g.owner[s.pid] != slot.PID {
+			continue
+		}
+		t := s.began
+		if st == fuseAsk {
+			t = s.asked
+		}
+		if t.IsZero() {
+			return t
+		}
+		if at.IsZero() || t.Before(at) {
+			at = t
+		}
+	}
+	return at
+}
+
 // fuseHearStart：进融合时调——从事件文件末尾往回一段读起，重建现在各会话的状态。
 func (a *app) fuseHearStart(f *fusion) {
 	if fi, err := os.Stat(agentEventsFile()); err == nil && fi.Size() > agentTail {
 		f.agents.off, f.agents.skip = fi.Size()-agentTail, true
 	}
+	f.agents.replay = true
 	a.fuseHear()
+	f.agents.replay = false
 }
 
 // fuseHear：读事件文件里新来的行（fuseTick 每拍调：没有新内容时只问一次文件大小）。会话状态变了外框重画。
@@ -393,14 +466,14 @@ func (a *app) fuseOwned(owner map[int32]int32, dead []int32) {
 	}
 }
 
-// 看过当前窗口，不清除同一应用其他窗口的完成标记。
-func (g *fuseAgents) seen(slot *fuseSlot) bool {
-	hit := false
-	for _, s := range g.sess {
+// 看过当前窗口，不清除同一应用其他窗口的完成标记。返回收掉了哪些，写成事件文件里的行（agentKeepSeen）。
+func (g *fuseAgents) seen(slot *fuseSlot) (lines []string) {
+	for key, s := range g.sess {
 		if s.state == fuseDone && s.window == slot.ID && g.owner[s.pid] == slot.PID {
 			s.state, s.window, s.bound = fuseQuiet, 0, false
-			hit = true
+			agent, sid, _ := strings.Cut(key, ":")
+			lines = append(lines, agent+" "+agentSeen+" "+strconv.FormatInt(int64(s.pid), 10)+" "+sid)
 		}
 	}
-	return hit
+	return lines
 }

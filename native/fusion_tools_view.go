@@ -70,8 +70,12 @@ func (a *app) fuseToolsView(c *ui.Context, k tokens) {
 	// 页头只有一行：首页是当前窗口（应用名加粗、标题灰色缩写），子页是返回和页名；其余入口都收进 ⋯。
 	ui.Row(c).Height(42).Padding(0, 11).Gap(6).AlignItems(ui.Center).Children(func() {
 		if !back {
-			a.fusePanelHeading(text(c, f.cur.App, 13, 18, 600, k.fg).SingleLine())
-			text(c, clipRunes(f.cur.Title, 42), 11, 16, 400, k.muted).Grow(1).Basis(0).SingleLine()
+			title := f.cur.Title
+			if a.shadeHides(f.cur) {
+				title = ""
+			}
+			a.fusePanelHeading(text(c, a.slotName(f.cur), 13, 18, 600, k.fg).SingleLine())
+			text(c, clipRunes(title, 42), 11, 16, 400, k.muted).Grow(1).Basis(0).SingleLine()
 		} else {
 			backLabel := tr("返回融合工具")
 			if t.binding != nil && !t.binding.fromHome || t.simulation != nil || t.matchDraft != nil && !t.matchDraft.fromHome || t.examples && t.edit != nil {

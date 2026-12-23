@@ -18,6 +18,10 @@ import (
 )
 
 func main() {
+	if out := os.Getenv("TOSKR_SHARE_CHECK"); out != "" && !released() { // 开发用：核对认不认得出共享屏幕（fusion_shade_check.go）
+		runShareCheck(out)
+		return
+	}
 	macos.WebFontSmoothing() // 同 Tauri -webkit-font-smoothing: antialiased：关掉字体平滑，字不发粗
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
@@ -104,6 +108,7 @@ func start() (*app, error) {
 	}
 	setLanguage(st.Settings().Language, mygo.App.PreferredLanguages())
 	setClock(mygo.App.Region())
+	setRegion(mygo.App.Region())
 	appLive = true
 	applyAppearance(st.Settings())
 	a := newApp(core.Mac{}, st)
@@ -134,7 +139,7 @@ func start() (*app, error) {
 	a.initLocalOCR()
 	a.panel.SetAlwaysOnTop(!st.Settings().PanelNotOnTop)
 	// 退出时 mygo 先逐个关窗，任何一个 PreventDefault 都会取消退出；只在非退出时把「关闭」改成隐藏
-	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true; a.workFlush() })
 	// 二次启动（再次 open / 从启动台点开）且没有可见窗口时唤出面板，同 Tauri single_instance → request_show_panel
 	mygo.App.OnActivate(func(visible bool) {
 		if !visible && !a.quitting {
@@ -144,6 +149,7 @@ func start() (*app, error) {
 	})
 	mygo.App.OnRegionChanged(func(r mygo.Region) { // 系统里改了 24 小时制或地区
 		setClock(r)
+		setRegion(r)
 		a.refreshTray()
 		a.invalidateAll()
 	})

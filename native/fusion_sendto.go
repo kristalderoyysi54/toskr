@@ -35,8 +35,8 @@ func (a *app) fuseSendMenu(m *ui.Menu, notes func() []store.Note) {
 			if s.own != nil {
 				continue
 			}
-			it := m.Item(strconv.Itoa(i+1) + " · " + s.App).ID(prefix + strconv.FormatUint(uint64(s.ID), 10)).Checked(s == f.cur)
-			if s.Title != "" && s.Title != s.App {
+			it := m.Item(strconv.Itoa(i+1) + " · " + a.slotName(s)).ID(prefix + strconv.FormatUint(uint64(s.ID), 10)).Checked(s == f.cur)
+			if s.Title != "" && s.Title != s.App && !a.shadeHides(s) {
 				it.Subtitle(clipRunes(s.Title, 42)) // 同应用的两格靠标题分
 			}
 			if it.Chosen() {

@@ -86,7 +86,7 @@ func (d *fuseDrag) holdCenter(p mygo.Point) float32 {
 }
 
 func (a *app) fuseDropUndo(f *fusion, slot, previous *fuseSlot) {
-	a.showHUDUndo("ok", fmt.Sprintf(trAs("%s 已加入融合", "%s joined Fusion"), slot.App), func() {
+	a.showHUDUndo("ok", fmt.Sprintf(trAs("%s 已加入融合", "%s joined Fusion"), a.slotName(slot)), func() {
 		if a.fuse == f {
 			if previous != nil && f.cur == slot {
 				a.fuseSwitch(previous) // 期间主动切过应用时，保留用户选择。

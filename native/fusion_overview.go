@@ -84,6 +84,7 @@ func (a *app) fuseToggleOverview(f *fusion) {
 	if a.fuseOverviewBlocked(f) {
 		return
 	}
+	a.fuseCardClose("打开总览")
 	a.fuseSetOpen(false)
 	f.tools.revision.Add(1)
 	f.cancelScope()
@@ -286,6 +287,9 @@ func (a *app) fuseOverviewTick(f *fusion) {
 				}
 				card := v.cards[s]
 				card.title = w.title
+				if w.img != nil {
+					a.shadeFrost(s, w.img)
+				}
 				switch {
 				case w.img == nil:
 					card.thumb = nil

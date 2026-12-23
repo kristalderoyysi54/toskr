@@ -293,11 +293,11 @@ func TestFuseXmasHover(t *testing.T) {
 	}
 	frame := ui.NewTester(a.fuseFrameView, 520, 420)
 	settled(frame, false)
-	// 当前图标（左栏第一格，中心约 22,77）上的帽子；树在左栏底部、退出按钮上面
+	// 当前图标（左栏第一格，中心约 22,77）上的帽子；树在左栏底部、融合选项按钮上面
 	check("rail-hat", frame, [2]float32{300, 200}, [2]float32{22, 80}, image.Rect(0, 57, 12, 78))
-	check("tree", frame, [2]float32{300, 200}, [2]float32{22, 350}, image.Rect(0, 320, 44, 372))
+	check("tree", frame, [2]float32{300, 200}, [2]float32{22, 316}, image.Rect(0, 286, 44, 338))
 	settled(frame, true) // 深色：树顶的光晕是画出来的半透明圆，不是贴纸自带的颜色
-	check("tree-dark", frame, [2]float32{300, 200}, [2]float32{22, 350}, image.Rect(0, 320, 44, 372))
+	check("tree-dark", frame, [2]float32{300, 200}, [2]float32{22, 316}, image.Rect(0, 286, 44, 338))
 	check("rail-hat-dark", frame, [2]float32{300, 200}, [2]float32{22, 80}, image.Rect(0, 57, 12, 78))
 
 	spine := ui.NewTester(a.panelView, fuseSpineW, 560)

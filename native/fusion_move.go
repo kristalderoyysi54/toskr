@@ -113,6 +113,7 @@ func (a *app) fuseTowStep(r macos.Rect) {
 	if f.mat != nil && !f.matLag {
 		f.mat.SetBounds(stage)
 	}
+	a.shadeFollow()
 	if a.panel != nil {
 		p := a.fusePanelBounds()
 		a.placed, a.edgeMachineUntil = p, time.Now().Add(250*time.Millisecond)

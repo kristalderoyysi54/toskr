@@ -137,10 +137,12 @@ func (a *app) clipRemindPopover(c *ui.Context, k tokens) {
 	}
 	p := stok(c).primary
 	white := ui.RGB(255, 255, 255)
-	w, h := c.Size()
+	page := a.pageBox(c)
+	w := page.W
 	at := a.remindAt
+	at.X, at.Y = at.X-page.X, at.Y-page.Y
 	ui.Overlay(c, func() {
-		if ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Key("remind-dim").Clicked() {
+		if ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Key("remind-dim").Clicked() {
 			a.remindPick = ""
 		}
 		pw := min(float32(280), w-16)
@@ -151,7 +153,7 @@ func (a *app) clipRemindPopover(c *ui.Context, k tokens) {
 		if y < 8 {
 			y = at.Y + at.H + 6
 		}
-		pop := floatSurface(ui.Column(c).Absolute().Left(x).Top(y).Width(pw).Padding(12).Gap(6).Radius(rr(12)).Key("remind-pop"), k)
+		pop := floatSurface(ui.Column(c).Absolute().Left(page.X+x).Top(page.Y+y).Width(pw).Padding(12).Gap(6).Radius(rr(12)).Key("remind-pop"), k)
 		if pop.OverlayShortcut(0, ui.KeyEscape) {
 			a.remindPick = ""
 		}
@@ -273,8 +275,10 @@ func (a *app) clipPickPopover(c *ui.Context, k tokens) {
 	}
 	p := stok(c).primary
 	white := ui.RGB(255, 255, 255)
-	w, h := c.Size()
+	page := a.pageBox(c)
+	w := page.W
 	at := a.clipPickAt
+	at.X, at.Y = at.X-page.X, at.Y-page.Y
 	all := a.allFileTargets()
 	searchable := len(all) > 9
 	if !searchable {
@@ -310,7 +314,7 @@ func (a *app) clipPickPopover(c *ui.Context, k tokens) {
 	}
 	digits := !searchable // 有搜索框时数字要能打进框里
 	ui.Overlay(c, func() {
-		if ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Key("clip-pick-dim").Clicked() {
+		if ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Key("clip-pick-dim").Clicked() {
 			a.clipPick = ""
 		}
 		pw := min(float32(300), w-16)
@@ -331,7 +335,7 @@ func (a *app) clipPickPopover(c *ui.Context, k tokens) {
 		if y < 8 {
 			y = at.Y + at.H + 6
 		}
-		pop := floatSurface(ui.Column(c).Absolute().Left(x).Top(y).Width(pw).Padding(12).Gap(6).Radius(rr(12)).Key("clip-pick"), k)
+		pop := floatSurface(ui.Column(c).Absolute().Left(page.X+x).Top(page.Y+y).Width(pw).Padding(12).Gap(6).Radius(rr(12)).Key("clip-pick"), k)
 		switch { // 托盘开着时无论焦点在哪都收得到
 		case pop.OverlayShortcut(0, ui.KeyEnter):
 			if enter != "" {

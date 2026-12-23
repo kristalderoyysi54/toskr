@@ -42,6 +42,7 @@ func (a *app) fuseSpineZ() {
 type fuseSpineTip struct {
 	label string
 	y     float32 // 距侧脊上沿的窗口点数
+	more  string  // 第二行；空 = 只有一行
 }
 
 func (f *fusion) setSpineTip(tip fuseSpineTip) {
@@ -58,10 +59,13 @@ func (f *fusion) setSpineTip(tip fuseSpineTip) {
 // 用窗口坐标算高度，让缩放后的图标与 fuseTick 看到的悬停区对齐。短窗先收起文字，保留每个入口。
 const fuseSpinePad = 6
 
-func fuseSpineCellH(h int) int {
+func fuseSpineCellH(h int) int { return fuseSpineCells(h, 7) }
+
+// fuseSpineCells：n 格分 h 高时每格多高。
+func fuseSpineCells(h, n int) int {
 	room := h - 2*fuseSpinePad - 2*10 - 4*4 // 两条分隔带，四处按钮间距
 	// 不够高时先缩到 45（放大到 125% 时图标和文字也都还在），给下面的笔记格腾地方；再矮才连文字一起收
-	return min(48, room/7, max(45, (room-14-3*40)/7))
+	return min(48, room/n, max(45, (room-14-3*40)/n))
 }
 
 func fuseSpineHover(y, h int) bool {
@@ -73,6 +77,15 @@ func (a *app) fuseShowMain(page int, inbox bool) {
 	if a.fuse == nil {
 		return
 	}
+	a.fuseGoPage(page, inbox, false)
+	a.fuseSetOpen(true)
+	if a.panel != nil {
+		a.panel.Invalidate()
+	}
+}
+
+// fuseGoPage 换到要看的一页。card：给侧脊旁的单页卡片用——收件箱直接筛出来，不借笔记页底部的抽屉。
+func (a *app) fuseGoPage(page int, inbox, card bool) {
 	a.fuse.tools.stopSample()
 	a.fuse.tools.visible = false
 	a.fuseToolsRepaint()
@@ -80,7 +93,7 @@ func (a *app) fuseShowMain(page int, inbox bool) {
 		page = pageNotes
 		a.searchOpen, a.query, a.noteFilter = false, "", ""
 		a.chosen.Clear()
-		if a.drawerMode() && a.counts[store.SectionInbox] > 0 {
+		if !card && a.drawerMode() && a.counts[store.SectionInbox] > 0 {
 			if !a.inboxDrawerOpen() {
 				a.patchSettings(func(s *store.Settings) { s.InboxOpen = true })
 			}
@@ -108,10 +121,6 @@ func (a *app) fuseShowMain(page int, inbox bool) {
 	if page >= 0 {
 		a.switchPage(page)
 	}
-	a.fuseSetOpen(true)
-	if a.panel != nil {
-		a.panel.Invalidate()
-	}
 }
 
 func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
@@ -124,8 +133,12 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 	folder := a.fuseFolder(f.cur.Bundle)
 	xmas := a.fuseXmas() // 节日装饰（fusion_xmas.go）
 	var hover fuseSpineTip
+	if f.spineMid == nil {
+		f.spineMid = map[string]int{}
+	}
 	watching, pending := a.fuseToolsBadge()
 	away, awayName := a.fuseAwayTarget()
+	day, clock := a.offworkToday() // 下班倒计时（fusion_offwork.go）
 	var action func()
 	var trigger string
 	var keyboard bool
@@ -177,10 +190,15 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 		}
 		b := ui.Column(c).Absolute().Top(top).Left(3).Size(w-6, ch).Center().Radius(rr(8)).Key(key).Transition(fuseMoveTr(c)).
 			Role(ui.RoleButton).Label(tip).Focusable()
-		if !f.open && !f.hidesSpine() && !f.shot && !f.slide.active {
+		f.spineMid[icon] = y + cell/2
+		on := icon == "archive" && f.scenePop != nil || icon == offworkIcon && f.offwork.shown() || f.card.icon == icon || icon == "folder" && f.card.icon == "inbox" && folder == store.SectionInbox
+		if !f.open && !f.hidesSpine() && !f.shot && !f.slide.active && !on && !f.cardOn() { // 卡片浮层开着：提示会和它叠在一起，不出
 			ui.TooltipBase(c, b, func(t ui.Element) {
 				t.AccessHidden(true)
-				hover = fuseSpineTip{tip, float32(y) + float32(cell)/2}
+				hover = fuseSpineTip{label: tip, y: float32(y) + float32(cell)/2}
+				if icon == offworkIcon {
+					hover.more = offworkDayText(a.now())
+				}
 			})
 		}
 		if !f.open && f.spineFocus == icon {
@@ -198,8 +216,15 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 			if b.Hovered() {
 				bg = fuseMixColor(bg, fg, .10)
 			}
-		} else if b.Hovered() {
+		} else if b.Hovered() || on {
 			bg = ink.track
+		}
+		if !f.open && f.bye == nil {
+			if over, say := a.fuseSpineDrop(b, icon); over {
+				bg = ink.track
+				b.Border(1.5/z, fuseInkOn(ground).fg.Alpha(.8))
+				hover = fuseSpineTip{label: say, y: float32(y) + float32(cell)/2}
+			}
 		}
 		fadeColor(b, "bg", bg, tweenControl)
 		if !reduceMotion(c) {
@@ -226,7 +251,11 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 							size = min(size, ch-min(15, 16/z)-7/z)
 						}
 					}
-					licon(c, icon, size, fg)
+					if icon == offworkIcon {
+						offworkRing(c, size, day.frac(), day.left > 0 && day.left <= offworkSoon, ground, ink)
+					} else {
+						licon(c, icon, size, fg)
+					}
 				}
 				if ch >= 36 {
 					if active {
@@ -271,6 +300,7 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 			}
 		})
 		if b.Hovered() && !f.open && !f.slide.active { // 光标到了入口上：点下去要画的那一页先排好
+			a.warm.full = icon == "toskr"
 			switch icon {
 			case "toskr":
 				a.warmPage(c.Now(), a.page)
@@ -294,8 +324,22 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 	button("toskr", "Toskr", full, 0, func() { a.fuseShowMain(-1, false) })
 	// 不改「Toskr」的命中范围和 HUD 锚点。多出文件夹时，剩下七格等分可用高度。
 	const folderGap = 8
+	left := height - cell
 	if folder != "" {
-		cell = fuseSpineCellH(height - cell - folderGap)
+		left -= folderGap
+		cell = fuseSpineCellH(left)
+	}
+	// 下班倒计时那一格：太矮、放不下时不出，不挤掉别的格
+	if clock {
+		n := 7
+		if folder != "" {
+			n = 8
+		}
+		if h := fuseSpineCells(left-4, n); h >= offworkCellMin {
+			cell = h
+		} else {
+			clock = false
+		}
 	}
 	divider(10)
 	// 新建入口在面板里：没有规则时首页就是新建，有规则时列表标题旁有「新建区域提醒」。
@@ -311,30 +355,36 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 	}
 	button(icon, label, tip, pending, func() { a.fuseToolsOpen(false) })
 	y += 4
-	button("archive", trAs("现场", "Scenes"), trAs("打开现场快照", "Open scenes"), len(a.sceneCards()), a.sceneViewOpen)
+	mid, half := y+cell/2, cell/2
+	button("archive", trAs("现场", "Scenes"), trAs("打开现场快照", "Open scenes"), len(a.sceneCards()), func() { a.scenePopToggle(mid, half, f.slide.keyboard) })
 	divider(10)
 	for _, p := range a.visiblePages() {
-		open := func() { a.fuseShowMain(p, false) }
+		open := func(icon string) func() {
+			return func() { a.fuseCardTap(icon, func() { a.fuseShowMain(p, false) }) }
+		}
 		switch p {
 		case pageClip:
-			button("clipboard-list", trAs("剪贴", "Clips"), trAs("打开剪贴板", "Open clipboard"), 0, open)
+			button("clipboard-list", trAs("剪贴", "Clips"), trAs("打开剪贴板", "Open clipboard"), 0, open("clipboard-list"))
 		case pageNotes:
-			button("notebook-pen", trAs("笔记", "Notes"), trAs("打开笔记", "Open notes"), 0, func() {
-				if folder != "" && a.noteFilter == folder {
-					a.pickNoteGroup("")
-				}
-				open()
-			})
+			button("notebook-pen", trAs("笔记", "Notes"), trAs("打开笔记", "Open notes"), 0, open("notebook-pen"))
 		case pageTasks:
-			button("list-todo", trAs("任务", "Tasks"), trAs("打开任务", "Open tasks"), a.overdueCount(), open)
+			button("list-todo", trAs("任务", "Tasks"), trAs("打开任务", "Open tasks"), a.overdueCount(), open("list-todo"))
 		}
 		y += 4
 	}
-	button("inbox", trAs("收件", "Inbox"), trAs("打开收件箱", "Open inbox"), a.counts[store.SectionInbox], func() { a.fuseShowMain(pageNotes, true) })
+	button("inbox", trAs("收件", "Inbox"), trAs("打开收件箱", "Open inbox"), a.counts[store.SectionInbox], func() {
+		a.fuseCardTap("inbox", func() { a.fuseShowMain(pageNotes, true) })
+	})
+	f.offworkAt = offworkSpot{}
+	if clock {
+		y += 4
+		f.offworkAt = offworkSpot{y + cell/2, cell / 2}
+		button(offworkIcon, trAs("下班", "Wrap up"), day.leftText(), 0, a.offworkToggle)
+	}
 	if folder != "" {
 		divider(folderGap)
 		name := a.sectionName(folder)
-		button("folder", name, trAs("打开笔记文件夹 · ", "Open folder · ")+name, 0, func() { a.fuseOpenFolder(folder) })
+		button("folder", name, trAs("打开笔记文件夹 · ", "Open folder · ")+name, 0, func() { a.fuseCardTap("folder", func() { a.fuseOpenFolder(folder) }) })
 	}
 	y = a.fuseStashTabs(c, y, height, groundAt, &hover)
 	if f.bye != nil {
@@ -347,6 +397,20 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 		if xmas {
 			fuseXmasSpineCalendar(c, float32(y)/z, float32(height-fuseSpinePad)/z, w, z)
 		}
+	}
+	if f.scenePop != nil && c.Shortcut(0, ui.KeyEscape) { // 点「现场」格后键盘在侧脊这扇窗里
+		a.sceneSoon(func() {
+			if a.fuse == f && f.scenePop != nil {
+				a.scenePopDismiss(f)
+			}
+		})
+	}
+	if f.offwork.shown() && c.Shortcut(0, ui.KeyEscape) {
+		a.sceneSoon(func() {
+			if a.fuse == f && f.offwork != nil {
+				a.offworkDismiss(f)
+			}
+		})
 	}
 	// 收起的侧栏是另一个窗口，拖动时由它接收 Esc。
 	if r := f.resize; r != nil && r.edge == fusePan && !r.up && c.Shortcut(0, ui.KeyEscape) {

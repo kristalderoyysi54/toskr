@@ -22,7 +22,7 @@ func (f *fusion) bindNumbers(pids []int32) {
 // 按键和点击使用同一组打开条件。已有总览时仍允许关闭。
 func (a *app) fuseOverviewBlocked(f *fusion) bool {
 	return f.overview == nil && (f.shot || f.moving() || f.resize != nil || f.park&fuseParkSpace != 0 || f.railSort.active != "" ||
-		a.fdrag.id != 0 || a.fuseDropBusy() || f.open && (f.editing || a.menuOpen))
+		a.fdrag.id != 0 || a.fuseDropBusy() || f.busy() && (f.editing || a.menuOpen))
 }
 
 // 进程可能还有未加入融合的窗口。只在命中数字组合时查一次窗口顺序，不在按键回调里等待应用答复。

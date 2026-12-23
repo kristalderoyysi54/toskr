@@ -21,6 +21,7 @@ type fusePreview struct {
 	closed                  atomic.Bool
 	rect                    mygo.Rectangle
 	rows                    []fusePreviewRow
+	words                   *fuseWords // 它最后说的话（fusion_words.go）；rect 为空时画在任务卡里
 }
 
 type fusePreviewRow struct {
@@ -58,6 +59,12 @@ func (f *fusion) inputRegions() []mygo.Rectangle {
 	}
 	if f.viewMenuShown() {
 		regions = append(regions, f.viewMenu.rect)
+	}
+	if f.scenePop != nil {
+		regions = append(regions, f.scenePop.rect)
+	}
+	if f.offwork.shown() {
+		regions = append(regions, f.offwork.rect)
 	}
 	if f.tourShown() && f.tour.rect.Width > 0 {
 		regions = append(regions, f.tour.rect)
@@ -117,8 +124,19 @@ func (a *app) fusePreviewTick(f *fusion) {
 	}
 	p.started = true
 	h, slot := f.host, p.slot
+	var from fuseWordsFrom
+	ask := false
+	if a.store.Settings().FuseLastWords {
+		from, ask = f.wordsFrom(slot)
+	}
+	tasks := slot.claudeTasks > 0 // 有任务卡：不列窗口，只把话读来放进那张卡
+	if tasks && !ask {
+		p.ready = true
+		return
+	}
 	fuseAsync(func() {
 		var rows []fusePreviewRow
+		windows := 0
 		for _, w := range h.PreviewWindows(slot.PID) {
 			if p.closed.Load() {
 				return
@@ -126,6 +144,7 @@ func (a *app) fusePreviewTick(f *fusion) {
 			if w.ID == 0 || w.Bundle != slot.Bundle || w.PID != slot.PID {
 				continue
 			}
+			windows++
 			row := fusePreviewRow{Win: w}
 			if w.FullScreen {
 				row.away = macos.FullScreen
@@ -137,6 +156,10 @@ func (a *app) fusePreviewTick(f *fusion) {
 			}
 			rows = append(rows, row)
 		}
+		var words *fuseWords
+		if ask && windows < 2 && !p.closed.Load() {
+			words = fuseLoadWords(from, now)
+		}
 		a.onMain(func() {
 			if a.fuse != f || f.preview != p {
 				return
@@ -146,7 +169,13 @@ func (a *app) fusePreviewTick(f *fusion) {
 				return
 			}
 			p.ready = true
-			if len(rows) < 2 {
+			switch {
+			case tasks:
+				p.words = words
+			case words != nil && slot != f.cur:
+				f.openWords(p, words)
+			}
+			if tasks || len(rows) < 2 {
 				a.fuseRepaint()
 				return
 			}
@@ -254,6 +283,10 @@ func (a *app) fusePreviewView(c *ui.Context, k tokens, f *fusion) {
 	ui.Overlay(c, func() {
 		p := f.preview
 		if p == nil || p.rect.Width == 0 {
+			return
+		}
+		if p.words != nil {
+			a.fuseWordsCard(c, k, f, p)
 			return
 		}
 		r, accent := p.rect, stok(c).primary

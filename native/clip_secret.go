@@ -205,23 +205,28 @@ func (a *app) secretMeta(n store.Note) (string, float32, bool) {
 // secretRing：剩余时间的小圆环（满圈 = 10 分钟），状态色只落在这一圈细线上。
 func secretRing(c *ui.Context, k tokens, frac float32) {
 	ui.Box(c).Size(11, 11).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
-		cx, cy, rad := r.X+r.W/2, r.Y+r.H/2, r.W/2-1
-		var track ui.Path
-		ellipsePath(&track, cx, cy, rad, rad)
-		p.StrokePath(&track, 1.5, k.muted.Alpha(0.28))
-		var arc ui.Path
-		steps := max(int(frac*36), 1)
-		for i := 0; i <= steps; i++ {
-			t := -math.Pi/2 + 2*math.Pi*float64(frac)*float64(i)/float64(steps)
-			x, y := cx+rad*float32(math.Cos(t)), cy+rad*float32(math.Sin(t))
-			if i == 0 {
-				arc.MoveTo(x, y)
-			} else {
-				arc.LineTo(x, y)
-			}
-		}
-		p.StrokePath(&arc, 1.5, k.amberText)
+		strokeRing(p, r, 1.5, frac, k.muted.Alpha(0.28), k.amberText)
 	})
+}
+
+// strokeRing：贴着 r 内侧画一圈，从正上方顺时针把 frac 那么多画成 arc 的颜色。
+func strokeRing(p *ui.Painter, r ui.Rect, width, frac float32, base, arc ui.Color) {
+	cx, cy, rad := r.X+r.W/2, r.Y+r.H/2, r.W/2-max(1, width/2)
+	var track ui.Path
+	ellipsePath(&track, cx, cy, rad, rad)
+	p.StrokePath(&track, width, base)
+	var path ui.Path
+	steps := max(int(frac*36), 1)
+	for i := 0; i <= steps; i++ {
+		t := -math.Pi/2 + 2*math.Pi*float64(frac)*float64(i)/float64(steps)
+		x, y := cx+rad*float32(math.Cos(t)), cy+rad*float32(math.Sin(t))
+		if i == 0 {
+			path.MoveTo(x, y)
+		} else {
+			path.LineTo(x, y)
+		}
+	}
+	p.StrokePath(&path, width, arc)
 }
 
 // secretTTLModes：设置里三档的取值（与 segmented 的下标对应）。

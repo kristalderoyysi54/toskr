@@ -40,6 +40,7 @@ func TestPageWarmFirstFrame(t *testing.T) {
 		}
 		tt.Advance(2 * pageWarmKeep)
 		if warm {
+			a.warm.full = true // 接着展开的是完整面板
 			a.warmPage(tt.Now(), p)
 			tt.Frame()
 			tt.Advance(300 * time.Millisecond) // 光标移到入口上到点下去，总要隔一会儿
@@ -254,10 +255,10 @@ func TestPageWarmHoverThenClick(t *testing.T) {
 		tt.Advance(2 * pageWarmKeep)
 		tt.Release(x, y)
 		tt.Advance(time.Second)
-		if !a.fuse.open || a.page != p {
-			t.Fatalf("「%s」应展开第 %d 页：%v 第 %d 页", label, p, a.fuse.open, a.page)
+		if !a.fuse.cardOn() || a.page != p {
+			t.Fatalf("「%s」应弹出第 %d 页：%v 第 %d 页", label, p, a.fuse.cardOn(), a.page)
 		}
-		a.fuseSetOpen(false)
+		a.fuseCardClose("测试")
 		tt.Advance(time.Second)
 	}
 }

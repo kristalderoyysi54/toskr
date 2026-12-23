@@ -135,15 +135,75 @@ func TestBossFromDesktop(t *testing.T) {
 	}
 }
 
-// 什么都没设置：只提示，不静音也不动窗口。
+// bossUnset：老板键什么都没指定过。
+func bossUnset(a *app, private ...string) {
+	a.fuseAssignRole(fuseRoleWork, "")
+	a.patchSettings(func(s *store.Settings) { s.PrivateApps = private })
+}
+
+// 一次融合都没开过，什么都没设置：只提示，不静音也不动窗口。
 func TestBossNotSetUp(t *testing.T) {
 	a, h, audio, pin := bossTestApp(t)
-	a.fuseAssignRole(fuseRoleWork, "")
-	a.patchSettings(func(s *store.Settings) { s.PrivateApps = []string{"com.example.notrunning"} })
-	f := a.fuse
+	bossUnset(a, "com.example.notrunning")
+	a.fuseExit("测试")
+	a.fuseSaveSet(fuseSet{})
 	a.fuseBossKey()
-	if a.boss != nil || a.fuse != f || audio.sets != 0 || pin.hidden || len(h.hiddenApps) != 0 || !strings.Contains(a.hudText, "指定工作组合") {
+	if a.boss != nil || a.fuse != nil || audio.sets != 0 || pin.hidden || len(h.hiddenApps) != 0 || !strings.Contains(a.hudText, "先打开一次融合") {
 		t.Fatalf("应只提示：%q", a.hudText)
+	}
+}
+
+// 什么都没指定，融合开着：原地铺满，其他应用全部隐藏、静音、收起钉图；再按一次大小、应用、声音都回来，本来就藏着的不动。
+func TestBossStayCurrent(t *testing.T) {
+	a, h, audio, pin := bossTestApp(t)
+	bossUnset(a)
+	fuseAddWin(a, h, 11, 46, "Mail", fuseWinC)
+	h.setHidden(46, true)
+	f, frame := a.fuse, a.fuse.frame
+	a.fuseBossKey()
+	if a.fuse != f || f.frame != fuseTestWork || a.fuseBossBusy() || !audio.muted || !pin.hidden {
+		t.Fatalf("应留下现在的融合并铺满：%v", f.frame)
+	}
+	if !h.hiddenApps[44] || !h.hiddenApps[45] || h.hiddenApps[42] || h.hiddenApps[43] {
+		t.Fatalf("融合以外的都应隐藏：%v", h.hiddenApps)
+	}
+	a.fuseBossKey()
+	if a.boss != nil || a.fuse != f || f.frame != frame || audio.muted || pin.hidden || h.hiddenApps[44] || h.hiddenApps[45] || !h.hiddenApps[46] {
+		t.Fatalf("应原样回来：外框 %v 隐藏的应用 %v", f.frame, h.hiddenApps)
+	}
+}
+
+// 什么都没指定，融合没开：打开上一次的并铺满，其他应用全部隐藏；再按一次退出，窗口回原位。
+func TestBossStayLast(t *testing.T) {
+	a, h, _, _ := bossTestApp(t)
+	bossUnset(a)
+	a.fuseExit("测试")
+	a.fuseBossKey()
+	if a.fuse == nil || !slices.Equal(fuseIDs(a.fuse), []uint32{7, 8}) || a.fuse.frame != fuseTestWork || a.fuse.overview != nil || a.batch != nil {
+		t.Fatalf("应打开上一次的融合：%+v", a.fuse)
+	}
+	if !h.hiddenApps[44] || !h.hiddenApps[45] || h.hiddenApps[42] || h.hiddenApps[43] {
+		t.Fatalf("融合以外的都应隐藏：%v", h.hiddenApps)
+	}
+	a.fuseBossKey()
+	if a.fuse != nil || a.boss != nil || h.hiddenApps[44] || h.hiddenApps[45] || h.wins[7].win.Frame != fuseTestOrigin {
+		t.Fatal("应退出并放回原位")
+	}
+	if set := fuseReadSet(fuseSetPath()); len(set.Members) != 2 || set.Frame == fuseTestWork {
+		t.Fatalf("上次融合的大小不该被铺满盖掉：%+v", set)
+	}
+
+	for id := range h.wins { // 上次融合的应用都退出了：说一声，其他应用照样藏着，再按能回来
+		if w := h.wins[id].win; w.PID == 42 || w.PID == 43 {
+			delete(h.wins, id)
+		}
+	}
+	a.fuseBossKey()
+	if a.fuse != nil || !h.hiddenApps[44] || !strings.Contains(a.hudText, "上次融合的窗口都没打开") {
+		t.Fatalf("应提示：%q %v", a.hudText, h.hiddenApps)
+	}
+	if a.fuseBossKey(); a.boss != nil || h.hiddenApps[44] {
+		t.Fatal("应能切回")
 	}
 }
 
@@ -162,23 +222,16 @@ func TestBossCannotMute(t *testing.T) {
 	}
 }
 
-// 没指定工作组合：只隐藏应用；融合里没有私密应用时不拆它，这期间用户自己开的融合切回时也不动。
+// 一次融合都没开过、只列了要隐藏的应用：只隐藏它们；这期间用户自己开的融合切回时不动。
 func TestBossHideOnly(t *testing.T) {
 	a, h, _, _ := bossTestApp(t)
-	a.fuseAssignRole(fuseRoleWork, "")
-	a.patchSettings(func(s *store.Settings) { s.PrivateApps = []string{bossChat} })
-	f, frame := a.fuse, a.fuse.frame
-	a.fuseBossKey()
-	if a.fuse != f || f.frame != frame || !h.hiddenApps[44] || a.fuseBossBusy() {
-		t.Fatal("融合不用动")
-	}
-	a.fuseBossKey()
-	if a.fuse != f || f.frame != frame || h.hiddenApps[44] || a.boss != nil {
-		t.Fatal("切回后融合还是那份")
-	}
-
+	bossUnset(a, bossChat)
 	a.fuseExit("测试")
+	a.fuseSaveSet(fuseSet{})
 	a.fuseBossKey()
+	if a.fuse != nil || !h.hiddenApps[44] || h.hiddenApps[45] || a.fuseBossBusy() {
+		t.Fatalf("只该隐藏名单里的：%v", h.hiddenApps)
+	}
 	a.target = macos.FrontApp{PID: 45, BundleID: bossGhostty, Name: "Ghostty"}
 	a.fuseEnterTarget()
 	g := a.fuse
@@ -188,17 +241,28 @@ func TestBossHideOnly(t *testing.T) {
 	}
 }
 
-// 私密应用在融合里、又没有工作组合：先退出融合再隐藏，切回时照原样摆回来。
+// 私密应用在融合里、又没有工作组合：留下的融合不带它，它和别的应用一起隐藏；切回时照原样摆回来，横排比例也在。
 func TestBossPrivateInFusion(t *testing.T) {
 	a, h, _, _ := bossTestApp(t)
-	a.fuseAssignRole(fuseRoleWork, "")
-	a.patchSettings(func(s *store.Settings) { s.PrivateApps = []string{bossClaude} })
+	bossUnset(a, bossClaude)
+	f := a.fuse
+	p := &fuseSplit{slots: slices.Clone(f.slots), shares: []float64{.6, .4}, joined: slices.Clone(f.slots), last: f.slots[0]}
+	a.fusePlaceSplitAs(f, p, f.slots[1], true, nil) // 正看着私密的那扇
 	a.fuseBossKey()
-	if a.fuse != nil || !h.hiddenApps[43] {
-		t.Fatal("含私密应用的融合应退出")
+	if g := a.fuse; g == nil || !slices.Equal(fuseIDs(g), []uint32{7}) || g.frame != fuseTestWork || g.split != nil || !h.hiddenApps[43] || !h.hiddenApps[45] {
+		t.Fatalf("应只留不私密的：%+v %v", g, h.hiddenApps)
 	}
 	a.fuseBossKey()
-	if a.fuse == nil || !slices.Equal(fuseIDs(a.fuse), []uint32{7, 8}) || h.hiddenApps[43] {
+	if g := a.fuse; g == nil || !slices.Equal(fuseIDs(g), []uint32{7, 8}) || h.hiddenApps[43] || g.split == nil || math.Abs(g.split.shares[0]-.6) > .01 || g.cur.ID != 8 {
+		t.Fatalf("应摆回来：%+v", g)
+	}
+
+	bossUnset(a, bossClaude, bossCursor) // 融合里全是私密的：都藏起来，没有可留的
+	a.fuseBossKey()
+	if a.fuse != nil || a.fuseBossBusy() || !h.hiddenApps[42] || !h.hiddenApps[43] || !h.hiddenApps[44] {
+		t.Fatalf("应全部隐藏：%v", h.hiddenApps)
+	}
+	if a.fuseBossKey(); a.fuse == nil || !slices.Equal(fuseIDs(a.fuse), []uint32{7, 8}) {
 		t.Fatal("应摆回来")
 	}
 }
@@ -373,10 +437,10 @@ func TestBossNoAutoGroup(t *testing.T) {
 	}
 }
 
-// 快捷键排在原有几个之后（设置页按下标取），不以 fuse 开头（没开融合也注册），默认 ⇧⌘G，清除 = 恢复默认；关掉总开关时先切回。
+// 快捷键排在原有几个之后（设置页按下标取），不以 fuse 开头（没开融合也注册），默认 ⌥⇧D，清除 = 恢复默认；关掉总开关时先切回。
 func TestBossHotkey(t *testing.T) {
 	s := hotkeySlots[hotkeyBoss]
-	if s.id != "boss" || s.fused() || hotkeySlots[8].id != "fusezoom" || s.get(store.Settings{}) != "Shift+Cmd+G" || keyLabel(s.get(store.Settings{})) != "⇧⌘G" {
+	if s.id != "boss" || s.fused() || hotkeySlots[8].id != "fusezoom" || s.get(store.Settings{}) != "Alt+Shift+D" || keyLabel(s.get(store.Settings{})) != "⌥⇧D" {
 		t.Fatalf("位置或名字不对：%d %q", hotkeyBoss, s.id)
 	}
 	a, _, audio, _ := bossTestApp(t)
@@ -392,11 +456,11 @@ func TestBossHotkey(t *testing.T) {
 		t.Fatal("关掉总开关应切回，快捷键留着")
 	}
 	if err := a.setHotkey(s, ""); err != nil || a.store.Settings().BossKey != "" || s.get(a.store.Settings()) != bossKeyDefault {
-		t.Fatal("清除后应回到默认的 ⇧⌘G，设置里存空", err)
+		t.Fatal("清除后应回到默认的 ⌥⇧D，设置里存空", err)
 	}
 }
 
-// 设置 › 融合 › 秒切工作台：选工作组合、编辑名单、关掉后只剩总开关。
+// 设置 › 融合 › 秒切工作台：选工作组合、关掉后只剩总开关。要隐藏的应用在「私密窗口」一节，关掉总开关仍然留着。
 func TestBossSettings(t *testing.T) {
 	agentTestHome(t)
 	a, _, _, _ := bossTestApp(t)
@@ -421,12 +485,12 @@ func TestBossSettings(t *testing.T) {
 		return set
 	}
 	set := page("set-boss-none")
-	for _, want := range []string{"秒切工作台", "一键切到工作组合", "⌃⌥B", "工作组合: 未指定", "要隐藏的应用", "Chat", "Claude"} {
+	for _, want := range []string{"秒切工作台", "一键切到工作组合", "⌃⌥B", "工作组合: 现在的融合", "没开融合时打开上一次的，其他应用全部隐藏", "私密应用", "秒切工作台时也会隐藏它们", "Chat", "Claude"} {
 		if _, ok := set.Find(want); !ok {
 			t.Fatalf("应有 %q：%v", want, set.Texts())
 		}
 	}
-	mustClick(t, set, "工作组合: 未指定")
+	mustClick(t, set, "工作组合: 现在的融合")
 	if err := set.ChooseMenuItem("上班"); err != nil {
 		t.Fatal(err, set.Menu())
 	}
@@ -442,8 +506,11 @@ func TestBossSettings(t *testing.T) {
 	page("set-boss")
 	a.setBossEnabled(false)
 	set = page("set-boss-off")
-	if _, ok := set.Find("要隐藏的应用"); ok {
+	if _, ok := set.Find("工作组合: 上班"); ok {
 		t.Fatal("关掉后只留总开关")
+	}
+	if _, ok := set.Find("Claude"); !ok {
+		t.Fatal("名单还给私密窗口用，要留着")
 	}
 
 	a.setBossEnabled(true)
@@ -451,7 +518,7 @@ func TestBossSettings(t *testing.T) {
 	setLanguage("en", nil)
 	defer setLanguage("zh", nil)
 	set = page("set-boss-en")
-	for _, want := range []string{"Quick switch", "Switch to the work set in one press", "Work set", "Apps to hide"} {
+	for _, want := range []string{"Quick switch", "Switch to the work set in one press", "Work set", "Private apps"} {
 		if _, ok := set.Find(want); !ok {
 			t.Fatalf("英文界面应有 %q：%v", want, set.Texts())
 		}

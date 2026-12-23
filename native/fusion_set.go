@@ -178,8 +178,12 @@ func (a *app) fuseSaveSet(set fuseSet) {
 		a.lastSet = &set
 		return
 	}
+	first := a.lastSet == nil || (len(a.lastSet.Members) == 0) != (len(set.Members) == 0)
 	err := fuseWriteSet(fuseSetPath(), set)
 	a.lastSet = &set
+	if first { // 有没有融合可留变了：老板键跟着占用或让出
+		a.bossKeySync()
+	}
 	if err != nil {
 		diag.Push("融合: 上次融合写入失败: %v", err)
 		a.showHUD("warn", trAs("未能保存上次融合", "Could not save the last Fusion"))

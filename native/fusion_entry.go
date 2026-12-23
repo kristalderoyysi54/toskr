@@ -73,18 +73,26 @@ func (a *app) fuseEntryMenu(b ui.Element) {
 // 同一入口保留逐个添加，不必为单次操作清除上次组合。
 func (a *app) fuseOptionsMenu(m *ui.Menu) {
 	a.fuseMenuHoldMark()
-	if f := a.fuse; f != nil { // 融合中：加窗收进子菜单
-		m.Submenu(tr("加入窗口"), a.fuseAddMenu)
+	if f := a.fuse; f != nil { // 融合中，按用途分组（用户 2026-12-23）：现场、组合、窗口、临时遮挡、退出
+		// 外框的大小和位置在左栏视图按钮里（fusion_view_menu.go）；刷新外框颜色在 ⌘K，融合介绍在设置里重看。
+		a.sceneMenu(m)
+		m.Separator()
 		if set, ok := a.fuseCurrentSet(); ok {
-			if m.Item(trAs("存为组合…", "Save as set…")).Subtitle(fmt.Sprintf(trAs("当前 %d 个窗口", "%d windows now"), len(set.Members))).Chosen() {
-				fuseAsync(func() { a.onMain(func() { a.fuseNameOpen(true) }) }) // 会展开面板：等这一帧画完
-			}
 			if len(a.fuseNamedSets()) > 0 {
 				m.Submenu(trAs("切换到组合", "Switch to set"), a.fuseNamedMenu)
+			}
+			if m.Item(trAs("存为组合…", "Save as set…")).Subtitle(fmt.Sprintf(trAs("当前 %d 个窗口", "%d windows now"), len(set.Members))).Chosen() {
+				fuseAsync(func() { a.onMain(func() { a.fuseNameOpen(true) }) }) // 会展开面板：等这一帧画完
 			}
 			if m.Item(trAs("存为默认组合", "Save as default set")).Subtitle(fmt.Sprintf(trAs("当前 %d 个窗口", "%d windows now"), len(set.Members))).Chosen() {
 				a.fuseSaveDefault(set)
 			}
+		}
+		a.fuseBindMenu(m) // 绑定跟着组合一起存
+		m.Separator()
+		m.Submenu(tr("加入窗口"), a.fuseAddMenu)
+		if m.Item(tr("移除当前窗口")).Chosen() { // 会换窗口前后：等这一帧画完
+			fuseAsync(func() { a.onMain(a.fuseDetachCur) })
 		}
 		if len(f.missing) > 0 { // 关了 / 藏了 / 应用退出的成员留在组合里；不想要了在这里移出
 			m.Submenu(trAs("暂时不在的应用", "Away apps"), func(m *ui.Menu) {
@@ -95,43 +103,10 @@ func (a *app) fuseOptionsMenu(m *ui.Menu) {
 				}
 			})
 		}
-		m.Separator()
-		a.sceneMenu(m)
-		a.bossMenu(m)
-		m.Separator()
-		// 最大化、移除和退出会挪面板、换窗口前后，等这一帧画完再做。
-		label := trAs("最大化", "Maximize")
-		if work := f.frameWork(); f.zoomTarget(work) != work {
-			label = trAs("还原", "Restore")
-		}
-		zoom := m.Item(label)
-		if acc := a.store.Settings().FuseZoomKey; acc != "" { // 原生菜单不画 Trailing，快捷键写在副标题
-			zoom.Subtitle(keyLabel(acc))
-		}
-		if zoom.Chosen() {
-			fuseAsync(func() { a.onMain(func() { a.fuseZoomFrame("融合菜单") }) })
-		}
-		m.Submenu(trAs("铺到屏幕", "Tile on Screen"), func(m *ui.Menu) {
-			work := f.frameWork()
-			for tile, label := range [...]string{trAs("左半边", "Left Half"), trAs("右半边", "Right Half"), trAs("居中", "Center")} {
-				it := m.Item(label).Checked(fuseTiled(f.frame, fuseTileRect(work, tile)))
-				if tile == fuseTileCenter {
-					it.Subtitle(trAs("屏幕的 80%", "80% of the screen"))
-				}
-				if it.Chosen() {
-					fuseAsync(func() { a.onMain(func() { a.fuseTileFrame(tile) }) })
-				}
-			}
-		})
-		if m.Item(tr("移除当前窗口")).Chosen() {
-			fuseAsync(func() { a.onMain(a.fuseDetachCur) })
-		}
-		if m.Item(trAs("刷新外框颜色", "Refresh Frame Color")).Chosen() {
-			a.fuseResample()
-		}
-		a.fuseBindMenu(m)
-		if m.Item(tr("融合介绍")).Chosen() { // 收起面板、换外框焦点：等这一帧画完
-			fuseAsync(func() { a.onMain(a.fuseTourReplay) })
+		if a.bossAction() != "" || a.shadeAllLabel() != "" {
+			m.Separator()
+			a.bossMenu(m)
+			a.shadeAllMenu(m)
 		}
 		m.Separator()
 		if m.Item(trAs("退出融合", "Exit Fusion")).Chosen() {

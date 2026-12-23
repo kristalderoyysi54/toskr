@@ -327,6 +327,7 @@ func (a *app) fuseSplitCards(f *fusion, d *fuseRailDrag, p *fuseSplit) map[*fuse
 				if f.railDrag != d || !d.valid(a, f) || s.ID != id || s.PID != pid || s.away || !fuseCanCapture() {
 					return
 				}
+				a.shadeFrost(s, img)
 				d.cards[s] = fuseOverviewCard{thumb: ui.NewBitmap(img)}
 				if f.win != nil {
 					f.win.Invalidate()
@@ -392,7 +393,7 @@ func (a *app) fuseSplitDragHint(c *ui.Context, k tokens, f *fusion, d *fuseRailD
 			case s != d.source:
 				return itoa(j+1) + " / " + itoa(n)
 			case gone != nil:
-				return trAs("松开替换 ", "Replace ") + fuseSplitName(f, gone)
+				return trAs("松开替换 ", "Replace ") + a.fuseSplitName(f, gone)
 			case same && n == 2 && j == 0:
 				return trAs("松开放回左侧", "Release to keep left")
 			case same && n == 2:
@@ -451,7 +452,10 @@ func fuseSplitPlanTargets(stage ui.Rect, plan *fuseSplit, lead *fuseSlot, label 
 	return out
 }
 
-func fuseSplitName(f *fusion, s *fuseSlot) string {
+func (a *app) fuseSplitName(f *fusion, s *fuseSlot) string {
+	if a.shadeHides(s) {
+		return shadeTitle()
+	}
 	if f.multiWindow(s) {
 		return s.App + " · " + clipRunes(s.Title, 20)
 	}
@@ -514,7 +518,7 @@ func (a *app) fuseSplitTargets(c *ui.Context, k tokens, f *fusion, d *fuseRailDr
 			if t.lead {
 				ink = line
 			}
-			if thumb := cards[s].thumb; thumb != nil {
+			if thumb := a.slotShot(s, cards[s].thumb); thumb != nil {
 				w, h := thumb.Size()
 				ratio := float32(w) / float32(h)
 				// 宽度跟着块走（块在滑动、变宽时缩略图不溢出），最大到块宽、舞台高允许的大小
@@ -536,14 +540,14 @@ func (a *app) fuseSplitTargets(c *ui.Context, k tokens, f *fusion, d *fuseRailDr
 			}
 			ui.Row(c).Width(min(204, width-24)).Height(66).Padding(0, pad).Gap(10).AlignItems(ui.Center).Background(k.card).Radius(rr(14)).Border(1, k.floatBorder).Shadow(0, 5, 18, -4, k.floatShadowB).Children(func() {
 				if width >= 166 {
-					if img := a.appIcon(s.Bundle); img != nil {
+					if img, glyph := a.slotFace(s); img != nil {
 						ui.Image(c, img).Size(32, 32).Shrink(0)
 					} else {
-						licon(c, "app-window", 26, ink)
+						licon(c, glyph, 26, ink)
 					}
 				}
 				ui.Column(c).Grow(1).Basis(0).Gap(3).Children(func() {
-					text(c, fuseSplitName(f, s), 14, 19, 600, k.fg).FillWidth().SingleLine()
+					text(c, a.fuseSplitName(f, s), 14, 19, 600, k.fg).FillWidth().SingleLine()
 					text(c, t.side, 12, 17, 550, ink).FillWidth().SingleLine()
 				})
 			})
@@ -556,7 +560,7 @@ const fuseDragFollowScale = .72
 
 // fuseDragFollow：总览里拖卡片，窗口缩略图跟着指针走（用户 2026-12-15：「窗口拖不出来」）。没有预览时是应用图标。
 func (a *app) fuseDragFollow(c *ui.Context, k tokens, f *fusion, d *fuseRailDrag, pt ui.Point, cards map[*fuseSlot]fuseOverviewCard) {
-	thumb := cards[d.source].thumb
+	thumb := a.slotShot(d.source, cards[d.source].thumb)
 	w, h := d.from.W, d.from.H
 	if thumb == nil || w <= 0 || h <= 0 {
 		// 卡片的缩略图保留在原处，只让应用图标跟随指针。

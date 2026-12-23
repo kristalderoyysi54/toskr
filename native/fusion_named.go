@@ -150,6 +150,7 @@ func (a *app) fuseCommitSets(sets []*fuseNamedSet, what string) bool {
 	}
 	a.namedSets = sets
 	a.bossKeySync()
+	a.fuseDigitsSync()
 	return true
 }
 
@@ -366,7 +367,7 @@ func (a *app) fuseNamedMenu(m *ui.Menu) {
 		cur = f.named
 	}
 	for i, ns := range a.fuseNamedSets() {
-		it := m.Item(ns.Name).ID("set-" + itoa(i)).Subtitle(fuseSetSummary(&ns.Set)).Checked(cur != "" && strings.EqualFold(ns.Name, cur))
+		it := m.Item(ns.Name).ID("set-" + itoa(i)).Subtitle(a.fuseSetLine(i, ns)).Checked(cur != "" && strings.EqualFold(ns.Name, cur))
 		if it.Chosen() { // 会退出融合、挪窗口：等这一帧画完
 			fuseAsync(func() { a.onMain(func() { a.fuseOpenNamed(ns) }) })
 		}
@@ -601,7 +602,7 @@ func (a *app) fuseNameRow(c *ui.Context, k tokens, d *fuseNameDraft, i int, ns *
 			fuseSetIcons(c, a, k, &ns.Set, 20)
 			ui.Column(c).Grow(1).Basis(0).Gap(1).Children(func() {
 				text(c, ns.Name, 12, 17, 600, k.fg).SingleLine()
-				text(c, fuseSetSummary(&ns.Set), 11, 15, 400, k.muted).SingleLine()
+				text(c, a.fuseSetLine(i, ns), 11, 15, 400, k.muted).SingleLine()
 			})
 		})
 		if hit.Clicked() {

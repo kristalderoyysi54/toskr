@@ -119,7 +119,7 @@ func (a *app) fusePhotoSplit(f *fusion, p *fuseSplit, hint []ui.Rect, cards map[
 	for i, s := range p.slots {
 		pic := fusePhotoPic{slot: s, from: hint[i], to: to[i]}
 		if card, ok := cards[s]; ok && card.thumb != nil {
-			pic.bmp = card.thumb
+			pic.bmp = a.slotShot(s, card.thumb)
 		}
 		ph.pics = append(ph.pics, pic)
 	}

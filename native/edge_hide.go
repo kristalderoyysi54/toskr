@@ -152,6 +152,10 @@ func (a *app) blurHide() {
 		if a.fuseMenuHeld() {
 			diag.Push("融合: 融合菜单开着，失焦不收回侧脊")
 		}
+		if a.fuse.cardOn() {
+			a.fuseCardBlur()
+			return
+		}
 		if !a.fuseHoldPanel() {
 			a.fuseSetOpen(false)
 		}
@@ -350,6 +354,8 @@ func (a *app) startEdgeSupervisor() {
 				a.edgeTickOnce()
 				a.fuseDragTick()
 				a.fuseSupervise()
+				a.shadeSupervise()
+				a.progressTick()
 				a.refreshPasteFocus()
 			})
 		}

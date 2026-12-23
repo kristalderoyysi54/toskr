@@ -43,9 +43,13 @@ func (a *app) fuseSupervise() {
 		return
 	}
 	f.reading = true
-	before, h := f.look(), f.host
+	before, h, ask := f.look(), f.host, a.shadeAsk()
 	fuseAsync(func() {
 		stack := h.Stack()
+		var sight *shadeSight
+		if ask != nil {
+			sight = ask(h, stack)
+		}
 		fuseQuietMain(func() {
 			f.reading = false
 			if a.fuse != f {
@@ -62,6 +66,7 @@ func (a *app) fuseSupervise() {
 			f.stale, f.ahead = 0, &stack
 			a.fuseTick()
 			f.ahead = nil
+			a.shadeTick(sight)
 		})
 	})
 }
