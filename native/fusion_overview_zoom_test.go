@@ -163,6 +163,9 @@ func TestFuseOverviewRailPick(t *testing.T) {
 	overviewMarked(t, f)
 	fuseAddWin(a, h, 8, 42, "Cursor", fuseWinB)
 	a.fuseEnterTarget()
+	fuseAddWin(a, h, 9, 43, "Claude", fuseWinC)
+	a.fuseEnterTarget()
+	first.used = f.uses + 1 // 同一应用的两扇里最近用过的是它
 	fuseTicks(a, fuseSettleTicks)
 	a.fuseToggleOverview(f)
 	tt := ui.NewTester(a.fuseFrameView, 820, 320)
@@ -178,7 +181,7 @@ func TestFuseOverviewRailPick(t *testing.T) {
 		t.Fatal("总览未滚动", row, after)
 	}
 	card := overviewRed(tt)
-	if err := tt.Click("Cursor · main.go · 空闲"); err != nil {
+	if err := tt.Click("Cursor · 2 个窗口 · 空闲"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

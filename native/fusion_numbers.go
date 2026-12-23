@@ -81,7 +81,8 @@ func (f *fusion) numberHints(active bool) {
 	}
 }
 
-// fuseNumber：⌘N 按左栏第 N 格（一页并排算一格，fusion_page.go）：收起的页恢复整页，当前并排那格在几扇之间轮换。
+// fuseNumber：⌘N 按左栏第 N 格（一页并排、同一应用的几扇都算一格，fusion_page.go）：收起的页恢复整页，
+// 当前并排、同一应用的几扇在用时再按一次换到下一扇。
 func (a *app) fuseNumber(idx int) {
 	f := a.fuse
 	if f == nil {
@@ -92,10 +93,19 @@ func (a *app) fuseNumber(idx int) {
 		return
 	}
 	it := items[idx]
-	next := it.lead(f.cur)
+	next := f.railPick(it)
 	if p := it.page; p != nil && p == f.split && p.has(f.cur) { // 当前并排那一格：再按一次换到右边那扇（到头回到最左），原来 ⌘1 / ⌘2 分别切左右扇
 		for k := 1; k < len(p.slots); k++ {
 			if s := p.slots[(p.index(f.cur)+k)%len(p.slots)]; !s.away && slices.Contains(f.slots, s) {
+				next = s
+				break
+			}
+		}
+	}
+	if i := slices.Index(it.slots, f.cur); it.stacked() && i >= 0 {
+		next = it.slots[(i+1)%len(it.slots)] // 其余几扇都不在屏上时，照样换得过去
+		for k := 1; k < len(it.slots); k++ {
+			if s := it.slots[(i+k)%len(it.slots)]; !s.away {
 				next = s
 				break
 			}

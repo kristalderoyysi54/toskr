@@ -12,12 +12,12 @@ import (
 func TestFuseRailRemove(t *testing.T) {
 	a, _, h, _ := fuseTestApp(t)
 	a.fuseEnterTarget()
-	fuseAddWin(a, h, 8, 42, "Cursor", fuseWinB)
+	fuseAddWin(a, h, 8, 43, "Claude", fuseWinB)
 	a.fuseEnterTarget()
 	f := a.fuse
 	tt := ui.NewTester(a.fuseFrameView, 900, 560)
 	settled(tt, false)
-	dragRailTo(t, tt, "Cursor · main.go · 空闲", -16, 88)
+	dragRailTo(t, tt, "Cursor · 空闲", -16, 88)
 	if !slices.Equal(fuseIDs(f), []uint32{7, 8}) || h.wins[7].win.Frame != f.stage {
 		t.Fatal("拖出未松手时不能分离")
 	}
@@ -58,7 +58,7 @@ func TestFuseRailRemoveHint(t *testing.T) {
 	defer langEN.Store(wasEN)
 	for _, en := range []bool{false, true} {
 		langEN.Store(en)
-		box := fuseRailRemoveBox(f, ui.Point{X: -12, Y: 43})
+		box := fuseRailRemoveBox(f, ui.Point{X: -12, Y: 43}, 1)
 		if !fuseInside(box, fuseTestWork) {
 			t.Fatal("默认边距下图标和文字应完整可见", box)
 		}
@@ -69,7 +69,7 @@ func TestFuseRailRemoveHint(t *testing.T) {
 			} else {
 				a.appIcons[s.Bundle] = brandIcon("cursor")
 			}
-			tt := ui.NewTester(func(c *ui.Context) { a.fuseRailRemoveView(c, s) }, box.Width, box.Height)
+			tt := ui.NewTester(func(c *ui.Context) { a.fuseRailRemoveView(c, s, 1) }, box.Width, box.Height)
 			settled(tt, dark)
 			label := trAs("移除", "Remove")
 			r, ok := tt.Find(label)

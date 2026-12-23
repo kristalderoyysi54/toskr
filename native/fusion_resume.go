@@ -23,6 +23,7 @@ type fuseRejoin struct {
 	since, next      time.Time
 	seen             time.Time // 最后一次看到旧窗口：比它晚启动的进程才算重启
 	checking, manual bool
+	sat              bool // 窗口已经摆在舞台上了（从小窗回来）：不再从原位飞一块色块过来
 	candidate        uint32
 	why              string // 上次写进诊断日志的没接回原因，变了才再写
 }
@@ -237,6 +238,12 @@ func fuseFullDisplay(r macos.Rect) bool {
 func (a *app) fuseMissing(s *fuseSlot) {
 	f := a.fuse
 	if pid, ok := f.host.Owner(s.ID); !ok || pid != s.PID {
+		if s.tabNext != 0 { // 关掉的可能只是一页：先核对露出来的那扇，不是的话下一拍再当窗口已关闭
+			if !s.checking {
+				a.fuseAskAway(s)
+			}
+			return
+		}
 		a.fuseRemember(s)
 		f.agents.release(s.ID)
 		a.fuseDetach(s, "窗口已关闭", false)
@@ -246,12 +253,36 @@ func (a *app) fuseMissing(s *fuseSlot) {
 	if s.checking || (s.lost-fuseLostTicks)%20 != 0 {
 		return
 	}
+	a.fuseAskAway(s)
+}
+
+// fuseAskAway：到后台问 s 为什么不在屏上。是一扇窗口里没选中的标签页就改跟露着的那页（fusion_tabs.go），其余记下原因。
+func (a *app) fuseAskAway(s *fuseSlot) {
+	f, id, next, pid := a.fuse, s.ID, s.tabNext, s.PID
 	s.checking = true
 	fuseAsync(func() {
-		reason := f.host.Absence(s.ID)
+		_, alive := f.host.Owner(id)
+		tab, isTab := f.host.ShownTab(id)
+		if !alive {
+			tab, isTab = fuseTabLeft(f.host, next, pid)
+		}
+		reason := macos.UnknownAbsence
+		if !isTab {
+			reason = f.host.Absence(id)
+		}
 		a.onMain(func() {
 			s.checking = false
-			if a.fuse != f || !slices.Contains(f.slots, s) || s.lost < fuseLostTicks || f.host.OnScreen(s.ID) {
+			if a.fuse != f || !slices.Contains(f.slots, s) || f.host.OnScreen(s.ID) {
+				return
+			}
+			if isTab {
+				a.fuseToTab(s, tab)
+				return
+			}
+			if !alive || reason == macos.HiddenWindow || reason == macos.FullScreen {
+				s.tabNext = 0 // 整扇窗口关了，或者只是收起来了：露出来的那扇与它无关
+			}
+			if s.lost < fuseLostTicks {
 				return
 			}
 			if pid, ok := f.host.Owner(s.ID); ok && pid == s.PID {

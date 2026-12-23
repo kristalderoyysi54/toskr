@@ -17,26 +17,38 @@ import (
 //
 // 当前的并排（f.split）在左栏上也是一格叠放图标（选中）；收起的页只记各扇、比例和当时在用的那扇，不记位置。
 
-// fuseRailItem：左栏的一格——一个窗口，或一页并排（page 是 f.split 或 f.pages 里的一页）。
+// fuseRailItem：左栏的一格——一个窗口、同一应用的几扇窗口（用户 2026-12-23），或一页并排（page 是 f.split 或 f.pages 里的一页）。
 type fuseRailItem struct {
-	slots []*fuseSlot // 一页按并排的左右顺序
+	slots []*fuseSlot // 一页按并排的左右顺序；同一应用的几扇按 f.slots 的顺序
 	page  *fuseSplit
 	at    *fuseSlot // 这一格占的位置：几扇里在 f.slots 最靠前的那扇（分类、排序按它）
 }
 
-// key：左栏这一格的标识（排序、过渡用）。单个窗口沿用窗口号；一页用其中最小的窗口号，换序不变。
+// key：左栏这一格的标识（排序、过渡用）。用其中最小的窗口号，换序、换当前窗口都不变。
 func (it fuseRailItem) key() string {
-	if it.page == nil {
-		return itoa(int(it.slots[0].ID))
-	}
-	low := it.slots[0].ID
+	low := it.slots[0].railID()
 	for _, s := range it.slots {
-		low = min(low, s.ID)
+		low = min(low, s.railID())
+	}
+	if it.page == nil {
+		return itoa(int(low))
 	}
 	return "page-" + itoa(int(low))
 }
 
-// lead：点这一格时换到的窗口：当前窗口在里面就是它，收起的页是收起时在用的那扇。
+// stacked：同一应用的几扇独立窗口合成的一格。
+func (it fuseRailItem) stacked() bool { return it.page == nil && len(it.slots) > 1 }
+
+// beside：把这一格拖到舞台时去横排的那扇。当前窗口在这一格里时，是其余几扇里最近用过的。
+func (it fuseRailItem) beside(cur *fuseSlot) *fuseSlot {
+	rest := slices.DeleteFunc(slices.Clone(it.slots), func(s *fuseSlot) bool { return s == cur || s.away })
+	if !it.stacked() || len(rest) == 0 {
+		return it.lead(cur)
+	}
+	return fuseRailItem{slots: rest}.lead(nil)
+}
+
+// lead：点这一格时换到的窗口：当前窗口在里面就是它，收起的页是收起时在用的那扇，同一应用的几扇是最近用过的那扇（在屏上的优先）。
 func (it fuseRailItem) lead(cur *fuseSlot) *fuseSlot {
 	if slices.Contains(it.slots, cur) {
 		return cur
@@ -44,7 +56,38 @@ func (it fuseRailItem) lead(cur *fuseSlot) *fuseSlot {
 	if p := it.page; p != nil && p.last != nil && slices.Contains(it.slots, p.last) {
 		return p.last
 	}
-	return it.slots[0]
+	best := it.slots[0]
+	if it.page == nil {
+		for _, s := range it.slots[1:] {
+			if best.away && !s.away || best.away == s.away && s.used > best.used {
+				best = s
+			}
+		}
+	}
+	return best
+}
+
+// railPick：点这一格换到哪一扇。同一应用的几扇里先去等你确认的，再去做完了还没看的（用户 2026-12-23），正看着的这扇不算；没有就是 lead。
+func (f *fusion) railPick(it fuseRailItem) *fuseSlot {
+	if it.stacked() {
+		for _, st := range []fuseState{fuseAsk, fuseDone} {
+			hits := slices.DeleteFunc(slices.Clone(it.slots), func(s *fuseSlot) bool { return s == f.cur || f.stateOf(s) != st })
+			if len(hits) > 0 {
+				return fuseRailItem{slots: hits}.lead(nil)
+			}
+		}
+	}
+	return it.lead(f.cur)
+}
+
+// railMates：和 s 合成一格的几扇窗口（含它自己），没有合在一起为 nil。
+func (f *fusion) railMates(s *fuseSlot) []*fuseSlot {
+	for _, it := range f.railItems() {
+		if it.stacked() && slices.Contains(it.slots, s) {
+			return it.slots
+		}
+	}
+	return nil
 }
 
 // pageOf：s 所在的那页（当前并排或收起的页），不在任何一页为 nil。
@@ -92,14 +135,42 @@ func fuseShareLabel(shares []float64) string {
 	return strings.Join(parts, " · ")
 }
 
+// pageName：横排里第 i 扇在菜单里叫什么。笔记按标题；同名的几扇带上窗口标题才分得清。
+func (a *app) pageName(slots []*fuseSlot, i int) string {
+	if a.shadeHides(slots[i]) {
+		return a.railTitle(slots[i], i)
+	}
+	name := func(s *fuseSlot) string {
+		if s.own != nil {
+			return s.Title
+		}
+		return a.slotName(s)
+	}
+	n := name(slots[i])
+	for j, x := range slots {
+		if j != i && name(x) == n {
+			return n + " · " + a.railTitle(slots[i], i)
+		}
+	}
+	return n
+}
+
 // railItems：左栏各格，按 f.slots 的顺序；一页的几扇合成一格，放在其中最靠前那扇的位置，格里按并排的左右顺序。
+// 页以外，同一应用（同进程）、同一分类的几扇窗口也合成一格；想让某一扇单独占一格，给它换个分类。
 func (f *fusion) railItems() []fuseRailItem {
 	var out []fuseRailItem
 	seen := map[*fuseSplit]bool{}
 	for _, s := range f.slots {
 		p := f.pageOf(s)
 		if p == nil {
-			if s.own == nil { // 笔记单独一扇不占左栏：Toskr 自己的内容列在右侧侧脊（用户 2026-12-16）
+			if s.own != nil { // 笔记单独一扇不占左栏：Toskr 自己的内容列在右侧侧脊（用户 2026-12-16）
+				continue
+			}
+			if i := slices.IndexFunc(out, func(it fuseRailItem) bool {
+				return it.page == nil && it.at.PID == s.PID && it.at.Bundle == s.Bundle && it.at.fuseGroup() == s.fuseGroup()
+			}); i >= 0 {
+				out[i].slots = append(out[i].slots, s)
+			} else {
 				out = append(out, fuseRailItem{slots: []*fuseSlot{s}, at: s})
 			}
 			continue
@@ -269,7 +340,7 @@ func (a *app) fuseRailPage(c *ui.Context, ground ui.Color, f *fusion, it fuseRai
 		tip = trAs("返回横排 · ", "Restore split · ") + fuseShareLabel(it.page.shares) + " · " + joinNames(names)
 	}
 	urgent, who := f.fuseUrgent(it.slots)
-	hint := tip // 悬停只说是哪几扇、谁要处理（同单个窗口那格）；分类、⌘N、怎么操作留给读屏
+	hint := tip // 列表出来之前先说是哪几扇、谁要处理（同单个窗口那格）；分类、⌘N、怎么操作留给读屏
 	if who != nil {
 		hint += " · " + names[slices.Index(it.slots, who)] + " " + tr(fuseStateNames[urgent])
 	}
@@ -281,10 +352,13 @@ func (a *app) fuseRailPage(c *ui.Context, ground ui.Color, f *fusion, it fuseRai
 		desc += "  ·  " + trAs("点按恢复这一页", "Click to restore this page")
 	}
 	cell := ui.Box(c).Size(fuseRailCell, fuseRailCell).Radius(rr(9)).Center().Key("fuse-page-" + it.key()).Role(ui.RoleButton).Label(tip).Description(desc)
-	ui.TooltipBase(c, cell, func(t ui.Element) {
-		t.AttachTo(cell, ui.AnchorEnd, ui.AnchorStart).MarginStart(10)
-		fuseRailTip(c, t, tok(c), hint)
-	})
+	a.fuseHoverPreview(f, cell, it.lead(f.cur), it.page)                    // 列出各扇（用户 2026-12-23）
+	if p := f.preview; p == nil || p.page != it.page || p.rect.Width == 0 { // 列表出来了，文字提示让给它
+		ui.TooltipBase(c, cell, func(t ui.Element) {
+			t.AttachTo(cell, ui.AnchorEnd, ui.AnchorStart).MarginStart(10)
+			fuseRailTip(c, t, tok(c), hint)
+		})
+	}
 	bg := ui.Transparent
 	if !active && cell.Hovered() {
 		bg = ink.track
@@ -311,7 +385,7 @@ func (a *app) fuseRailPage(c *ui.Context, ground ui.Color, f *fusion, it fuseRai
 				// 每扇一张小卡：底色同外框、细边 + 一点阴影，叠在上面的压住下面的
 				face := ui.Box(c).Absolute().Left(off).Top(off).Size(size+2, size+2).Radius(rr(5)).Background(ground).
 					Border(1, ink.tick).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 40)).Center().PassThrough().
-					Key("face-" + itoa(int(s.ID))).Transition(fuseRailTr(c, true))
+					Key("face-" + itoa(int(s.railID()))).Transition(fuseRailTr(c, true))
 				face.Children(func() { a.fuseRailFace(c, s, size-2, ink).PassThrough() })
 			}
 		})

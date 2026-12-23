@@ -54,7 +54,8 @@ const (
 	miniRight
 	miniTop
 	miniBottom
-	miniPop // 真窗口摆到小窗现在的位置和大小
+	miniPop  // 真窗口摆到小窗现在的位置和大小
+	miniFuse // 回融合里原来的那一格（mini_fuse.go）
 )
 
 // 小窗暂时藏起来的原因（miniHold）。
@@ -66,6 +67,7 @@ const (
 type miniWin struct {
 	host fuseHost
 	dock fuseDock   // 真窗口和它的原位
+	seat *miniSeat  // 从融合里收走的：在融合的哪；nil = 不是
 	out  bool       // 真窗口可能已经不在原位：要记在恢复清单里
 	park macos.Rect // 真窗口停在角外的哪；零 = 没停过去（应用不肯挪，小窗照样播）
 	left bool       // 真窗口的应用离开过前台：之后再切到它，就是要回主窗口
@@ -104,10 +106,10 @@ type miniPopped struct {
 
 // —— 打开 ——
 
-// miniToggle：快捷键、⌘K、托盘和面板菜单共用。开着就回主窗口，没开就把最前面的窗口收成小窗。
+// miniToggle：快捷键、⌘K、托盘和面板菜单共用。开着就回去（miniHome），没开就把最前面的窗口收成小窗。
 func (a *app) miniToggle() {
 	if a.mini != nil {
-		a.miniGo(miniMain)
+		a.miniGo(a.miniHome(a.mini))
 		return
 	}
 	t := a.target
@@ -138,7 +140,7 @@ func (a *app) miniOpen(pick func(macos.Win) bool) {
 		fuseAllowCapture()
 		return
 	}
-	a.miniClose("换一个窗口")
+	a.miniShut("换一个窗口", true)
 	m := &miniWin{host: h, busy: true}
 	a.mini = m
 	a.fuseWhenFree(fuseBossTries, func() bool { return a.mini == m }, func() { // 换下来的那扇还在放回原位的途中
@@ -246,7 +248,7 @@ func (a *app) miniLand(m *miniWin, at macos.Rect) {
 	if f := a.fuse; f != nil {
 		if i := slices.IndexFunc(f.slots, func(s *fuseSlot) bool { return s.ID == id }); i >= 0 {
 			slot = f.slots[i]
-			m.dock.Origin = slot.Origin
+			m.dock.Origin, m.seat = slot.Origin, f.seatOf(slot)
 		}
 	}
 	m.out = true
@@ -456,9 +458,14 @@ func (a *app) miniGo(to miniTo) {
 	if m == nil || m.busy {
 		return
 	}
+	if to == miniFuse && a.miniHome(m) != miniFuse {
+		to = miniMain
+	}
 	m.busy = true
 	work, want := m.work(), m.homeRect()
 	switch to {
+	case miniFuse:
+		want = m.seat.rect()
 	case miniLeft, miniRight, miniTop, miniBottom:
 		want = fuseRectOf(fuseTileRect(work, map[miniTo]int{miniLeft: fuseTileLeft, miniRight: fuseTileRight, miniTop: fuseTileTop, miniBottom: fuseTileBottom}[to]))
 	case miniFull: // 在小窗这块屏上全屏，同半屏
@@ -473,10 +480,15 @@ func (a *app) miniGo(to miniTo) {
 	a.miniFly(m, miniRectOf(want), func() {
 		h, id := m.host, m.dock.ID
 		fuseAsync(func() {
-			got, err := miniPut(h, id, want, work, to != miniMain && to != miniFull)
+			got, err := miniPut(h, id, want, work, to != miniMain && to != miniFull && to != miniFuse)
 			a.onMain(func() {
-				if a.mini == m {
+				switch {
+				case a.mini != m:
+				case err != nil || to != miniFuse:
 					a.miniPlaced(m, to, got, work, err)
+				default:
+					m.place(miniRectOf(got))
+					a.miniArrive(m)
 				}
 			})
 		})
@@ -586,14 +598,21 @@ func (a *app) miniEnd(m *miniWin) {
 	}()
 }
 
-// miniClose：收起小窗，真窗口放回原位，不抢前台。没开着时什么都不做。
-func (a *app) miniClose(why string) {
+// miniClose：收起小窗，真窗口放回去（融合里来的、融合还开着就回融合，其余回原位），不抢前台。没开着时什么都不做。
+func (a *app) miniClose(why string) { a.miniShut(why, false) }
+
+// miniShut：同上。next = 接着要收另一扇。
+func (a *app) miniShut(why string, next bool) {
 	m := a.mini
 	if m == nil {
 		return
 	}
 	diag.Push("小窗: 收起（%s）", why)
 	d, out := m.dock, m.out
+	if out && a.miniSeated(m) {
+		a.miniSit(m, false, next)
+		return
+	}
 	if out {
 		d.Origin = m.homeRect()
 	}
@@ -608,9 +627,12 @@ func (a *app) miniDismiss(m *miniWin) {
 	if m.busy {
 		return
 	}
-	id := m.dock.ID
+	id, said := m.dock.ID, trAs("小窗已收起，窗口回到原位", "Mini window closed. The window is back.")
+	if a.miniSeated(m) {
+		said = trAs("小窗已收起，窗口回到融合", "Mini window closed. The window is back in Fusion.")
+	}
 	a.miniClose("用户点 ✕")
-	a.showHUDUndo("ok", trAs("小窗已收起，窗口回到原位", "Mini window closed. The window is back."), func() { a.miniOpenID(id) })
+	a.showHUDUndo("ok", said, func() { a.miniOpenID(id) })
 }
 
 // miniYield：融合要把这扇窗口摆进去。小窗收起，交出它的原位。
@@ -720,7 +742,7 @@ func (a *app) miniTick() {
 		m.left = true
 	} else if ok && m.left && !a.deliverBusy { // 正往它那里发送的等发完
 		diag.Push("小窗: 切到了真窗口")
-		a.miniGo(miniMain)
+		a.miniGo(a.miniHome(m))
 		return
 	}
 	if m.park.W == 0 || fuseNear(b, m.park) {

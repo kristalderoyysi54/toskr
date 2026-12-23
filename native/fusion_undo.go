@@ -35,16 +35,22 @@ func (a *app) fuseExitByUser(why string) {
 	a.undoExpires(func() bool { return fuseNow().Sub(at) > fuseUndoFor })
 }
 
-// fuseDetachByUser：用户把 s 分出去。撤销 = 放回融合里原来的位置；分掉的是最后一个时融合已经关了，恢复整份。
-func (a *app) fuseDetachByUser(s *fuseSlot) {
+// fuseDetachByUser：用户把 slots 分出去（笔记窗一次只有一扇）。撤销 = 放回融合里原来的位置；分掉的是最后一个时融合已经关了，恢复整份。
+func (a *app) fuseDetachByUser(slots ...*fuseSlot) {
 	f := a.fuse
 	if f == nil {
 		return
 	}
-	at := slices.Index(f.slots, s)
-	if at < 0 {
+	at := map[*fuseSlot]int{}
+	for i, s := range f.slots {
+		if slices.Contains(slots, s) {
+			at[s] = i
+		}
+	}
+	if slots = slices.DeleteFunc(slices.Clone(f.slots), func(s *fuseSlot) bool { _, ok := at[s]; return !ok }); len(slots) == 0 {
 		return
 	}
+	s := slots[0]
 	k := a.fuseKeepNow() // 分掉最后一个时保存的那份会被清掉：先留一份
 	if s.own != nil {    // 笔记窗：回成独立窗口；撤销 = 重新停进来（不走恢复组合、不对自己的进程发辅助功能请求）
 		a.fuseDetach(s, "用户分离", true)
@@ -67,12 +73,21 @@ func (a *app) fuseDetachByUser(s *fuseSlot) {
 		return
 	}
 	owed := a.fuseOwedBad()
-	a.fuseDetach(s, "用户分离", true)
+	cur, name := f.cur, a.slotName(s)
+	if len(slots) > 1 {
+		name = fmt.Sprintf(trAs("%s 的 %d 个窗口", "%s (%d windows)"), name, len(slots))
+	}
+	if slices.Contains(slots, cur) { // 当前窗口最后分：前面几扇走时不来回换前台
+		slots = append(slices.DeleteFunc(slices.Clone(slots), func(x *fuseSlot) bool { return x == cur }), cur)
+	}
+	for _, x := range slots {
+		a.fuseDetach(x, "用户分离", true)
+	}
 	if a.fuseStuck(owed) {
 		return
 	}
 	when := fuseNow()
-	a.showHUDUndo("info", fmt.Sprintf(tr("已从融合移除 %s"), a.slotName(s)), func() {
+	a.showHUDUndo("info", fmt.Sprintf(tr("已从融合移除 %s"), name), func() {
 		if a.fuseUndoStale(when) {
 			return
 		}
@@ -81,12 +96,18 @@ func (a *app) fuseDetachByUser(s *fuseSlot) {
 			return
 		}
 		a.fuseAfterGiving(func() {
-			if a.fuse != f || f.has(s.ID) {
-				return
+			slices.SortFunc(slots, func(x, y *fuseSlot) int { return at[x] - at[y] }) // 从前往后放回，位置才对得上
+			for _, s := range slots {
+				if a.fuse != f || f.has(s.ID) {
+					continue
+				}
+				diag.Push("融合: 撤销分离，%s 的窗口 %d 加回第 %d 格", s.Bundle, s.ID, at[s]+1)
+				back := &fuseSlot{fuseDock: s.fuseDock, tint: s.tint, edge: s.edge, tinted: s.tinted, group: s.group}
+				a.fuseJoin(back, &fuseRejoin{index: at[s]})
 			}
-			diag.Push("融合: 撤销分离，%s 的窗口 %d 加回第 %d 格", s.Bundle, s.ID, at+1)
-			back := &fuseSlot{fuseDock: s.fuseDock, tint: s.tint, edge: s.edge, tinted: s.tinted, group: s.group}
-			a.fuseJoin(back, &fuseRejoin{index: at})
+			if i := slices.IndexFunc(f.slots, func(x *fuseSlot) bool { return x.ID == cur.ID }); len(slots) > 1 && a.fuse == f && i >= 0 {
+				a.fuseSwitch(f.slots[i])
+			}
 		})
 	})
 	a.undoExpires(func() bool { return fuseNow().Sub(when) > fuseUndoFor })

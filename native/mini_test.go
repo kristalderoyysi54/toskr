@@ -641,14 +641,81 @@ func TestMiniAndFusion(t *testing.T) {
 	}
 }
 
-// 融合里只有它一扇：收成小窗，融合关掉。
+// 融合里只有它一扇：收成小窗，融合关掉；「回融合」照原来的外框重新打开（用户 2026-12-23），分类和暂时不在的成员都还在。
+// 应用没答复时小窗留着；点 ✕ 是收起，不替用户重新打开；中间另开了一份融合就不顶掉它，回原位。
 func TestMiniLastFusedWindow(t *testing.T) {
-	d := miniTestApp(t)
-	d.target = macos.FrontApp{PID: 42, BundleID: "com.example.cursor", Name: "Cursor"}
-	d.fuseEnterTarget()
-	d.open(7)
-	if d.fuse != nil || d.mini == nil || d.mini.dock.Origin != fuseTestOrigin || !slices.Equal(fuseListed(t), []uint32{7}) {
-		t.Errorf("融合 %v 清单 %v", d.fuse, fuseListed(t))
+	alone := func() (*miniDesk, *fusion) {
+		t.Helper()
+		d := miniTestApp(t)
+		d.target = macos.FrontApp{PID: 42, BundleID: "com.example.cursor", Name: "Cursor"}
+		d.fuseEnterTarget()
+		f := d.fuse
+		f.frame.X, f.frame.Width = f.frame.X+40, f.frame.Width-80 // 用户改过大小
+		f.stage = fuseRectOf(fuseOnScreen(f.frame, fuseStage(f.frame.Width, f.frame.Height)))
+		f.cur.group, f.named = "通讯", "写作"
+		f.missing = []fuseMissingMember{{member: fuseMember{Bundle: "com.example.notes", App: "Notes"}, index: 1}}
+		d.open(7)
+		if d.fuse != nil || d.mini == nil || d.mini.dock.Origin != fuseTestOrigin || !slices.Equal(fuseListed(t), []uint32{7}) {
+			t.Fatalf("融合 %v 清单 %v", d.fuse, fuseListed(t))
+		}
+		if d.miniHome(d.mini) != miniFuse || d.miniAction() != "小窗回到融合" {
+			t.Fatalf("应回得去：%q", d.miniAction())
+		}
+		return d, f
+	}
+	d, old := alone()
+	d.h.wins[7].busy = 2
+	d.miniToggle()
+	if d.mini == nil || d.mini.busy || d.fuse != nil {
+		t.Fatal("应用没答复：小窗留着，能再试")
+	}
+	d.miniToggle()
+	f := d.fuse
+	if f == nil || f == old || d.mini != nil || f.frame != old.frame || !slices.Equal(fuseIDs(f), []uint32{7}) || d.win(7) != old.stage || f.stage != old.stage {
+		t.Fatalf("应照原来的外框重新打开：%+v 窗口 %+v", f, d.win(7))
+	}
+	if f.cur.Origin != fuseTestOrigin || f.cur.group != "通讯" || f.named != "写作" || len(f.missing) != 1 || !slices.Equal(fuseListed(t), []uint32{7}) || d.live() != nil {
+		t.Fatalf("原位 %+v 分类 %q 组合 %q 不在的 %v 清单 %v", f.cur.Origin, f.cur.group, f.named, f.missing, fuseListed(t))
+	}
+	if set, ok := d.fuseCurrentSet(); !ok || len(set.Members) != 2 {
+		t.Errorf("存下的组合少了成员：%+v", set.Members)
+	}
+	fuseTicks(d.app, fuseSettleTicks)
+	if d.fuse != f || d.win(7) != f.stage {
+		t.Errorf("过几拍还应在舞台上：%+v", d.win(7))
+	}
+	d.fuseExit("测试")
+	if d.win(7) != fuseTestOrigin {
+		t.Errorf("退出融合应回最初的位置：%+v", d.win(7))
+	}
+
+	d, _ = alone()
+	d.miniDismiss(d.mini)
+	if d.fuse != nil || d.mini != nil || d.win(7) != fuseTestOrigin || !strings.Contains(d.hudText, "回到原位") {
+		t.Errorf("✕ 应只收起：融合 %v 窗口 %+v %q", d.fuse, d.win(7), d.hudText)
+	}
+
+	another := func() {
+		d.target = macos.FrontApp{PID: 43, BundleID: "com.example.editor", Name: "Editor"}
+		d.fuseEnterTarget()
+	}
+	d, _ = alone()
+	another()
+	f = d.fuse
+	if d.miniAction() != "小窗回主窗口" {
+		t.Errorf("另开了一份融合：%q", d.miniAction())
+	}
+	d.miniGo(miniFuse)
+	if d.fuse != f || !slices.Equal(fuseIDs(f), []uint32{8}) || d.win(7) != fuseTestOrigin {
+		t.Errorf("不该动另一份融合：%v 窗口 %+v", fuseIDs(f), d.win(7))
+	}
+
+	d, _ = alone()
+	another()
+	d.fuseExit("测试")
+	d.miniToggle()
+	if d.fuse != nil || d.mini != nil || d.win(7) != fuseTestOrigin {
+		t.Errorf("另开的那份退出后，不该照旧的再打开：%v 窗口 %+v", d.fuse, d.win(7))
 	}
 }
 
@@ -942,5 +1009,230 @@ func TestMiniPrefsFile(t *testing.T) {
 	}
 	if err := d.setHotkey(hotkeySlots[2], "Ctrl+Alt+P"); err == nil || !strings.Contains(err.Error(), "收成小窗") {
 		t.Errorf("别的动作不能再录同一个键：%v", err)
+	}
+}
+
+// miniFusedDesk：融合里从左到右 7 Cursor、8 Editor、9 Alma；前 n 扇按 shares 横排，last 是当前。
+func miniFusedDesk(t *testing.T, n int, shares []float64, last int) (*miniDesk, *fusion) {
+	t.Helper()
+	d := miniTestApp(t)
+	d.target = macos.FrontApp{PID: 42, BundleID: "com.example.cursor", Name: "Cursor"}
+	d.fuseEnterTarget()
+	d.target = macos.FrontApp{PID: 43, BundleID: "com.example.editor", Name: "Editor"}
+	d.fuseEnterTarget()
+	fuseAddWin(d.app, d.h, 9, 44, "Alma", fuseWinC)
+	d.fuseEnterTarget()
+	f := d.fuse
+	if !slices.Equal(fuseIDs(f), []uint32{7, 8, 9}) {
+		t.Fatalf("融合里是 %v", fuseIDs(f))
+	}
+	f.slots[0].group = "通讯"
+	f.fuseGroupSlots()
+	if n > 1 {
+		p := fuseSplitOf(slices.Clone(f.slots[:n])...)
+		p.shares = shares
+		d.fusePlaceSplit(f, p, f.slots[last], nil)
+	} else {
+		d.fuseSwitch(f.slots[last])
+	}
+	fuseTicks(d.app, fuseSettleTicks)
+	if f.cur != f.slots[last] {
+		t.Fatalf("当前应是第 %d 扇", last)
+	}
+	d.focus(f.cur.ID)
+	return d, f
+}
+
+// 单独一扇从融合里收走：「主窗口」变成「回融合」，回到原来那一格、原来的分类，成为当前窗口；半屏、「放到融合外」仍离开融合。
+func TestMiniBackToFusion(t *testing.T) {
+	d, f := miniFusedDesk(t, 0, nil, 0)
+	origin := f.slots[0].Origin
+	d.open(7)
+	if !d.miniSeated(d.mini) || d.miniAction() != "小窗回到融合" {
+		t.Fatalf("应回得去：%q", d.miniAction())
+	}
+	fuseTicks(d.app, fuseSettleTicks)
+	d.miniToggle()
+	if d.mini != nil || !slices.Equal(fuseIDs(f), []uint32{7, 8, 9}) || f.cur.ID != 7 || f.cur.group != "通讯" || f.cur.Origin != origin || d.win(7) != f.stage || d.h.order[0] != 7 || d.live() != nil {
+		t.Fatalf("应回到融合第一格：%v 当前 %d 分类 %q 原位 %+v 窗口 %+v", fuseIDs(f), f.cur.ID, f.cur.group, f.cur.Origin, d.win(7))
+	}
+	if got := fuseListed(t); len(got) != 3 || !slices.Contains(got, 7) {
+		t.Errorf("恢复清单 = %v", got)
+	}
+	fuseTicks(d.app, fuseSettleTicks)
+	if f.cur.ID != 7 || d.win(7) != f.stage {
+		t.Errorf("过几拍还应在舞台上：%+v", d.win(7))
+	}
+
+	for _, to := range []miniTo{miniMain, miniLeft} {
+		d.open(7)
+		d.miniGo(to)
+		if d.mini != nil || f.has(7) || d.fuse != f || to == miniMain && d.win(7) != origin || to == miniLeft && d.win(7).W != 756 {
+			t.Errorf("%s 应离开融合：%v %+v", miniName(to), fuseIDs(f), d.win(7))
+		}
+		d.target = macos.FrontApp{PID: 42, BundleID: "com.example.cursor", Name: "Cursor"}
+		d.fuseEnterTarget()
+	}
+}
+
+// 用户切到真窗口（⌘Tab）也是回融合；应用没答复时小窗留着，再点一次就成。
+func TestMiniBackToFusionBusy(t *testing.T) {
+	d, f := miniFusedDesk(t, 0, nil, 0)
+	m := d.open(7)
+	d.h.wins[7].busy = 2
+	d.miniGo(miniFuse)
+	if d.mini != m || m.busy || f.has(7) || !strings.Contains(d.hudText, "没有响应") {
+		t.Fatalf("应留着小窗：%q %v", d.hudText, fuseIDs(f))
+	}
+	d.focus(8)
+	d.ticks(3)
+	d.focus(7)
+	d.ticks(3)
+	if d.mini != nil || f.cur.ID != 7 || d.win(7) != f.stage {
+		t.Errorf("切到真窗口应回融合：%v %+v", fuseIDs(f), d.win(7))
+	}
+}
+
+// 横排里收走一扇：回来时按原来的左右位置和比例拼回去，它在前。横排当时收着、中间换过当前窗口，都一样。
+func TestMiniBackToSplit(t *testing.T) {
+	for name, between := range map[string]func(d *miniDesk, f *fusion){
+		"没动过":     func(*miniDesk, *fusion) {},
+		"换到了别的窗口": func(d *miniDesk, f *fusion) { d.fuseSwitch(f.slotOf(9)) },
+	} {
+		for _, id := range []uint32{7, 8} {
+			d, f := miniFusedDesk(t, 2, []float64{.62, .38}, 0)
+			d.open(id)
+			fuseTicks(d.app, fuseSettleTicks)
+			if f.split != nil || len(f.pages) != 0 {
+				t.Fatal("收走一扇横排应散掉")
+			}
+			between(d, f)
+			fuseTicks(d.app, fuseSettleTicks)
+			d.miniGo(miniFuse)
+			fuseTicks(d.app, fuseSettleTicks)
+			if f.split == nil || !slices.Equal(fuseSplitIDs(f.split), []uint32{7, 8}) || math.Abs(f.split.ratio()-.62) > .01 || f.cur.ID != id || d.mini != nil || len(f.pages) != 0 {
+				t.Fatalf("%s，收走 %d：横排 %v 当前 %d 顺序 %v", name, id, f.split, f.cur.ID, fuseIDs(f))
+			}
+			if w := d.win(7).W / (d.win(7).W + d.win(8).W); math.Abs(w-.62) > .01 {
+				t.Errorf("%s，收走 %d：左边占 %.2f", name, id, w)
+			}
+		}
+	}
+}
+
+// 三扇横排收走中间一扇：剩下两扇接着横排，回来时三扇照原样。
+func TestMiniBackToThree(t *testing.T) {
+	d, f := miniFusedDesk(t, 3, []float64{.5, .3, .2}, 1)
+	d.open(8)
+	fuseTicks(d.app, fuseSettleTicks)
+	if f.split.count() != 2 {
+		t.Fatalf("剩下两扇应还横排着：%v", f.split)
+	}
+	d.miniGo(miniFuse)
+	fuseTicks(d.app, fuseSettleTicks)
+	if f.split.count() != 3 || !slices.Equal(fuseSplitIDs(f.split), []uint32{7, 8, 9}) || math.Abs(f.split.shares[0]-.5) > .01 || f.cur.ID != 8 {
+		t.Fatalf("三扇应照原样：%v 当前 %d", f.split, f.cur.ID)
+	}
+}
+
+// 同伴走了、去了别的横排：只回自己那一格，不动别人。
+func TestMiniBackAlone(t *testing.T) {
+	for name, between := range map[string]func(d *miniDesk, f *fusion){
+		"同伴移出了融合": func(d *miniDesk, f *fusion) { d.fuseDetachByUser(f.slotOf(8)) },
+		"同伴去了别的横排": func(d *miniDesk, f *fusion) {
+			d.fusePlaceSplit(f, fuseSplitOf(f.slotOf(8), f.slotOf(9)), f.slotOf(9), nil)
+		},
+	} {
+		d, f := miniFusedDesk(t, 2, []float64{.5, .5}, 0)
+		d.open(7)
+		fuseTicks(d.app, fuseSettleTicks)
+		between(d, f)
+		fuseTicks(d.app, fuseSettleTicks)
+		d.miniGo(miniFuse)
+		fuseTicks(d.app, fuseSettleTicks)
+		if !f.has(7) || f.cur.ID != 7 || f.pageOf(f.cur) != nil || d.win(7) != f.stage {
+			t.Errorf("%s：应单独回去：%v 横排 %v 窗口 %+v", name, fuseIDs(f), f.split, d.win(7))
+		}
+		if name == "同伴去了别的横排" && len(f.pages) != 1 {
+			t.Errorf("同伴的横排应收成一页，不散：%v", f.pages)
+		}
+	}
+}
+
+// 点 ✕：窗口回融合，不抢前台、不换当前窗口，能撤销。横排正在眼前时当场拼回去，当前窗口不变；不在眼前时收成一页，点那一格再摆开。
+func TestMiniDismissToFusion(t *testing.T) {
+	d, f := miniFusedDesk(t, 0, nil, 0)
+	d.open(7)
+	fuseTicks(d.app, fuseSettleTicks)
+	cur := f.cur
+	d.miniDismiss(d.mini)
+	fuseTicks(d.app, fuseSettleTicks)
+	if !slices.Equal(fuseIDs(f), []uint32{7, 8, 9}) || f.cur != cur || d.h.order[0] == 7 || d.win(7) != f.stage || !strings.Contains(d.hudText, "回到融合") {
+		t.Fatalf("应悄悄回到第一格：%v 当前 %d 窗口 %+v %q", fuseIDs(f), f.cur.ID, d.win(7), d.hudText)
+	}
+	d.hudUndo()
+	if d.mini == nil || d.mini.dock.ID != 7 || f.has(7) {
+		t.Error("撤销应再收成小窗")
+	}
+
+	for name, want := range map[string]uint32{"同伴正在用": 8, "换到了别的窗口": 9, "前台是别的应用": 8} {
+		d, f = miniFusedDesk(t, 2, []float64{.62, .38}, 0)
+		d.open(7)
+		d.focus(want)
+		away := name != "同伴正在用"
+		switch name {
+		case "换到了别的窗口":
+			d.fuseSwitch(f.slotOf(9))
+		case "前台是别的应用":
+			d.front.front = macos.FrontApp{PID: 77, BundleID: "com.example.other", Name: "Other"}
+		}
+		fuseTicks(d.app, fuseSettleTicks)
+		d.miniDismiss(d.mini)
+		fuseTicks(d.app, fuseSettleTicks)
+		p := f.split
+		if away {
+			if p != nil || len(f.pages) != 1 {
+				t.Fatalf("%s：横排应收成一页：%v %v", name, p, f.pages)
+			}
+			p = f.pages[0]
+		}
+		if p == nil || !slices.Equal(fuseSplitIDs(p), []uint32{7, 8}) || math.Abs(p.ratio()-.62) > .01 || f.cur.ID != want {
+			t.Fatalf("%s：横排 %v 当前 %d", name, p, f.cur.ID)
+		}
+	}
+}
+
+// 换一个窗口：前一扇先回融合；换的正好是横排的同伴，回来时还能拼上。
+func TestMiniSwitchFromSplit(t *testing.T) {
+	d, f := miniFusedDesk(t, 2, []float64{.62, .38}, 0)
+	d.open(7)
+	fuseTicks(d.app, fuseSettleTicks)
+	d.open(8)
+	fuseTicks(d.app, fuseSettleTicks)
+	if !slices.Equal(fuseIDs(f), []uint32{7, 9}) || d.win(7) != f.stage {
+		t.Fatalf("前一扇应回融合：%v %+v", fuseIDs(f), d.win(7))
+	}
+	d.miniGo(miniFuse)
+	fuseTicks(d.app, fuseSettleTicks)
+	if f.split == nil || !slices.Equal(fuseSplitIDs(f.split), []uint32{7, 8}) || math.Abs(f.split.ratio()-.62) > .01 || f.cur.ID != 8 {
+		t.Fatalf("应拼回原来的横排：%v", f.split)
+	}
+}
+
+// 融合放满了、退出过：回不去，照旧回进融合前的位置。
+func TestMiniNoSeatLeft(t *testing.T) {
+	d, f := miniFusedDesk(t, 0, nil, 0)
+	origin := f.slots[0].Origin
+	d.open(7)
+	for i := len(f.slots); i < fuseMaxSlots; i++ {
+		fuseAddWin(d.app, d.h, uint32(20+i), int32(120+i), "App"+itoa(i), fuseWinC)
+		d.fuseEnterTarget()
+	}
+	if d.miniSeated(d.mini) || d.miniAction() != "小窗回主窗口" {
+		t.Fatal("放满了就回不去")
+	}
+	d.miniGo(miniFuse)
+	if d.mini != nil || d.win(7) != origin || f.has(7) {
+		t.Errorf("应回原位：%+v", d.win(7))
 	}
 }

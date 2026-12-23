@@ -90,6 +90,7 @@ type fusion struct {
 	showNumbers    bool
 	railSort       sortDrag
 	railDrag       *fuseRailDrag
+	uses           int // 换过几次当前窗口
 	railScroll     ui.ScrollState
 	railReveal     bool
 	railKey        bool
@@ -214,6 +215,10 @@ type fuseSlot struct {
 	lost      int           // 连续几拍不在屏上
 	seen      time.Time     // 最后一次确认窗口还在（外框不在当前桌面期间不更新）
 	checking  bool          // 后台正在核对应用是否隐藏
+	tabWait   int           // 刚不在屏上、像是切了标签页：等后台答复等了几拍（fusion_tabs.go）
+	tabNext   uint32        // 它消失的同一拍在原处新露出来的窗口：它要是关掉了，这就是剩下的那页，0 = 没有
+	used      int           // 第几次从当前窗口换走（fusion.uses），越大越近；0 = 没当过
+	face      uint32        // 切标签页换过窗口号：左栏图标沿用的标识，0 = 就用窗口号
 	absence   macos.Absence // 已核实的离开原因，与临时的跟随锁分开
 	away      bool          // 全屏或暂时不在当前桌面，不跟随其他窗口移动
 	returning bool          // 回来后停稳再恢复原舞台
@@ -368,6 +373,9 @@ func (f *fusion) sync() {
 	for _, s := range f.slots {
 		if s != f.cur && !s.away && !f.split.has(s) {
 			ids = append(ids, s.ID)
+		}
+		if s.face != 0 && f.has(s.face) { // 原来那页成了单独的窗口、另占一格：标识让给它
+			s.face = 0
 		}
 	}
 	f.others.Store(&ids)
@@ -695,6 +703,9 @@ func (a *app) fuseBegin(h fuseHost, s *fuseSlot, where mygo.Point, resume *fuseR
 	}
 	f.sync()
 	a.fuse = f
+	if a.mini != nil {
+		a.mini.seat = nil // 它是从上一份融合收走的：另开了一份，以后只回原位（mini_fuse.go）
+	}
 	a.fuseOpenFrame()
 	a.fuseWatch(f)
 	a.fuseHearStart(f)
@@ -704,7 +715,9 @@ func (a *app) fuseBegin(h fuseHost, s *fuseSlot, where mygo.Point, resume *fuseR
 		a.fuseRaiseJoined()
 	}
 	a.fuseTakePanel()
-	a.fuseTrail(s, s.Origin, f.stage) // 色块从原位飞进舞台（fusion_trail.go）
+	if resume == nil || !resume.sat {
+		a.fuseTrail(s, s.Origin, f.stage) // 色块从原位飞进舞台（fusion_trail.go）
+	}
 	diag.Push("融合: 进入 app=%s 窗口=%d 外框=%d×%d@%d,%d 舞台=%d×%d 窗口实际=%.0f×%.0f",
 		s.Bundle, s.ID, fr.Width, fr.Height, fr.X, fr.Y, stage.Width, stage.Height, placed.W, placed.H)
 	a.fuseLogTint(s)
@@ -731,15 +744,7 @@ func (a *app) fuseJoin(s *fuseSlot, resume *fuseRejoin) {
 	if resume != nil {
 		at = min(at, resume.index)
 	}
-	if i := slices.IndexFunc(f.missing, func(m fuseMissingMember) bool { return m.member.Bundle == s.Bundle }); i >= 0 {
-		at = min(at, f.missing[i].index)
-		s.group = f.missing[i].member.Group
-		f.missing = slices.Delete(f.missing, i, i+1)
-	}
-	f.slots = slices.Insert(f.slots, at, s)
-	s.late = true
-	f.fuseGroupSlots()
-	f.askedAt = fuseNow()
+	f.insert(s, at)
 	// 整体位置以现在的融合为准（用户 2026-12-15）：自己处理标题栏拖动的应用（Codex 等）松手后会把窗口挪回松手的地方，
 	// 停稳时它不在舞台上就请它回来一次，外框不跟过去。它再不肯才按它的位置走（fuseTick）
 	s.returning = true
@@ -754,6 +759,54 @@ func (a *app) fuseJoin(s *fuseSlot, resume *fuseRejoin) {
 	a.fuseTrail(s, s.Origin, f.stage)
 	diag.Push("融合: 加入 app=%s 窗口=%d 共 %d 个 窗口实际=%.0f×%.0f", s.Bundle, s.ID, len(f.slots), placed.W, placed.H)
 	a.fuseLogTint(s)
+}
+
+// insert：s 进名单，放在第 at 个；它的应用之前走掉过就回到原来的位置和分类。
+func (f *fusion) insert(s *fuseSlot, at int) {
+	if i := slices.IndexFunc(f.missing, func(m fuseMissingMember) bool { return m.member.Bundle == s.Bundle }); i >= 0 {
+		at = min(at, f.missing[i].index)
+		s.group = f.missing[i].member.Group
+		f.missing = slices.Delete(f.missing, i, i+1)
+	}
+	f.slots = slices.Insert(f.slots, at, s)
+	s.late = true
+	f.fuseGroupSlots()
+	f.askedAt = fuseNow()
+}
+
+// fuseClaim：窗口服务器看到 s 在 r，记下它进融合前的原位。上次没放回的、正收成小窗的，原位是当初记的那个。
+func (a *app) fuseClaim(h fuseHost, s *fuseSlot, r macos.Rect) {
+	s.Origin = fuseOrigin(h, s.ID, r)
+	if i := slices.IndexFunc(a.fuseOwed, func(d fuseDock) bool { return d.ID == s.ID && d.PID == s.PID }); i >= 0 {
+		s.Origin = a.fuseOwed[i].Origin
+		a.fuseOwed = slices.Delete(a.fuseOwed, i, i+1)
+	}
+	if o, ok := a.miniYield(s.ID); ok { // 正收成小窗：原位是收之前的，不是角外
+		s.Origin = o
+	}
+}
+
+// fuseTakeIn：融合外的窗口 s 进名单，先不铺满、也不切过去——接着就去横排（fuseSplitRelease）。false = 现在加不了，已经提示过。
+func (a *app) fuseTakeIn(f *fusion, s *fuseSlot) bool {
+	h := f.host
+	r, ok := h.Bounds(s.ID)
+	pid, live := h.Owner(s.ID)
+	if !ok || !live || pid != s.PID || f.has(s.ID) || !h.OnScreen(s.ID) || fuseFullDisplay(r) {
+		a.fuseRefuse(trAs("窗口已变化，请重新选择", "Window changed. Choose again."), "拖进来的窗口变了")
+		return false
+	}
+	a.fuseClaim(h, s, r)
+	if err := a.fuseSaveRestore(s.fuseDock); err != nil { // 先记下原位再挪（同 fusePlace）
+		if s.Origin != r { // 现在不在原位（以前没放回去的、刚从小窗放出来的）：接着欠着
+			a.fuseOwed = append(a.fuseOwed, s.fuseDock)
+		}
+		a.fuseRefuse(trAs("窗口暂时无法横排", "Could not arrange these windows"), "恢复清单没写成: "+err.Error())
+		return false
+	}
+	f.insert(s, slices.Index(f.slots, f.cur)+1)
+	f.sync()
+	diag.Push("融合: 从列表拖进来 app=%s 窗口=%d 共 %d 个", s.Bundle, s.ID, len(f.slots))
+	return true
 }
 
 func (a *app) fuseRaiseJoined() {
@@ -795,6 +848,8 @@ func (a *app) fuseSetCur(s *fuseSlot, why string) {
 	a.fuseToolsSwitch(f.cur, s)
 	f.resize = nil
 	f.pickID.Store(0)
+	f.uses++
+	f.cur.used = f.uses
 	f.cur = s
 	f.railReveal = true
 	f.sync()
@@ -921,9 +976,17 @@ func (a *app) fuseStep(d int) {
 	if f == nil || len(f.slots) < 2 {
 		return
 	}
-	n, at := len(f.slots), slices.Index(f.slots, f.cur)
+	var order []*fuseSlot // 同一应用的几扇在轨道上是一格：挨个走完再到下一格
+	for _, s := range f.slots {
+		if mates := f.railMates(s); mates == nil {
+			order = append(order, s)
+		} else if s == mates[0] {
+			order = append(order, mates...)
+		}
+	}
+	n, at := len(order), slices.Index(order, f.cur)
 	for i := 1; i < n; i++ {
-		if s := f.slots[((at+d*i)%n+n)%n]; !s.away || s.absence != macos.FullScreen && s.absence != macos.OtherSpace {
+		if s := order[((at+d*i)%n+n)%n]; !s.away || s.absence != macos.FullScreen && s.absence != macos.OtherSpace {
 			a.fuseSwitch(s)
 			return
 		}
@@ -1850,7 +1913,7 @@ func (a *app) fuseTick() {
 		}
 		return
 	}
-	stack := a.fuseStackNow(f.host)
+	was, stack := f.stack, a.fuseStackNow(f.host)
 	f.stack = stack
 	if !f.stageMgr && slices.ContainsFunc(stack, func(w macos.StackWin) bool { return w.Shelved }) {
 		f.stageMgr = true
@@ -1893,7 +1956,7 @@ func (a *app) fuseTick() {
 	var top *fuseSlot
 	for _, s := range slices.Clone(f.slots) {
 		if i, on := at[s.ID]; on && stack[i].PID == s.PID {
-			s.lost, s.seen = 0, fuseNow()
+			s.lost, s.tabWait, s.tabNext, s.seen = 0, 0, 0, fuseNow()
 			r := stack[i].Frame
 			// 台前调度把它收到了左侧（前台换成了别的应用）：屏上那块是缩略图，不跟、不挪它，等它回来（用户 2026-12-15：外框追着缩略图乱跳）
 			shelved := stack[i].Shelved
@@ -1925,6 +1988,9 @@ func (a *app) fuseTick() {
 				top = s
 			}
 			continue
+		}
+		if a.fuseTabHold(f, s, was, stack) {
+			return
 		}
 		if !s.away {
 			s.away = true
@@ -2408,6 +2474,10 @@ func (a *app) fuseRetryDesktop() {
 		if !d.waitDesktop || here && (!fuseSys.HasDisplay(d.Origin) || !fuseSys.OnScreen(d.ID)) {
 			d.seen = macos.Rect{}
 			keep = append(keep, d)
+			continue
+		}
+		if f := a.fuse; f != nil && slices.ContainsFunc(f.slots, func(s *fuseSlot) bool { return s.PID == d.PID && !s.away && !fuseSys.OnScreen(s.ID) }) {
+			keep = append(keep, d) // 多半是融合里那扇窗口切到了这个标签页：等那一格先认领（fuseToTab）
 			continue
 		}
 		if here && d.Left.W > 0 {

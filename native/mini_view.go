@@ -13,7 +13,7 @@ import (
 )
 
 // 小窗的界面：画面铺满，鼠标移上来才出现按钮——上面是应用名和 ✕，下面是主窗口、全屏、四个半屏、缩小 / 放大、更多。
-// 拖画面移动，拖边缘和四角改大小，双击回主窗口，右键同「更多」。压在画面上的一律黑底白字，不跟配色走。
+// 拖画面移动，拖边缘和四角改大小，双击回去（miniHome），右键同「更多」。压在画面上的一律黑底白字，不跟配色走。
 
 const (
 	miniCorner = 12
@@ -48,6 +48,9 @@ func (a *app) miniWindow(m *miniWin) {
 // miniAction：⌘K、托盘和面板菜单里这一项写什么（按下去是 miniToggle）。写明收的是哪扇，免得以为是把面板收小。
 func (a *app) miniAction() string {
 	if a.mini != nil {
+		if a.miniHome(a.mini) == miniFuse {
+			return trAs("小窗回到融合", "Return mini window to Fusion")
+		}
 		return trAs("小窗回主窗口", "Restore mini window")
 	}
 	return trAs("把前面的窗口收成小窗", "Shrink front window")
@@ -58,7 +61,7 @@ func miniName(to miniTo) string {
 		miniMain: trAs("主窗口", "Restore"), miniFull: trAs("全屏", "Full Screen"),
 		miniLeft: trAs("左半屏", "Left Half"), miniRight: trAs("右半屏", "Right Half"),
 		miniTop: trAs("上半屏", "Top Half"), miniBottom: trAs("下半屏", "Bottom Half"),
-		miniPop: trAs("弹出为独立窗口", "Pop Out as Window"),
+		miniPop: trAs("弹出为独立窗口", "Pop Out as Window"), miniFuse: trAs("回到融合", "Return to Fusion"),
 	}[to]
 }
 
@@ -118,7 +121,7 @@ func miniNote(c *ui.Context, s string) {
 	})
 }
 
-// miniTopBar：应用图标、应用名、✕。画面蒙着时名字也不写。
+// miniTopBar：应用图标、应用名、设为 / 取消私密、✕。画面蒙着时名字也不写。
 func (a *app) miniTopBar(c *ui.Context, m *miniWin, show float32) {
 	ui.Row(c).Absolute().Left(0).Right(0).Top(0).Height(48).Padding(0, miniEdge-2, 16, 10).Gap(6).AlignItems(ui.Center).PassThrough().Opacity(show).
 		LinearGradient(ui.LinearGradient{From: colBlack.Alpha(.78), To: colBlack.Alpha(0), Angle: 180}).Children(func() {
@@ -130,6 +133,9 @@ func (a *app) miniTopBar(c *ui.Context, m *miniWin, show float32) {
 			ui.Image(c, img).Size(16, 16).Shrink(0).PassThrough()
 		}
 		text(c, name, 12, 17, 600, colWhite).SingleLine().Grow(1).Basis(0).MinWidth(0).PassThrough()
+		if veil, eye, flip := a.shadeFlipApp(m.dock.Bundle); flip != nil && miniButton(c, "veil", veil, func() { licon(c, eye, 14, colWhite) }).Clicked() {
+			flip()
+		}
 		if miniButton(c, "close", trAs("收起小窗", "Close Mini Window"), func() { licon(c, "x", 14, colWhite) }).Clicked() {
 			a.miniSoon(m, func() { a.miniDismiss(m) })
 		}
@@ -145,13 +151,20 @@ func (a *app) miniBottomBar(c *ui.Context, m *miniWin, show float32) {
 	n := int((float32(m.box.Width) - 2*miniEdge - pill - 8 - miniBtn) / miniBtn) // 「主窗口」和「更多」之间还放得下几个
 	ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).Height(64).Padding(32, miniEdge, miniEdge, miniEdge).AlignItems(ui.Center).PassThrough().Opacity(show).
 		LinearGradient(ui.LinearGradient{From: colBlack.Alpha(0), To: colBlack.Alpha(.78), Angle: 180}).Children(func() {
-		main := tipOf(c, ui.Row(c).Size(pill, miniBtn).Radius(rr(8)).Center().Shrink(0).Margin(0, 8, 0, 0).Key("mini-main"), trAs("回到原来的位置 · 也可以双击画面", "Back to where it was · Or double-click")).
-			Role(ui.RoleButton).Label(miniName(miniMain))
+		home, label, tip := a.miniHome(m), miniName(miniMain), trAs("回到原来的位置 · 也可以双击画面", "Back to where it was · Or double-click")
+		if home == miniFuse {
+			label, tip = trAs("回融合", "Fusion"), trAs("回到融合里原来的那一格 · 也可以双击画面", "Back to its place in Fusion · Or double-click")
+			if a.fuse == nil {
+				tip = trAs("重新打开融合 · 也可以双击画面", "Reopen Fusion · Or double-click")
+			}
+		}
+		main := tipOf(c, ui.Row(c).Size(pill, miniBtn).Radius(rr(8)).Center().Shrink(0).Margin(0, 8, 0, 0).Key("mini-main"), tip).
+			Role(ui.RoleButton).Label(miniName(home))
 		fadeColor(main, "bg", colWhite.Alpha(map[bool]float32{true: .84, false: 1}[main.Hovered()]), tweenControl)
 		main.AnimatePose(ui.Pose{Scale: pressScale(main.Pressed(), .96)}, tweenControl)
-		main.Children(func() { text(c, miniName(miniMain), 12, 17, 600, ui.RGB(17, 17, 17)) })
+		main.Children(func() { text(c, label, 12, 17, 600, ui.RGB(17, 17, 17)) })
 		if main.Clicked() {
-			a.miniSoon(m, func() { a.miniGo(miniMain) })
+			a.miniSoon(m, func() { a.miniGo(home) })
 		}
 		tiles := []miniTo{miniFull, miniLeft, miniRight, miniTop, miniBottom}
 		if n < 5 {
@@ -227,13 +240,27 @@ func (a *app) miniMenu(menu *ui.Menu, m *miniWin) {
 		}
 		return it
 	}
+	fused := a.miniHome(m) == miniFuse
+	if fused {
+		item(menu, miniName(miniFuse), func() { a.miniGo(miniFuse) })
+	}
 	for to := miniMain; to <= miniBottom; to++ {
-		item(menu, miniName(to), func() { a.miniGo(to) })
+		name := miniName(to)
+		if to == miniMain && fused {
+			name = trAs("放到融合外", "Leave Fusion")
+		}
+		item(menu, name, func() { a.miniGo(to) })
 		if to == miniFull {
 			menu.Separator()
 		}
 	}
 	menu.Separator()
+	if veil, _, flip := a.shadeFlipApp(m.dock.Bundle); flip != nil {
+		if menu.Item(veil).ID("veil").Chosen() {
+			flip()
+		}
+		menu.Separator()
+	}
 	p := miniPref()
 	menu.Submenu(trAs("停靠位置", "Position"), func(sm *ui.Menu) {
 		for _, spot := range miniSpots {
@@ -312,7 +339,7 @@ func (a *app) miniDrag(m *miniWin, edge string) func(ui.InputEvent) bool {
 				return false
 			}
 			if edge == "move" && ev.Clicks >= 2 {
-				a.miniSoon(m, func() { a.miniGo(miniMain) })
+				a.miniSoon(m, func() { a.miniGo(a.miniHome(m)) })
 				return true
 			}
 			m.flight++ // 还在飞的停下，跟着手走

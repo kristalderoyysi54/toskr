@@ -1939,6 +1939,7 @@ func (a *app) startTap() {
 	var prev uint64
 	seen := false
 	macos.WatchMenuTracking()
+	macos.KeepMenusOffSeams()
 	err := macos.StartKeyTap(func(ev macos.KeyEvent) {
 		if ev.Synthetic {
 			return

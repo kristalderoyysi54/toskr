@@ -13,7 +13,7 @@ import (
 	"github.com/toskr/native/internal/store"
 )
 
-// 私密窗口的入口：设置 › 窗口与外观 › 融合 里的一节、左栏图标右键、融合选项菜单和 ⌘K。怎么蒙、什么时候蒙见 fusion_shade.go。
+// 私密窗口的入口：设置 › 窗口与外观 › 融合 里的一节、左栏（右键、悬停列表、⌥ 点图标）、小窗、融合选项菜单和 ⌘K。怎么蒙、什么时候蒙见 fusion_shade.go。
 
 func init() { en["融合：全部蒙上 / 放开"] = "Fusion: cover / show all" } // 快捷键的名字经 tr 显示
 
@@ -35,7 +35,7 @@ func (a *app) shadeSection(c *ui.Context, k tokens, s settingsTokens, st store.S
 		auto,
 		{title: trAs("私密应用", "Private apps"), icon: "lock",
 			hint: trAs("秒切工作台时也会隐藏它们", "Quick switch hides these too"),
-			tip:  trAs("工作组合里的除外。左栏图标右键也能加", "Except apps in the work set. You can also right-click a sidebar icon"),
+			tip:  trAs("工作组合里的除外。按住 ⌥ 点左栏图标也能加、能取消", "Except apps in the work set. You can also ⌥-click a sidebar icon"),
 			below: func() {
 				*changed = a.appListEditor(c, k, s, "private-apps", &a.setPrivate, tr("加入当前应用")) || *changed
 			}},
@@ -99,8 +99,19 @@ func (a *app) setShadeEnabled(on bool) {
 // shadeSync：名单或总开关变了，下一拍就按新的来。
 func (a *app) shadeSync() { a.shade.askedAt, a.shade.lookAt = time.Time{}, time.Time{} }
 
-// shadeMark：把一个应用加进 / 移出私密名单。
+// shadeMark：把一个应用加进 / 移出私密名单，说一声，能撤销。
 func (a *app) shadeMark(bundle string, on bool) {
+	a.shadeList(bundle, on)
+	said := trAs("已取消私密，不再自动蒙上", "No longer private. It won't be covered")
+	if on && a.store.Settings().BossOff {
+		said = trAs("已设为私密，不看它时自动蒙上", "Private. Covered whenever you look away")
+	} else if on {
+		said = trAs("已设为私密，不看它时自动蒙上，秒切工作台时一起隐藏", "Private. Covered when you look away, hidden on quick switch")
+	}
+	a.showHUDUndo("ok", said, func() { a.shadeList(bundle, !on) })
+}
+
+func (a *app) shadeList(bundle string, on bool) {
 	a.patchSettings(func(s *store.Settings) {
 		s.PrivateApps = slices.DeleteFunc(slices.Clone(s.PrivateApps), func(b string) bool { return b == bundle })
 		if on {
@@ -111,21 +122,55 @@ func (a *app) shadeMark(bundle string, on bool) {
 	a.bossKeySync()
 	a.shadeSync()
 	a.shadeChanged()
-	if on && a.store.Settings().BossOff {
-		a.showHUD("ok", trAs("不看它时自动蒙上", "Covered whenever you look away"))
-	} else if on {
-		a.showHUD("ok", trAs("不看它时自动蒙上，秒切工作台时一起隐藏", "Covered when you look away, hidden on quick switch"))
+}
+
+// shadeFlip：左栏里一扇窗口「设为 / 取消私密」（用户 2026-12-23：要能快速设、快速取消）：右键菜单、悬停列表的按钮、按住 ⌥ 点图标共用；小窗和 ⌘K 直接用 shadeFlipApp。
+// 笔记、认不出应用的、总开关关着时没有，返回空的 run。
+func (a *app) shadeFlip(s *fuseSlot) (label, icon string, run func()) {
+	if s.own != nil {
+		return "", "", nil
+	}
+	return a.shadeFlipApp(s.Bundle)
+}
+
+func (a *app) shadeFlipApp(bundle string) (label, icon string, run func()) {
+	if bundle == "" || a.store.Settings().ShadeOff {
+		return "", "", nil
+	}
+	on := a.shadePrivate(bundle)
+	label, icon = trAs("设为私密窗口", "Mark as private"), "eye-off"
+	if on {
+		label, icon = trAs("取消私密窗口", "Unmark as private"), "eye"
+	}
+	return label, icon, func() { a.sceneSoon(func() { a.shadeMark(bundle, !on) }) } // 这一帧画完再改：左栏的图标和名字会跟着换
+}
+
+// shadeMarkMenu：左栏图标右键的「设为 / 取消私密窗口」。
+func (a *app) shadeMarkMenu(m *ui.Menu, s *fuseSlot) {
+	if label, _, run := a.shadeFlip(s); run != nil && m.Item(label).ID("shade-mark").Subtitle(trAs("也可以按住 ⌥ 点图标", "Or ⌥-click the icon")).Chosen() {
+		run()
 	}
 }
 
-// shadeMarkMenu：左栏图标右键的「私密窗口」。
-func (a *app) shadeMarkMenu(m *ui.Menu, s *fuseSlot) {
-	if s.own != nil || s.Bundle == "" || a.store.Settings().ShadeOff {
-		return
-	}
-	on := a.shadePrivate(s.Bundle)
-	if m.Item(trAs("私密窗口", "Private window")).ID("shade-mark").Subtitle(trAs("不看时自动蒙上", "Covered when you look away")).Checked(on).Chosen() {
-		a.sceneSoon(func() { a.shadeMark(s.Bundle, !on) }) // 这一帧画完再改：左栏的图标和名字会跟着换
+// shadeMarkMenus：一页横排的，逐个应用给（记的是应用，同一应用的几扇只列一次）。
+func (a *app) shadeMarkMenus(m *ui.Menu, slots []*fuseSlot) {
+	seen := map[string]bool{}
+	for i, s := range slots {
+		label, _, run := a.shadeFlip(s)
+		if run == nil || seen[s.Bundle] {
+			continue
+		}
+		if len(seen) == 0 {
+			m.Separator()
+		}
+		seen[s.Bundle] = true
+		name := s.App
+		if a.shadeHides(s) { // 正遮着：菜单里也不写真名
+			name = a.railTitle(s, i)
+		}
+		if m.Item(label + trAs(" ", ": ") + name).ID("shade-" + s.Bundle).Chosen() {
+			run()
+		}
 	}
 }
 

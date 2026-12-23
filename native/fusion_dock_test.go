@@ -34,6 +34,7 @@ type fakeFuseHost struct {
 	tints      int           // 取了几次
 	tintAt     []int         // 每次取色时已经有几次挪动 / 置前（看先后）
 
+	tabBlind   bool           // 认不出标签页（应用没答复、标题对不上）
 	hiddenApps map[int32]bool // 整个应用隐藏着的进程
 	hideStuck  map[int32]int  // 接下来几次隐藏 / 显示请求：应用没照办
 }
@@ -85,6 +86,7 @@ type fakeWin struct {
 	hidden     bool
 	otherSpace bool
 	fullScreen bool
+	tab        uint32 // 不为 0：同一扇窗口里没选中的标签页，正露着的是这个窗口号
 	layer      int32
 	shelf      *macos.Rect // 台前调度收在左侧时窗口服务器看到的缩略图；辅助功能（Frame）仍是 win.Frame
 }
@@ -107,10 +109,38 @@ func (h *fakeFuseHost) Absence(id uint32) macos.Absence {
 		return macos.FullScreen
 	case w.hidden:
 		return macos.HiddenWindow
-	case w.otherSpace:
+	case w.otherSpace || w.tab != 0: // 没选中的标签页，系统接口答的也像在别的桌面
 		return macos.OtherSpace
 	}
 	return macos.UnknownAbsence
+}
+
+func (h *fakeFuseHost) ShownTab(id uint32) (macos.Win, bool) {
+	if w := h.wins[id]; w != nil && w.tab != 0 && !h.tabBlind && h.OnScreen(w.tab) {
+		return h.wins[w.tab].win, true
+	}
+	return macos.Win{}, false
+}
+
+// showTab：在窗口 from 里切到标签页 to——旧的一页离屏，新的一页顶上同一个位置和层次。
+func (h *fakeFuseHost) showTab(from, to uint32) {
+	a, b := h.wins[from], h.wins[to]
+	if b == nil {
+		w := a.win
+		w.ID, w.Title = to, "标签页 "+itoa(int(to))
+		b = &fakeWin{win: w}
+		h.wins[to] = b
+	}
+	a.tab, b.tab, b.win.Frame = to, 0, a.win.Frame
+	h.order = slices.DeleteFunc(h.order, func(v uint32) bool { return v == to })
+	h.order = slices.Insert(h.order, slices.Index(h.order, from), to)
+}
+
+// closeTab：关掉窗口里当前的标签页 from，露出 to。
+func (h *fakeFuseHost) closeTab(from, to uint32) {
+	h.showTab(from, to)
+	delete(h.wins, from)
+	h.order = slices.DeleteFunc(h.order, func(v uint32) bool { return v == from })
 }
 
 func (h *fakeFuseHost) PreviewWindows(pid int32) []macos.Win {
@@ -151,7 +181,7 @@ func (h *fakeFuseHost) Trusted() bool { return !h.untrusted }
 func (h *fakeFuseHost) Windows() []macos.Win {
 	var out []macos.Win
 	for _, id := range h.order {
-		if w := h.wins[id]; w != nil && !w.hidden && !w.otherSpace {
+		if w := h.wins[id]; w != nil && !w.hidden && !w.otherSpace && w.tab == 0 {
 			out = append(out, w.win)
 		}
 	}
@@ -257,7 +287,7 @@ func (h *fakeFuseHost) Raise(id uint32) error {
 func (h *fakeFuseHost) Stack() []macos.StackWin {
 	var out []macos.StackWin
 	for _, id := range h.order {
-		if w := h.wins[id]; w != nil && !w.hidden && !w.otherSpace {
+		if w := h.wins[id]; w != nil && !w.hidden && !w.otherSpace && w.tab == 0 {
 			sw := macos.StackWin{ID: id, PID: w.win.PID, Layer: w.layer, Frame: w.win.Frame}
 			if w.shelf != nil {
 				sw.Frame, sw.Shelved = *w.shelf, true
@@ -269,7 +299,7 @@ func (h *fakeFuseHost) Stack() []macos.StackWin {
 }
 
 func (h *fakeFuseHost) Bounds(id uint32) (macos.Rect, bool) {
-	if w := h.wins[id]; w != nil && !w.hidden && !w.otherSpace {
+	if w := h.wins[id]; w != nil && !w.hidden && !w.otherSpace && w.tab == 0 {
 		if w.shelf != nil {
 			return *w.shelf, true
 		}
@@ -287,7 +317,7 @@ func (h *fakeFuseHost) Owner(id uint32) (int32, bool) {
 
 func (h *fakeFuseHost) OnScreen(id uint32) bool {
 	w := h.wins[id]
-	return w != nil && !w.hidden && !w.otherSpace
+	return w != nil && !w.hidden && !w.otherSpace && w.tab == 0
 }
 
 func (h *fakeFuseHost) Forget(uint32) {}

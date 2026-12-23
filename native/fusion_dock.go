@@ -23,6 +23,7 @@ type fuseHost interface {
 	HasDisplay(macos.Rect) bool
 	Trusted() bool
 	Absence(id uint32) macos.Absence
+	ShownTab(id uint32) (macos.Win, bool) // id 是一扇窗口里没选中的标签页时，正露着的那一页（fusion_tabs.go）
 	PreviewWindows(pid int32) []macos.Win
 	Running(bundle string) []int32
 	HideApp(pid int32) // 隐藏 / 显示整个应用：只发请求，结果问 AppHidden 或看 Stack（fusion_hide_ledger.go）
@@ -54,6 +55,7 @@ func (sysFuseHost) RestartWindows(pid int32, since time.Time) []macos.Win {
 }
 
 func (sysFuseHost) Absence(id uint32) macos.Absence      { return macos.WindowAbsence(id) }
+func (sysFuseHost) ShownTab(id uint32) (macos.Win, bool) { return macos.ShownTab(id) }
 func (sysFuseHost) PreviewWindows(pid int32) []macos.Win { return macos.PreviewWindows(pid) }
 func (sysFuseHost) Running(bundle string) []int32        { return macos.RunningPIDs(bundle) }
 func (sysFuseHost) HideApp(pid int32)                    { macos.HideApp(pid) }

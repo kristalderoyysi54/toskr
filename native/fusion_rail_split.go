@@ -15,7 +15,11 @@ const fuseRailHintMin = 120 // 每侧至少留出一行放置提示
 // 用拿起时的组合核对落点。拖动期间如果用户切了窗口，不替换刚出现的新组合。
 type fuseRailDrag struct {
 	source, current *fuseSlot
+	all             []*fuseSlot // 拖的是左栏的一格时，这一格里的全部窗口
 	pair            *fuseSplit
+	list, out       bool       // 从悬停列表里拖出来的（fusion_preview.go）；已经拖出过列表：列表收起，开始看落点
+	join            bool       // source 还不在融合里：松手时先加进来
+	thumb           *ui.Bitmap // 列表里那一行的小图，跟着指针走
 	esc             uint32
 	remove          fuseDropGuide
 	cards           map[*fuseSlot]fuseOverviewCard
@@ -89,11 +93,12 @@ func (d *fuseRailDrag) note(state string, pt ui.Point, stage ui.Rect) {
 	}
 }
 
-func (a *app) fuseRailBegin(f *fusion, source *fuseSlot) *fuseRailDrag {
+// all：这一格里的全部窗口，拖出外框时一起移除；拖到舞台横排的只有 source。
+func (a *app) fuseRailBegin(f *fusion, source *fuseSlot, all ...*fuseSlot) *fuseRailDrag {
 	if v := f.overview; v != nil && v.zoom != nil {
 		v.reverse()
 	}
-	return &fuseRailDrag{source: source, current: f.cur, pair: f.split, esc: a.dropEsc.Load()}
+	return &fuseRailDrag{source: source, all: all, current: f.cur, pair: f.split, esc: a.dropEsc.Load()}
 }
 
 func (d *fuseRailDrag) valid(a *app, f *fusion) bool {
@@ -101,6 +106,9 @@ func (d *fuseRailDrag) valid(a *app, f *fusion) bool {
 		f.shot || f.parked || f.moving() || f.resize != nil || a.fuseDropBusy() ||
 		f.overview != nil && (f.overview.selecting || f.overview.zoom != nil) {
 		return false
+	}
+	if d.join && !f.has(d.source.ID) {
+		return !f.cur.away && len(f.slots) < fuseMaxSlots
 	}
 	return !d.source.away && !f.cur.away && slices.Contains(f.slots, d.source)
 }
@@ -172,19 +180,20 @@ func (a *app) fuseRailStage(c *ui.Context, f *fusion) ui.Rect {
 }
 
 // DragMissed 只在排序列表外松手时送达。使用抬手的窗口坐标，避免快速横拖读到上一帧。
-func (a *app) fuseRailRelease(c *ui.Context, f *fusion, s *fuseSlot, pt ui.Point) func() {
+func (a *app) fuseRailRelease(c *ui.Context, f *fusion, it fuseRailItem, pt ui.Point) func() {
 	d := f.railDrag
 	if d == nil {
-		d = a.fuseRailBegin(f, s)
+		d = a.fuseRailBegin(f, it.beside(f.cur), it.slots...)
 	}
-	if s != d.source {
+	s := d.source
+	if !slices.Contains(it.slots, s) {
 		return nil
 	}
 	// 只有按住期间真正拖起过图标才允许分离。仅松手坐标跳到窗外不算。
 	if f.railDrag != nil && d.removeAt(c, a, f, pt) {
 		return func() {
 			if d.valid(a, f) {
-				a.fuseDetachByUser(s)
+				a.fuseDetachByUser(d.all...)
 				if a.fuse == f && f.overview == nil {
 					a.fuseYieldMoveKey(f)
 				}
@@ -274,6 +283,10 @@ func (a *app) fuseSplitRelease(c *ui.Context, f *fusion, d *fuseRailDrag, pt ui.
 		if f.overview != v || !d.valid(a, f) {
 			return
 		}
+		was := f.cur
+		if d.join && !a.fuseTakeIn(f, d.source) {
+			return
+		}
 		if zoom != nil {
 			v.zoom = zoom // 摆的期间停在起点（advance 看 placing），摆好后放大
 		}
@@ -293,9 +306,15 @@ func (a *app) fuseSplitRelease(c *ui.Context, f *fusion, d *fuseRailDrag, pt ui.
 					v.zoom = nil
 					a.fuseRepaint()
 				}
+				if d.join && a.fuse == f { // 没横排成（放不下……已经提示过）：不留在融合里，放回原位
+					a.fuseDetach(d.source, "没能横排", true)
+				}
 				return
 			}
 			a.fuseSnapshot()
+			if d.join {
+				a.fuseDropUndo(f, d.source, was)
+			}
 			if zoom == nil {
 				f.yieldFrameKey()
 			}
@@ -341,8 +360,17 @@ func (a *app) fuseSplitCards(f *fusion, d *fuseRailDrag, p *fuseSplit) map[*fuse
 func (a *app) fuseSplitDragHint(c *ui.Context, k tokens, f *fusion, d *fuseRailDrag) {
 	x, y, _ := c.Root().PointerPosition()
 	pt := ui.Point{X: x, Y: y}
+	if d.list {
+		// 列表画在浮层里，跟手的小图也要，不然被它盖住
+		ui.Overlay(c, func() {
+			a.fuseDragFollow(c, k, f, d, pt, map[*fuseSlot]fuseOverviewCard{d.source: {thumb: d.thumb}})
+		})
+		if !d.out {
+			return
+		}
+	}
 	// 只有左栏图标支持拖出外框分离。
-	if d == f.railDrag {
+	if d == f.railDrag && !d.list {
 		if d.removeAt(c, a, f, pt) {
 			d.showRemove(a, f, pt)
 			return
@@ -558,22 +586,25 @@ func (a *app) fuseSplitTargets(c *ui.Context, k tokens, f *fusion, d *fuseRailDr
 // fuseDragFollowScale：拿起的缩略图缩到卡片的这么大跟着指针，露出下面的落点
 const fuseDragFollowScale = .72
 
-// fuseDragFollow：总览里拖卡片，窗口缩略图跟着指针走（用户 2026-12-15：「窗口拖不出来」）。没有预览时是应用图标。
+// fuseDragFollow：总览里拖卡片、悬停列表里拖一行，窗口缩略图跟着指针走（用户 2026-12-15：「窗口拖不出来」）。没有预览时是应用图标。
 func (a *app) fuseDragFollow(c *ui.Context, k tokens, f *fusion, d *fuseRailDrag, pt ui.Point, cards map[*fuseSlot]fuseOverviewCard) {
 	thumb := a.slotShot(d.source, cards[d.source].thumb)
 	w, h := d.from.W, d.from.H
-	if thumb == nil || w <= 0 || h <= 0 {
+	if thumb == nil && !d.list || w <= 0 || h <= 0 {
 		// 卡片的缩略图保留在原处，只让应用图标跟随指针。
 		slot := ui.Box(c).Absolute().Left(pt.X-fuseRailCell/2).Top(pt.Y-fuseRailCell/2).Size(fuseRailCell, fuseRailCell).
 			IgnoreInput(true).AccessHidden(true).Opacity(.75)
 		slot.Children(func() {
-			icon := a.fuseRailApp(c, k.window, f, d.source, slices.Index(f.slots, d.source))
+			icon := a.fuseRailApp(c, k.window, f, fuseRailItem{slots: []*fuseSlot{d.source}, at: d.source}, slices.Index(f.slots, d.source))
 			fuseRailIconMotion(c, slot, icon, false, true, false, 0, 0)
 		})
 		d.float = ui.Rect{}
 		return
 	}
 	sc := float32(fuseDragFollowScale)
+	if d.list { // 缩到和左栏图标差不多大
+		sc = .6
+	}
 	r := ui.Rect{X: pt.X - d.grab.X*sc, Y: pt.Y - d.grab.Y*sc, W: w * sc, H: h * sc}
 	d.float = r
 	lift := ui.Box(c).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(rr(10)).Clip().Background(k.card).
@@ -582,5 +613,22 @@ func (a *app) fuseDragFollow(c *ui.Context, k tokens, f *fusion, d *fuseRailDrag
 		// 拿起时从卡片大小缩到跟手大小；位置每帧跟着指针，不做补间
 		lift.Transition(ui.ElementTransition{Duration: 160 * time.Millisecond, Shadows: true, Enter: &ui.Motion{Scale: 1 / sc, Opacity: .9}})
 	}
-	lift.Children(func() { ui.Image(c, thumb).Fill().Fit(ui.Contain) })
+	if d.list { // 拖出列表后挪到指针右下方：落点块的说明就在指针下面，不盖住它
+		var to float32
+		if d.out {
+			to = 1
+		}
+		if reduceMotion(c) {
+			lift.Jump("aside", to)
+		}
+		t := lift.AnimateTo("aside", to, tweenControl)
+		lift.Left(r.X + (pt.X+12-r.X)*t).Top(r.Y + (pt.Y+22-r.Y)*t)
+	}
+	lift.Center().Children(func() {
+		if thumb == nil {
+			a.fuseRailFace(c, d.source, 22, fuseInkOn(k.card))
+			return
+		}
+		ui.Image(c, thumb).Fill().Fit(ui.Contain)
+	})
 }

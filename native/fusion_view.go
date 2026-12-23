@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -216,7 +215,9 @@ func (a *app) fuseFrameView(c *ui.Context) {
 		a.fuseOverviewView(c, k, f, nil) // 只画淡出，不接操作
 	}
 	add = add || stripAdd
-	a.fusePreviewView(c, k, f)
+	if act := a.fusePreviewView(c, k, f); act != nil {
+		drop = act
+	}
 	if menuOverview, menuFocus, reframe := a.fuseViewMenuView(c, k, f); menuOverview || menuFocus || reframe != nil {
 		toggle, focusToggle = toggle || menuOverview, focusToggle || menuFocus
 		switch { // 按钮换成选的这项：之后直接点就是它。外框的大小和位置不算视图，不记
@@ -417,21 +418,40 @@ func (f *fusion) multiWindow(s *fuseSlot) bool {
 	return s.Title != "" && slices.ContainsFunc(f.slots, func(o *fuseSlot) bool { return o != s && o.Bundle == s.Bundle })
 }
 
+// railTitle：同一应用的几扇列在一起时，第 i 扇叫什么。
+func (a *app) railTitle(s *fuseSlot, i int) string {
+	switch {
+	case a.shadeHides(s):
+		return shadeTitle() + " " + itoa(i+1)
+	case s.Title == "":
+		return trAs("窗口 ", "Window ") + itoa(i+1)
+	}
+	return clipRunes(s.Title, 40)
+}
+
 // fuseRailApp：轨道上的一格——应用图标，当前窗口的那格带底，右上角是它的状态（任务事件或 Dock 更新，空闲不画）。
+// 同一应用的几扇合成一格时左下角记扇数，状态取最要紧的那扇，悬停列出各扇（fusion_preview.go）。
 // 取不到图标时用应用名首字。ground 是这一格所在那一处的底色。
-func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, s *fuseSlot, index int) ui.Element {
-	ink := fuseInkOn(ground)
-	cur, name, st, hides := s == f.cur, a.slotName(s), f.stateOf(s), a.shadeHides(s)
+func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, it fuseRailItem, index int) ui.Element {
+	ink, s, stacked := fuseInkOn(ground), it.lead(f.cur), it.stacked()
+	cur, name, hides := s == f.cur, a.slotName(s), a.shadeHides(s)
+	st, who := f.fuseUrgent(it.slots)
+	tasks := 0
+	for _, x := range it.slots {
+		tasks += x.claudeTasks
+	}
 	multi := f.multiWindow(s) && !hides
 	if s.own != nil { // 停进来的笔记窗：按笔记标题认（fusion_own.go）
 		name, multi = s.Title+trAs(" · 笔记", " · Note"), false
 	}
-	if multi {
+	if stacked {
+		name += " · " + trn("%d 个窗口", len(it.slots))
+	} else if multi {
 		name += " · " + clipRunes(s.Title, 28) // 同一个应用的两个窗口：带上标题才分得清
 	}
 	status := tr(fuseStateNames[st])
-	if s.claudeTasks > 0 {
-		status += " · " + trn("%d 个后台命令", s.claudeTasks)
+	if tasks > 0 {
+		status += " · " + trn("%d 个后台命令", tasks)
 	}
 	away := fuseAwayName(s.absence)
 	ungrouped := f.ungrouped(s) // 和当前窗口不在台前调度同一组：切过去会把当前组收走，也没法并排
@@ -441,10 +461,13 @@ func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, s *fuseSlot
 	tip := name + " · " + status
 	// 悬停只说名字和状态（用户 2026-12-16）：「全屏」「不在当前组」这类本身就是状态，空闲时不再叠「空闲」；不在当前组时多一句怎么办
 	shown := tip
+	if stacked && who != nil && who.Title != "" && !a.shadeHides(who) { // 说清是哪一扇
+		shown = name + " · " + clipRunes(who.Title, 28) + " " + status
+	}
 	if away != "" {
 		tip += " · " + away
 		shown = tip
-		if st == fuseQuiet && s.claudeTasks == 0 {
+		if st == fuseQuiet && tasks == 0 {
 			shown = name + " · " + away
 		}
 	}
@@ -460,33 +483,32 @@ func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, s *fuseSlot
 	if _, own := fuseHookOffers(s); own {
 		desc += "  ·  " + tr("右键显示任务状态")
 	}
-	cell := ui.Box(c).Size(fuseRailCell, fuseRailCell).Radius(rr(9)).Center().Key("fuse-slot-" + strconv.FormatUint(uint64(s.ID), 10)).Role(ui.RoleButton).Label(tip).Description(desc)
+	cell := ui.Box(c).Size(fuseRailCell, fuseRailCell).Radius(rr(9)).Center().Key("fuse-slot-" + it.key()).Role(ui.RoleButton).Label(tip).Description(desc)
 	if ungrouped && s.late && a.fuseGroupHintOn(f, s) && !cell.Hovered() {
 		fuseGroupHintView(c, cell)
 	}
 	// 提示放在轨道右侧，避免挡住分类标题和上一格图标。
 	// 任何应用都查：有两个以上窗口才出预览，否则出它最后说的话（要先在设置里打开）或照旧出文字提示。有后台任务时那张任务卡优先。
-	if hides && f.preview != nil && f.preview.slot == s {
+	// 几扇合成一格时一定要列出来（换到哪一扇就靠它），私密窗口的标题和画面在列表里遮住。
+	if hides && !stacked && f.preview != nil && f.preview.slot == s {
 		f.closePreview()
 	}
-	if cell.Hovered() && !cell.Pressed() && !hides && (s.claudeTasks == 0 || a.store.Settings().FuseLastWords) && a.fuseCanPreview(f) {
-		// 滑过其他图标时立即让出尚未显示的预览，已经展开的浮层保留原有移出宽限。
-		if p := f.preview; p != nil && p.slot != s && p.rect.Width == 0 {
-			f.closePreview()
-		}
-		if r := cell.Bounds(); f.preview == nil && r.H > 0 {
-			f.preview = &fusePreview{slot: s, y: int(r.Y + r.H/2), since: fuseNow()}
-		}
+	if stacked || !hides && (tasks == 0 || a.store.Settings().FuseLastWords) {
+		a.fuseHoverPreview(f, cell, s, nil)
 	}
-	if a.shadePeek(c, "rail-", s, cell.Hovered()) {
-		shown = s.App + shown[len(name):]
+	peek := a.shadePeek(c, "rail-", s, cell.Hovered())
+	if peek {
+		shown = s.App + shown[len(a.slotName(s)):]
+	}
+	if p := f.preview; p != nil && p.slot == s {
+		p.peek = peek
 	}
 	// 文字提示一直在，直到浮层真的出来才让给它：现在每个应用都查，查的那一小会儿不该压住状态提示。
 	if p := f.preview; p == nil || p.slot != s || p.rect.Width == 0 {
 		ui.TooltipBase(c, cell, func(t ui.Element) {
 			k := tok(c)
 			t.AttachTo(cell, ui.AnchorEnd, ui.AnchorStart).MarginStart(10)
-			if s.claudeTasks > 0 && !hides {
+			if tasks > 0 && !hides && !stacked {
 				header := shown
 				if away == "" && !multi && (st == fuseService || st == fuseRun && s.claudeTasks > s.claudeServices) {
 					header = s.App + " · " + trn("%d 个后台命令", s.claudeTasks)
@@ -526,7 +548,14 @@ func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, s *fuseSlot
 				licon(c, icon, 10, fuseInkOn(badge).fg).PassThrough()
 			})
 		}
-		if f.showNumbers && f.railSort.active == "" && f.resize == nil && fuseHasNumber(index) {
+		numbers := f.showNumbers && f.railSort.active == "" && f.resize == nil && fuseHasNumber(index)
+		if stacked && !numbers { // 有几扇：浅底描边，和 ⌘ 编号的实底分得开；按住 ⌘ 出编号时让给编号
+			ui.Box(c).Absolute().Left(-2).Bottom(-1).Size(15, 15).Radius(rr(5)).Center().Background(ground).Border(1, ink.tick).PassThrough().
+				Key("count").Transition(fusePopTr(c)).Children(func() {
+				text(c, itoa(len(it.slots)), 10, 13, 650, ink.fg).FontFeatures("tnum").SingleLine().PassThrough()
+			})
+		}
+		if numbers {
 			// 按住 ⌘ 时编号自上而下依次弹出
 			pop := fusePopTr(c)
 			if pop.Animation != nil {
@@ -541,6 +570,20 @@ func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, s *fuseSlot
 		}
 	})
 	return cell
+}
+
+// fuseHoverPreview：指针停在左栏的 cell 上，排一个悬停列表（fusePreviewTick 停够了才出）。page 不为 nil = 横排那一格。
+func (a *app) fuseHoverPreview(f *fusion, cell ui.Element, s *fuseSlot, page *fuseSplit) {
+	if !cell.Hovered() || cell.Pressed() || !a.fuseCanPreview(f) {
+		return
+	}
+	// 滑过其他图标时立即让出尚未显示的预览，已经展开的浮层保留原有移出宽限。
+	if p := f.preview; p != nil && p.slot != s && p.rect.Width == 0 {
+		f.closePreview()
+	}
+	if r := cell.Bounds(); f.preview == nil && r.H > 0 {
+		f.preview = &fusePreview{slot: s, page: page, y: int(r.Y + r.H/2), since: fuseNow()}
+	}
 }
 
 // fuseRailAdd：轨道上的「+」——点开批量选择，右键保留原来的单选菜单。

@@ -36,15 +36,22 @@ func fuseHookOffers(s *fuseSlot) (kinds []*agentKind, own bool) {
 }
 
 // fuseHookMenu：左栏格子右键菜单里的「接入 … 状态」。点了就改对方的配置（留备份）并出气泡，同设置页那个按钮。
-func (a *app) fuseHookMenu(m *ui.Menu, s *fuseSlot) {
-	kinds, _ := fuseHookOffers(s)
-	for _, k := range kinds {
-		label := fmt.Sprintf(tr("接入 %s 状态"), k.name)
-		if fuseHookStates()[k.id] == agentStale {
-			label = fmt.Sprintf(tr("更新 %s 状态接入"), k.name)
-		}
-		if m.Item(label).Chosen() {
-			a.agentHookToggle(k, true)
+func (a *app) fuseHookMenu(m *ui.Menu, slots ...*fuseSlot) {
+	seen := map[string]bool{}
+	for _, s := range slots {
+		kinds, _ := fuseHookOffers(s)
+		for _, k := range kinds {
+			if seen[k.id] { // 横排的几扇里跑着同一种
+				continue
+			}
+			seen[k.id] = true
+			label := fmt.Sprintf(tr("接入 %s 状态"), k.name)
+			if fuseHookStates()[k.id] == agentStale {
+				label = fmt.Sprintf(tr("更新 %s 状态接入"), k.name)
+			}
+			if m.Item(label).Chosen() {
+				a.agentHookToggle(k, true)
+			}
 		}
 	}
 }

@@ -222,7 +222,7 @@ func TestMiniMenu(t *testing.T) {
 	tt := miniViewOf(d)
 	tt.RightClickAt(100, 100)
 	tt.Frame()
-	if got := slices.DeleteFunc(tt.Menu(), func(s string) bool { return s == "-" }); !slices.Equal(got, []string{"主窗口", "全屏", "左半屏", "右半屏", "上半屏", "下半屏", "停靠位置", "大小", "换一个窗口", "弹出为独立窗口", "收起小窗"}) {
+	if got := slices.DeleteFunc(tt.Menu(), func(s string) bool { return s == "-" }); !slices.Equal(got, []string{"主窗口", "全屏", "左半屏", "右半屏", "上半屏", "下半屏", "设为私密窗口", "停靠位置", "大小", "换一个窗口", "弹出为独立窗口", "收起小窗"}) {
 		t.Errorf("菜单 = %v", got)
 	}
 	b := d.mini.box
@@ -338,6 +338,76 @@ func TestMiniViewCovers(t *testing.T) {
 		t.Errorf("应说明：%v", tt.Texts())
 	}
 	shotLD(t, d.app, tt, "mini-away")
+}
+
+// 小窗上也能设 / 取消私密（用户 2026-12-23）：顶栏的按钮和右键菜单同一项；设了不马上盖，鼠标走开 3 秒才盖；取消当场揭开。关了总开关就没有。
+func TestMiniViewPrivate(t *testing.T) {
+	d := miniTestApp(t)
+	m := d.open(7)
+	const set, unset = "设为私密窗口", "取消私密窗口"
+	step := func(over bool, after time.Duration) {
+		d.at = mygo.Point{X: 5, Y: 30}
+		if over {
+			d.at = mygo.Point{X: m.box.X + 50, Y: m.box.Y + 50}
+		}
+		d.miniTick()
+		*d.now = d.now.Add(after)
+		d.miniTick()
+	}
+	is := func(when string, veiled bool, apps ...string) {
+		t.Helper()
+		if got := d.store.Settings().PrivateApps; !slices.Equal(got, apps) || m.veil.on != veiled || d.mini != m {
+			t.Fatalf("%s：名单 %v 蒙着=%v", when, got, m.veil.on)
+		}
+	}
+	press := func(label string) {
+		t.Helper()
+		tt := miniViewOf(d)
+		miniHover(d, tt)
+		if err := miniPress(tt, label); err != nil {
+			t.Fatal(err, tt.Texts())
+		}
+	}
+	step(true, time.Second)
+	press(set)
+	step(true, time.Second)
+	is("鼠标还在上面", false, "com.example.cursor")
+	step(false, 3100*time.Millisecond)
+	is("走开 3 秒", true, "com.example.cursor")
+	for _, en := range []bool{false, true} {
+		langEN.Store(en)
+		box := m.box
+		m.box.Width = 200
+		tt := miniViewOf(d)
+		miniHover(d, tt)
+		shotLD(t, d.app, tt, "mini-private-"+map[bool]string{false: "zh", true: "en"}[en])
+		m.box = box
+	}
+	langEN.Store(false)
+	press(unset)
+	d.miniTick()
+	is("取消", false)
+	if !strings.Contains(d.hudText, "已取消私密") {
+		t.Errorf("应说一声：%q", d.hudText)
+	}
+	d.hudUndo()
+	is("撤销", false, "com.example.cursor")
+
+	tt := miniViewOf(d)
+	tt.RightClickAt(100, 100)
+	tt.Frame()
+	if err := tt.ChooseMenuItem(unset); err != nil {
+		t.Fatal(err, tt.Menu())
+	}
+	tt.Frame()
+	is("菜单里取消", false)
+
+	d.setShadeEnabled(false)
+	tt = miniViewOf(d)
+	miniHover(d, tt)
+	if _, ok := tt.Access(set); ok {
+		t.Error("关了总开关不该有")
+	}
 }
 
 // 入口：面板菜单、⌘K、设置里的快捷键、融合左栏右键。

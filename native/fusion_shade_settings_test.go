@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -70,26 +71,26 @@ func TestShadeSettings(t *testing.T) {
 	}
 }
 
-// 左栏图标右键「私密窗口」：加进名单、下一拍就蒙上；再点一次移出、揭开。设置窗开着时不会把旧名单写回来。笔记没有这一项。
+// 左栏图标右键「设为私密窗口」：加进名单、下一拍就蒙上；右键变成「取消私密窗口」，点了移出、揭开；都有提示、能撤销。设置窗开着时不会把旧名单写回来。笔记没有这一项。
 func TestShadeMark(t *testing.T) {
 	d := shadeTestApp(t)
 	d.patchSettings(func(s *store.Settings) { s.PrivateApps = nil })
 	d.openSettingsState()
 	f := d.fuse2(7, shadeChatID)
 	d.want(true, shadeChatID, "还没设为私密")
-	mark := func(label string) {
+	mark := func(label, item string) {
 		t.Helper()
 		tt := ui.NewTester(d.fuseFrameView, 900, 560)
 		settled(tt, false)
 		if err := tt.RightClick(label); err != nil {
 			t.Fatal(err, tt.Texts())
 		}
-		if err := tt.ChooseMenuItem("私密窗口"); err != nil {
+		if err := tt.ChooseMenuItem(item); err != nil {
 			t.Fatal(err, tt.Menu())
 		}
 		d.run(edgeTick)
 	}
-	mark("Chat · 空闲")
+	mark("Chat · 空闲", "设为私密窗口")
 	if got := d.store.Settings().PrivateApps; !slices.Equal(got, []string{bossChat}) || !strings.Contains(d.hudText, "秒切工作台") {
 		t.Fatalf("应加进名单并说明秒切时一起隐藏：%v %q", got, d.hudText)
 	}
@@ -98,13 +99,75 @@ func TestShadeMark(t *testing.T) {
 	if got := d.store.Settings().PrivateApps; !slices.Equal(got, []string{bossChat}) {
 		t.Fatalf("设置窗把旧名单写回来了：%v", got)
 	}
-	mark("私密窗口 · 空闲")
+	mark("私密窗口 · 空闲", "取消私密窗口")
 	d.want(true, shadeChatID, "取消私密")
-	if len(d.store.Settings().PrivateApps) != 0 {
-		t.Fatal("应移出名单")
+	if len(d.store.Settings().PrivateApps) != 0 || !strings.Contains(d.hudText, "已取消私密") {
+		t.Fatalf("应移出名单并说一声：%q", d.hudText)
+	}
+	d.hudUndo()
+	d.run(edgeTick)
+	d.want(false, shadeChatID, "撤销取消")
+	if got := d.store.Settings().PrivateApps; !slices.Equal(got, []string{bossChat}) {
+		t.Fatalf("撤销应放回名单：%v", got)
 	}
 	if f != d.app.fuse {
 		t.Fatal("融合不该受影响")
+	}
+}
+
+// 按住 ⌥ 点左栏图标：一步设为私密，再点一次取消，都不切过去；⌘K 里对前面的应用也有同一项。关了总开关：⌥ 点就是普通的点，⌘K 不出。
+func TestShadeQuick(t *testing.T) {
+	d := shadeTestApp(t)
+	d.patchSettings(func(s *store.Settings) { s.PrivateApps = nil })
+	f := d.fuse2(shadeChatID, 7)
+	click := func(label string) {
+		t.Helper()
+		tt := ui.NewTester(d.fuseFrameView, 900, 560)
+		settled(tt, false)
+		if err := tt.ClickWith(ui.Alt, label); err != nil {
+			t.Fatal(err, tt.Texts())
+		}
+		tt.Frame()
+		d.run(edgeTick)
+	}
+	is := func(when string, apps ...string) {
+		t.Helper()
+		if got := d.store.Settings().PrivateApps; !slices.Equal(got, apps) || f.cur.ID != 7 {
+			t.Fatalf("%s：名单 %v 当前 %d", when, got, f.cur.ID)
+		}
+	}
+	click("Chat · 空闲")
+	is("⌥ 点", bossChat)
+	click("私密窗口 · 空闲")
+	is("再 ⌥ 点")
+
+	command := func() *cmdItem {
+		for _, c := range d.sharedActions() {
+			if c.id == "shade-app" {
+				return &c
+			}
+		}
+		return nil
+	}
+	d.target = macos.FrontApp{PID: 44, BundleID: bossChat, Name: "Chat"}
+	if c := command(); c == nil || c.label != "设为私密窗口 Chat" {
+		t.Fatalf("⌘K：%+v", c)
+	}
+	command().run()
+	is("⌘K 设", bossChat)
+	if c := command(); c.label != "取消私密窗口 Chat" {
+		t.Fatalf("⌘K：%q", c.label)
+	}
+	command().run()
+	is("⌘K 取消")
+
+	d.setShadeEnabled(false)
+	if command() != nil {
+		t.Fatal("关了总开关不该再出")
+	}
+	click("Chat · 空闲")
+	if f.cur.ID != shadeChatID || len(d.store.Settings().PrivateApps) != 0 {
+		t.Fatal("关了总开关，⌥ 点就是切过去")
 	}
 }
 

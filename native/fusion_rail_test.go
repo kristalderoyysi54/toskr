@@ -55,26 +55,26 @@ func TestFuseRailMenu(t *testing.T) {
 	f := a.fuse
 	tt := ui.NewTester(a.fuseFrameView, 900, 560)
 	settled(tt, false)
-	detach := func(label string) {
+	detach := func(label string, item ...string) {
 		t.Helper()
 		if err := tt.RightClick(label); err != nil {
 			t.Fatal(err)
 		}
 		tt.Move(160, 50)
-		if err := tt.ChooseMenuItem("移除"); err != nil {
+		if err := tt.ChooseMenuItem(item...); err != nil {
 			t.Fatal(err)
 		}
 		settled(tt, false) // 移走后其余各格滑到新位置，停稳再点
 	}
 	before := len(h.calls)
-	detach("Cursor · main.go · 空闲")
+	detach("Cursor · 2 个窗口 · 空闲", "移除", "main.go")
 	if got := fuseIDs(f); !slices.Equal(got, []uint32{8}) || f.cur.ID != 8 || slices.Contains(h.calls[before:], "raise") {
-		t.Fatalf("同应用仅分离右键命中的窗口，保持原来的前台：%v 调用=%v", got, h.calls[before:])
+		t.Fatalf("同应用仅分离菜单里选的窗口，保持原来的前台：%v 调用=%v", got, h.calls[before:])
 	}
 	if h.wins[7].win.Frame != fuseTestOrigin || h.wins[8].win.Frame != f.stage || !slices.Equal(fuseListed(t), []uint32{8}) {
 		t.Fatal("应把所选窗口放回原位并从恢复清单移除，保留另一个窗口")
 	}
-	detach("Cursor · 空闲")
+	detach("Cursor · 空闲", "移除")
 	if a.fuse != nil || h.wins[8].win.Frame != fuseWinB {
 		t.Fatal("取消最后一个窗口的关联应退出融合并还原")
 	}

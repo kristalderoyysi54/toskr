@@ -350,6 +350,9 @@ func (a *app) sharedActions() []cmdItem {
 	if label := a.shadeAllLabel(); label != "" {
 		add("shade-all", label, keyLabel(shadeKeyOf(st)), func() { a.sceneSoon(a.shadeAllKey) })
 	}
+	if label, _, run := a.shadeFlipApp(a.target.BundleID); run != nil {
+		add("shade-app", label+trAs(" ", ": ")+a.target.Name, "", run)
+	}
 	if a.fuse != nil {
 		add("scene-seal", tr("封存当前现场"), keyLabel(st.SceneSaveKey), func() { a.sceneSoon(a.sceneSeal) })
 	}

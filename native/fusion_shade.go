@@ -735,6 +735,9 @@ func (a *app) shadeDrop() {
 
 // shadeChanged：左栏、侧栏里它的图标和缩略图跟着换（shadeHides）。
 func (a *app) shadeChanged() {
+	if a.mini != nil { // 小窗上的「设为 / 取消私密」跟着换
+		a.mini.repaint()
+	}
 	if a.fuse != nil {
 		a.fuseRepaint()
 	}

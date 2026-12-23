@@ -84,9 +84,9 @@ func fuseRailIconMotion(c *ui.Context, slot, cell ui.Element, pressed, dragging,
 	}
 }
 
-// 轨道按窗口号区分图标。同一应用的多个窗口彼此独立，栏内排序，舞台并排，框外分离。
+// 轨道按格区分图标（railItems）：一个窗口、同一应用的几扇，或一页并排。栏内排序，舞台并排，框外分离。
 func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt func(float32) ui.Color) (pick, detach *fuseSlot, drop func()) {
-	// 一页并排的几扇合成一格（fusion_page.go）：排序、分类、编号、选中都按格
+	// 排序、分类、编号、选中都按格（fusion_page.go）
 	items := f.railItems()
 	xmas := a.fuseXmas() // 节日装饰（fusion_xmas.go）
 	ids := make([]string, len(items))
@@ -108,7 +108,9 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 			}
 			it, target := items[i], items[j]
 			if toGroup := target.at.fuseGroup(); it.page == nil && it.at.fuseGroup() != toGroup {
-				it.at.group = toGroup
+				for _, x := range it.slots {
+					x.group = toGroup
+				}
 			}
 			// 整格挪：先拿掉这一格的窗口，再插到目标那一格前面（往下挪时插到它最后一扇后面）
 			rest := slices.DeleteFunc(slices.Clone(f.slots), func(x *fuseSlot) bool { return slices.Contains(it.slots, x) })
@@ -205,7 +207,7 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 				sortTrack(st, slot, id)
 				slot.Children(func() {
 					inner := ui.Box(c).Fill()
-					landed := st.active == "" && f.railDrag != nil && f.railDrag.source == s
+					landed := st.active == "" && f.railDrag != nil && !f.railDrag.list && slices.Contains(it.slots, f.railDrag.source)
 					// 让位的图标按列表内坐标连续运动，提前松手换序也不会跳到终点。
 					y := offset[i]
 					last := ui.Local(inner, "slotY", func() float32 { return y })
@@ -217,6 +219,33 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 					}
 					*last = y
 					inner.Children(func() {
+						// 整格一起换分类、一起加入当前组：单个窗口、同一应用的几扇、一页横排共用
+						groupMenu := func(m *ui.Menu, s *fuseSlot) {
+							m.Submenu(tr("窗口分类"), func(m *ui.Menu) {
+								set := func(g string) {
+									for _, x := range it.slots {
+										x.group = g
+									}
+									regroup = true
+								}
+								if m.Item(tr("自动分类")).Checked(s.group == "").Chosen() {
+									set("")
+								}
+								m.Separator()
+								for _, g := range fuseGroups {
+									if m.Item(tr(g)).Checked(s.group == g).Chosen() {
+										set(g)
+									}
+								}
+							})
+						}
+						joinMenu := func(m *ui.Menu) {
+							if out := slices.DeleteFunc(slices.Clone(it.slots), func(x *fuseSlot) bool { return !f.ungrouped(x) }); len(out) > 0 {
+								if m.Item(trAs("加入当前组", "Add to This Set")).Chosen() {
+									fuseAsync(func() { a.onMain(func() { a.fuseStageGroup(f, "左栏菜单", out, nil) }) })
+								}
+							}
+						}
 						if it.page != nil { // 一页并排：叠放图标，点它恢复整页；不能拖（拖动排序、拖到舞台都按单个窗口）
 							cell := a.fuseRailPage(c, at(i), f, it, i)
 							fuseRailIconMotion(c, slot, cell, cell.Pressed() && !slices.Contains(it.slots, f.cur), false, false, px-fuseRailW/2, py-offset[i]-fuseRailCell/2)
@@ -229,13 +258,20 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 										}
 									}
 								}
+								groupMenu(m, it.at)
+								a.fuseHookMenu(m, it.slots...)
+								joinMenu(m)
+								a.shadeMarkMenus(m, it.slots)
 								m.Separator()
-								for _, x := range it.slots { // 单个窗口那格右键的「移除」，这里逐扇给
-									name := a.slotName(x)
-									if x.own != nil {
-										name = x.Title
+								// 单个窗口那格右键的「收成小窗」「移除」，这里逐扇给
+								for i, x := range it.slots {
+									if x.own == nil && m.Item(trAs("收成小窗 ", "Mini Window: ")+a.pageName(it.slots, i)).ID("mini-"+itoa(int(x.ID))).Chosen() {
+										a.sceneSoon(func() { a.miniOpenID(x.ID) })
 									}
-									if m.Item(trAs("移除 ", "Remove ") + name).Chosen() {
+								}
+								m.Separator()
+								for i, x := range it.slots {
+									if m.Item(trAs("移除 ", "Remove ") + a.pageName(it.slots, i)).ID("out-" + itoa(int(x.ID))).Chosen() {
 										detach = x
 									}
 								}
@@ -245,47 +281,65 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 							}
 							return
 						}
-						cell := a.fuseRailApp(c, at(i), f, s, i)
+						to := f.railPick(it)
+						s := it.lead(f.cur) // 同一应用的几扇：名字、图标、菜单以在用的（没在用时是最近用过的）那扇为准
+						cell := a.fuseRailApp(c, at(i), f, it, i)
 						cell.Drag(s)
 						if p, ok := cell.DragMissed(); ok {
-							drop = a.fuseRailRelease(c, f, s, p)
+							drop = a.fuseRailRelease(c, f, it, p)
 						}
 						dragging := cell.Dragging()
 						if dragging {
 							inner.Opacity(0)
 							if f.railDrag == nil {
-								f.railDrag = a.fuseRailBegin(f, s)
+								f.railDrag = a.fuseRailBegin(f, it.beside(f.cur), it.slots...)
 								f.closePreview()
 							}
 							st.begin(id)
 							seen = true
 						}
-						fuseRailIconMotion(c, slot, cell, cell.Pressed() && s != f.cur, dragging, landed, px-fuseRailW/2, py-offset[i]-fuseRailCell/2)
+						fuseRailIconMotion(c, slot, cell, cell.Pressed() && to != f.cur, dragging, landed, px-fuseRailW/2, py-offset[i]-fuseRailCell/2)
 						cell.ContextMenu(func(m *ui.Menu) {
-							m.Submenu(tr("窗口分类"), func(m *ui.Menu) {
-								if m.Item(tr("自动分类")).Checked(s.group == "").Chosen() {
-									s.group = ""
-									regroup = true
-								}
-								m.Separator()
-								for _, g := range fuseGroups {
-									if m.Item(tr(g)).Checked(s.group == g).Chosen() {
-										s.group = g
-										regroup = true
+							each := func(m *ui.Menu, current bool, fn func(x *fuseSlot)) { // 同一应用的几扇逐扇列出
+								for j, x := range it.slots {
+									item := m.Item(a.railTitle(x, j)).ID("win-" + itoa(int(x.railID())))
+									if current {
+										item.Checked(x == f.cur)
+									}
+									if item.Chosen() {
+										fn(x)
 									}
 								}
-							})
+							}
+							if it.stacked() {
+								each(m, true, func(x *fuseSlot) { pick = x })
+								m.Separator()
+							}
+							groupMenu(m, s)
 							a.shadeMarkMenu(m, s)
 							a.fuseHookMenu(m, s)
-							if f.ungrouped(s) {
-								if m.Item(trAs("加入当前组", "Add to This Set")).Chosen() {
-									fuseAsync(func() { a.onMain(func() { a.fuseStageGroup(f, "左栏菜单", []*fuseSlot{s}, nil) }) })
-								}
-							}
+							joinMenu(m)
 							if f.split == nil && len(f.slots) > 1 && m.Item(trAs("横排…", "Split…")).Chosen() {
 								a.onMain(func() { a.fuseArrangeFrom(f, s) }) // 这一帧画完再开总览
 							}
 							m.Separator()
+							if it.stacked() {
+								m.Submenu(tr("收成小窗"), func(m *ui.Menu) {
+									each(m, false, func(x *fuseSlot) { a.sceneSoon(func() { a.miniOpenID(x.ID) }) })
+								})
+								m.Submenu(tr("移除"), func(m *ui.Menu) {
+									each(m, false, func(x *fuseSlot) { detach = x })
+									m.Separator()
+									if m.Item(trAs("全部移除", "Remove all")).Chosen() {
+										drop = func() {
+											if a.fuse == f {
+												a.fuseDetachByUser(it.slots...)
+											}
+										}
+									}
+								})
+								return
+							}
 							if s.own == nil && m.Item(tr("收成小窗")).Chosen() {
 								a.sceneSoon(func() { a.miniOpenID(s.ID) })
 							}
@@ -294,7 +348,11 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 							}
 						})
 						if cell.Clicked() {
-							pick = s
+							pick = to
+							if _, _, flip := a.shadeFlip(s); flip != nil && cell.ClickModifiers() == ui.Alt { // 按住 ⌥ 点：设为 / 取消私密，不切过去
+								pick = nil
+								flip()
+							}
 						}
 					})
 					if st.active != "" && st.over == id && over {
@@ -318,7 +376,7 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 			fuseXmasRailTree(c, end)
 		}
 		sortListEnd(st, seen)
-		if !seen && f.railDrag != nil {
+		if !seen && f.railDrag != nil && !f.railDrag.list {
 			f.railDrag.remove.close()
 			f.railDrag = nil
 			c.Invalidate()

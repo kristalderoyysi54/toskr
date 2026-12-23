@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -15,10 +16,12 @@ func (d *fuseRailDrag) removeAt(c *ui.Context, a *app, f *fusion, pt ui.Point) b
 }
 
 // mygo 的拖动副本会被外框裁剪。窗外用不接鼠标的浮层接续图标，靠屏幕边缘时整组收进可用区。
-func fuseRailRemoveBox(f *fusion, pt ui.Point) mygo.Rectangle {
+func fuseRailRemoveBox(f *fusion, pt ui.Point, n int) mygo.Rectangle {
 	p := mygo.Point{X: f.frame.X + int(pt.X), Y: f.frame.Y + int(pt.Y)}
 	w := 58
-	if langEN.Load() {
+	if n > 1 { // 够放「移除 16 扇」「Remove 16」
+		w = 92
+	} else if langEN.Load() {
 		w = 82
 	}
 	box := mygo.Rectangle{X: p.X - w/2, Y: p.Y - 50, Width: w, Height: 70}
@@ -29,19 +32,23 @@ func (d *fuseRailDrag) showRemove(a *app, f *fusion, pt ui.Point) {
 	if f.win == nil {
 		return
 	}
-	d.remove.show("Toskr Fusion Remove", fuseRailRemoveBox(f, pt), func(c *ui.Context) {
-		a.fuseRailRemoveView(c, d.source)
+	d.remove.show("Toskr Fusion Remove", fuseRailRemoveBox(f, pt, len(d.all)), func(c *ui.Context) {
+		a.fuseRailRemoveView(c, d.source, len(d.all))
 	})
 }
 
-func (a *app) fuseRailRemoveView(c *ui.Context, s *fuseSlot) {
+func (a *app) fuseRailRemoveView(c *ui.Context, s *fuseSlot, n int) {
 	registerFonts()
 	k := tok(c)
 	c.Root().Background(ui.Transparent)
 	ui.Column(c).Fill().Padding(6, 0, 0, 0).AlignItems(ui.Center).Gap(4).Children(func() {
 		ui.Box(c).Height(24).Padding(0, 10).Center().Radius(12).Background(k.card).Border(1, k.floatBorder).
 			Shadow(0, 2, 6, -1, k.floatShadowB).Children(func() {
-			text(c, trAs("移除", "Remove"), 12, 16, 600, k.fg).SingleLine()
+			label := trAs("移除", "Remove")
+			if n > 1 {
+				label = fmt.Sprintf(trAs("移除 %d 扇", "Remove %d"), n)
+			}
+			text(c, label, 12, 16, 600, k.fg).SingleLine()
 		})
 		if a.shadeHides(s) {
 			ui.Box(c).Size(30, 30).Center().Radius(rr(8)).Background(k.card).Border(1, k.floatBorder).Children(func() { licon(c, "eye-off", 16, k.muted) })

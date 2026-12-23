@@ -69,7 +69,7 @@ func (a *app) fuseOverviewView(c *ui.Context, k tokens, f *fusion, railPick *fus
 		}
 		for _, slot := range it.slots {
 			i := slices.Index(f.slots, slot)
-			previews[i].number, previews[i].shared = n+1, it.page != nil
+			previews[i].number, previews[i].shared = n+1, len(it.slots) > 1
 		}
 	}
 	panel := ui.Column(c).Absolute().Left(float32(r.X)).Top(float32(r.Y)).Size(sw, sh).Material(a.fuseOverviewGlass(k, v, opaque && !ghost)).
@@ -431,7 +431,7 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 		// 用空的命中层拖动，避免 mygo 复制整张卡片。窗口号不会被左栏排序接收。
 		description := title
 		if item.shared {
-			description += trAs(" · 再按同一快捷键在横排内轮换", " · Press again to cycle through the split")
+			description += trAs(" · 再按同一快捷键轮换", " · Press again to cycle")
 		}
 		item.button = ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
 			Role(ui.RoleButton).Focusable().Label(desc).Description(description).Drag(s.ID)
