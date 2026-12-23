@@ -11,23 +11,27 @@ import (
 // 退出和分离都是点了就生效、窗口各回各位。这里给用户自己触发的那几处（左栏按钮、菜单、命令、快捷键）
 // 补一个带「撤销」的气泡；窗口自己关了、被隐藏这类不是用户点的，不给。
 
-// fuseExitByUser：用户退出融合。撤销 = 恢复刚退出的那一份（同「融合」按钮恢复上次融合，带并排）。
+// fuseExitByUser：用户退出融合。撤销 = 按退出前的样子摆回来（fusion_keep.go）。
 func (a *app) fuseExitByUser(why string) {
 	if a.fuse == nil {
 		return
 	}
-	a.fuseSnapshot()
-	set, owed := a.fuseSetCopy(), len(a.fuseOwed)
+	k, owed := a.fuseKeepNow(), a.fuseOwedBad()
 	a.fuseExit(why)
 	if a.fuseStuck(owed) {
 		return
 	}
 	at := fuseNow()
-	a.showHUDUndo("info", tr("已退出融合"), func() {
-		if !a.fuseUndoStale(at) {
-			a.fuseUndoRestore(set)
+	said := tr("已退出融合")
+	if n := k.queued(); n > 0 {
+		said += trn(" · %d 条待发没发出", n)
+	}
+	a.showHUDUndo("info", said, func() {
+		if !a.fuseUndoStale(at) && a.fuse == nil && a.batch == nil {
+			a.fuseKeepBack(k, a.fuseKeptSay(""))
 		}
 	})
+	a.hudSub, a.exitHUD = a.fuseWaitNote(), a.hudGen
 	a.undoExpires(func() bool { return fuseNow().Sub(at) > fuseUndoFor })
 }
 
@@ -41,7 +45,7 @@ func (a *app) fuseDetachByUser(s *fuseSlot) {
 	if at < 0 {
 		return
 	}
-	a.fuseSnapshot()
+	k := a.fuseKeepNow() // 分掉最后一个时保存的那份会被清掉：先留一份
 	if s.own != nil { // 笔记窗：回成独立窗口；撤销 = 重新停进来（不走恢复组合、不对自己的进程发辅助功能请求）
 		a.fuseDetach(s, "用户分离", true)
 		when, o := fuseNow(), s.own
@@ -62,7 +66,7 @@ func (a *app) fuseDetachByUser(s *fuseSlot) {
 		a.undoExpires(func() bool { return fuseNow().Sub(when) > fuseUndoFor })
 		return
 	}
-	set, owed := a.fuseSetCopy(), len(a.fuseOwed) // 分掉最后一个时保存的那份会被清掉：先留一份
+	owed := a.fuseOwedBad()
 	a.fuseDetach(s, "用户分离", true)
 	if a.fuseStuck(owed) {
 		return
@@ -73,7 +77,7 @@ func (a *app) fuseDetachByUser(s *fuseSlot) {
 			return
 		}
 		if a.fuse == nil {
-			a.fuseUndoRestore(set)
+			a.fuseKeepBack(k, a.fuseKeptSay(""))
 			return
 		}
 		a.fuseAfterGiving(func() {
@@ -104,7 +108,17 @@ func (a *app) fuseUndoStale(at time.Time) bool {
 // fuseStuck：刚才那次放回当场就失败了（已经出了「窗口没能放回原位」）——不拿撤销气泡盖掉它。
 // 还在放回途中的不算：之后失败的话那条提示会顶掉这一条。
 func (a *app) fuseStuck(owedBefore int) bool {
-	return !a.fuseGiving && len(a.fuseOwed) > owedBefore
+	return !a.fuseGiving && a.fuseOwedBad() > owedBefore
+}
+
+// fuseOwedBad：没放回去、又不是在等屏幕或桌面的有几扇。
+func (a *app) fuseOwedBad() (n int) {
+	for _, d := range a.fuseOwed {
+		if !d.waitDesktop {
+			n++
+		}
+	}
+	return n
 }
 
 // fuseSetCopy：现在保存着的那份融合的副本（fuseSaveSet 会换掉 / 清掉原件）。
@@ -112,18 +126,6 @@ func (a *app) fuseSetCopy() *fuseSet {
 	set := *a.fuseLastSet()
 	set.Members = slices.Clone(set.Members)
 	return &set
-}
-
-// fuseUndoRestore：撤销退出——把那一份存回去并恢复。期间又开了别的融合就不动。
-func (a *app) fuseUndoRestore(set *fuseSet) {
-	a.fuseAfterGiving(func() {
-		if a.fuse != nil || len(set.Members) == 0 {
-			return
-		}
-		diag.Push("融合: 撤销退出，恢复 %d 个窗口", len(set.Members))
-		a.fuseSaveSet(*set)
-		a.fuseStartBatch(set)
-	})
 }
 
 // fuseAfterGiving：窗口还在放回原位的途中时不接受再摆窗口进来（fuseGiving）——等放完再做 fn，否则撤销会没反应。

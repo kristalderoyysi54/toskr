@@ -10,7 +10,7 @@ import (
 
 // 设置 › 窗口与外观 › 融合 里的「下班」一节：倒计时的开关和上下班时间。
 
-func (a *app) offworkSection(c *ui.Context, k tokens, s settingsTokens, st store.Settings) setSection {
+func (a *app) offworkRows(c *ui.Context, k tokens, s settingsTokens, st store.Settings) []setRow {
 	row := setRow{title: trAs("下班倒计时", "Workday countdown"), icon: "hourglass",
 		hint: trAs("右栏多一格，到点弹出收工卡", "A ring in the sidebar, then a wrap-up card"),
 		tip:  trAs("休息日不出现。法定节假日和调休按国务院办公厅公布的安排", "Hidden on days off. Mainland China holidays are included for that region"),
@@ -36,7 +36,7 @@ func (a *app) offworkSection(c *ui.Context, k tokens, s settingsTokens, st store
 				a.invalidateAll()
 			}
 		}}
-	return setSection{title: trAs("下班", "Workday"), rows: []setRow{row, bar}}
+	return []setRow{row, bar}
 }
 
 // offworkHours：上班、下班两个时间。

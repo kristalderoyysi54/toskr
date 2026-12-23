@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/macos"
@@ -41,7 +42,8 @@ func (a *app) fuseNewWinTick(f *fusion, stack []macos.StackWin) {
 		for _, s := range f.slots {
 			member = member || (s.own == nil && s.PID == w.PID) // 自己的笔记窗不算：Toskr 别的窗口出现不是「这个应用开了新窗口」
 		}
-		if quiet || !member || w.Layer != 0 || w.Frame.W < 320 || w.Frame.H < 200 || f.has(w.ID) {
+		member = member || slices.ContainsFunc(f.missing, func(m fuseMissingMember) bool { return m.pid == w.PID }) // 关掉的那扇又开了
+		if quiet || !member || !fuseBigEnough(w) || f.has(w.ID) {
 			continue
 		}
 		live[w.ID] = true
@@ -70,6 +72,10 @@ func (a *app) fuseNewWinOffer(f *fusion, id uint32) {
 		}
 		a.onMain(func() {
 			if win.ID == 0 || a.fuse != f || f.has(id) || len(f.slots) >= fuseMaxSlots || fuseFullDisplay(win.Frame) {
+				return
+			}
+			if i := slices.IndexFunc(f.missing, func(m fuseMissingMember) bool { return m.member.Bundle == win.Bundle }); i >= 0 {
+				a.fuseOfferBack(win.Bundle, win.App, f.missing[i].title)
 				return
 			}
 			diag.Push("融合: %s 开了新窗口 %d，提示加入", win.Bundle, id)

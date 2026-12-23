@@ -149,9 +149,6 @@ func ptFolderTab(c *ui.Context, label string, on, overlap bool) bool {
 // ptSection：组框（#999 细框 + 白色内外高光），标题像 fieldset legend 压在上边框上。
 func ptSection(c *ui.Context, k tokens, s settingsTokens, sec setSection) {
 	title := sec.title
-	if sec.intro != "" {
-		text(c, sec.intro, 12, 17, 400, ptMuted).Wrap()
-	}
 	if sec.body != nil { // 自定义内容（主从布局）：标题照常，内容不套组框
 		if title != "" {
 			tightText(c, title, 13, 18, 700, ptBlack)
@@ -170,8 +167,12 @@ func ptSection(c *ui.Context, k tokens, s settingsTokens, sec setSection) {
 	}
 	ui.Box(c).Key("ptsec-" + title + sec.key).Children(func() {
 		ui.Column(c).Padding(6, 0, 0, 0).Border(1, ptG600).InsetShadow(1, 1, 0, 0, ptWhite).Shadow(1, 1, 0, 0, ptWhite).Children(func() {
+			if sec.intro != "" {
+				text(c, sec.intro, 12, 17, 400, ptMuted).Wrap().Margin(6, 14, 0, 14)
+			}
 			for i, r := range visible {
 				row := ui.Column(c).Padding(10, 14)
+				r.show(row)
 				if i < len(visible)-1 {
 					row.BorderWidth(0, 0, 1, 0).BorderColor(ui.Transparent)
 				}

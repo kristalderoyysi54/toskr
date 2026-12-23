@@ -494,6 +494,7 @@ func TestFuseRecoverLocked(t *testing.T) {
 		t.Fatal("锁屏时退出只能保留清单")
 	}
 	a.fuseOwed = nil
+	_ = os.Remove(fuseResumePath()) // 像被强杀那样：只有清单
 	a.fuseRecoverAtStart()
 	*now = now.Add(2 * time.Second)
 	a.fuseTick()
@@ -579,11 +580,15 @@ func TestFuseRecoverMissingDesktop(t *testing.T) {
 	h.wins[8].otherSpace = true
 	*now = now.Add(3 * time.Second)
 	a.fuseTick()
+	*now = now.Add(time.Second) // 停稳了（两次看到同一位置）才放
+	a.fuseTick()
 	if h.wins[7].win.Frame != fuseTestOrigin || len(h.calls) != n+1 || len(a.fuseOwed) != 1 {
 		t.Fatal("只处理自己桌面已就绪的窗口")
 	}
 	h.wins[8].otherSpace = false
 	*now = now.Add(3 * time.Second)
+	a.fuseTick()
+	*now = now.Add(time.Second)
 	a.fuseTick()
 	if len(a.fuseOwed) != 0 || h.wins[8].win.Frame != other || len(h.calls) != n+2 {
 		t.Fatal("桌面恢复后应归位")

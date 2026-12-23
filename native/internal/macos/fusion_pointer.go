@@ -5,7 +5,9 @@ package macos
 import (
 	"os"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 )
 
 func FusionPointerAvailable() bool {
@@ -24,7 +26,16 @@ func (t FusionWebTarget) ValidPointer(browser bool) bool {
 	return t.Origin == "app" && t.Page == ""
 }
 
+// InspectFusionPointer：用户选定位置时读那一点。Label 里顺带记下控件的名字和类型（PointerLabel），点击前再核对。
 func InspectFusionPointer(pid int32, id uint32, frame Rect, x, y float64, browser bool) (FusionWebTarget, bool) {
+	t, ok := pointerTarget(pid, id, frame, x, y, browser)
+	if ok {
+		t.Label = ReadPointerLabel(pid, id, frame, x, y)
+	}
+	return t, ok
+}
+
+func pointerTarget(pid int32, id uint32, frame Rect, x, y float64, browser bool) (FusionWebTarget, bool) {
 	t := FusionWebTarget{X: x, Y: y, Origin: "app", Role: "mouse"}
 	if browser {
 		ok := webPage.inspect(pid, id, frame, x, y, nil, func(page FusionWebTarget, _ string, _, _ uintptr) bool {
@@ -35,6 +46,95 @@ func InspectFusionPointer(pid int32, id uint32, frame Rect, x, y float64, browse
 	}
 	owner, ok := WindowOwner(id)
 	return t, ok && pid > 0 && owner == pid && WindowOnScreen(id) && t.ValidPointer(false) && frame.W > 0 && frame.H > 0 && AXTrusted(false)
+}
+
+// PointerLabel：位置上那个控件的名字和类型（AXRole），中间用制表符隔开；读不到为空。
+func PointerLabel(name, role string) string {
+	if name == "" {
+		return ""
+	}
+	return name + "\t" + role
+}
+
+// SplitPointerLabel：拆出名字和类型。
+func SplitPointerLabel(label string) (name, role string) {
+	name, role, _ = strings.Cut(label, "\t")
+	return name, role
+}
+
+// SamePointerLabel：还是不是同一个按钮。名字里的数字（倒计时、未读数）和空白每次都可能变，不比。
+func SamePointerLabel(a, b string) bool {
+	bare := func(label string) string {
+		name, _ := SplitPointerLabel(label)
+		return strings.ToLower(strings.Map(func(r rune) rune {
+			if unicode.IsDigit(r) || unicode.IsSpace(r) {
+				return -1
+			}
+			return r
+		}, name))
+	}
+	return (a == "") == (b == "") && bare(a) == bare(b)
+}
+
+// ReadPointerLabel：窗口里那一点上现在是哪个控件。只认按钮、链接这类有名字的控件；输入框只取它的标签，不读内容。
+// Electron 应用、浏览器第一次被问时辅助功能树还没建好，等一下再读一次。
+func ReadPointerLabel(pid int32, id uint32, frame Rect, x, y float64) string {
+	loadFusionWeb()
+	app := NewPasteTarget(FrontApp{PID: pid}, id)
+	defer app.Close()
+	if app.app == 0 {
+		return ""
+	}
+	for _, name := range []string{"AXManualAccessibility", "AXEnhancedUserInterface"} {
+		key := cfString(name)
+		axSetAttr(app.app, key, kCFBooleanTrue)
+		CFRelease(key)
+	}
+	for try := 0; ; try++ {
+		var node uintptr
+		if webHit(app.app, float32(frame.X+x*frame.W), float32(frame.Y+y*frame.H), &node) == 0 && node != 0 {
+			if label := pointerLabelAt(node); label != "" {
+				return label
+			}
+		}
+		if try == 1 {
+			return ""
+		}
+		time.Sleep(400 * time.Millisecond)
+	}
+}
+
+var pointerRoles = []string{"AXButton", "AXLink", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXMenuItem", "AXTextField", "AXTextArea", "AXComboBox"}
+
+// pointerLabelAt：消耗命中节点，向上找所属控件；按钮自己没有名字时用命中的那段文字。
+func pointerLabelAt(node uintptr) string {
+	words := ""
+	until := time.Now().Add(300 * time.Millisecond)
+	for depth := 0; node != 0; depth++ {
+		defer CFRelease(node)
+		if depth >= 12 || time.Now().After(until) {
+			return ""
+		}
+		axUIElementSetMessagingTimeout(node, .08)
+		role := elString(node, "AXRole")
+		switch {
+		case role == "AXStaticText" && words == "":
+			words = strings.TrimSpace(elString(node, "AXValue"))
+		case slices.Contains(pointerRoles, role):
+			name := webLabel(node)
+			if name == "" && role != "AXTextField" && role != "AXTextArea" && role != "AXComboBox" {
+				name = words
+			}
+			if rs := []rune(strings.ReplaceAll(name, "\t", " ")); len(rs) > 60 {
+				name = string(rs[:60])
+			}
+			return PointerLabel(strings.ReplaceAll(name, "\t", " "), role)
+		case role == "AXWindow":
+			return ""
+		}
+		node = copyAttr(node, "AXParent")
+	}
+	return ""
 }
 
 // Dock 的 20 层全屏透明窗口也出现在窗口列表中。只有系统命中测试
@@ -123,8 +223,8 @@ func (t FusionWebTarget) ClickPointer(pid int32, id, overlay uint32, frame Rect,
 			return n
 		}
 		if browser {
-			page, ok := InspectFusionPointer(pid, id, frame, t.X, t.Y, true)
-			if !ok || page != t {
+			page, ok := pointerTarget(pid, id, frame, t.X, t.Y, true)
+			if !ok || page.Origin != t.Origin || page.Page != t.Page {
 				return n
 			}
 		}

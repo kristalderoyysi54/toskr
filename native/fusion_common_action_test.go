@@ -25,7 +25,7 @@ func TestFuseCommonReplace(t *testing.T) {
 		t.Fatal(sys, run.pending, run.event)
 	}
 	a.fuseMatchBatch(run, []string{"构建成功 #21"}, batch)
-	if sys.writes != 1 || !run.pending.failed {
+	if sys.writes != 1 || !run.pending.yielded || run.pending.failed {
 		t.Fatal("同批不能覆盖剪贴板")
 	}
 	rule.Regex, rule.Pattern, rule.Param = false, "fail", "已处理"
@@ -71,7 +71,7 @@ func TestFuseCommonEditor(t *testing.T) {
 			t.Fatal(label, b)
 		}
 	}
-	for _, label := range []string{"仅提醒", "展开", "存笔记"} {
+	for _, label := range []string{"展开", "存笔记"} {
 		if _, ok := tt.Find(label); ok {
 			t.Fatal("低频选项仍占用主栏", label)
 		}

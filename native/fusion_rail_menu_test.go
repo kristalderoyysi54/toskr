@@ -22,7 +22,7 @@ func TestFuseRailOptions(t *testing.T) {
 		return tt, tt.Menu()
 	}
 	tt, m := open()
-	if len(m) < 2 || m[0] != "封存当前现场" || m[1] != "现场快照…" || slices.Contains(m, "切换到现场") || slices.Contains(m, "切换到组合") {
+	if len(m) < 2 || m[0] != "封存当前现场" || m[1] != "管理现场…" || slices.Contains(m, "切换到现场") || slices.Contains(m, "切换到组合") {
 		t.Fatal("没有卡片和组合时只有封存和抽屉入口", m)
 	}
 	if a.fuse.open {

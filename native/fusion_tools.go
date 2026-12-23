@@ -135,12 +135,14 @@ type fuseRunState struct {
 	// 上一屏各命中片段的摘要计数。切窗回来、换读法要重建基线时，按它找出真正新出现的命中。
 	marks    map[[32]byte]int
 	marksVia int8      // 得出 marks 的读法（fuseVia）
-	hudAt    time.Time // 上次为这条规则弹「仅提醒」气泡
+	hudAt    time.Time // 上次为这条规则弹气泡（仅提醒、失败）
+	leftTold bool      // 这次启用后，第一次切走已经说过「已暂停监听」
 }
 
 type fuseSuggestion struct {
 	outcome   string
 	duplicate bool
+	yielded   bool // 同一轮里前一条已经复制，这条按顺序让开：不算失败
 
 	noted    bool // 只提醒、未执行动作：启用时已在画面上，或换读法后才读到
 	word     macos.Rect
@@ -248,6 +250,9 @@ func (a *app) fuseToolsSwitch(from, to *fuseSlot) {
 		}
 	}
 	if len(left) > 0 && to != nil && slices.Contains(a.fuse.slots, from) {
+		for _, r := range t.runs { // 只弹停掉的那一条，同一窗口还在等的不再另说
+			r.leftTold = r.leftTold || r.source == from
+		}
 		a.fuseLeftHUD(from, left)
 	}
 }
@@ -280,6 +285,29 @@ func (a *app) fuseLeftHUD(from *fuseSlot, left []*fuseRunState) {
 			}
 		})
 	})
+}
+
+// fuseTellLeft：规则启用后第一次切走时说一声监听暂停了；同一窗口的几条只说一次，点进 Toskr 自己不算切走。
+func (a *app) fuseTellLeft(front macos.FrontApp, frontOK bool) {
+	f := a.fuse
+	if front.PID == 0 || front.PID == a.sys.SelfPID() || f.shot || f.tow.on || f.want != nil {
+		return
+	}
+	var from *fuseSlot
+	for _, r := range f.tools.runs {
+		if r.leftTold || r.flow != nil || r.rule.Kind != fuseArea || r.source == f.cur && (frontOK || !f.parked || directTerminal(r.rule) && f.cur.Bundle == fuseAlma) {
+			continue
+		}
+		from = r.source
+		break
+	}
+	if from == nil {
+		return
+	}
+	for _, r := range f.tools.runs {
+		r.leftTold = r.leftTold || r.source == from
+	}
+	a.showHUD("info", fmt.Sprintf(trAs("已暂停监听 · 切回 %s 继续", "Listening paused · Go back to %s to resume"), from.App))
 }
 
 func (a *app) fuseBackTo(s *fuseSlot, do func()) {
@@ -763,6 +791,7 @@ func (a *app) fuseToolsTick(front macos.FrontApp) {
 	a.fuseWatchTick()
 	cur := f.cur
 	frontOK := f.canMark() && front.PID == cur.PID && front.BundleID == cur.Bundle
+	a.fuseTellLeft(front, frontOK)
 	if frontOK != t.frontOK {
 		if cur != nil && cur.Bundle == fuseOtty && t.reading {
 			t.revision.Add(1)

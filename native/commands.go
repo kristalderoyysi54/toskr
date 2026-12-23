@@ -348,7 +348,7 @@ func (a *app) sharedActions() []cmdItem {
 	if a.fuse != nil {
 		add("scene-seal", tr("封存当前现场"), keyLabel(st.SceneSaveKey), func() { a.sceneSoon(a.sceneSeal) })
 	}
-	add("scene-open", trAs("打开现场快照", "Open scenes"), "", func() { a.sceneSoon(a.sceneViewOpen) })
+	add("scene-open", trAs("打开封存的现场", "Open scenes"), "", func() { a.sceneSoon(a.sceneViewOpen) })
 	if f := a.fuse; f != nil && f.offworkAt.half > 0 {
 		add("offwork", trAs("收工卡", "Wrap-up card"), "", func() { a.sceneSoon(a.offworkToggle) })
 	} else if !st.WorkOn {

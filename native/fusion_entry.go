@@ -26,10 +26,8 @@ func (a *app) fuseHeader(c *ui.Context, k tokens) {
 	b := ui.Box(c).Key("fuse-entry").Size(22, 22).Radius(rr(8)).Center().Role(ui.RoleButton).Label(label)
 	tip := trAs("融合 · 选择窗口", "Fusion · Choose windows")
 	if b.Hovered() && a.fuse == nil {
-		if set := a.fuseOpenSet(); set == a.defaultSet && set != nil {
-			tip = fmt.Sprintf(trAs("打开默认组合 · %d 个窗口", "Open default set · %d windows"), len(set.Members))
-		} else if set != nil {
-			tip = fmt.Sprintf(trAs("恢复上次融合 · %d 个窗口", "Restore last Fusion · %d windows"), len(set.Members))
+		if set, _ := a.fuseOpenSet(); set != nil {
+			tip = a.fuseOpenLabel() + " · " + trn("%d 个窗口", len(set.Members))
 		}
 	}
 	tipOf(c, b, tip)
@@ -84,9 +82,6 @@ func (a *app) fuseOptionsMenu(m *ui.Menu) {
 			if m.Item(trAs("存为组合…", "Save as set…")).Subtitle(fmt.Sprintf(trAs("当前 %d 个窗口", "%d windows now"), len(set.Members))).Chosen() {
 				fuseAsync(func() { a.onMain(func() { a.fuseNameOpen(true) }) }) // 会展开面板：等这一帧画完
 			}
-			if m.Item(trAs("存为默认组合", "Save as default set")).Subtitle(fmt.Sprintf(trAs("当前 %d 个窗口", "%d windows now"), len(set.Members))).Chosen() {
-				a.fuseSaveDefault(set)
-			}
 		}
 		a.fuseBindMenu(m) // 绑定跟着组合一起存
 		m.Separator()
@@ -96,6 +91,19 @@ func (a *app) fuseOptionsMenu(m *ui.Menu) {
 		}
 		if len(f.missing) > 0 { // 关了 / 藏了 / 应用退出的成员留在组合里；不想要了在这里移出
 			m.Submenu(trAs("暂时不在的应用", "Away apps"), func(m *ui.Menu) {
+				back := 0
+				for i, x := range f.missing {
+					if i > 0 && f.missing[i-1].member.Bundle == x.member.Bundle || !a.fuseReopened(x.member.Bundle) {
+						continue
+					}
+					back++
+					if m.Item(fmt.Sprintf(trAs("放回 %s", "Return %s"), x.member.App)).ID("back-" + itoa(i)).Chosen() {
+						fuseAsync(func() { a.onMain(func() { a.fuseTakeBack(x.member.Bundle, x.title) }) })
+					}
+				}
+				if back > 0 {
+					m.Separator()
+				}
 				for _, x := range slices.Clone(f.missing) {
 					if m.Item(fmt.Sprintf(trAs("从组合移出 %s", "Remove %s from the set"), x.member.App)).Chosen() {
 						a.fuseDropMissing(x)
@@ -114,13 +122,30 @@ func (a *app) fuseOptionsMenu(m *ui.Menu) {
 		}
 		return
 	}
-	set, last := a.fuseOpenSet(), a.fuseLastSet()
-	if len(a.sceneCards()) > 0 {
-		a.sceneMenu(m)
+	set, ns := a.fuseOpenSet()
+	last := a.fuseLastSet()
+	if set != nil { // 第一项就是融合按钮会做的那件事
+		line := fuseSetSummary(set)
+		if ns != nil {
+			line = trAs("默认", "Default") + " · " + trn("%d 个窗口", len(set.Members))
+		}
+		if m.Item(a.fuseOpenLabel()).ID("open-first").Subtitle(line).Chosen() {
+			a.fuseOpenFirst(true)
+		}
+		if ns != nil && len(last.Members) > 0 && !last.sameLayout(set) {
+			if m.Item(trAs("恢复上次融合", "Restore last Fusion")).ID("open-last").Subtitle(fuseSetSummary(last)).Chosen() {
+				a.fuseStartBatchFrom(last, true)
+			}
+		}
+	}
+	if len(a.fuseNamedSets()) > 0 {
+		m.Submenu(trAs("打开组合", "Open set"), a.fuseNamedMenu)
+	}
+	if set != nil || len(a.fuseNamedSets()) > 0 {
 		m.Separator()
 	}
-	if len(a.fuseNamedSets()) > 0 { // 没开融合时打开某份组合是主要用法：放最上面
-		m.Submenu(trAs("打开组合", "Open set"), a.fuseNamedMenu)
+	if len(a.sceneCards()) > 0 {
+		a.sceneMenu(m)
 		m.Separator()
 	}
 	boss := func() {
@@ -134,50 +159,15 @@ func (a *app) fuseOptionsMenu(m *ui.Menu) {
 		boss()
 		return
 	}
-	def := set == a.defaultSet
-	if def {
-		m.Item(fmt.Sprintf(trAs("默认组合 · %d 个窗口", "Default set · %d windows"), len(set.Members))).Disabled(true)
-	} else {
-		m.Item(fmt.Sprintf(trAs("上次融合 · %d 个窗口", "Last Fusion · %d windows"), len(set.Members))).Disabled(true)
-	}
-	pages := set.parkedSplits()
-	if set.Split.valid(len(set.Members)) {
-		pages = slices.Insert(pages, 0, set.Split)
-	}
-	for i, page := range pages {
-		idx, shares, _ := page.panes()
-		var names []string
-		for _, x := range idx {
-			names = append(names, set.Members[x].App)
-		}
-		m.Item(fmt.Sprintf(trAs("横排 %d · %s", "Split %d · %s"), i+1, joinNames(names))).Subtitle(fuseShareLabel(shares)).Disabled(true)
-	}
-	for i, s := range set.Members {
-		status := trAs("已打开", "Open")
-		if len(fuseSys.Running(s.Bundle)) == 0 {
-			status = trAs("将自动打开", "Will launch")
-		}
-		if i == set.Active {
-			status = trAs("上次选中", "Last active") + " · " + status
-		}
-		m.Item(s.App).ID("member-" + itoa(i)).Subtitle(status).Disabled(true)
-	}
-	m.Separator()
-	if def && len(last.Members) > 0 && !last.sameLayout(set) {
-		if m.Item(fmt.Sprintf(trAs("恢复上次融合 · %d 个窗口", "Restore last Fusion · %d windows"), len(last.Members))).Chosen() {
-			a.fuseStartBatchFrom(last, true)
-		}
-	}
 	if m.Item(trAs("重新选择窗口…", "Choose windows…")).Chosen() {
 		a.fuseOpenPicker()
 	}
 	m.Submenu(trAs("单独选择一个窗口", "Choose one window"), a.fuseAddMenu)
-	m.Separator()
-	if def && m.Item(trAs("清除默认组合", "Clear default set")).Chosen() {
-		a.fuseSaveDefault(fuseSet{})
-	}
-	if len(last.Members) > 0 && m.Item(trAs("清除上次融合", "Clear last Fusion")).Chosen() {
-		a.fuseSaveSet(fuseSet{})
+	if len(last.Members) > 0 {
+		m.Separator()
+		if m.Item(trAs("清除上次融合", "Clear last Fusion")).Chosen() {
+			a.fuseSaveSet(fuseSet{})
+		}
 	}
 	boss()
 }
@@ -213,9 +203,6 @@ func (a *app) fusePickerView(c *ui.Context, k tokens) {
 	}
 	if p.restore != nil {
 		title = trAs("恢复上次融合", "Restore Fusion")
-		if p.restore == a.defaultSet {
-			title = trAs("打开默认组合", "Open default set")
-		}
 		if p.named != nil {
 			title = fmt.Sprintf(trAs("打开组合「%s」", "Open “%s”"), p.named.Name)
 		}
@@ -315,7 +302,7 @@ func (a *app) fusePickerView(c *ui.Context, k tokens) {
 		ok = n > 0 && (b.Clicked() || c.Shortcut(0, ui.KeyEnter) && !c.ShortcutRepeated())
 	})
 	if cancel {
-		a.fuseDismissBatch()
+		a.fuseBatchCancel()
 	} else if ok {
 		fuseAsync(func() { a.onMain(func() { a.fuseBatchApply(p) }) })
 	}

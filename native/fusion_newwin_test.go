@@ -1,11 +1,79 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/toskr/native/internal/macos"
 )
+
+// 成员的窗口关了又开（应用没退出）：问要不要放回融合，点了回到原来的位置和分组；错过了从菜单里放回。
+func TestFuseReopened(t *testing.T) {
+	for _, menu := range []bool{false, true} {
+		a, tt, h, now := fuseTestApp(t)
+		a.fuseEnterTarget()
+		fuseAddWin(a, h, 8, 43, "Ghostty", fuseWinB)
+		a.fuseEnterTarget()
+		f := a.fuse
+		fuseTicks(a, fuseSettleTicks)
+		h.quitting = map[int32]string{42: "com.example.cursor"} // 没有窗口了，进程还在
+		delete(h.wins, 7)
+		fuseTicks(a, fuseLostTicks)
+		*now = now.Add(fuseQuitWait)
+		fuseTicks(a, 2)
+		if len(f.missing) != 1 || len(a.fusePending) != 0 {
+			t.Fatal("准备：关掉的那扇应记成暂时不在", len(f.missing), len(a.fusePending))
+		}
+		h.add(macos.Win{ID: 70, PID: 42, App: "Cursor", Bundle: "com.example.cursor", Title: "main.go", Frame: fuseWinC})
+		a.hudText = ""
+		fuseTicks(a, fuseNewWinTicks+2)
+		if a.hudText != "Cursor 重新打开了" || a.hudActLabel != "放回融合" {
+			t.Fatalf("应提示放回：%q %q", a.hudText, a.hudActLabel)
+		}
+		if menu {
+			a.fuseSetOpen(true)
+			tt.Frame()
+			mustClick(t, tt, "融合选项")
+			if err := tt.ChooseMenuItem("暂时不在的应用", "放回 Cursor"); err != nil {
+				t.Fatal(err, tt.Menu())
+			}
+		} else {
+			a.hudActNow()
+		}
+		if !slices.Equal(fuseIDs(f), []uint32{70, 8}) || len(f.missing) != 0 {
+			t.Fatal("应回到原来的位置", fuseIDs(f), len(f.missing))
+		}
+	}
+}
+
+// 应用重启后一次开了好几扇：同一条提示，点了放回标题最像原来那扇的；都不像就最前面那扇。
+func TestFuseRestartPicksByTitle(t *testing.T) {
+	for title, want := range map[string]uint32{"notes — todo.md": 17, "": 18} {
+		a, _, h, now := fuseTestApp(t)
+		h.wins[7].win.Title = title
+		a.fuseEnterTarget()
+		fuseAddWin(a, h, 8, 43, "Ghostty", fuseWinB)
+		a.fuseEnterTarget()
+		delete(h.wins, 7)
+		fuseTicks(a, fuseLostTicks)
+		h.add(macos.Win{ID: 17, PID: 142, App: "Cursor", Bundle: "com.example.cursor", Title: "notes — readme.md", Frame: fuseWinC})
+		h.add(macos.Win{ID: 18, PID: 142, App: "Cursor", Bundle: "com.example.cursor", Title: "toskr — app.go", Frame: fuseWinB})
+		a.hudText = ""
+		for range 3 {
+			*now = now.Add(time.Second)
+			a.fuseTick()
+		}
+		if a.hudText != "Cursor 重新打开了" || a.fuse.has(17) || a.fuse.has(18) {
+			t.Fatal("应提示、不自动接回", a.hudText)
+		}
+		a.hudActNow()
+		if !slices.Equal(fuseIDs(a.fuse), []uint32{want, 8}) || len(a.fusePending) != 0 {
+			t.Fatal("放回的不对", title, fuseIDs(a.fuse))
+		}
+	}
+}
 
 // 成员应用开了新窗口：稳住之后出气泡，带「加入融合」；点了就加进来。
 // 进融合前就有的窗口、别的应用的窗口、一闪而过的、太小的都不提示；隐身模式不提示。

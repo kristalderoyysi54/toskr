@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -8,6 +9,7 @@ import (
 )
 
 type fuseGroupTrial struct {
+	saved   []store.FusionRule // 打开时的顺序
 	rules   []store.FusionRule
 	line    string
 	results []fuseGroupResult
@@ -72,12 +74,91 @@ func (a *app) runGroupTrial(g *fuseGroupTrial) {
 	}
 }
 
+func ruleIDs(rules []store.FusionRule) []string {
+	out := make([]string, len(rules))
+	for i, r := range rules {
+		out[i] = r.ID
+	}
+	return out
+}
+
+func (g *fuseGroupTrial) moved() bool { return !slices.Equal(ruleIDs(g.saved), ruleIDs(g.rules)) }
+
+// fusePlainConfirm：和 fuseConfirm 一样大，底色退成次要的。
+func fusePlainConfirm(c *ui.Context, k tokens, label string) bool {
+	b := ui.Row(c).FillWidth().Height(32).Radius(rr(9)).Center().Key("fusion-plain-"+label).Role(ui.RoleButton).Label(label).Background(k.card).Border(1, k.inputBorder)
+	if b.Hovered() {
+		b.Background(k.track)
+	}
+	b.Children(func() { text(c, label, 12, 17, 600, k.fg).SingleLine() })
+	return b.Clicked()
+}
+
+// fuseGroupTrialBar：顺序和保存的不一样时，固定在底部的「还原 / 采用这个顺序」。
+func (a *app) fuseGroupTrialBar(c *ui.Context, k tokens, g *fuseGroupTrial) {
+	if !g.moved() {
+		return
+	}
+	ui.Row(c).FillWidth().Padding(7, 11, 10, 11).Gap(8).AlignItems(ui.Center).Children(func() {
+		if linkButton(c, k, "trial-reset", trAs("还原", "Reset")) {
+			g.rules = slices.Clone(g.saved)
+			if g.results != nil {
+				a.runGroupTrial(g)
+			}
+			a.fuseToolsRepaint()
+		}
+		ui.Column(c).Grow(1).Basis(0).Children(func() {
+			if !fuseConfirm(c, k, trAs("采用这个顺序", "Use this order")) {
+				return
+			}
+			was, now := ruleIDs(g.saved), ruleIDs(g.rules)
+			if a.fuseReorder(now) {
+				a.fuse.tools.groupTrial = nil
+				a.showHUDUndo("ok", trAs("已调整顺序", "Order updated"), func() { a.fuseReorder(was) })
+			}
+		})
+	})
+}
+
+// fuseReorder：ids 这几条按给的先后，填回它们在列表里原来占着的位置；别的规则不动。期间删掉的跳过。
+func (a *app) fuseReorder(ids []string) bool {
+	st := a.store.Settings()
+	rules := slices.Clone(st.FusionRules)
+	var at []int
+	var set []store.FusionRule
+	for i, r := range rules {
+		if slices.Contains(ids, r.ID) {
+			at = append(at, i)
+		}
+	}
+	for _, id := range ids {
+		if i := slices.IndexFunc(rules, func(r store.FusionRule) bool { return r.ID == id }); i >= 0 {
+			set = append(set, rules[i])
+		}
+	}
+	for i, r := range set {
+		rules[at[i]] = r
+	}
+	st.FusionRules = rules
+	if err := a.store.SetSettings(st); err != nil {
+		a.showHUD("warn", tr("无法保存更改"))
+		return false
+	}
+	a.fuseToolsRepaint()
+	return true
+}
+
 func (a *app) fuseGroupTrialView(c *ui.Context, k tokens, g *fuseGroupTrial) {
-	fuseTip(c, k, trAs("仅用一行样例，假设独立规则同时启用、首次复制成功。调序只影响本次试跑，不执行动作。", "One sample. Assumes independent rules are active and first copy succeeds. Preview order only. No actions run."))
+	fuseTip(c, k, trAs("用一行样例试跑，不执行动作", "Test with one sample line. No actions run."))
 	if formInput(c, k, &g.line, trAs("输入一行新内容", "Enter one line")).Label(trAs("同区样例", "Group sample")).Changed() {
 		g.results = nil
 	}
-	if fuseConfirm(c, k, trAs("试跑全部规则", "Test all rules")) {
+	run := trAs("试跑全部规则", "Test all rules")
+	if g.moved() { // 主按钮让给底部的「采用这个顺序」
+		if fusePlainConfirm(c, k, run) {
+			a.runGroupTrial(g)
+		}
+	} else if fuseConfirm(c, k, run) {
 		a.runGroupTrial(g)
 	}
 	move, dest := -1, -1

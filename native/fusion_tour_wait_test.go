@@ -120,12 +120,12 @@ func TestFuseMenuSurvivesBlur(t *testing.T) {
 		t.Fatal("菜单开着时失焦不该收回侧脊")
 	}
 	*tracking, *ended = false, *now
-	if err := tt.ChooseMenuItem("存为默认组合"); err != nil {
+	if err := tt.ChooseMenuItem("存为组合…"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a.fuseDefaultSet() == nil || len(a.fuseDefaultSet().Members) == 0 {
-		t.Fatal("选中的「存为默认组合」应送达")
+	if a.fuseNaming == nil {
+		t.Fatal("选中的「存为组合…」应送达")
 	}
 }
 

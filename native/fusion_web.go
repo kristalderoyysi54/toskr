@@ -158,7 +158,7 @@ func (a *app) fuseStepDone(r *fuseRunState) {
 	}
 	r.recordEnd()
 	if r.pending != nil {
-		a.fuseBarkResult(r, false)
+		a.fuseReport(r, false)
 	}
 	if r.pending == nil || r.pending.failed || q.index+1 == len(q.steps) {
 		q.stopped.Store(true)
@@ -198,6 +198,7 @@ func (a *app) fuseAcceptChange(r *fuseRunState, s fuseScan, area *macos.FusionAr
 }
 
 var inspectFusePointer = macos.InspectFusionPointer
+var readFusePointer = macos.ReadPointerLabel
 var clickFusePointer = macos.FusionWebTarget.ClickPointer
 var inspectFuseWeb = macos.InspectFusionWeb
 var inspectFuseInput = macos.InspectFusionInput
@@ -254,7 +255,9 @@ func (a *app) fuseRunWeb(r *fuseRunState, value string) {
 		}
 		var ok bool
 		var result string
-		if fuseMouse(rule.Action) {
+		if moved := fusePointerMoved(rule.Web, func() string { return readFusePointer(slot.PID, slot.ID, frame, rule.Web.X, rule.Web.Y) }); fuseMouse(rule.Action) && moved != "" {
+			result = moved
+		} else if fuseMouse(rule.Action) {
 			clicks := clickFusePointer(macos.FusionWebTarget(rule.Web), slot.PID, slot.ID, overlay, frame, rule.Action == fuseMouseRight, rule.Action == fuseMouseDouble, current)
 			switch {
 			case clicks == 0:

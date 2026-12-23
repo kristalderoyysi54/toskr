@@ -154,6 +154,52 @@ func TestFusePointerOnce(t *testing.T) {
 	}
 }
 
+// 选位置时记下了按钮名：点之前名字变了就不点、写明现在是什么；倒计时不算变；没记名字的照旧点。
+func TestFusePointerName(t *testing.T) {
+	save, now := macos.PointerLabel("允许 (12)", "AXButton"), ""
+	for _, tc := range []struct{ saved, now, want string }{
+		{save, macos.PointerLabel("允许 (3)", "AXButton"), ""},
+		{save, macos.PointerLabel("拒绝", "AXButton"), "位置上现在是「拒绝」，没有点击"},
+		{save, "", "位置上已经没有「允许 (12)」，没有点击"},
+		{"", macos.PointerLabel("拒绝", "AXButton"), ""},
+	} {
+		a, tt, _, input, _ := webFixture(t)
+		f := a.fuse
+		f.cur.Bundle, input.front.BundleID = "com.openai.codex", "com.openai.codex"
+		r := actionArea()
+		r.Bundle, r.Action = f.cur.Bundle, fuseMouseLeft
+		r.Web = store.FusionWebTarget{Origin: "app", Role: "mouse", Label: tc.saved, X: .3, Y: .8}
+		oldClick, oldRead := clickFusePointer, readFusePointer
+		t.Cleanup(func() { clickFusePointer, readFusePointer = oldClick, oldRead })
+		now = tc.now
+		clicks := 0
+		readFusePointer = func(int32, uint32, macos.Rect, float64, float64) string { return now }
+		clickFusePointer = func(macos.FusionWebTarget, int32, uint32, uint32, macos.Rect, bool, bool, func() bool) int {
+			clicks++
+			return 1
+		}
+		run := fuseActivate(t, a, r, nil)
+		a.fuseMatchBatch(run, []string{"构建成功 #42"}, &fuseActionBatch{})
+		if tc.want == "" {
+			if clicks != 1 || run.pending.failed {
+				t.Fatal("应照常点击", tc, clicks, run.pending)
+			}
+		} else if clicks != 0 || !run.pending.failed || run.pending.result != tc.want {
+			t.Fatal("名字变了不该点", tc, clicks, run.pending)
+		}
+
+		a.fuseRuleEdit(r)
+		tt.Frame()
+		if tc.saved != "" && (!tt.HasText("目标 · 允许 (12)（按钮）") || !tt.HasText("30% / 80%")) || tc.saved == "" && !tt.HasText("没有按钮名，点击前只核对窗口") {
+			t.Fatal("目标卡", tt.Texts())
+		}
+		tt.SetSize(327, 660)
+		if tc.want == "" {
+			flowShot(t, tt, "ptr-name-"+map[bool]string{true: "read", false: "none"}[tc.saved != ""])
+		}
+	}
+}
+
 func TestFusePointerPlan(t *testing.T) {
 	a, _, _, input, _ := webFixture(t)
 	d := &fillTestSystem{fakeDraftField: input.fakeDraftField}

@@ -357,42 +357,38 @@ func (a *app) settingsView(c *ui.Context) {
 				}},
 			},
 			{ // 融合布局轨道上的精确状态：把钩子接进 Claude Code / Codex 的配置（agent_hooks.go）
+				{title: trAs("进入与外框", "Entering & frame"), rows: []setRow{
+					{title: tr("启动时恢复上次融合"), hint: tr("未运行的应用会被打开"), icon: "rotate-ccw",
+						control: setToggle(st.FuseRestoreOnLaunch, func(s *store.Settings, v bool) { s.FuseRestoreOnLaunch = v })},
+					{title: trAs("进入融合时自动加入当前组", "Add to this set on entering"), hint: trAs("鼠标会自动移动片刻", "The pointer moves briefly"), icon: "layers",
+						tip:     trAs("只在台前调度开着时有用", "Only with Stage Manager on"),
+						control: setToggle(!st.FuseStageGroupOff, func(s *store.Settings, v bool) { s.FuseStageGroupOff = !v })},
+					{title: trAs("节日装饰", "Holiday decorations"), hint: trAs("自动：12 月 1 日至 1 月 6 日", "Auto: Dec 1 – Jan 6"), icon: "sparkles",
+						tip: trAs("融合外框的外观：过节时加一点装饰", "Appearance of the Fusion frame around the holidays"), control: func() {
+							modes := []string{"off", "", "on"}
+							sel := slices.Index(modes, st.FuseHoliday)
+							if sel < 0 { // 认不出的值按自动
+								sel = 1
+							}
+							if segmented(c, k, &sel, trAs("关闭", "Off"), trAs("自动", "Auto"), trAs("开启", "On")) {
+								a.patchSettings(func(s *store.Settings) { s.FuseHoliday = modes[sel] })
+								if a.fuse != nil {
+									a.fuseRepaint()
+								}
+							}
+						}},
+				}},
 				{title: tr("应用状态"), intro: tr("接入后，左栏图标显示任务状态"), footer: tr("不记录对话内容"),
 					rows: append(a.agentHookRows(c, k, s), setRow{
 						title: trAs("悬停显示最后的回答", "Show last reply on hover"), icon: "message-square-text",
 						hint:    trAs("只读本机的会话记录，不保存、不上传", "Reads local session logs. Nothing is saved or sent"),
 						tip:     trAs("支持 Claude Code、Codex 和 Antigravity。正在看的窗口不显示", "Works with Claude Code, Codex and Antigravity. The window you're viewing is skipped"),
 						control: setToggle(st.FuseLastWords, func(s *store.Settings, v bool) { s.FuseLastWords = v })})},
-				// 规则用到的两样：命中后推到手机、框选区域的文字识别
+				// 规则用到的两样：命中后推到手机、框选区域的文字识别。框选区域那里会跳过来，不能排到页底
 				{title: tr("规则"), rows: []setRow{a.barkRow(c, k, s), a.localOCRRow(c, k, s)}},
-				a.localOCRFiles(c, k, s),
+				{title: trAs("工作台与专注", "Work & focus"), rows: slices.Concat(a.bossRows(c, k, s), a.focusLockRows(c, k, s, st, &changed), a.offworkRows(c, k, s, st))},
 				a.shadeSection(c, k, s, st, &changed),
-				a.bossSection(c, k, s),
-				a.focusLockSection(c, k, s, st, &changed),
-				a.offworkSection(c, k, s, st),
-				{title: trAs("启动", "At launch"), rows: []setRow{
-					{title: tr("启动时恢复上次融合"), hint: tr("未运行的应用会被打开"), icon: "rotate-ccw",
-						control: setToggle(st.FuseRestoreOnLaunch, func(s *store.Settings, v bool) { s.FuseRestoreOnLaunch = v })},
-				}},
-				{title: trAs("台前调度", "Stage Manager"), rows: []setRow{
-					{title: trAs("进入融合时自动加入当前组", "Add to this set on entering"), hint: trAs("鼠标会自动移动片刻", "The pointer moves briefly"), icon: "layers",
-						control: setToggle(!st.FuseStageGroupOff, func(s *store.Settings, v bool) { s.FuseStageGroupOff = !v })},
-				}},
-				{title: trAs("外观", "Appearance"), rows: []setRow{
-					{title: trAs("节日装饰", "Holiday decorations"), hint: trAs("自动：12 月 1 日至 1 月 6 日", "Auto: Dec 1 – Jan 6"), icon: "sparkles", control: func() {
-						modes := []string{"off", "", "on"}
-						sel := slices.Index(modes, st.FuseHoliday)
-						if sel < 0 { // 认不出的值按自动
-							sel = 1
-						}
-						if segmented(c, k, &sel, trAs("关闭", "Off"), trAs("自动", "Auto"), trAs("开启", "On")) {
-							a.patchSettings(func(s *store.Settings) { s.FuseHoliday = modes[sel] })
-							if a.fuse != nil {
-								a.fuseRepaint()
-							}
-						}
-					}},
-				}},
+				a.localOCRFiles(c, k, s),
 			},
 			{ // 低频定制，不占「通用」首屏；卡片右键菜单底部的「自定义此菜单…」直接跳到这里
 				{title: tr("卡片右键菜单"), rows: []setRow{

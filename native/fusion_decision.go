@@ -30,7 +30,31 @@ const (
 	decisionDone
 	decisionDuplicate
 	decisionFailed
+	decisionYielded
 )
+
+// readsNothing：连着 5 次没读到文字（中间切走的不算断）。空白处等文字出现也是正常用法，只在行上写一句。
+func (r *fuseRunState) readsNothing() bool {
+	n := 0
+	for i := len(r.decisions) - 1; i >= 0; i-- {
+		switch d := r.decisions[i]; d.why {
+		case decisionFront:
+		case decisionEmpty:
+			n += d.count
+		default:
+			return n >= 5
+		}
+	}
+	return n >= 5
+}
+
+// scanning：正靠截图识别（每截一次，菜单栏的紫点就亮十几秒）。
+func (r *fuseRunState) scanning() bool {
+	if q := r.flow; q != nil && (q.stopped.Load() || q.steps[q.index] != r) {
+		return false
+	}
+	return r.ocr && r.issue == ""
+}
 
 func (r *fuseRunState) noteDecision(why fuseReason) {
 	now := fuseNow()
@@ -95,6 +119,8 @@ func (why fuseReason) describe(action string) (string, string) {
 		return trAs("只提醒", "Alert only"), trAs("在右栏查看最新提醒。", "Check the latest alert in the sidebar.")
 	case decisionDuplicate:
 		return trAs("笔记已存在", "Already saved"), trAs("没有重复添加笔记。", "No duplicate note added.")
+	case decisionYielded:
+		return trAs("已让给前一条", "Earlier rule won"), trAs("同一区域每次只复制排在最前的那条。", "Only the first copy rule in an area runs.")
 	case decisionFailed:
 		return trAs("执行失败", "Failed"), trAs("打开执行记录，查看原因。", "Open activity for the reason.")
 	default:

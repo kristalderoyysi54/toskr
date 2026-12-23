@@ -403,13 +403,93 @@ func TestFuseAppMovesWindow(t *testing.T) {
 	fuseTicks(a, fuseSettleTicks)
 	*now = now.Add(2 * fuseAskGrace)
 	h.wins[7].win.Frame.X -= 50
+	fuseTicks(a, fuseStillTicks+1)
+	if f.adrift || f.stage == h.wins[7].win.Frame {
+		t.Fatal("刚偏开：外框先留着等它回来，也不跟过去")
+	}
+	*now = now.Add(fuseDriftWait)
 	a.fuseTick()
 	if !f.adrift {
-		t.Fatal("窗口自己动了：外框应淡出")
+		t.Fatal("一直没回来：外框应淡出")
 	}
 	fuseTicks(a, fuseStillTicks+1)
 	if f.adrift || f.parked || f.stage != h.wins[7].win.Frame {
 		t.Fatalf("停稳后应合拢：adrift=%v park=%b 舞台 %+v", f.adrift, f.park, f.stage)
+	}
+}
+
+// 没人碰、窗口自己偏开一下又回到原处：外框留着不动，左栏一直能点。
+func TestFuseDriftBack(t *testing.T) {
+	a, _, h, now := fuseTestApp(t)
+	a.fuseEnterTarget()
+	f := a.fuse
+	fuseTicks(a, fuseSettleTicks)
+	*now = now.Add(2 * fuseAskGrace)
+	frame, stage := f.frame, f.stage
+	h.wins[7].win.Frame.X += 80
+	a.fuseTick()
+	h.wins[7].win.Frame.X += 40 // 动画途中位置一路在变
+	a.fuseTick()
+	*now = now.Add(fuseDriftWait / 2)
+	h.wins[7].win.Frame = stage
+	for range fuseSettleTicks {
+		a.fuseTick()
+		if f.adrift || f.parked {
+			t.Fatal("回到原处不该淡出")
+		}
+	}
+	*now = now.Add(2 * fuseDriftWait)
+	fuseTicks(a, fuseSettleTicks)
+	if f.adrift || f.frame != frame || f.stage != stage || !f.drift.at.IsZero() {
+		t.Fatal("外框应一直在原处", f.frame, frame)
+	}
+
+	h.wins[7].win.Frame.X += 80
+	a.fuseTick()
+	fuseMouseDown = func() bool { return true } // 等的时候用户按下了：不再等
+	a.fuseTick()
+	if !f.adrift {
+		t.Fatal("用户动手了应照旧淡出")
+	}
+}
+
+// 下一个 / 上一个：跳过全屏和别的桌面的，隐藏的照旧叫回来；都不在时只提示。
+func TestFuseStepSkipsAway(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t)
+	a.fuseEnterTarget()
+	for id, name := range map[uint32]string{8: "Ghostty", 9: "Claude", 10: "Alma"} {
+		fuseAddWin(a, h, id, int32(id)+40, name, fuseWinB)
+		a.fuseEnterTarget()
+	}
+	f := a.fuse
+	slot := func(id uint32) *fuseSlot {
+		return f.slots[slices.IndexFunc(f.slots, func(s *fuseSlot) bool { return s.ID == id })]
+	}
+	slices.SortFunc(f.slots, func(x, y *fuseSlot) int { return int(x.ID) - int(y.ID) })
+	a.fuseSwitch(slot(7))
+	slot(8).away, slot(8).absence = true, macos.FullScreen
+	slot(9).away, slot(9).absence = true, macos.OtherSpace
+	a.fuseNextApp()
+	if f.cur.ID != 10 {
+		t.Fatal("应跳过全屏和别的桌面的", f.cur.ID)
+	}
+	a.fusePrevApp()
+	if f.cur.ID != 7 {
+		t.Fatal("往回也跳过", f.cur.ID)
+	}
+	slot(9).absence = macos.HiddenWindow
+	a.fuseNextApp()
+	if f.cur.ID != 9 {
+		t.Fatal("隐藏的照旧叫回来", f.cur.ID)
+	}
+	a.fuseSwitch(slot(7))
+	for _, id := range []uint32{8, 9, 10} {
+		slot(id).away, slot(id).absence = true, macos.OtherSpace
+	}
+	a.hudText = ""
+	a.fuseNextApp()
+	if f.cur.ID != 7 || a.hudText != "其他窗口不在这个桌面，点左栏图标可以叫回" {
+		t.Fatal("都不在时只提示", f.cur.ID, a.hudText)
 	}
 }
 
@@ -918,6 +998,7 @@ func TestFuseQuitAndRecover(t *testing.T) {
 	if left := loadFuseRestore(fuseRestorePath()); len(left) != 1 || left[0].Origin != fuseTestOrigin {
 		t.Fatalf("没放回的应留在恢复清单里：%+v", left)
 	}
+	_ = os.Remove(fuseResumePath()) // 像隔了很久才再打开
 	a.fuseRecoverAtStart()
 	if h.wins[7].win.Frame != fuseTestOrigin {
 		t.Fatalf("下次启动应放回原位：%+v", h.wins[7].win.Frame)

@@ -67,7 +67,7 @@ func TestFuseSpineTabSend(t *testing.T) {
 		t.Fatalf("点发送钮不应在融合里打开笔记：窗口 %d 格 %d", len(a.panes), len(a.fuse.slots))
 	}
 	waitFor(t, func() bool { frame(); b := a.bandFor(n.ID); return b != nil && b.phase != "sending" })
-	_, label, _, _ := fuseTabBand(a.bandFor(n.ID), false)
+	_, label, _, _, _ := fuseTabBand(a.bandFor(n.ID), false)
 	if _, ok := tt.Find(tip + " · " + label); !ok {
 		t.Fatalf("发完格子上应带回执「%s」：%v", label, tt.Texts())
 	}
@@ -311,4 +311,49 @@ func TestFuseSpineKept(t *testing.T) {
 	if !tt.HasText("辛：提示词八") {
 		t.Fatalf("空出的名额给下一条常用：%v", tt.Texts())
 	}
+}
+
+// 笔记格：标题排两行（一格 8 个字），发送结果出现时整格换成结果；暂存着的带箭头角标，又钉住又暂存时提示写暂存。
+func TestFuseSpineNoteFaces(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t, "甲：提示词一\n正文", "甲：提示词二\n正文", "Release checklist for v1.2", "Internationalization")
+	a.sys = &recSys{}
+	a.fuseEnterTarget()
+	fuseTicks(a, fuseSettleTicks)
+	f := a.fuse
+	notes := a.store.Notes()
+	for i, n := range notes[:3] {
+		p := &detailPane{st: &detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}, text: n.Text}}
+		a.panes = append(a.panes, p)
+		id := uint32(60 + i)
+		if !a.fuseDockOwn(ownTestWin(a, h, id), id, preview(n.Text, 24), p, ownTestOrigin, nil) {
+			t.Fatal("应停得进去")
+		}
+		fuseTicks(a, fuseSettleTicks)
+		a.fuseStash(a.fuseOwnSlot(p))
+		fuseTicks(a, fuseSettleTicks)
+	}
+	a.patchSettings(func(s *store.Settings) { s.FusePinnedNotes = []string{notes[0].ID, notes[3].ID} })
+	if len(f.stash) != 3 {
+		t.Fatal("准备：三条暂存着", len(f.stash))
+	}
+	tt, frame := spineTester(a)
+	for _, want := range []string{" · 已暂存", " · 已钉住"} {
+		if !tt.HasText(want) {
+			t.Fatal("没有", want, tt.Texts())
+		}
+	}
+	if tt.HasText(preview(notes[0].Text, 24) + " · 已钉住") {
+		t.Fatal("又钉住又暂存时先写暂存", tt.Texts())
+	}
+	tourShot(t, tt, "spine-notes")
+	a.band = &deliveryBand{ids: []string{notes[1].ID}, phase: "failed"}
+	frame()
+	failed := tt.HasText("没发出")
+	tourShot(t, tt, "spine-notes-failed")
+	a.band = &deliveryBand{ids: []string{notes[2].ID}, phase: "sent"}
+	frame()
+	if !failed || !tt.HasText("已发送") {
+		t.Fatal("整格应换成结果", tt.Texts())
+	}
+	tourShot(t, tt, "spine-notes-sent")
 }

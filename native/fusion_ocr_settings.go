@@ -39,6 +39,7 @@ func (a *app) localOCRRow(c *ui.Context, k tokens, s settingsTokens) setRow {
 			}
 		}
 	}}
+	row.reveal = &m.jump
 	if m.problem != "" && m.cancel == nil {
 		row.hint, row.below = "", warnLines(c, k, []string{m.problem})
 	}

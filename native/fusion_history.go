@@ -75,6 +75,8 @@ func (r *fuseRunState) recordEnd() {
 	switch {
 	case e.failed:
 		r.noteDecision(decisionFailed)
+	case p.yielded:
+		r.noteDecision(decisionYielded)
 	case p.duplicate:
 		r.noteDecision(decisionDuplicate)
 	case r.rule.Action == "":
@@ -97,7 +99,7 @@ func (a *app) flowExpired(q *fuseSequence) bool {
 		reason = seconds + trAs(" 秒内没等到网页结果，已停止", "s without a page result. Stopped.")
 	}
 	a.fuse.tools.stopFlow(q, reason)
-	a.fuseBarkResult(r, true)
+	a.fuseReport(r, true)
 	return true
 }
 

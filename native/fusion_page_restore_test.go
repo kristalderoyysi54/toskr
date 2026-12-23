@@ -117,7 +117,9 @@ func TestFusePagesRoundTrip(t *testing.T) {
 	a.fusePlaceSplit(f, fuseSplitAt(g, c, .63, false), c, nil)
 	fuseTicks(a, fuseSettleTicks)
 	set, _ := a.fuseCurrentSet()
-	a.fuseSaveDefault(set)
+	if err := fuseWriteSet(fuseDefaultPath(), set); err != nil { // 旧版存下的默认组合
+		t.Fatal(err)
+	}
 	a.fuseExit("测试")
 	for _, path := range []string{fuseSetPath(), fuseDefaultPath()} {
 		got := fuseReadSet(path)
@@ -126,11 +128,11 @@ func TestFusePagesRoundTrip(t *testing.T) {
 			t.Fatal("只记录应用和布局", string(raw), err)
 		}
 	}
-	a.lastSet, a.defaultSet = nil, nil
+	a.lastSet, a.namedSets = nil, nil
 	tt.Frame()
 	mustClick(t, tt, "融合选项")
-	if !slices.Contains(tt.Menu(), "横排 1 · Ghostty、Cursor") || !slices.Contains(tt.Menu(), "横排 2 · Alma、Claude") {
-		t.Fatal("入口应按左右顺序列出各页", tt.Menu())
+	if m := tt.Menu(); m[0] != "打开「默认」" || slices.Contains(m, "Ghostty") {
+		t.Fatal("第一项是默认那份，不逐个列窗口", m)
 	}
 	tt.CloseMenu()
 	mustClick(t, tt, "融合")
@@ -149,7 +151,7 @@ func TestFusePagesRoundTrip(t *testing.T) {
 	a.fuseExit("测试")
 	tt.Frame()
 	mustClick(t, tt, "融合选项")
-	if !slices.Contains(tt.Menu(), "恢复上次融合 · 4 个窗口") {
+	if !slices.Contains(tt.Menu(), "恢复上次融合") {
 		t.Fatal("默认与上次成员相同，布局不同也要保留上次入口", tt.Menu())
 	}
 }

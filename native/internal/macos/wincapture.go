@@ -24,6 +24,17 @@ func SystemDark() (dark bool) {
 	return dark
 }
 
+// StageManagerOn：台前调度开着没有（系统设置里的开关）。
+func StageManagerOn() (on bool) {
+	load()
+	withPool(func() {
+		d := class("NSUserDefaults").Send(sel("alloc")).Send(sel("initWithSuiteName:"), nsString("com.apple.WindowManager"))
+		on = d.Send(sel("boolForKey:"), nsString("GloballyEnabled")) != 0
+		d.Send(sel("release"))
+	})
+	return on
+}
+
 var (
 	wcOnce                        sync.Once
 	wcSRGB                        uintptr // CGColorSpace（sRGB），进程内一直留着

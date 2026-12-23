@@ -137,7 +137,7 @@ func (f *fusion) ruleState(k tokens, r *fuseRunState) fuseRuleState {
 		}
 		if p.outcome != "" {
 			col := k.ok
-			if p.noted || p.duplicate {
+			if p.noted || p.duplicate || p.yielded {
 				col = k.amberText
 			}
 			return fuseRuleState{p.outcome, p.result, col}

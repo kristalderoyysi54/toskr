@@ -13,7 +13,7 @@ func (a *app) fuseToggleKey() {
 	if a.panel != nil && !a.panel.IsVisible() {
 		a.showPanel() // 选窗和恢复进度画在面板里
 	}
-	a.fuseStartBatch(a.fuseOpenSet())
+	a.fuseOpenFirst(false)
 }
 
 // fuseAddFrontKey：把按键时前台应用的窗口摆进融合（没开就开一个）。发送目标平时只在唤出面板时更新，这里先对一次。

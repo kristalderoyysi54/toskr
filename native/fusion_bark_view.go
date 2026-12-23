@@ -59,7 +59,7 @@ func (a *app) fuseSaveBark(remove bool) {
 				d.status = barkFailed(trAs("钥匙串更新失败，请重试", "Keychain update failed"))
 			} else {
 				d.resetForm()
-				d.loaded = true
+				d.loaded, d.pushFailed = true, false
 				if remove {
 					d.host, d.id = "", [32]byte{}
 					a.showHUD("info", trAs("已移除本机 Bark 设备", "Bark device removed"))
@@ -82,6 +82,7 @@ func (a *app) fuseTestBark() {
 		result := sendBark(context.Background(), id, "Toskr", trAs("Bark 测试通知", "Bark test notification"))
 		a.onMain(func() {
 			d.busy, d.status = false, result
+			d.pushFailed = d.pushFailed && result.failed
 			a.barkRepaint()
 		})
 	})
@@ -120,6 +121,9 @@ func (a *app) barkRow(c *ui.Context, k tokens, s settingsTokens) setRow {
 			}
 		})
 	}}
+	if d.host != "" && !d.changing { // 没设置时是展开的输入框自己滚
+		row.reveal = &d.jump
+	}
 	if saved {
 		row.hint = trAs("在规则的「通知」里开启推送", "Turn it on under Notify in a rule")
 	}
@@ -156,8 +160,15 @@ func (a *app) barkRow(c *ui.Context, k tokens, s settingsTokens) setRow {
 					a.fuseSaveBark(false)
 				}
 			case saved:
-				licon(c, "circle-check", 14, k.ok)
+				if d.pushFailed {
+					licon(c, "circle-alert", 14, k.amberText)
+				} else {
+					licon(c, "circle-check", 14, k.ok)
+				}
 				host := text(c, d.host, 12, 17, 500, k.fg).Grow(1).Basis(0).SingleLine()
+				if d.pushFailed {
+					text(c, trAs("上次推送失败", "Last push failed"), 12, 17, 500, k.amberText).SingleLine().Shrink(0)
+				}
 				if textW(c, d.host, 12, 500) > 220 {
 					tipOf(c, host, d.host)
 				}
@@ -232,7 +243,7 @@ func (a *app) fuseBarkEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 		})
 		if !r.Bark {
 			if r.Action == "" {
-				fuseTip(c, k, trAs("关闭时仅在右栏提醒。", "When off, alerts stay in the sidebar."))
+				fuseTip(c, k, trAs("关闭时只弹气泡并列在右栏。", "When off, matches show a bubble and stay in the sidebar."))
 			}
 			return
 		}
@@ -253,9 +264,7 @@ func (a *app) fuseBarkEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 			}
 			if fuseAreaLink(c, k, "bark-settings", "settings-2", link) {
 				t.feedback = ""
-				d.jump = true
-				a.setJump = "融合"
-				a.openSettings()
+				a.openBarkSettings()
 			}
 		})
 		if !r.BarkOptions.Results {

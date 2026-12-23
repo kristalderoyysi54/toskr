@@ -394,7 +394,7 @@ func TestFuseSpineAdaptive(t *testing.T) {
 			tt.Frame()
 			tt.Frame()
 			var bottom float32
-			for i, label := range []string{"打开 Toskr", "当前窗口的融合工具", "打开现场快照", "打开剪贴板", "打开笔记", "打开任务", "打开收件箱"} {
+			for i, label := range []string{"打开 Toskr", "当前窗口的融合工具", "打开封存的现场", "打开剪贴板", "打开笔记", "打开任务", "打开收件箱"} {
 				r, ok := tt.Find(label)
 				if !ok || r.Y < bottom-0.5 || r.Y+r.H > float32(h) || r.X < 0 || r.X+r.W > fuseSpineW+0.5 || r.H < 20 {
 					t.Fatalf("缩放 %d 高度 %d 入口 %s 越界或重叠 %+v，上个入口底部 %v", zoom, h, label, r, bottom)
@@ -650,7 +650,7 @@ func TestFuseSpineFolder(t *testing.T) {
 			tt := ui.NewTester(a.panelView, fuseSpineW, h)
 			settled(tt, false)
 			var bottom float32
-			for i, label := range []string{"打开 Toskr", "当前窗口的融合工具", "打开现场快照", "打开剪贴板", "打开笔记", "打开任务", "打开收件箱", folder} {
+			for i, label := range []string{"打开 Toskr", "当前窗口的融合工具", "打开封存的现场", "打开剪贴板", "打开笔记", "打开任务", "打开收件箱", folder} {
 				r, ok := tt.Find(label)
 				if !ok || r.Y < bottom-.5 || r.Y+r.H > float32(h) || r.H < 19.99 || fuseSpineHover(int(r.Y+r.H/2), h) != (i == 0) {
 					t.Errorf("%d%% 高 %d，%s 位置不对 %v 上一项底部 %v", zoom, h, label, r, bottom)

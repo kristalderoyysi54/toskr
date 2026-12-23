@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"path/filepath"
 	"slices"
@@ -60,6 +61,7 @@ type fusion struct {
 	still     int           // 当前窗口连续几拍没动
 	loose     bool          // 当前窗口动过、还没按停稳后的样子收拾（外框挪过去、大小对不上时重新围一次）
 	adrift    bool          // 当前窗口在改大小 / 被应用自己挪：外框淡出、侧脊藏起，停稳后在它的新位置合拢
+	drift     fuseWander    // 没人碰、窗口自己偏开了：先等它回来（fuseDriftTick）
 	tow       fuseTowState  // 当前窗口被按着鼠标拖着走（大小没变）：外框、底板、侧脊跟着平移，不淡出（fuseTowStep）
 	resize    *fuseResize   // 外框主动缩放，直到最后一次窗口调整返回
 	dividerAt int           // 按下的是第几条并排分隔线（fuseDividerInput 记下，开始拖分隔线时用）
@@ -346,7 +348,7 @@ var (
 	}
 )
 
-// fuseDrift：两个位置相差最多的那一项（左、上、宽、高）。
+// fuseWander：两个位置相差最多的那一项（左、上、宽、高）。
 func fuseDrift(a, b macos.Rect) float64 {
 	return max(math.Abs(a.X-b.X), math.Abs(a.Y-b.Y), math.Abs(a.W-b.W), math.Abs(a.H-b.H))
 }
@@ -913,13 +915,20 @@ func fuseRaised(stack []macos.StackWin, id uint32, ids []uint32, stage macos.Rec
 }
 
 // fuseStep：换到轨道上的下一个（d=1）/ 上一个（d=-1）窗口，到头绕回去（快捷键）。只有一个窗口时什么都不做。
+// 正在全屏、在别的桌面的跳过：叫回来会让它退出全屏，路过时不该这样（点左栏图标、⌘1–9 仍能叫回）。
 func (a *app) fuseStep(d int) {
 	f := a.fuse
 	if f == nil || len(f.slots) < 2 {
 		return
 	}
-	n := len(f.slots)
-	a.fuseSwitch(f.slots[(slices.Index(f.slots, f.cur)+d+n)%n])
+	n, at := len(f.slots), slices.Index(f.slots, f.cur)
+	for i := 1; i < n; i++ {
+		if s := f.slots[((at+d*i)%n+n)%n]; !s.away || s.absence != macos.FullScreen && s.absence != macos.OtherSpace {
+			a.fuseSwitch(s)
+			return
+		}
+	}
+	a.showHUD("info", trAs("其他窗口不在这个桌面，点左栏图标可以叫回", "Other windows are on another desktop. Click an icon in the left rail to bring one back."))
 }
 
 func (a *app) fuseNextApp() { a.fuseStep(1) }
@@ -1185,7 +1194,7 @@ func (a *app) fuseCastOff(why string, grab bool) {
 	if f.adrift || f.shot {
 		return
 	}
-	f.adrift, f.castFrom = true, f.frame
+	f.adrift, f.castFrom, f.drift = true, f.frame, fuseWander{}
 	if f.tow.on { // 拖着窗口走到屏幕顶部、系统铺满：还原回拖之前的位置，不是松手时外框被带到的地方
 		f.castFrom = f.tow.from
 	}
@@ -1205,6 +1214,37 @@ func (a *app) fuseCastOff(why string, grab bool) {
 	}
 	a.fuseRepaint()
 	diag.Push("融合: 当前窗口在动，外框淡出（%s）", why)
+}
+
+// fuseWander：当前窗口没人碰、自己偏开了。多半不到一秒就自己回来（切换应用时常见），这期间外框留着，左栏照样能点。
+type fuseWander struct {
+	at   time.Time
+	from macos.Rect // 偏开前在哪
+}
+
+const fuseDriftWait = 600 * time.Millisecond
+
+// fuseDriftTick：还在等偏开的窗口回来时返回 true（这一拍不收拾外框）。回到原处就当没动过；等够了、大小变了、用户按下鼠标，照旧淡出。
+func (a *app) fuseDriftTick(r macos.Rect, switched bool) bool {
+	f := a.fuse
+	d := f.drift
+	if d.at.IsZero() {
+		return false
+	}
+	took := fuseNow().Sub(d.at)
+	switch {
+	case switched || f.split != nil || f.grip != nil:
+		f.drift = fuseWander{}
+	case fuseNear(r, d.from):
+		f.drift = fuseWander{}
+		diag.Push("融合: 偏开的窗口 %dms 后回到原处，外框没动", took.Milliseconds())
+	case took >= fuseDriftWait || !fuseSameSize(r, d.from) || fuseMouseDown():
+		a.fuseCastOff(fmt.Sprintf("没按鼠标，应用自己挪的，偏开 %.0f,%.0f", r.X-d.from.X, r.Y-d.from.Y), false)
+		f.still = 0 // 先淡出，下面几拍停稳了再到新位置合拢
+	default:
+		return true
+	}
+	return false
 }
 
 // fuseReform：当前窗口停稳了，外框已经挪到它的新位置（fuseFollow / fuseSettle）——淡回来，重新接鼠标。
@@ -1965,6 +2005,11 @@ func (a *app) fuseTick() {
 			if !first && !picked && !f.adrift && (down || f.tow.on || fuseNow().Sub(f.askedAt) >= fuseAskGrace) {
 				if (down || f.tow.on) && fuseSameSize(r, prev) {
 					a.fuseTowStep(r)
+				} else if !down && !f.onShelf.Load() && fuseSameSize(r, prev) {
+					if f.drift.at.IsZero() {
+						f.drift = fuseWander{at: fuseNow(), from: prev}
+						diag.Push("融合: 没按鼠标，窗口偏开 %.0f,%.0f，先等它回来（台前调度开着=%v）", r.X-prev.X, r.Y-prev.Y, macos.StageManagerOn())
+					}
 				} else {
 					held := fuseGrabbing(r) && !f.onShelf.Load()
 					why := "没按鼠标，应用自己挪的"
@@ -1980,6 +2025,9 @@ func (a *app) fuseTick() {
 				}
 			}
 		}
+	}
+	if a.fuseDriftTick(r, first) {
+		return
 	}
 	if f.split == nil && f.still >= fuseStillTicks && !fuseMouseDown() {
 		// 进全屏的转场会先经过最大化尺寸，稍后才切桌面。只在占满工作区时多等几拍。
@@ -2238,7 +2286,7 @@ func (a *app) fuseDetach(s *fuseSlot, why string, back bool) {
 	// 窗口自己走了（关了、应用退出）：留在组合里，下次打开时补上，期间同一应用的窗口加进来就回到原位。
 	// 只有用户移除（分离、撤销拖入、菜单里移出不在的应用）才从组合里删（用户 2026-12-15：重新打开总漏软件）。
 	if why == "窗口已关闭" && s.Bundle != "" {
-		f.missing = append(f.missing, fuseMissingMember{fuseMember{s.Bundle, s.App, s.group}, i})
+		f.missing = append(f.missing, fuseMissingMember{fuseMember{s.Bundle, s.App, s.group}, i, s.PID, s.Title})
 	}
 	if len(f.slots) > 0 {
 		a.fuseSnapshot()
@@ -2353,21 +2401,39 @@ func (a *app) fuseRetryDesktop() {
 	if !slices.ContainsFunc(a.fuseOwed, func(d fuseDock) bool { return d.waitDesktop }) || fuseSys.Locked() {
 		return
 	}
-	var ready []fuseDock
-	a.fuseOwed = slices.DeleteFunc(a.fuseOwed, func(d fuseDock) bool {
-		if !d.waitDesktop {
-			return false
-		}
+	var ready, keep []fuseDock
+	for _, d := range a.fuseOwed {
 		pid, ok := fuseSys.Owner(d.ID)
-		if ok && pid == d.PID && (!fuseSys.HasDisplay(d.Origin) || !fuseSys.OnScreen(d.ID)) {
-			return false
+		here := ok && pid == d.PID
+		if !d.waitDesktop || here && (!fuseSys.HasDisplay(d.Origin) || !fuseSys.OnScreen(d.ID)) {
+			d.seen = macos.Rect{}
+			keep = append(keep, d)
+			continue
 		}
-		d.waitDesktop = false
+		if here && d.Left.W > 0 {
+			if r, _ := fuseSys.Bounds(d.ID); d.seen.W == 0 || !fuseNear(r, d.seen) {
+				d.seen = r
+				keep = append(keep, d)
+				a.fuseDeskCheck = fuseNow().Add(300 * time.Millisecond)
+				continue
+			}
+			if d.moved(fuseSys) {
+				diag.Push("融合: %s 的窗口已经被重新摆过，不再放回原位", d.Bundle)
+				fuseSys.Forget(d.ID)
+				continue
+			}
+		}
+		d.waitDesktop, d.late = false, here && !fuseAtOriginOrGone(fuseSys, d)
 		ready = append(ready, d)
-		return true
-	})
+	}
+	dropped := len(keep)+len(ready) < len(a.fuseOwed)
+	a.fuseOwed = keep
 	if len(ready) > 0 {
 		a.fuseGiveBackAsync(fuseSys, ready)
+	} else if dropped {
+		if err := a.fuseSaveRestore(); err != nil {
+			diag.Push("融合: 恢复清单没写成: %v", err)
+		}
 	}
 }
 
@@ -2395,7 +2461,9 @@ func (a *app) fuseGiveBackAsync(h fuseHost, docks []fuseDock) {
 				diag.Push("融合: %s 的窗口没记下原位（进融合时收在台前调度左侧），留在原处", d.Bundle)
 			}
 			if err := fuseGiveBack(h, d, fuseGiveBackTries); err != nil {
-				d.waitDesktop = err == errFuseWaitDesktop
+				if d.waitDesktop = err == errFuseWaitDesktop; d.waitDesktop {
+					d.leftAt(h)
+				}
 				failed = failed || !d.waitDesktop
 				remaining = append(remaining, d)
 				diag.Push("融合: %s 的窗口未归位: %v", d.Bundle, err)
@@ -2416,8 +2484,23 @@ func (a *app) fuseGiveBackAsync(h fuseHost, docks []fuseDock) {
 				a.showHUD("warn", tr("窗口没能放回原位"))
 				return
 			}
+			var late []string
+			for _, d := range docks {
+				if d.late && !slices.ContainsFunc(remaining, func(o fuseDock) bool { return o.ID == d.ID }) && !slices.Contains(late, d.App) {
+					late = append(late, d.App)
+				}
+			}
+			if len(late) > 0 {
+				a.showHUD("info", fmt.Sprintf(trAs("%s 已放回原位", "%s is back in place"), joinNames(late)))
+			}
 			if len(remaining) > 0 {
 				diag.Push("融合: 等待桌面可用后归位（%d 个）", len(remaining))
+				if a.exitHUD == a.hudGen { // 「已退出融合」还在：第二行说明还有几扇没放回
+					a.hudSub = a.fuseWaitNote()
+					if a.hud != nil {
+						a.hud.Invalidate()
+					}
+				}
 				return
 			}
 			diag.Push("融合: 窗口已放回原位（%d 个）", len(docks))
@@ -2460,6 +2543,7 @@ func (a *app) fuseQuit() {
 	a.fuseByeNow()
 	a.fuseDismissBatch()
 	a.fuseSnapshot()
+	a.fuseResumeSave()
 	f := a.fuse
 	if f == nil {
 		return
@@ -2490,6 +2574,9 @@ func (a *app) fuseQuit() {
 	left, start := 0, time.Now()
 	for i, err := range fuseGiveBackAll(f.host, docks) {
 		if err != nil {
+			if err == errFuseWaitDesktop {
+				docks[i].leftAt(f.host)
+			}
 			a.fuseOwed = append(a.fuseOwed, docks[i])
 			left++
 			diag.Push("融合: 退出应用时 %s 的窗口没放回原位，下次启动再放: %v", docks[i].Bundle, err)
@@ -2517,7 +2604,10 @@ func (a *app) fuseRecoverAtStart() {
 			if a.quitting {
 				return
 			}
-			if (len(left) > 0 || a.store.Settings().FuseRestoreOnLaunch) && (locked || fuseSys.Locked()) {
+			if k := a.fuseResumeLoad(); k != nil {
+				a.fuseResume = k
+			}
+			if (len(left) > 0 || a.fuseResume != nil || a.store.Settings().FuseRestoreOnLaunch) && (locked || fuseSys.Locked()) {
 				a.fuseRecoverAfter = fuseNow().Add(time.Second)
 				diag.Push("融合: 等待解锁后归位，剩余 %d 个窗口", len(left))
 				return
@@ -2525,6 +2615,11 @@ func (a *app) fuseRecoverAtStart() {
 			a.fuseOwed = left
 			a.fuseGiving = false
 			a.fuseGivenDone()
+			k := a.fuseResume
+			if a.fuseResume = nil; k != nil && a.fuse == nil && a.batch == nil {
+				a.fuseResumeGo(k)
+				return
+			}
 			a.fuseRestoreAtLaunch()
 		})
 	})

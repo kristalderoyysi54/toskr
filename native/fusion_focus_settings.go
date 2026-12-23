@@ -8,8 +8,8 @@ import (
 
 // 设置 › 窗口与外观 › 融合 里的「专注自动锁社交」一节：总开关、心流组合、社交应用名单。
 
-func (a *app) focusLockSection(c *ui.Context, k tokens, s settingsTokens, st store.Settings, changed *bool) setSection {
-	return setSection{title: trAs("专注自动锁社交", "Focus lock"), rows: []setRow{
+func (a *app) focusLockRows(c *ui.Context, k tokens, s settingsTokens, st store.Settings, changed *bool) []setRow {
+	return []setRow{
 		{title: trAs("专注时隐藏社交应用", "Hide social apps while focusing"), icon: "focus",
 			hint: trAs("结束时放回，并提示漏了几条", "Brings them back after, with a count of what you missed."),
 			control: func() {
@@ -29,5 +29,5 @@ func (a *app) focusLockSection(c *ui.Context, k tokens, s settingsTokens, st sto
 			below: func() {
 				*changed = a.appListEditor(c, k, s, "social-apps", &a.setSocial, tr("加入当前应用")) || *changed
 			}},
-	}}
+	}
 }

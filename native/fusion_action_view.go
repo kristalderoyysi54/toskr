@@ -111,7 +111,15 @@ func (a *app) fuseActionEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 	t := &a.fuse.tools
 	fuseEditorCard(c, k, "match-action", func() {
 		ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Children(func() {
-			fuseAreaHeading(c, k, trAs("命中后执行", "On match"))
+			text(c, trAs("命中后执行", "On match"), 13, 18, 600, k.fg).SingleLine()
+			if r.Action == "" && !r.Bark && !t.bark.open {
+				tipOf(c, text(c, trAs("仅提醒", "Alert only"), 11, 16, 450, k.muted).SingleLine(), trAs("命中时弹气泡，并列在右栏", "Shows a bubble and stays in the sidebar"))
+			} else if r.Action == fuseText || r.Action == fuseReply {
+				text(c, trAs("确认后填入", "Review before filling"), 11, 16, 500, fuseBlue(k)).SingleLine().Shrink(1)
+			} else if r.Action == fuseSave || r.Action == fuseReveal {
+				text(c, fuseEventLabel(r.Action), 11, 16, 500, fuseBlue(k)).SingleLine().Shrink(1)
+			}
+			ui.Box(c).Grow(1)
 			if r.TerminalEvent != "" && r.Action == "" {
 				return
 			}

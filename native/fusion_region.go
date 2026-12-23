@@ -106,7 +106,7 @@ func (a *app) fuseScopeControls(c *ui.Context, k tokens, r store.FusionRule, run
 					a.fuseToolsRepaint()
 				}
 				if a.iconButton(c, k, "settings-2", 24, 14, trAs("文字识别设置", "Text recognition settings")) {
-					a.setJump = "融合"
+					a.setJump, a.localOCR.jump = "融合", true
 					a.openSettings()
 				}
 			})
@@ -130,7 +130,7 @@ func (a *app) fuseScopeControls(c *ui.Context, k tokens, r store.FusionRule, run
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 				text(c, trAs("请排除输入框，避免重复触发", "Exclude inputs to avoid repeats"), 11, 16, 400, k.muted).Grow(1).Basis(0).SingleLine()
 				if linkButton(c, k, "local-ocr-settings", trAs("文字识别设置", "Text recognition settings")) {
-					a.setJump = "融合"
+					a.setJump, a.localOCR.jump = "融合", true
 					a.openSettings()
 				}
 			})

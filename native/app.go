@@ -175,7 +175,7 @@ type app struct {
 	batch                       *fuseBatch         // 当前批量选窗或主动恢复
 	localOCR                    fusionOCRModel
 	bark                        fuseBarkDevice
-	lastSet, defaultSet         *fuseSet           // 上次组合，仅保存在本机
+	lastSet                     *fuseSet           // 上次组合，仅保存在本机
 	namedSets                   []*fuseNamedSet    // 命名组合（fusion_named.go）；nil = 还没从文件读
 	cardHeights                 map[string]int     // 侧脊旁单页卡片每页的高（fusion_page_card.go）；nil = 还没从文件读
 	cardCut                     time.Time          // 这之前不留单页卡片的残影：窗口跟着换了大小，残影会错位
@@ -206,6 +206,9 @@ type app struct {
 	dayFacts                    dayFacts           // 最近一次读到的今天的记录
 	progress                    progress           // 回一句进度（progress.go）
 	flock                       *focusLock         // 专注时藏着社交应用：从开始到全部放回期间非空（fusion_focus_lock.go）
+	fuseResume                  *fuseKeep // 退出前融合开着：启动后接着摆回（fusion_keep.go）
+	fuseBack                    *fuseKeep // 正在换组合：交给下一个选窗（fuseBatch.back）
+	exitHUD                     int       // 「已退出融合」是第几条气泡
 	fuseOwed                    []fuseDock         // 分出去、还没放回原位的窗口（恢复清单里也记着）
 	reloadBuf                   []store.Note       // reload 反复用的那块内存，别处不读
 	ahead                       clipAhead          // 剪贴列表滚动提前备的行（clip_ahead.go）

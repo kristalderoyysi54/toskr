@@ -356,7 +356,7 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 	button(icon, label, tip, pending, func() { a.fuseToolsOpen(false) })
 	y += 4
 	mid, half := y+cell/2, cell/2
-	button("archive", trAs("现场", "Scenes"), trAs("打开现场快照", "Open scenes"), len(a.sceneCards()), func() { a.scenePopToggle(mid, half, f.slide.keyboard) })
+	button("archive", trAs("现场", "Scenes"), trAs("打开封存的现场", "Open scenes"), len(a.sceneCards()), func() { a.scenePopToggle(mid, half, f.slide.keyboard) })
 	divider(10)
 	for _, p := range a.visiblePages() {
 		open := func(icon string) func() {

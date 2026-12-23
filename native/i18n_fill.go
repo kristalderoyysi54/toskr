@@ -1377,7 +1377,6 @@ var enFill = map[string]string{
 	// 融合布局
 	"融合": "Fusion",
 	"请先退出全屏，再点选应用": "Exit full screen first, then select the app again.",
-	"有多个匹配窗口，请从「融合」菜单选择": "Multiple windows match. Choose one from the Fusion menu.",
 	"退出融合":                "Exit Fusion",
 	"融合：退出焦点模式":           "Fusion: exit focus mode",
 	"取色需要屏幕录制授权":            "Matching the frame color needs Screen Recording permission",

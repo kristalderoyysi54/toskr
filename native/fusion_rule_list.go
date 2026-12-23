@@ -41,7 +41,7 @@ func (a *app) fuseSavedRules(c *ui.Context, k tokens, saved []store.FusionRule) 
 	if len(groups) > 0 {
 		ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Children(func() {
 			text(c, trAs("规则", "Rules"), 13, 18, 600, k.fg).SingleLine()
-			tipOf(c, licon(c, "info", 13, k.muted), trAs("退出融合后停止监听，下次需手动启用", "Stops when you exit Fusion. Turn rules on again next time."))
+			tipOf(c, licon(c, "info", 13, k.muted), trAs("窗口在最前面时才监听；退出融合后停止，下次需手动启用", "Listens only while the window is in front. Stops when you exit Fusion. Turn rules on again next time."))
 			ui.Box(c).Grow(1)
 			a.terminalLink(c, k)
 			if fuseAreaLink(c, k, "new-area", "plus", trAs("新建规则", "New rule")) {
@@ -93,7 +93,7 @@ func (a *app) fuseSavedRules(c *ui.Context, k tokens, saved []store.FusionRule) 
 				}
 				ui.Column(c).AlignItems(ui.End).Children(func() {
 					if len(group) > 1 && fuseAreaLink(c, k, "trial-area-"+first.ID, "play", trAs("一起试跑", "Test together")) {
-						f.tools.groupTrial = &fuseGroupTrial{rules: slices.Clone(group)}
+						f.tools.groupTrial = &fuseGroupTrial{saved: group, rules: slices.Clone(group)}
 						a.fuseToolsRepaint()
 					}
 					if i >= 0 && (first.Area.W > 0 || directTerminal(first)) && fuseAreaLink(c, k, "add-area-"+first.ID, "plus", label) {
@@ -197,7 +197,17 @@ func (a *app) fuseAreaRuleRow(c *ui.Context, k tokens, rule store.FusionRule) {
 		ui.Row(c).AlignItems(ui.Center).Gap(5).Padding(0, 0, 0, 13).Children(func() {
 			licon(c, "arrow-right", 13, k.muted)
 			name := a.fuseActionName(rule)
-			tipOf(c, text(c, name, 12, 16, 450, k.muted).Grow(1).Basis(0).SingleLine(), name)
+			tipOf(c, text(c, name, 12, 16, 450, k.muted).Shrink(1).SingleLine(), name)
+			if r != nil && r.source == f.cur && r.scanning() {
+				tipOf(c, licon(c, "scan-text", 12, k.muted), trAs("靠截图识别，监听时菜单栏会亮紫点；画面只在本机识别，不保存", "Reads screenshots, so the menu bar shows a purple dot while listening. Recognized on this Mac and never saved."))
+			}
+			if r != nil && r.source == f.cur && r.readsNothing() {
+				text(c, trAs("· 框里没读到文字", "· No text in the area"), 11, 16, 450, k.muted).SingleLine().Shrink(0)
+			}
+			ui.Box(c).Grow(1)
+			if r != nil && (show || r.showDecisions) && fuseRuleLink(c, k, "checks-"+rule.ID, trAs("最近判断", "Recent checks")) {
+				r.showDecisions = !r.showDecisions
+			}
 			if r != nil && r.source == f.cur && r.pending != nil && (r.pending.outcome != "" || r.pending.failed) {
 				state.badge(c)
 			}

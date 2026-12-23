@@ -91,12 +91,15 @@ func (sysFuseHost) Tint(id uint32, fr macos.Rect) (fuseTints, bool) {
 // fuseDock 是停靠在融合框里的一个窗口。
 type fuseDock struct {
 	waitDesktop bool       // 仅本次运行，重启时按当前屏幕重新判断
+	late        bool       // 等到屏幕、桌面回来才放的：放回后说一声
+	seen        macos.Rect // 等到之后头一眼看到的位置：切桌面的动画途中位置一路在变，停稳了才算数
 	ID          uint32     `json:"id"`
 	PID         int32      `json:"pid"`
 	App         string     `json:"app"`
 	Bundle      string     `json:"bundle"`
 	Title       string     `json:"-"` // 窗口标题可能带用户内容：只留在内存里，不进恢复清单和日志
 	Origin      macos.Rect `json:"origin"`
+	Left        macos.Rect `json:"left,omitzero"` // 没放回时停在哪；之后不在那里 = 用户重新摆过（fusion_keep.go）
 }
 
 const (
@@ -107,8 +110,10 @@ const (
 var fuseSleep = time.Sleep // 测试改为不等
 
 // fuseNear：两个位置大小各项相差不超过 1pt（应用会把窗口对齐到整像素）。
-func fuseNear(a, b macos.Rect) bool {
-	return math.Abs(a.X-b.X) <= 1 && math.Abs(a.Y-b.Y) <= 1 && math.Abs(a.W-b.W) <= 1 && math.Abs(a.H-b.H) <= 1
+func fuseNear(a, b macos.Rect) bool { return fuseNearBy(a, b, 1) }
+
+func fuseNearBy(a, b macos.Rect, d float64) bool {
+	return math.Abs(a.X-b.X) <= d && math.Abs(a.Y-b.Y) <= d && math.Abs(a.W-b.W) <= d && math.Abs(a.H-b.H) <= d
 }
 
 // 退出登录界面、换桌面时 AX 可能暂时找不到仍在的窗口，归位状态以窗口服务器为准。
@@ -278,9 +283,16 @@ func fuseRecoverPending(h fuseHost, path string, logf func(string)) (restored, t
 			logf(fmt.Sprintf("融合: 上次停靠的 %s 窗口 %d 记的原位是台前调度缩略图（%.0f×%.0f），不挪它", d.App, d.ID, d.Origin.W, d.Origin.H))
 			continue
 		}
+		if h.HasDisplay(d.Origin) && h.OnScreen(d.ID) && d.moved(h) {
+			logf(fmt.Sprintf("融合: 上次停靠的 %s 窗口 %d 已经被重新摆过，不动它", d.App, d.ID))
+			continue
+		}
 		if err := fuseGiveBack(h, d, fuseGiveBackTries); err != nil {
 			d.waitDesktop = err == errFuseWaitDesktop
 			if d.waitDesktop {
+				if d.Left.W == 0 {
+					d.leftAt(h)
+				}
 				logf(fmt.Sprintf("融合: %s 窗口 %d 等待原屏幕和窗口可见", d.App, d.ID))
 			} else {
 				logf(fmt.Sprintf("融合: 放回 %s 窗口 %d 失败，下次启动再试: %v", d.App, d.ID, err))

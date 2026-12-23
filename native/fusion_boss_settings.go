@@ -10,15 +10,16 @@ import (
 
 func init() { en["秒切工作台"] = "Quick switch" } // 快捷键的名字经 tr 显示
 
-func (a *app) bossSection(c *ui.Context, k tokens, s settingsTokens) setSection {
+func (a *app) bossRows(c *ui.Context, k tokens, s settingsTokens) []setRow {
 	st := a.store.Settings()
 	set := trAs("占满屏幕打开，没在运行的应用跳过", "Full screen. Skips apps not running.")
 	if a.fuseRoleSet(fuseRoleWork) == nil {
 		set = trAs("没开融合时打开上一次的，其他应用全部隐藏", "Reopens the last one if none is open. Hides all other apps.")
 	}
-	return setSection{title: tr("秒切工作台"), rows: []setRow{
+	return []setRow{
 		{title: trAs("一键切到工作组合", "Switch to the work set in one press"), icon: "app-window",
 			hint: trAs("同时静音、隐藏私密应用，再按一次切回", "Also mutes sound and hides private apps. Press again to go back."),
+			tip:  trAs("融合菜单和快捷键里叫「秒切工作台」", "Called “Quick switch” in the Fusion menu and Shortcuts"),
 			control: func() {
 				on := !st.BossOff
 				if toggle(c, s, &on) {
@@ -39,7 +40,7 @@ func (a *app) bossSection(c *ui.Context, k tokens, s settingsTokens) setSection 
 			control: func() {
 				a.roleSetPicker(c, k, s, fuseRoleWork, "boss-set", trAs("工作组合", "Work set"), trAs("现在的融合", "Current Fusion"))
 			}},
-	}}
+	}
 }
 
 // roleSetPicker：选哪份命名组合担任用途 role；id 是菜单项的前缀，title 是这一行的名字；none 是没指定时用什么，空 = 没指定就不生效。

@@ -28,7 +28,7 @@ func TestShadeSettings(t *testing.T) {
 		var set *ui.Tester
 		for _, dark := range []bool{false, true} {
 			a.setJump = jump
-			set = ui.NewTester(a.settingsView, 1040, 1300)
+			set = ui.NewTester(a.settingsView, 1040, 1500)
 			settled(set, dark)
 			if dir != "" {
 				save(t, filepath.Join(dir, name+map[bool]string{false: "-light", true: "-dark"}[dark]+".png"), set.Image())

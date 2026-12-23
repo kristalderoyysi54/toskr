@@ -31,6 +31,8 @@ type fuseNamedSet struct {
 const (
 	fuseRoleWork = "work" // 秒切工作台切到它
 	fuseRoleFlow = "flow" // 开始专注时切到它
+
+	fuseRoleDefault = "default" // 融合按钮先打开它
 )
 
 const fuseNameMax = 30 // 组合名最多几个字（菜单一行放得下）
@@ -105,6 +107,10 @@ func fuseWriteRoles(path string, sets []*fuseNamedSet) error {
 			file.Roles[r] = s.Name
 		}
 	}
+	_, set := file.Roles[fuseRoleDefault]
+	if _, err := os.Stat(fuseDefaultPath()); !set && err == nil {
+		file.Roles[fuseRoleDefault] = "" // 旧的默认组合已经并进来过，用户又取消了「默认」：下次不再并一次
+	}
 	if len(file.Roles) == 0 {
 		if err := os.Remove(path); !os.IsNotExist(err) {
 			return err
@@ -121,13 +127,34 @@ func (a *app) fuseNamedSets() []*fuseNamedSet {
 		if a.namedSets == nil {
 			a.namedSets = []*fuseNamedSet{}
 		}
-		if !fuseReadRoles(fuseRolesPath(), a.namedSets) && slices.ContainsFunc(a.namedSets, func(s *fuseNamedSet) bool { return len(s.Roles) > 0 }) {
+		read := fuseReadRoles(fuseRolesPath(), a.namedSets)
+		a.fuseMergeDefault() // 要在补写用途文件之前：写过就算并过了
+		if !read && slices.ContainsFunc(a.namedSets, func(s *fuseNamedSet) bool { return len(s.Roles) > 0 }) {
 			if err := fuseWriteRoles(fuseRolesPath(), a.namedSets); err != nil { // 只记在组合里的：补上单独那份
 				diag.Push("融合: 组合用途没写成: %v", err)
 			}
 		}
 	}
 	return a.namedSets
+}
+
+// fuseMergeDefault：1.1.x 及更早的默认组合单独存在 fusion-default.json、没有名字：并进组合列表一次，叫「默认」。旧文件留着。
+func (a *app) fuseMergeDefault() {
+	set := fuseReadSet(fuseDefaultPath())
+	var file fuseRoleFile
+	if raw, err := os.ReadFile(fuseRolesPath()); err == nil {
+		_ = json.Unmarshal(raw, &file)
+	}
+	if _, done := file.Roles[fuseRoleDefault]; done || len(set.Members) == 0 || a.fuseRoleSet(fuseRoleDefault) != nil {
+		return
+	}
+	name := trAs("默认", "Default")
+	for i := 2; a.fuseNamedIndex(name) >= 0; i++ {
+		name = trAs("默认", "Default") + " " + itoa(i)
+	}
+	if a.fuseCommitSets(append(slices.Clone(a.namedSets), &fuseNamedSet{Name: name, Roles: []string{fuseRoleDefault}, Set: *set}), "并入默认组合") {
+		diag.Push("融合: 旧的默认组合并进了组合列表（%d 个窗口）", len(set.Members))
+	}
 }
 
 // fuseNamedIndex：名为 name 的组合在第几个（不分大小写）；没有 -1。
@@ -177,7 +204,9 @@ func (a *app) fuseSaveNamed(name string, titles map[uint32]string) bool {
 	ns := &fuseNamedSet{Name: name, Set: set, Titles: ts}
 	sets := slices.Clone(a.fuseNamedSets())
 	verb := "存为"
+	var old *fuseNamedSet
 	if i := a.fuseNamedIndex(name); i >= 0 {
+		old = sets[i]
 		ns.Roles = sets[i].Roles
 		sets[i], verb = ns, "覆盖"
 	} else {
@@ -188,8 +217,55 @@ func (a *app) fuseSaveNamed(name string, titles map[uint32]string) bool {
 	}
 	f.named = name
 	diag.Push("融合: %s命名组合（%d 个窗口，共 %d 份）", verb, len(set.Members), len(sets)) // 名字、标题是用户内容：不进日志
-	a.showHUD("ok", fmt.Sprintf(trAs("已存为组合「%s」", "Saved as “%s”"), name))
+	if old == nil {
+		a.showHUD("ok", fmt.Sprintf(trAs("已存为组合「%s」", "Saved as “%s”"), name))
+		return true
+	}
+	a.showHUDUndo("ok", fmt.Sprintf(trAs("已更新组合「%s」", "Updated “%s”"), name), func() {
+		i := a.fuseNamedIndex(name)
+		if i < 0 {
+			return
+		}
+		back := slices.Clone(a.fuseNamedSets())
+		cp := *old
+		cp.Name, cp.Roles = back[i].Name, back[i].Roles
+		back[i] = &cp
+		if a.fuseCommitSets(back, "撤销更新") {
+			diag.Push("融合: 撤销更新命名组合")
+		}
+	})
 	return true
+}
+
+// fuseUpdateNamed：把现在的窗口存回 name。先取一遍各窗口现在的标题（要问各应用，不在界面线程）。
+func (a *app) fuseUpdateNamed(name string) {
+	f, h := a.fuse, a.fuseDragHost()
+	fuseAsync(func() {
+		titles := map[uint32]string{}
+		for _, w := range h.Windows() {
+			titles[w.ID] = w.Title
+		}
+		a.onMain(func() {
+			if a.fuse == f && strings.EqualFold(f.named, name) {
+				a.fuseSaveNamed(name, titles)
+				if a.panel != nil {
+					a.panel.Invalidate()
+				}
+			}
+		})
+	})
+}
+
+// fuseSetChanged：现在的窗口和 ns 存的不一样（加了、移走了、换了顺序或横排）。当前选中哪一扇、在看哪一页不算。
+func (a *app) fuseSetChanged(ns *fuseNamedSet) bool {
+	set, ok := a.fuseCurrentSet()
+	return ok && !set.sameWindows(&ns.Set)
+}
+
+// fuseSetNow：ns 是打开着的那份组合；changed = 和存的不一样了。
+func (a *app) fuseSetNow(ns *fuseNamedSet) (cur, changed bool) {
+	cur = a.fuse != nil && a.fuse.named != "" && strings.EqualFold(a.fuse.named, ns.Name)
+	return cur, cur && a.fuseSetChanged(ns)
 }
 
 // fuseRenameNamed：改名；返回不能改的原因（空 = 改好了）。
@@ -289,15 +365,20 @@ func (a *app) fuseOpenNamed(ns *fuseNamedSet) {
 		a.fuseStartBatchWith(&cp.Set, true, &cp)
 		return
 	}
-	if strings.EqualFold(f.named, ns.Name) {
+	cur, changed := a.fuseSetNow(ns)
+	if cur && !changed {
 		a.showHUD("info", trAs("已经是这个组合", "Already in this set"))
 		return
 	}
 	diag.Push("融合: 切换到命名组合（%d 个窗口），先放回现在的 %d 个", len(cp.Set.Members), len(f.slots))
+	k := a.fuseKeepNow()
+	k.same = cur
 	a.fuseExit("切换组合")
 	a.fuseAfterGiving(func() {
 		if a.fuse == nil {
+			a.fuseBack = k
 			a.fuseStartBatchWith(&cp.Set, true, &cp)
+			a.fuseBack = nil
 		}
 	})
 }
@@ -362,12 +443,13 @@ func fuseTitleScore(saved, now string) int {
 
 // fuseNamedMenu：「切换到组合」「打开组合」子菜单：各组合（当前那份打勾）+ 管理。
 func (a *app) fuseNamedMenu(m *ui.Menu) {
-	cur := ""
-	if f := a.fuse; f != nil {
-		cur = f.named
-	}
 	for i, ns := range a.fuseNamedSets() {
-		it := m.Item(ns.Name).ID("set-" + itoa(i)).Subtitle(a.fuseSetLine(i, ns)).Checked(cur != "" && strings.EqualFold(ns.Name, cur))
+		cur, changed := a.fuseSetNow(ns)
+		line := a.fuseSetLine(i, ns)
+		if changed {
+			line = trAs("有改动，再选一次就还原", "Changed. Choose again to restore.")
+		}
+		it := m.Item(ns.Name).ID("set-" + itoa(i)).Subtitle(line).Checked(cur)
 		if it.Chosen() { // 会退出融合、挪窗口：等这一帧画完
 			fuseAsync(func() { a.onMain(func() { a.fuseOpenNamed(ns) }) })
 		}
@@ -563,7 +645,8 @@ func fuseSetIcons(c *ui.Context, a *app, k tokens, set *fuseSet, size float32) {
 // fuseNameRow：一份已存的组合。点名字那块 = 打开（融合开着时切换过去）；悬停出改名、删除；改名时名字换成输入框。
 // 打开了返回 true（关掉组合页）。
 func (a *app) fuseNameRow(c *ui.Context, k tokens, d *fuseNameDraft, i int, ns *fuseNamedSet) bool {
-	cur := a.fuse != nil && a.fuse.named != "" && strings.EqualFold(a.fuse.named, ns.Name)
+	cur, changed := a.fuseSetNow(ns)
+	isDefault := slices.Contains(ns.Roles, fuseRoleDefault)
 	accent := stok(c).primary
 	opened := false
 	row := ui.Row(c).FillWidth().Height(46).Padding(0, 6, 0, 10).Gap(6).Radius(rr(9)).AlignItems(ui.Center).Key("fuse-set-" + itoa(i))
@@ -602,26 +685,62 @@ func (a *app) fuseNameRow(c *ui.Context, k tokens, d *fuseNameDraft, i int, ns *
 			fuseSetIcons(c, a, k, &ns.Set, 20)
 			ui.Column(c).Grow(1).Basis(0).Gap(1).Children(func() {
 				text(c, ns.Name, 12, 17, 600, k.fg).SingleLine()
-				text(c, a.fuseSetLine(i, ns), 11, 15, 400, k.muted).SingleLine()
+				line := a.fuseSetLine(i, ns)
+				if changed {
+					set, _ := a.fuseCurrentSet()
+					if was, now := len(ns.Set.Members), len(set.Members); was != now {
+						line = fmt.Sprintf(trAs("存了 %d 个窗口，现在 %d 个", "Saved with %d windows, now %d"), was, now)
+					} else {
+						line = trAs("和存的不一样了", "Different from the saved set")
+					}
+				}
+				tipOf(c, text(c, line, 11, 15, 400, k.muted).SingleLine(), line)
 			})
 		})
 		if hit.Clicked() {
 			opened = true
 			fuseAsync(func() { a.onMain(func() { a.fuseOpenNamed(ns) }) })
 		}
-		if cur {
-			ui.Row(c).Height(18).Padding(0, 6).Radius(rr(9)).Background(accent.Alpha(.16)).AlignItems(ui.Center).Shrink(0).Children(func() {
-				text(c, trAs("当前", "Current"), 10.5, 14, 600, accent).SingleLine()
-			})
+		if !row.Hovered() { // 停上去时让给按钮
+			tag := func(label string, ink ui.Color) {
+				ui.Row(c).Height(18).Padding(0, 6).Radius(rr(9)).Background(ink.Alpha(.16)).AlignItems(ui.Center).Shrink(0).Children(func() {
+					text(c, label, 10.5, 14, 600, ink).SingleLine()
+				})
+			}
+			if isDefault {
+				tag(trAs("默认", "Default"), k.muted)
+			}
+			if changed {
+				tag(trAs("当前 · 有改动", "Current · Changed"), k.amberText)
+			} else if cur {
+				tag(trAs("当前", "Current"), accent)
+			}
+			return
 		}
-		if row.Hovered() {
+		ui.Row(c).Gap(2).Shrink(0).AlignItems(ui.Center).Children(func() {
+			if changed {
+				if a.iconButton(c, k, "save", 24, 13, trAs("更新成现在的窗口", "Update to current windows")) {
+					a.fuseUpdateNamed(ns.Name)
+				}
+				if a.iconButton(c, k, "rotate-ccw", 24, 13, trAs("还原成存的样子", "Restore saved windows")) {
+					opened = true
+					fuseAsync(func() { a.onMain(func() { a.fuseOpenNamed(ns) }) })
+				}
+			}
+			star, to := trAs("设为默认，融合按钮先打开它", "Make default. The Fusion button opens it first."), ns.Name
+			if isDefault {
+				star, to = trAs("取消默认", "Remove default"), ""
+			}
+			if a.toggleIconButton(c, k, "star", star, isDefault) {
+				a.fuseAssignRole(fuseRoleDefault, to)
+			}
 			if a.iconButton(c, k, "pencil", 24, 13, trAs("改名", "Rename")) {
 				d.editing, d.rename, d.nerr = ns.Name, ns.Name, ""
 			}
 			if a.iconButton(c, k, "trash-2", 24, 13, trAs("删除组合", "Delete set")) {
 				a.fuseDeleteNamed(ns.Name)
 			}
-		}
+		})
 	})
 	return opened
 }

@@ -517,28 +517,28 @@ func (a *app) fuseTabSendTip() string {
 	return trAs("发送到 ", "Send to ") + cmp.Or(a.target.Name, a.target.BundleID)
 }
 
-// fuseTabBand：笔记格上的发送结果（同卡片底缘状态带的阶段与停留）：图标、读屏文字、颜色。没有在显示的回执时 ok=false。
-func fuseTabBand(b *deliveryBand, dark bool) (icon, label string, tone ui.Color, ok bool) {
+// fuseTabBand：笔记格上的发送结果（同卡片底缘状态带的阶段与停留）：图标、读屏文字、格子里的短字、颜色。没有在显示的回执时 ok=false。
+func fuseTabBand(b *deliveryBand, dark bool) (icon, label, short string, tone ui.Color, ok bool) {
 	if b == nil {
-		return "", "", ui.Transparent, false
+		return "", "", "", ui.Transparent, false
 	}
 	switch b.phase {
 	case "sending":
-		icon, label = "send", tr("发送中…")
+		icon, label, short = "send", tr("发送中…"), trAs("发送中", "Sending")
 	case "sent":
-		icon, label = "check", tr("已粘贴")
+		icon, label, short = "check", tr("已粘贴"), trAs("已发送", "Sent")
 	case "unconfirmed":
-		icon, label = "triangle-alert", tr("粘贴未确认")
+		icon, label, short = "triangle-alert", tr("粘贴未确认"), trAs("未确认", "Unsure")
 	default:
-		icon, label = "triangle-alert", tr("发送未完成")
+		icon, label, short = "triangle-alert", tr("发送未完成"), trAs("没发出", "Failed")
 	}
-	return icon, label, bandToneFor(b.phase, dark), true
+	return icon, label, short, bandToneFor(b.phase, dark), true
 }
 
 // fuseStashTabs：侧脊上的笔记格（在常驻按钮下面，y 是从哪儿开始，返回画完之后的 y）。Toskr 自己的内容都列在这里、不占左栏
 // （用户 2026-12-16）：钉住的在最上面（左上角小图钉，窗口没开着时淡一些，点它在融合里打开）；常用的（左上角小星标，同钉住的）；
 // 再是停在融合里的（在舞台上的标成主色，再点一次收回侧脊）、暂存着的（淡一些）。右键钉住 / 取消钉住。拖着把手时多一格虚线落点。
-// 悬停左下角出纸飞机，点它发给当前发送目标；发出去后格子的图标换成回执（✓ / ⚠）、描一圈同色边，随卡片状态带一起收起。
+// 悬停左下角出纸飞机，点它发给当前发送目标；发出去后整格换成回执（✓ / ⚠）、描一圈同色边，随卡片状态带一起收起。
 func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32) ui.Color, hover *fuseSpineTip) int {
 	f := a.fuse
 	pinned, kept, docked, held := a.fuseSpineTabs(f)
@@ -608,7 +608,7 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 		if id != "" {
 			band = a.bandFor(id)
 		}
-		bandIcon, bandLabel, bandTone, banded := fuseTabBand(band, fuseLuma(ground) < .18)
+		bandIcon, bandLabel, bandShort, bandTone, banded := fuseTabBand(band, fuseLuma(ground) < .18)
 		if banded {
 			tip += " · " + bandLabel
 			label += " · " + bandLabel
@@ -649,20 +649,26 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 		}
 		closed, sent := false, false
 		b.Children(func() {
-			icon, iconFg := "file-text", fg
-			if banded { // 回执：格子的图标换成结果（✓ / ⚠），停到状态带收起；不另叠角标，免得压住标题
-				icon, iconFg = bandIcon, bandTone
+			if banded { // 回执：整格换成结果图标 + 结果，停到状态带收起再换回标题
+				ui.Column(c).Center().Gap(2).Key("face-" + bandIcon).Transition(fuseSwapTr(c)).Children(func() {
+					licon(c, bandIcon, 14, bandTone)
+					text(c, bandShort, 9, 12, 600, bandTone).MaxWidth(w - 8).SingleLine()
+				})
+			} else { // 标题两行、每行 4 个字；下移 3 点给左上角的图钉、星标留位置
+				ui.Box(c).Padding(6, 0, 0, 0).Center().Key("face").Transition(fuseSwapTr(c)).Children(func() {
+					text(c, t.title, 9, 12, 500, fg).MaxWidth(w - 8).TextAlign(ui.Center).Wrap().MaxLines(2)
+				})
 			}
-			ui.Column(c).Center().Gap(2).Key("face").Transition(fusePopTr(c)).Children(func() {
-				ui.Box(c).Size(14, 14).Center().Key("icon-"+icon).Transition(fuseSwapTr(c)).Children(func() { licon(c, icon, 14, iconFg) })
-				text(c, t.title, 9, 12, 500, fg).MaxWidth(w - 10).SingleLine()
-			})
 			switch {
+			case banded: // 整格都是结果，不留角标
+			case isHeld:
+				ui.Box(c).Absolute().Top(1).Left(3).Key("held").PassThrough().Transition(fusePopTr(c)).
+					Children(func() { licon(c, "arrow-right-to-line", 8, fg.Alpha(.7)) })
 			case t.pinned:
-				ui.Box(c).Absolute().Top(2).Left(3).Key("pin").PassThrough().Transition(fusePopTr(c)).
+				ui.Box(c).Absolute().Top(1).Left(3).Key("pin").PassThrough().Transition(fusePopTr(c)).
 					Children(func() { liconFilled(c, "pin", 8, fg.Alpha(.7)) })
 			case t.kept:
-				ui.Box(c).Absolute().Top(2).Left(3).Key("kept").PassThrough().Transition(fusePopTr(c)).
+				ui.Box(c).Absolute().Top(1).Left(3).Key("kept").PassThrough().Transition(fusePopTr(c)).
 					Children(func() { liconFilled(c, "star", 8, fg.Alpha(.7)) })
 			}
 			if hot && s != nil {
@@ -783,7 +789,7 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 			}
 		}
 		slot.Children(func() {
-			licon(c, "archive", 14, fg)
+			licon(c, "arrow-right-to-line", 14, fg)
 			text(c, label, 9, 12, 600, fg).SingleLine()
 		})
 		y += tabH

@@ -265,7 +265,7 @@ func TestBossKeyShots(t *testing.T) {
 	}
 }
 
-// 命令面板和融合选项菜单里都有这一项：在工作台上变成「切回原现场」，总开关关着时不出（人还在工作台上除外）。
+// 命令面板和融合选项菜单里都有这一项：在工作台上变成「切回原来的窗口」，总开关关着时不出（人还在工作台上除外）。
 func TestBossEntries(t *testing.T) {
 	a, _, _, _ := bossTestApp(t)
 	tt := ui.NewTester(a.panelView, 360, 720)
@@ -286,7 +286,7 @@ func TestBossEntries(t *testing.T) {
 	if it := cmd(); it == nil || it.label != "秒切工作台" || it.shortcut != "⌥⇧D" {
 		t.Fatalf("命令面板里应有「秒切工作台」：%+v", it)
 	}
-	if m := menu(); !slices.Contains(m, "秒切工作台") || slices.Contains(m, "切回原现场") {
+	if m := menu(); !slices.Contains(m, "秒切工作台") || slices.Contains(m, "切回原来的窗口") {
 		t.Fatalf("融合菜单：%v", m)
 	}
 	if err := tt.ChooseMenuItem("秒切工作台"); err != nil {
@@ -295,11 +295,11 @@ func TestBossEntries(t *testing.T) {
 	if a.boss == nil || !a.boss.away {
 		t.Fatal("菜单里应能切过去")
 	}
-	if it := cmd(); it == nil || it.label != "切回原现场" {
+	if it := cmd(); it == nil || it.label != "切回原来的窗口" {
 		t.Fatalf("在工作台上命令应变成切回：%+v", it)
 	}
 	a.patchSettings(func(s *store.Settings) { s.BossOff = true })
-	if m := menu(); !slices.Contains(m, "切回原现场") || slices.Contains(m, "秒切工作台") {
+	if m := menu(); !slices.Contains(m, "切回原来的窗口") || slices.Contains(m, "秒切工作台") {
 		t.Fatalf("在工作台上菜单应变成切回：%v", m)
 	}
 	tt.CloseMenu()
@@ -310,7 +310,7 @@ func TestBossEntries(t *testing.T) {
 	if cmd() != nil {
 		t.Fatal("总开关关着时命令面板不出这一项")
 	}
-	if m := menu(); slices.Contains(m, "秒切工作台") || slices.Contains(m, "切回原现场") {
+	if m := menu(); slices.Contains(m, "秒切工作台") || slices.Contains(m, "切回原来的窗口") {
 		t.Fatalf("总开关关着时菜单不出这一项：%v", m)
 	}
 	tt.CloseMenu()

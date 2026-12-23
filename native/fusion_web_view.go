@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"github.com/egoist/mygo/ui"
 	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
@@ -54,7 +55,10 @@ func fuseTargetName(r store.FusionRule) string {
 	}
 	switch r.Web.Role {
 	case "mouse":
-		return itoa(int(r.Web.X*100)) + "% / " + itoa(int(r.Web.Y*100)) + "%"
+		if name, role := macos.SplitPointerLabel(r.Web.Label); name != "" {
+			return name + fmt.Sprintf(trAs("（%s）", " (%s)"), fusePointerRole(role))
+		}
+		return fusePointAt(r.Web)
 	case macos.FusionAddressBar:
 		return trAs("浏览器地址栏", "Address bar")
 	case fuseWebPoint:
@@ -64,6 +68,42 @@ func fuseTargetName(r store.FusionRule) string {
 		return trAs("输入框", "Input")
 	}
 	return r.Web.Label
+}
+
+func fusePointAt(t store.FusionWebTarget) string {
+	return itoa(int(t.X*100)) + "% / " + itoa(int(t.Y*100)) + "%"
+}
+
+func fusePointerRole(role string) string {
+	switch role {
+	case "AXLink":
+		return trAs("链接", "link")
+	case "AXCheckBox":
+		return trAs("复选框", "checkbox")
+	case "AXRadioButton":
+		return trAs("单选项", "option")
+	case "AXPopUpButton", "AXMenuButton", "AXMenuItem":
+		return trAs("菜单", "menu")
+	case "AXTextField", "AXTextArea", "AXComboBox":
+		return trAs("输入框", "field")
+	}
+	return trAs("按钮", "button")
+}
+
+// fusePointerMoved：选位置时记下了按钮名，点之前再读一次，不是同一个就写明原因、不点。没记下名字的（读不到、旧规则）不核对。
+func fusePointerMoved(t store.FusionWebTarget, read func() string) string {
+	if t.Role != "mouse" || t.Label == "" {
+		return ""
+	}
+	now := read()
+	if macos.SamePointerLabel(t.Label, now) {
+		return ""
+	}
+	if name, _ := macos.SplitPointerLabel(now); name != "" {
+		return fmt.Sprintf(trAs("位置上现在是「%s」，没有点击", "That spot is now “%s”. Not clicked."), clipRunes(name, 18))
+	}
+	was, _ := macos.SplitPointerLabel(t.Label)
+	return fmt.Sprintf(trAs("位置上已经没有「%s」，没有点击", "“%s” is no longer there. Not clicked."), clipRunes(was, 18))
 }
 
 func (a *app) fusePickWeb(q *fuseRegionPick, w, h float64) {
@@ -206,6 +246,16 @@ func (a *app) fuseTargetEditor(c *ui.Context, k tokens, r *store.FusionRule) {
 			ui.Column(c).Grow(1).Basis(0).Gap(1).Children(func() {
 				name := fuseTargetName(*r)
 				tipOf(c, text(c, trAs("目标 · ", "Target · ")+name, 12, 17, 550, k.fg).SingleLine(), name)
+				if fuseMouse(r.Action) {
+					line := fusePointAt(r.Web)
+					if r.Web.Label == "" {
+						line = trAs("没有按钮名，点击前只核对窗口", "No button name. Only the window is checked.")
+						if fuseBrowser(r.Bundle) {
+							line = trAs("没有按钮名，点击前只核对窗口和网址", "No button name. Only the window and page are checked.")
+						}
+					}
+					text(c, line, 11, 16, 450, k.muted).Wrap()
+				}
 				if fuseBrowser(r.Bundle) {
 					text(c, r.Web.Origin, 11, 16, 450, k.muted).Wrap()
 				}

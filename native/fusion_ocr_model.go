@@ -129,6 +129,7 @@ type fusionOCRModel struct {
 	fusionOCRPrefs
 	dir                string
 	installed, confirm bool
+	jump               bool // 从框选区域跳过来：设置页滚到这一行
 	reader             *macos.PPReader
 	cancel             context.CancelFunc
 	percent            int

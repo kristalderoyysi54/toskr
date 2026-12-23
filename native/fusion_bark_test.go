@@ -188,6 +188,20 @@ func TestFuseBarkEditor(t *testing.T) {
 	}
 }
 
+// 从框选区域的「文字识别设置」跳过来：这一行滚到看得见的地方。
+func TestFuseSettingsJumpToRow(t *testing.T) {
+	a, _, _ := fuseToolsFixture(t)
+	a.setJump, a.localOCR.jump = "融合", true
+	set := ui.NewTester(a.settingsView, 1040, 560)
+	for range 40 {
+		set.Frame()
+	}
+	at, ok := set.Find("离线文字识别")
+	if !ok || at.Y < 0 || at.Y+at.H > 560 || a.localOCR.jump {
+		t.Fatal("应滚到这一行", at, ok)
+	}
+}
+
 // 设置 › 融合 › 规则：没设置过 Bark 时行右只有「设置」，不常驻输入框和说明；点「设置」才展开，「取消」收起；
 // 保存后显示推送服务、测试推送，和下一步「在规则的「通知」里开启推送」。
 func TestFuseBarkSettingsSetUp(t *testing.T) {
@@ -199,7 +213,7 @@ func TestFuseBarkSettingsSetUp(t *testing.T) {
 		t.Fatal("没设置过时应读完且没有设备")
 	}
 	a.setJump = "融合"
-	set := ui.NewTester(a.settingsView, 1040, 720)
+	set := ui.NewTester(a.settingsView, 1040, 900)
 	set.Frame()
 	if _, ok := set.Find("手机推送（Bark）"); !ok {
 		t.Fatal(set.Texts())

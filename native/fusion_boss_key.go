@@ -147,7 +147,7 @@ func (a *app) bossKeyHint() string {
 func (a *app) bossAction() string {
 	switch b := a.boss; {
 	case b != nil && b.away:
-		return trAs("切回原现场", "Switch back")
+		return trAs("切回原来的窗口", "Switch back")
 	case a.store.Settings().BossOff:
 		return ""
 	}

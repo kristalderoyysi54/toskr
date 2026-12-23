@@ -87,6 +87,25 @@ func (s *fuseSet) sameLayout(other *fuseSet) bool {
 		s.Split.equal(other.Split) && slices.EqualFunc(s.Pages, other.Pages, fuseSavedSplit.equal)
 }
 
+// sameWindows：窗口、顺序和各页横排都一样。当前选中哪一扇、停在哪一页不算；各扇的宽差一两个百分点也不算（摆进外框时会取整）。
+func (s *fuseSet) sameWindows(o *fuseSet) bool {
+	all := func(x *fuseSet) []fuseSavedSplit {
+		ps := x.parkedSplits()
+		if x.Split.valid(len(x.Members)) {
+			ps = append(ps, x.Split)
+		}
+		return ps
+	}
+	a, b := all(s), all(o)
+	return slices.Equal(s.Members, o.Members) && len(a) == len(b) && !slices.ContainsFunc(a, func(p fuseSavedSplit) bool {
+		pp, ps, _ := p.panes()
+		return !slices.ContainsFunc(b, func(q fuseSavedSplit) bool {
+			qp, qs, _ := q.panes()
+			return slices.Equal(pp, qp) && slices.EqualFunc(ps, qs, func(x, y float64) bool { return math.Abs(x-y) < .02 })
+		})
+	})
+}
+
 // 一个成员只属于一页。坏记录只略过这一页，当前页和先出现的页优先。
 func (s *fuseSet) parkedSplits() []fuseSavedSplit {
 	if len(s.Pages) == 0 {
@@ -115,7 +134,7 @@ func (s *fuseSet) parkedSplits() []fuseSavedSplit {
 
 func fuseSetPath() string { return filepath.Join(filepath.Dir(fuseRestorePath()), "fusion-last.json") }
 
-// 默认组合：用户在融合菜单里手动存的一份，融合按钮优先打开它。融合过程中不改它（上次融合才跟着实时存）。
+// 旧版的默认组合。现在「默认」是组合身上的用途（fuseRoleDefault），这份只在第一次读进列表时用（fuseMergeDefault）。
 func fuseDefaultPath() string {
 	return filepath.Join(filepath.Dir(fuseRestorePath()), "fusion-default.json")
 }
@@ -151,22 +170,36 @@ func (a *app) fuseLastSet() *fuseSet {
 	return a.lastSet
 }
 
-func (a *app) fuseDefaultSet() *fuseSet {
-	if a.defaultSet == nil {
-		a.defaultSet = fuseReadSet(fuseDefaultPath())
+// fuseOpenSet：融合按钮和进入快捷键要打开的那一份——标着「默认」的组合优先（ns），其次上次融合；都没有时 set 为 nil（打开选窗）。
+func (a *app) fuseOpenSet() (set *fuseSet, ns *fuseNamedSet) {
+	if ns = a.fuseRoleSet(fuseRoleDefault); ns != nil {
+		return &ns.Set, ns
 	}
-	return a.defaultSet
+	if set = a.fuseLastSet(); len(set.Members) > 0 {
+		return set, nil
+	}
+	return nil, nil
 }
 
-// fuseOpenSet：融合按钮和进入快捷键要打开的那一份——默认组合优先，其次上次融合；都没有返回 nil（打开选窗）。
-func (a *app) fuseOpenSet() *fuseSet {
-	if set := a.fuseDefaultSet(); len(set.Members) > 0 {
-		return set
+func (a *app) fuseOpenFirst(overview bool) {
+	set, ns := a.fuseOpenSet()
+	if ns != nil {
+		cp := *ns
+		cp.Set.Members = slices.Clone(ns.Set.Members)
+		set, ns = &cp.Set, &cp
 	}
-	if set := a.fuseLastSet(); len(set.Members) > 0 {
-		return set
+	a.fuseStartBatchWith(set, overview, ns)
+}
+
+// fuseOpenLabel：融合按钮这时会做什么。
+func (a *app) fuseOpenLabel() string {
+	switch set, ns := a.fuseOpenSet(); {
+	case ns != nil:
+		return fmt.Sprintf(trAs("打开「%s」", "Open “%s”"), ns.Name)
+	case set != nil:
+		return trAs("恢复上次融合", "Restore last Fusion")
 	}
-	return nil
+	return trAs("选择窗口", "Choose windows")
 }
 
 func (a *app) fuseSaveSet(set fuseSet) {
@@ -190,26 +223,12 @@ func (a *app) fuseSaveSet(set fuseSet) {
 	}
 }
 
-// fuseSaveDefault：存 / 清除默认组合（空的 = 清除）。
-func (a *app) fuseSaveDefault(set fuseSet) {
-	if err := fuseWriteSet(fuseDefaultPath(), set); err != nil {
-		diag.Push("融合: 默认组合写入失败: %v", err)
-		a.showHUD("warn", trAs("未能保存默认组合", "Could not save the default set"))
-		return
-	}
-	a.defaultSet = &set
-	if len(set.Members) == 0 {
-		diag.Push("融合: 清除默认组合")
-		return
-	}
-	diag.Push("融合: 存为默认组合（%d 个窗口）", len(set.Members))
-	a.showHUD("ok", trAs("已存为默认组合", "Saved as default set")) // 存了屏上看不出来：要说一声
-}
-
 // 暂未恢复的成员保留原位置。补选同一应用后，用加入的真实窗口取代它。
 type fuseMissingMember struct {
 	member fuseMember
 	index  int
+	pid    int32 // 走之前是哪个进程、什么标题：窗口重新打开时用来认它（只在内存里）
+	title  string
 }
 
 func (a *app) fuseSnapshot() {
@@ -376,6 +395,7 @@ type fuseBatch struct {
 	loading, applying bool
 	overview          bool          // 点融合按钮新进融合：接入后先开窗口总览（fusion_entry_tip.go）
 	named             *fuseNamedSet // 打开的是命名组合（fusion_named.go）：按标题认窗口，接入后记为当前组合
+	back              *fuseKeep     // 换组合前的那份：一扇都没摆上、或用户取消了选窗，就摆回它（fusion_keep.go）
 	quiet             bool          // 不经选窗直接接入（fuseOpenQuiet）：缺了几个不提示，等确认的发送不挡它
 }
 
@@ -386,6 +406,26 @@ func (a *app) fuseDismissBatch() {
 		if p.collapse && p.parent == a.fuse {
 			a.fuseSetOpen(false)
 		}
+	}
+}
+
+// fuseBatchDone：换组合的选窗结束了（接入了或取消了）。没换成就回到原来那份，换成了给「退回」。
+func (a *app) fuseBatchDone(p *fuseBatch) {
+	switch {
+	case p == nil || p.back == nil || a.batch != nil:
+	case a.fuse == nil:
+		a.fuseSwitchFailed(p.back, p.named.Name)
+	default:
+		a.fuseSwitched(p.back, p.named.Name, len(a.fuse.missing), "")
+	}
+}
+
+// fuseBatchCancel：用户取消选窗。
+func (a *app) fuseBatchCancel() {
+	p := a.batch
+	a.fuseDismissBatch()
+	if p != nil && p.back != nil && a.fuse == nil {
+		a.fuseKeepBack(p.back, a.fuseKeptSay(""))
 	}
 }
 
@@ -429,7 +469,7 @@ func (a *app) fuseStartBatchWith(set *fuseSet, overview bool, named *fuseNamedSe
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	p := &fuseBatch{parent: f, collapse: f != nil && !f.open, restore: set, cancel: cancel, loading: true, overview: overview && f == nil, named: named}
+	p := &fuseBatch{parent: f, collapse: f != nil && !f.open, restore: set, cancel: cancel, loading: true, overview: overview && f == nil, named: named, back: a.fuseBack}
 	a.batch = p
 	a.fuseSetOpen(true)
 	if a.panel != nil {
@@ -593,6 +633,7 @@ func (a *app) fuseBatchApply(p *fuseBatch) {
 	if a.batch != p {
 		return
 	}
+	defer a.fuseBatchDone(p)
 	defer a.fuseDismissBatch()
 	if a.fuse != p.parent || a.fuseGiving || a.deliverBusy || !p.quiet && (len(a.pending) > 0 || len(a.enterAsk) > 0) {
 		return
@@ -618,7 +659,7 @@ func (a *app) fuseBatchApply(p *fuseBatch) {
 	for i, w := range ws {
 		if !a.fuseAdmitChoice(h, w) {
 			if p.restore != nil {
-				missing = append(missing, fuseMissingMember{p.restore.Members[i], i})
+				missing = append(missing, fuseMissingMember{member: p.restore.Members[i], index: i})
 			}
 			continue
 		}

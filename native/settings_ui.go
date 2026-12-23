@@ -70,12 +70,13 @@ type setRow struct {
 	icon        string // 有值时按 Tauri FeatureRow 画：左侧 32 图标格 + 加粗标题（功能开关、系统权限）
 	badge       string // 标题后的小标签（如「实验」）
 	warn        bool   // 标题后的琥珀小点（如同步失败）
+	reveal      *bool  // 从别处跳到这一行：为真时滚到看得见的地方，滚过就清掉
 }
 
 type setSection struct {
 	title      string
 	rows       []setRow
-	intro      string // 分组上方的页说明（同 Tauri SettingsIntro）
+	intro      string // 小标题下面的一句说明
 	footer     string // 卡片下方的汇总说明（同 Tauri Group footer）
 	footerWarn bool   // 汇总为待处理状态：琥珀色
 	body       func() // 有值时不画行卡片，改画自定义内容（如粘贴规则的主从布局）
@@ -87,6 +88,13 @@ type setPage struct {
 	label, icon string
 	subs        []string       // 子页签（为空则不显示）
 	sections    [][]setSection // 每个子页签一组分组
+}
+
+func (r setRow) show(row ui.Element) {
+	if r.reveal != nil && *r.reveal {
+		row.ScrollIntoView()
+		*r.reveal = false
+	}
 }
 
 func (r setRow) matches(q string) bool {
@@ -328,11 +336,13 @@ func settingsSection(c *ui.Context, k tokens, s settingsTokens, sec setSection) 
 	}
 	title := sec.title
 	ui.Column(c).Gap(8).Key("sec-" + title + sec.intro + sec.key).Children(func() {
-		if sec.intro != "" {
-			text(c, sec.intro, 12, 17, 400, k.muted).Wrap().Padding(0, 2, 4, 2)
-		}
 		if title != "" {
-			text(c, title, 13, 18, 600, k.fg).Padding(0, 2)
+			ui.Column(c).Gap(2).Padding(0, 2).Children(func() {
+				text(c, title, 13, 18, 600, k.fg)
+				if sec.intro != "" {
+					text(c, sec.intro, 12, 17, 400, k.muted).Wrap()
+				}
+			})
 		}
 		if sec.body != nil {
 			sec.body()
@@ -341,6 +351,7 @@ func settingsSection(c *ui.Context, k tokens, s settingsTokens, sec setSection) 
 		ui.Column(c).Radius(rr(14)).Background(s.card).Border(1, s.cardBorder).Children(func() {
 			for i, r := range rows {
 				row := ui.Column(c).Padding(10, 14).Radius(rr(10))
+				r.show(row)
 				if r.icon != "" {
 					row.Padding(12, 14)
 				}

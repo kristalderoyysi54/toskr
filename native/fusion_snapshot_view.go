@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -63,7 +64,7 @@ func (a *app) sceneDrawer(c *ui.Context, k tokens) {
 				})
 			})
 		case a.shelf.err != nil || a.shelf.bad:
-			sceneNote(c, k, "triangle-alert", trAs("快照读不出来", "Scenes can't be read"), trAs("原文件还留着。详情见「设置 › 诊断」。", "The original file was kept. See Settings › Diagnostics."))
+			sceneNote(c, k, "triangle-alert", trAs("现场读不出来", "Scenes can't be read"), trAs("原文件还留着。详情见「设置 › 诊断」。", "The original file was kept. See Settings › Diagnostics."))
 		default:
 			sceneNote(c, k, "archive", trAs("还没有封存过", "Nothing set aside yet"), trAs("封存会收起窗口、笔记和钉图，腾出桌面。", "Setting a scene aside puts away its windows, notes and pins."))
 		}
@@ -164,7 +165,7 @@ func (a *app) sceneRow(c *ui.Context, k tokens, v *sceneView, x *sceneCard) {
 	})
 }
 
-// sceneFace：卡片的内容——缩样、名称、时间和窗口数、笔记 / 钉图数。抽屉和侧脊浮层共用；room 是名称能占的宽。
+// sceneFace：卡片的内容——缩样、名称、时间和应用名、笔记 / 钉图数。抽屉和侧脊浮层共用；room 是名称能占的宽。
 func (a *app) sceneFace(c *ui.Context, k tokens, x *sceneCard, room float32) {
 	a.sceneBars(c, x)
 	ui.Column(c).Grow(1).Basis(0).Gap(1).Children(func() {
@@ -172,7 +173,11 @@ func (a *app) sceneFace(c *ui.Context, k tokens, x *sceneCard, room float32) {
 		if textW(c, x.Name, 12, 600) > room { // 放得下就不出提示：它会盖住上一张卡片
 			tipOf(c, name, x.Name)
 		}
-		text(c, x.line(a.now()), 11, 15, 400, k.muted).SingleLine()
+		line := x.line(a.now(), func(s string) bool { return textW(c, s, 11, 400) <= room })
+		if a.shelf.opening == x.ID {
+			line = fmt.Sprintf(trAs("正在打开 %s…", "Opening %s…"), joinNames(x.shut(a.fuseDragHost())))
+		}
+		text(c, line, 11, 15, 400, k.muted).SingleLine()
 		if notes, pins := x.notes(), len(x.Pins); notes+pins > 0 {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Margin(1, 0, 0, 0).Children(func() {
 				sceneMark(c, k, "notebook-pen", notes)
@@ -182,9 +187,27 @@ func (a *app) sceneFace(c *ui.Context, k tokens, x *sceneCard, room float32) {
 	})
 }
 
-// line：「14:15 · 3 个窗口」。
-func (x *sceneCard) line(now time.Time) string {
-	return sceneTime(time.UnixMilli(x.At), now) + " · " + trn("%d 个窗口", len(x.Scene.Set.Members))
+// line：「14:15 · Cursor、Claude、Ghostty」，放不下时「14:15 · Cursor 等 3 个」；里面只有笔记时只写时间。
+func (x *sceneCard) line(now time.Time, fits func(string) bool) string {
+	at := sceneTime(time.UnixMilli(x.At), now)
+	var names []string
+	for _, m := range x.Scene.Set.Members {
+		if m.App != "" && !slices.Contains(names, m.App) {
+			names = append(names, m.App)
+		}
+	}
+	if len(names) == 0 {
+		return at
+	}
+	s := at + " · " + joinNames(names)
+	if len(names) > 1 && !fits(s) {
+		n := len(names)
+		if langEN.Load() { // 英文说的是其余几个
+			n--
+		}
+		s = at + " · " + fmt.Sprintf(trAs("%s 等 %d 个", "%s and %d more"), names[0], n)
+	}
+	return s
 }
 
 func sceneMark(c *ui.Context, k tokens, icon string, n int) {
@@ -196,6 +219,8 @@ func sceneMark(c *ui.Context, k tokens, icon string, n int) {
 		text(c, itoa(n), 10.5, 14, 500, k.muted).SingleLine()
 	})
 }
+
+const sceneIconShare = .22 // 占这么宽的色块才画得下应用图标，更窄的只留颜色
 
 // sceneBars：现场的缩样。横排里的各扇按比例一条，其余窗口各一窄条；颜色取应用图标，笔记用纸色。
 func (a *app) sceneBars(c *ui.Context, x *sceneCard) {
@@ -221,7 +246,16 @@ func (a *app) sceneBars(c *ui.Context, x *sceneCard) {
 					col = ui.RGB(91, 91, 96)
 				}
 			}
-			ui.Box(c).Grow(float32(shares[i])).Basis(0).FillHeight().Radius(2.5).Background(col)
+			ui.Row(c).Grow(float32(shares[i])).Basis(0).FillHeight().Radius(2.5).Center().Clip().Background(col).Children(func() {
+				if shares[i] < sceneIconShare {
+					return
+				}
+				if sc.Wins[w].Note != "" {
+					licon(c, "notebook-pen", 14, gray(1, .9))
+				} else if img := a.appIcon(sc.Wins[w].Bundle); img != nil {
+					ui.Image(c, img).Size(18, 18).Shrink(0)
+				}
+			})
 		}
 	})
 }
@@ -256,7 +290,7 @@ func (a *app) sceneMenu(m *ui.Menu) {
 				Subtitle(trAs("当前现场会先封存", "Sets this scene aside first"))
 		}
 	}
-	it := m.Item(trAs("现场快照…", "Scenes…"))
+	it := m.Item(trAs("管理现场…", "Scenes…"))
 	if n > 0 {
 		it.Subtitle(fmt.Sprintf(trAs("封存着 %d 张", "%d set aside"), n))
 	}
@@ -268,7 +302,7 @@ func (a *app) sceneMenu(m *ui.Menu) {
 // sceneSwitchMenu：「切换到现场」子菜单，顺序同抽屉。
 func (a *app) sceneSwitchMenu(m *ui.Menu) {
 	for _, x := range a.sceneCards() {
-		if m.Item(x.Name).ID("scene-" + x.ID).Subtitle(x.line(a.now())).Chosen() {
+		if m.Item(x.Name).ID("scene-" + x.ID).Subtitle(x.line(a.now(), func(s string) bool { return utf8.RuneCountInString(s) <= 40 })).Chosen() {
 			a.sceneSoon(func() { a.sceneOpen(x.ID) })
 		}
 	}

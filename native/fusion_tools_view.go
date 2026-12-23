@@ -299,6 +299,9 @@ func (a *app) fuseToolsView(c *ui.Context, k tokens) {
 			}
 		})
 	})
+	if g := t.groupTrial; g != nil {
+		a.fuseGroupTrialBar(c, k, g)
+	}
 	// 保存 / 启用固定在面板底部，不随编辑页滚走（所有规则类型同区域提醒，用户 2026-12-17 选「其余规则编辑器也平铺」）
 	if r := t.edit; t.simulation == nil && r != nil {
 		ui.Column(c).FillWidth().Padding(7, 11, 10, 11).Gap(8).Children(func() {
@@ -498,6 +501,40 @@ func (r *fuseRunState) needsConfirmation() bool {
 	}
 }
 
+// fuseFailedFoot：失败卡的底部。原因单独一行；下一行先给改规则的入口，只跑一遍的规则先给「再运行」。
+func (a *app) fuseFailedFoot(c *ui.Context, k tokens, r *fuseRunState, first bool) {
+	if s := r.pending.result; s != "" {
+		text(c, s, 12, 17, 450, k.danger).Wrap()
+	}
+	main := linkButton
+	if first {
+		main = primaryButton
+	}
+	edit := func(draw func(*ui.Context, tokens, string, string) bool) {
+		if draw(c, k, "fix-"+r.rule.ID, trAs("修改规则", "Edit rule")) {
+			if r.flow != nil && len(r.flow.steps) > 1 {
+				a.fuseEditRunStep(r)
+			} else {
+				a.fuseRuleEdit(r.rule)
+			}
+		}
+	}
+	ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Box(c).Grow(1)
+		if linkButton(c, k, "read-"+r.rule.ID, tr("标为已读")) {
+			r.pending = nil
+		}
+		if r.flow == nil {
+			edit(main)
+			return
+		}
+		edit(linkButton)
+		if main(c, k, "again-"+r.rule.ID, trAs("再运行", "Run again")) {
+			a.fuseResumeRule(r.flow.steps[0].rule)
+		}
+	})
+}
+
 func (a *app) fuseSuggestionView(c *ui.Context, k tokens, r *fuseRunState, first bool) {
 	p := r.pending
 	f := a.fuse
@@ -555,19 +592,20 @@ func (a *app) fuseSuggestionView(c *ui.Context, k tokens, r *fuseRunState, first
 			if p.excerpt != "" {
 				p.fuseMatch.view(c, k, r.rule.Kind == fuseTerm).FontSize(14).FixedLineHeight(21)
 			}
+			if p.failed {
+				a.fuseFailedFoot(c, k, r, first)
+				return
+			}
 			ui.Row(c).FillWidth().Gap(5).AlignItems(ui.Center).Children(func() {
 				if p.result != "" {
-					col := k.muted
-					if p.failed {
-						col = k.danger
-					} else if p.noted || p.duplicate {
+					if p.noted || p.duplicate || p.yielded {
 						licon(c, "info", 14, k.amberText)
 					} else if r.waitingResult() || r.flow != nil && r.flow.busy {
 						licon(c, "clock", 14, k.amberText)
 					} else {
 						licon(c, "check", 14, k.ok)
 					}
-					text(c, p.result, 12, 17, 450, col).Grow(1).Basis(0).Wrap()
+					text(c, p.result, 12, 17, 450, k.muted).Grow(1).Basis(0).Wrap()
 				} else {
 					ui.Box(c).Grow(1)
 				}
@@ -1019,6 +1057,13 @@ func (a *app) fuseSaveControls(c *ui.Context, k tokens, r *store.FusionRule) {
 			})
 			return
 		}
+	}
+	if r.Kind == fuseArea {
+		when := trAs("窗口在最前面时才监听", "Listens only while the window is in front")
+		if directTerminal(*r) && r.Bundle == fuseAlma {
+			when = trAs("Alma 是当前窗口时监听", "Listens while Alma is the current window")
+		}
+		fuseTip(c, k, when)
 	}
 	var draft *store.Note
 	label := tr("保存并启用")

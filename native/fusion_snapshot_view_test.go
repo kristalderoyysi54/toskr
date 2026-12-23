@@ -28,7 +28,8 @@ func sceneSample(t *testing.T, a *app, en bool) {
 	t.Helper()
 	m := func(bs ...string) (out []fuseMember) {
 		for _, b := range bs {
-			out = append(out, fuseMember{Bundle: b, App: b})
+			_, name, _ := strings.Cut(b, "com.example.")
+			out = append(out, fuseMember{Bundle: b, App: strings.ToUpper(name[:1]) + name[1:]})
 		}
 		return out
 	}
@@ -81,12 +82,12 @@ func TestSceneDrawerRender(t *testing.T) {
 				settled(tt, false)
 				want := []string{"封存的现场", "封存当前现场", "还没有封存过"}
 				if state == "cards" {
-					want = []string{"封存的现场", "点一张恢复 · 共 3 张", "支付回调超时", "14:15 · 3 个窗口", "昨天 14:33 · 2 个窗口", "周四 14:33 · 1 个窗口"}
+					want = []string{"封存的现场", "点一张恢复 · 共 3 张", "支付回调超时", "14:15 · Cursor、Claude、Ghostty", "昨天 14:33 · Chat、Claude", "周四 14:33 · Ghostty"}
 				}
 				if lang == "en" {
 					want = []string{"Set-aside scenes", "Set scene aside", "Nothing set aside yet"}
 					if state == "cards" {
-						want = []string{"Click one to restore · 3", "14:15 · 3 windows", "Yesterday 14:33 · 2 windows", "Thu 14:33 · 1 window"}
+						want = []string{"Click one to restore · 3", "14:15 · Cursor, Claude, Ghostty", "Yesterday 14:33 · Chat, Claude", "Thu 14:33 · Ghostty"}
 					}
 					checkEnglish(t, "快照抽屉", tt.Texts())
 				}
@@ -288,7 +289,7 @@ func TestSceneSpine(t *testing.T) {
 	setLanguage("zh", nil)
 	tt := ui.NewTester(a.panelView, fuseSpineW, 560)
 	settled(tt, false)
-	mustClick(t, tt, "打开现场快照")
+	mustClick(t, tt, "打开封存的现场")
 	if a.fuse.open || a.fuse.scenePop == nil {
 		t.Fatal("应弹出卡片浮层，不展开面板")
 	}
@@ -320,10 +321,10 @@ func TestSceneEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if m := tt.Menu(); len(m) < 2 || m[0] != "现场快照…" || slices.Contains(m, "封存当前现场") {
+	if m := tt.Menu(); len(m) < 2 || m[0] != "管理现场…" || slices.Contains(m, "封存当前现场") {
 		t.Fatal("没开融合时应从菜单找回来", m)
 	}
-	if err := tt.ChooseMenuItem("现场快照…"); err != nil {
+	if err := tt.ChooseMenuItem("管理现场…"); err != nil {
 		t.Fatal(err)
 	}
 	if tt.Frame(); a.shelf.view == nil || !tt.HasText("封存的现场") {

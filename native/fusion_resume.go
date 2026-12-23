@@ -15,6 +15,7 @@ import (
 type fuseRejoin struct {
 	group            string
 	bundle           string
+	app, title       string // 应用名和原窗口标题：重启后开了好几扇时按标题认（只在内存里）
 	pid              int32
 	index            int
 	frame            mygo.Rectangle
@@ -70,7 +71,7 @@ func (a *app) fuseRemember(s *fuseSlot) {
 		seen = now
 	}
 	a.fusePending = append(a.fusePending, &fuseRejoin{
-		bundle: s.Bundle, group: s.group, pid: s.PID, index: slices.Index(f.slots, s), frame: f.frame, origin: s.Origin, since: now, seen: seen,
+		bundle: s.Bundle, app: s.App, title: s.Title, group: s.group, pid: s.PID, index: slices.Index(f.slots, s), frame: f.frame, origin: s.Origin, since: now, seen: seen,
 	})
 }
 
@@ -173,7 +174,51 @@ func (a *app) fuseCheckRestart() {
 
 func (a *app) fuseChooseRestart(p *fuseRejoin) {
 	p.manual = true
-	a.showHUD("info", tr("有多个匹配窗口，请从「融合」菜单选择"))
+	a.fuseOfferBack(p.bundle, p.app, p.title)
+}
+
+// fuseOfferBack：应用的窗口又开着了、认不准是哪扇：问要不要放回融合。
+func (a *app) fuseOfferBack(bundle, app, title string) {
+	diag.Push("融合: %s 重新打开了，提示放回", bundle)
+	if a.shadePrivate(bundle) {
+		app = shadeTitle()
+	}
+	a.showHUD("info", fmt.Sprintf(trAs("%s 重新打开了", "%s reopened"), app))
+	a.hudOfferAction(trAs("放回融合", "Return to Fusion"), "plus", func() { a.fuseTakeBack(bundle, title) })
+}
+
+// fuseTakeBack：把应用现在开着的窗口放回融合：标题最像原来那扇的，都不像就最前面那扇。位置和分组按「暂时不在」的记录（fuseJoin）。
+func (a *app) fuseTakeBack(bundle, title string) {
+	var in []uint32
+	if f := a.fuse; f != nil {
+		for _, s := range f.slots {
+			in = append(in, s.ID)
+		}
+	}
+	a.fuseFetch(a.fuseDragHost(), func(ws []macos.Win) macos.Win {
+		var best macos.Win
+		score := -1
+		for _, w := range ws { // 自前向后：一样像时取前面的
+			if n := fuseTitleScore(title, w.Title); w.Bundle == bundle && !slices.Contains(in, w.ID) && n > score {
+				best, score = w, n
+			}
+		}
+		return best
+	}, nil)
+}
+
+// fuseReopened：这个暂时不在的应用现在有没有一扇能放回来的窗口。
+func (a *app) fuseReopened(bundle string) bool {
+	f := a.fuse
+	pids := f.host.Running(bundle)
+	return slices.ContainsFunc(f.stack, func(w macos.StackWin) bool {
+		return slices.Contains(pids, w.PID) && fuseBigEnough(w) && !f.has(w.ID)
+	})
+}
+
+// fuseBigEnough：普通层上够大的窗口（菜单、提示条、小面板不算）。
+func fuseBigEnough(w macos.StackWin) bool {
+	return w.Layer == 0 && !w.Shelved && w.Frame.W >= 320 && w.Frame.H >= 200
 }
 
 // 全屏占用整块屏幕。普通最大化只占可用区域，仍按用户调整大小处理。

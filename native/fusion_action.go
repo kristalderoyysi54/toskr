@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/toskr/native/internal/core"
+	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
@@ -216,7 +217,7 @@ func (a *app) fuseHit(r *fuseRunState, line string, hits int, batch *fuseActionB
 			defer func() {
 				r.recordEnd()
 				if r.pending != nil {
-					a.fuseBarkResult(r, false)
+					a.fuseReport(r, false)
 				}
 			}()
 		}
@@ -307,7 +308,11 @@ func (a *app) fuseHit(r *fuseRunState, line string, hits int, batch *fuseActionB
 		}
 		if r.rule.Action != fuseSave {
 			if batch.copied {
-				p.result, p.failed = trAs("已按顺序复制前一条，本条未覆盖剪贴板", "Earlier match copied. Clipboard unchanged."), true
+				p.result = trAs("前一条已复制，这条没覆盖", "An earlier rule already copied. Clipboard unchanged.")
+				p.yielded, p.failed = r.flow == nil, r.flow != nil // 流程的下一步可能要用剪贴板：没复制成就停
+				if p.yielded {
+					p.outcome = trAs("没覆盖", "Not copied")
+				}
 				return
 			}
 			if a.deliverBusy || !core.TryWriteOwn(a.sys, []macos.Item{{macos.TypeString: []byte(safe)}}) {
@@ -407,6 +412,72 @@ func (a *app) fuseHitHUD(r *fuseRunState, title string) {
 			a.fuseToolsOpen(false)
 		}
 	})
+}
+
+// fuseReport：一次命中有了结果（手动暂停、切窗停掉的不走这里）。失败时弹气泡，再按规则推送手机。
+func (a *app) fuseReport(r *fuseRunState, timeout bool) {
+	if r.pending != nil && r.pending.failed {
+		a.fuseFailHUD(r, timeout)
+	}
+	a.fuseBarkResult(r, timeout)
+}
+
+func (a *app) fuseFailHUD(r *fuseRunState, timeout bool) {
+	f, p := a.fuse, r.pending
+	via := "辅助功能"
+	if r.ocr {
+		via = "截图识别"
+	}
+	diag.Push("融合规则: 失败 规则=%s 应用=%s 动作=%s 超时=%v 读取=%s 原因=%s", r.rule.ID, r.rule.Bundle, r.rule.Action, timeout, via, p.result) // 原因都是固定句子，不含命中文字
+	if f.tools.runs[r.rule.ID] != r || f.shot || f.open && f.tools.visible || !r.hudAt.IsZero() && fuseNow().Sub(r.hudAt) < fuseHitHUDGap {
+		return
+	}
+	r.hudAt = fuseNow()
+	said := fuseFailTitle(r.rule.Action)
+	if timeout {
+		said = trAs("流程停了", "Flow stopped")
+	}
+	if why := fuseFailWhy(p.result); why != "" {
+		said += " · " + why
+	}
+	a.showHUD("warn", said)
+	a.hudOfferAction(trAs("查看", "View"), "eye", func() {
+		if a.fuse == f {
+			a.fuseToolsOpen(false)
+		}
+	})
+}
+
+func fuseFailTitle(action string) string {
+	switch {
+	case action == fuseCopy || action == fuseReplace:
+		return trAs("没复制成", "Not copied")
+	case action == fuseSave:
+		return trAs("没存成笔记", "Note not saved")
+	case action == fuseHighlight:
+		return trAs("没高亮", "Not highlighted")
+	case fuseMouse(action) || action == fuseWebClick:
+		return trAs("没点击", "Not clicked")
+	case action == fuseWebSend:
+		return trAs("没发出去", "Not sent")
+	case action == fuseWebEnter:
+		return trAs("没按回车", "Return not pressed")
+	case fuseWrites(action) || action == fuseReply || action == fuseText:
+		return trAs("没填进去", "Not filled")
+	}
+	return trAs("动作没执行", "Action not run")
+}
+
+// fuseFailWhy：去掉「未能复制」「已停止」这种和气泡标题重复的半句，只留原因。
+func fuseFailWhy(result string) string {
+	if langEN.Load() {
+		return result
+	}
+	parts := strings.Split(strings.TrimSuffix(result, "。"), "，")
+	parts = slices.DeleteFunc(parts, func(s string) bool {
+		return s == "已停止" || strings.HasPrefix(s, "未") && !strings.HasPrefix(s, "未找到")
+	})
+	return strings.Join(parts, "，")
 }
 
 func fuseTakesText(action string) bool {

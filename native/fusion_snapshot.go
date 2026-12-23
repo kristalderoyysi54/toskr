@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -54,7 +55,9 @@ type sceneShelf struct {
 	view    *sceneView // 面板里开着快照抽屉（fusion_snapshot_view.go）
 	busy    bool       // 正在封存或恢复
 	turn    int
-	freeing bool // 删掉的卡片正在放出它藏的应用。不归 turn 管：sceneStop 停不了它，放完才能动别的现场
+	opening string // 正在恢复的卡片：它里面没开着的应用正在打开（fusion_snapshot_view.go 写在卡片上）
+	said    string // 恢复完说这句，代替「已恢复」（换现场没换成、回到原来那份）
+	freeing bool   // 删掉的卡片正在放出它藏的应用。不归 turn 管：sceneStop 停不了它，放完才能动别的现场
 }
 
 func scenePath() string   { return filepath.Join(filepath.Dir(fuseRestorePath()), "fusion-scenes.bin") }
@@ -99,7 +102,7 @@ func (a *app) sceneRead(path string) ([]*sceneCard, error) {
 		return nil, store.ErrCorrupt
 	}
 	return slices.DeleteFunc(cards, func(x *sceneCard) bool {
-		return x == nil || x.ID == "" || x.Scene == nil || x.Scene.Cur < 0 || x.Scene.Cur >= len(x.Scene.Wins) || len(x.Scene.Set.Members) > len(x.Scene.Wins)
+		return x == nil || x.ID == "" || x.Scene == nil || !x.Scene.sane()
 	}), nil
 }
 
@@ -240,9 +243,9 @@ func (a *app) sceneReady() bool {
 	why := ""
 	switch {
 	case a.boss != nil: // 屏上不是用户自己的布局
-		why = trAs("先切回原来的窗口，再用现场快照", "Switch back first, then use scenes")
+		why = trAs("先切回原来的窗口，再用现场", "Switch back first, then use scenes")
 	case a.fuseSwapped():
-		why = trAs("专注结束后再用现场快照", "Scenes are available after focus ends")
+		why = trAs("专注结束后再用现场", "Scenes are available after focus ends")
 	case a.shelf.busy, a.shelf.freeing, a.hides.doing[fuseHideScene] != nil: // 最后一种：上一程被停手了，应用还在藏 / 放的途中
 		why = trAs("请稍后再试", "Try again in a moment")
 	case a.deliverBusy:
@@ -273,7 +276,9 @@ func (a *app) sceneNext() (live func() bool) {
 }
 
 // sceneStop：正在做的停手（fuseClearWay：别处要整组换窗口了）。恢复到一半的卡片还留着，没有消费掉。
-func (a *app) sceneStop() { a.shelf.turn, a.shelf.busy = a.shelf.turn+1, false }
+func (a *app) sceneStop() {
+	a.shelf.turn, a.shelf.busy, a.shelf.opening, a.shelf.said = a.shelf.turn+1, false, "", ""
+}
 
 // sceneSoon：换窗口的动作推到这一帧画完之后。
 func (a *app) sceneSoon(fn func()) { fuseAsync(func() { a.onMain(fn) }) }
@@ -445,14 +450,22 @@ func (a *app) sceneOpen(id string) {
 	case l != nil && slices.ContainsFunc(card.Scene.Wins, func(w fuseSceneWin) bool { return !w.Away && l.holds(w) }):
 		a.showHUD("info", trAs("专注藏着其中的应用，结束后再恢复", "Focus is hiding an app in this scene. Restore it after focus ends."))
 		return
-	case !a.sceneHasAny(card) && !slices.ContainsFunc(card.bundles(), func(b string) bool { return len(h.Running(b)) > 0 }):
+	case !a.sceneHasAny(card) && len(card.bundles()) == 0:
 		a.showHUD("info", trAs("里面的窗口都已关闭，没法恢复", "All windows in this scene are closed"))
 		return
 	}
+	shut := card.shut(h)
 	live := a.sceneNext()
+	if len(shut) > 0 {
+		a.shelf.opening = card.ID
+		a.showHUD("info", fmt.Sprintf(trAs("正在打开 %s…", "Opening %s…"), joinNames(shut)))
+	}
 	_, open := a.store.SceneCodec()
 	fused := a.fuse != nil
 	fuseAsync(func() {
+		if len(shut) > 0 { // 没开着的先打开（同打开窗口组合），最多等 10 秒；还没出现的记成暂时不在
+			fuseLaunchSet(context.Background(), h, &card.Scene.Set)
+		}
 		imgs := sceneReadPins(open, card.Pins)
 		var titles map[uint32]string
 		if fused {
@@ -464,6 +477,16 @@ func (a *app) sceneOpen(id string) {
 			}
 		})
 	})
+}
+
+// shut：封存时在桌面上、现在没在运行的应用（名字）。
+func (x *sceneCard) shut(h fuseHost) (out []string) {
+	for i, m := range x.Scene.Set.Members {
+		if !x.Scene.Wins[i].Away && len(h.Running(m.Bundle)) == 0 && !slices.Contains(out, m.App) {
+			out = append(out, m.App)
+		}
+	}
+	return out
 }
 
 // sceneWakeTick：到了「明早叫我」的时间：出气泡，一点就恢复。正忙时等忙完；到点时应用没开着的，启动后补。
@@ -506,6 +529,7 @@ func (a *app) sceneSwitch(card *sceneCard, imgs []*image.RGBA, titles map[uint32
 	want := card.bundles()
 	var hide []string
 	var pins []*pinWin
+	var from *sceneCard // 换之前的那份，刚封存成卡片
 	if a.fuse != nil {
 		if a.scenePinEditing() { // 读钉图的时候打开了标注窗
 			a.sceneStop()
@@ -516,10 +540,13 @@ func (a *app) sceneSwitch(card *sceneCard, imgs []*image.RGBA, titles map[uint32
 			a.sceneStop()
 			return
 		}
+		from = cur
 		hide = slices.DeleteFunc(cur.bundles(), func(b string) bool { return slices.Contains(want, b) })
 	}
 	a.shelf.view = nil
+	said := a.shelf.said
 	live := a.sceneLeave("恢复现场", pins)
+	a.shelf.said = said
 	diag.Push("现场: 恢复，窗口 %d 个 笔记 %d 条 钉图 %d 张，另隐藏应用 %d 个", len(card.Scene.Set.Members), card.notes(), len(card.Pins), len(hide))
 	// 同一个作用域里后一次会让前一次停手：藏完再放出来，不能同时做
 	a.fuseHideApps(fuseHideScene, hide, func([]string) {
@@ -529,23 +556,32 @@ func (a *app) sceneSwitch(card *sceneCard, imgs []*image.RGBA, titles map[uint32
 		a.fuseShowSome(fuseHideScene, func(b string) bool { return slices.Contains(want, b) }, func(bool) {
 			a.fuseWhenFree(fuseBossTries, live, func() {
 				if a.fuse != nil || a.deliverBusy { // 等的时候用户另开了融合，或者一直在发送
-					a.sceneKept()
+					a.sceneKept(from)
 					return
 				}
-				a.fuseSceneRestore(card.Scene, live, func(complete bool) { a.sceneOpened(card, imgs, complete) })
+				a.fuseSceneRestore(card.Scene, live, func(complete bool) { a.sceneOpened(card, from, imgs, complete) })
 			})
 		})
 	})
 }
 
-func (a *app) sceneKept() {
+// sceneKept：没恢复成，卡片留着；刚才那份（from，可以没有）已经收走了，直接摆回来。
+func (a *app) sceneKept(from *sceneCard) {
 	a.sceneStop()
 	diag.Push("现场: 没恢复成，卡片留着")
+	if from != nil && a.fuse == nil && !a.deliverBusy {
+		a.shelf.said = trAs("现场没能恢复，已回到原来的窗口", "Could not restore that scene. Back to your windows.")
+		if a.sceneOpen(from.ID); !a.shelf.busy { // 摆完了，或者当场就被挡下
+			a.shelf.said = ""
+		}
+		return
+	}
 	a.showHUD("warn", trAs("现场没能恢复，卡片还留着", "Could not restore. The card is still there."))
 }
 
 // sceneOpened：窗口和笔记摆完了：放回钉图，去掉卡片。一个窗口都没摆回来、而窗口其实还在时，卡片留着再试。
-func (a *app) sceneOpened(card *sceneCard, imgs []*image.RGBA, complete bool) {
+// from 是换之前的那份：没成时摆回它，成了给「退回」。
+func (a *app) sceneOpened(card, from *sceneCard, imgs []*image.RGBA, complete bool) {
 	h := a.fuseDragHost()
 	there := slices.ContainsFunc(card.Scene.Wins, func(w fuseSceneWin) bool {
 		pid, ok := h.Owner(w.ID)
@@ -554,10 +590,11 @@ func (a *app) sceneOpened(card *sceneCard, imgs []*image.RGBA, complete bool) {
 	want := card.bundles()
 	back := a.fuse != nil && slices.ContainsFunc(a.fuse.slots, func(s *fuseSlot) bool { return slices.Contains(want, s.Bundle) }) // 开着的可能是用户这期间另开的
 	if !back && (there || !a.sceneHasAny(card)) {
-		a.sceneKept()
+		a.sceneKept(from)
 		return
 	}
-	a.shelf.busy = false
+	said, away := a.shelf.said, card.shut(h)
+	a.shelf.busy, a.shelf.opening, a.shelf.said = false, "", ""
 	lost := 0
 	for i, p := range card.Pins {
 		if imgs[i] == nil {
@@ -575,12 +612,24 @@ func (a *app) sceneOpened(card *sceneCard, imgs []*image.RGBA, complete bool) {
 	sceneDropPins(card.Pins)
 	diag.Push("现场: 已恢复，窗口都在=%v 钉图缺 %d 张", complete, lost)
 	switch {
+	case said != "":
+		a.showHUD("warn", said)
+	case len(away) > 0:
+		a.showHUD("info", fmt.Sprintf(trAs("已恢复，%s 还没打开", "Restored. %s isn't open yet."), joinNames(away)))
 	case !complete:
 		a.showHUD("info", fmt.Sprintf(trAs("已恢复「%s」，有窗口没找到", "Restored “%s”. Some windows were not found."), card.Name))
 	case lost > 0:
 		a.showHUD("info", fmt.Sprintf(trAs("已恢复「%s」，有钉图读不出来", "Restored “%s”. Some pins could not be read."), card.Name))
 	default:
 		a.showHUD("ok", fmt.Sprintf(trAs("已恢复「%s」", "Restored “%s”"), card.Name))
+	}
+	if from != nil {
+		at := fuseNow()
+		a.hudOfferAction(trAs("退回", "Go back"), "undo-2", func() {
+			if !a.fuseUndoStale(at) {
+				a.sceneOpen(from.ID)
+			}
+		})
 	}
 }
 

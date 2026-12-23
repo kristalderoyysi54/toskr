@@ -17,7 +17,7 @@ import (
 // 没在融合时（新进融合）接入后先开窗口总览；已在融合中仍是加窗口，不开总览。
 func (a *app) fuseEntryOpen() {
 	if a.fuse == nil {
-		a.fuseStartBatchFrom(a.fuseOpenSet(), true) // 默认组合优先，其次上次融合，都没有就选窗
+		a.fuseOpenFirst(true) // 默认组合优先，其次上次融合，都没有就选窗
 		return
 	}
 	a.fuseStartBatchFrom(nil, true)
@@ -62,12 +62,7 @@ func (a *app) fuseEntryTip(c *ui.Context, k tokens, compact bool) {
 	if !a.fuseEntryTipOn() {
 		return
 	}
-	action := trAs("选择窗口", "Choose windows")
-	if set := a.fuseOpenSet(); set == a.defaultSet && set != nil {
-		action = trAs("打开默认组合", "Open default set")
-	} else if set != nil {
-		action = trAs("恢复上次融合", "Restore Fusion")
-	}
+	action := a.fuseOpenLabel()
 	title := trAs("新功能：融合", "New: Fusion")
 	line := trAs("把几个窗口收进一个框", "Gather windows into one frame")
 	dismiss := func() {

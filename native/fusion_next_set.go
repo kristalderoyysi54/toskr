@@ -53,7 +53,7 @@ func (a *app) fuseJumpSet(i int) {
 	if f == nil || i >= len(sets) || a.fuseSetsLocked() {
 		return
 	}
-	if strings.EqualFold(f.named, sets[i].Name) {
+	if cur, changed := a.fuseSetNow(sets[i]); cur && !changed {
 		a.showHUD("info", trAs("已经是这个组合", "Already in this set"))
 		return
 	}
@@ -84,11 +84,12 @@ func (a *app) fuseGoSet(ns *fuseNamedSet, next string) {
 		a.fuseOpenNamed(ns)
 		return
 	}
-	said := fmt.Sprintf(trAs("已切到「%s」", "Switched to “%s”"), ns.Name) + next
 	q := fuseQuietOpen{set: ns.Set, titles: ns.Titles, named: ns.Name, guess: func(string) bool { return true }}
 	q.set.Members = slices.Clone(ns.Set.Members)
 	live := func() bool { return a.fuse == nil && a.batch == nil && !a.fuseSwapped() } // 等的时候用户另开了融合，或按了秒切工作台
 	diag.Push("融合: 快捷键换组合（%d 个窗口），先放回现在的 %d 个", len(ns.Set.Members), len(a.fuse.slots))
+	k := a.fuseKeepNow()
+	k.same, _ = a.fuseSetNow(ns)
 	a.fuseExit("快捷键换组合")
 	a.fuseAfterGiving(func() {
 		a.fuseOpenQuiet(q, live, func(slots []*fuseSlot) {
@@ -98,14 +99,11 @@ func (a *app) fuseGoSet(ns *fuseNamedSet, next string) {
 					lost++
 				}
 			}
-			switch {
-			case a.fuse == nil:
-				a.showHUD("warn", fmt.Sprintf(trAs("「%s」的窗口都没打开", "No windows from “%s” are open"), ns.Name))
-			case lost > 0:
-				a.showHUD("warn", fmt.Sprintf(trAs("已切到「%s」，%s没找到", "Switched to “%s”. %s not found"), ns.Name, trn("%d 个窗口", lost)))
-			default:
-				a.showHUD("ok", said)
+			if a.fuse == nil {
+				a.fuseSwitchFailed(k, ns.Name)
+				return
 			}
+			a.fuseSwitched(k, ns.Name, lost, next)
 		})
 	})
 }

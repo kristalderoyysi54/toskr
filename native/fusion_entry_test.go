@@ -24,7 +24,7 @@ func openFuseEntry(t *testing.T, tt *ui.Tester, want ...string) {
 }
 
 // 融合中「融合选项」菜单的各项。
-var fuseOpenMenu = []string{"封存当前现场", "现场快照…", "-", "存为组合…", "存为默认组合", "绑定笔记分组", "-", "加入窗口", "移除当前窗口", "-", "秒切工作台", "全部蒙上", "-", "退出融合"}
+var fuseOpenMenu = []string{"封存当前现场", "管理现场…", "-", "存为组合…", "绑定笔记分组", "-", "加入窗口", "移除当前窗口", "-", "秒切工作台", "全部蒙上", "-", "退出融合"}
 
 func TestFuseEntry(t *testing.T) {
 	base := curScheme

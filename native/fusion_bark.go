@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
+	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
@@ -118,6 +119,7 @@ type fuseBarkDevice struct {
 	id                                     [32]byte
 	busy, loaded, changing, removing, jump bool
 	status                                 fuseBarkStatus
+	pushFailed                             bool // 规则触发的推送上一次没发出；发成一次、测试成功或换了设备就清掉
 }
 
 func (d *fuseBarkDevice) resetForm() {
@@ -217,7 +219,7 @@ func (t *fuseTools) stopBark() {
 func (a *app) fuseBarkResult(r *fuseRunState, timeout bool) {
 	notify := func(owner *fuseRunState) {
 		o := owner.rule.BarkOptions
-		if !owner.rule.Bark || !o.Results {
+		if !owner.rule.Bark || !o.Results || r.pending != nil && r.pending.yielded {
 			return
 		}
 		msg := o.Success
@@ -330,6 +332,26 @@ func (a *app) fuseSendDigest(r *fuseRunState) {
 	a.fuseSendBark(r, e, strings.Join(parts, "\n"))
 }
 
+// barkPushed：记下规则触发的推送发没发出。连着失败只弹第一次。
+func (a *app) barkPushed(failed bool) {
+	d := &a.bark
+	if first := failed && !d.pushFailed; first {
+		diag.Push("Bark: 规则推送没发出")
+		a.showHUD("warn", trAs("手机推送没发出 · 请检查网络与服务", "Phone push failed · Check the network and server"))
+		a.hudOfferAction(trAs("设备设置", "Device settings"), "settings-2", a.openBarkSettings)
+	}
+	if d.pushFailed != failed {
+		d.pushFailed = failed
+		a.barkRepaint()
+	}
+}
+
+func (a *app) openBarkSettings() {
+	a.bark.jump = true
+	a.setJump = "融合"
+	a.openSettings()
+}
+
 func (a *app) fuseSendBark(r *fuseRunState, e *fuseEvent, body string) {
 	f, b := a.fuse, &r.bark
 	if b.ctx == nil {
@@ -343,6 +365,7 @@ func (a *app) fuseSendBark(r *fuseRunState, e *fuseEvent, body string) {
 				e.bark.text = trAs("Bark 推送已取消", "Bark push cancelled")
 			} else {
 				e.bark = status
+				a.barkPushed(status.failed)
 			}
 			if a.fuse == f {
 				a.fuseToolsRepaint()

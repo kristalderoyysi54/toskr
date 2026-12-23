@@ -28,7 +28,7 @@ func scenePopApp(t *testing.T, cards bool) (a *app, spine, frame *ui.Tester, now
 	spine = ui.NewTester(a.panelView, fuseSpineW, f.frame.Height-2*fusePad)
 	frame = ui.NewTester(a.fuseFrameView, f.frame.Width, f.frame.Height)
 	settled(spine, false)
-	r, ok := spine.Find("打开现场快照")
+	r, ok := spine.Find("打开封存的现场")
 	if !ok {
 		t.Fatal("侧脊应有「现场」格", spine.Texts())
 	}
@@ -76,7 +76,7 @@ func TestScenePopClose(t *testing.T) {
 	f := a.fuse
 	open := func(why string) mygo.Rectangle {
 		t.Helper()
-		mustClick(t, spine, "打开现场快照")
+		mustClick(t, spine, "打开封存的现场")
 		settled(frame, false)
 		if f.scenePop == nil || f.open {
 			t.Fatal(why, "：点格子应弹出浮层", f.open)
@@ -95,7 +95,7 @@ func TestScenePopClose(t *testing.T) {
 	if f.scenePop == nil {
 		t.Fatal("指针还在格子上，不该收")
 	}
-	mustClick(t, spine, "打开现场快照")
+	mustClick(t, spine, "打开封存的现场")
 	gone("再点一次", rect)
 
 	cell := fuseCursor
@@ -161,7 +161,7 @@ func TestScenePopFallback(t *testing.T) {
 		}
 	}
 	a, spine, frame, _ := scenePopApp(t, true)
-	mustClick(t, spine, "打开现场快照")
+	mustClick(t, spine, "打开封存的现场")
 	settled(frame, false)
 	mustClick(t, frame, "管理")
 	if a.fuse.scenePop != nil || !a.fuse.open || a.shelf.view == nil {
@@ -173,7 +173,7 @@ func TestScenePopFallback(t *testing.T) {
 func TestScenePopRender(t *testing.T) {
 	defer setLanguage("zh", nil)
 	a, spine, frame, _ := scenePopApp(t, false)
-	mustClick(t, spine, "打开现场快照")
+	mustClick(t, spine, "打开封存的现场")
 	settled(frame, false)
 	flowShot(t, frame, "scene-pop-empty")
 	if frame.HasText("管理") {

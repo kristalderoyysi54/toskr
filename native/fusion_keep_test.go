@@ -1,220 +1,268 @@
 package main
 
 import (
+	"context"
 	"os"
-	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
 
-func fuseSetBundles(set *fuseSet) []string {
-	var out []string
-	for _, m := range set.Members {
-		out = append(out, m.Bundle)
+func keepGone(h *fakeFuseHost, ids ...uint32) {
+	for _, id := range ids {
+		delete(h.wins, id)
+		h.order = slices.DeleteFunc(h.order, func(x uint32) bool { return x == id })
 	}
-	return out
 }
 
-// 窗口自己走了（关了、藏了、应用退出）留在组合里，下次打开补上；只有用户移除才删（用户 2026-12-15：重新打开总漏软件）。
-func TestFuseKeepsAwayMembers(t *testing.T) {
-	a, _, h, _ := fuseTestApp(t)
+// 撤销退出：同一个应用的两扇、停着的笔记、焦点模式、组合名和待发都原样回来；期间关掉的那扇说一声。
+func TestFuseExitUndoWhole(t *testing.T) {
+	a, h := splitTestApp(t) // 7 Cursor、8 Claude
+	fuseAddWin(a, h, 9, 43, "Claude", fuseWinC)
 	a.fuseEnterTarget()
-	fuseAddWin(a, h, 8, 43, "Claude", fuseWinB)
-	a.fuseEnterTarget()
-	fuseAddWin(a, h, 9, 44, "Alma", fuseWinB)
-	a.fuseEnterTarget()
+	notes := sceneNotes(t, h)
+	note := sceneDock(t, a, "停着的")
 	f := a.fuse
-	fuseTicks(a, fuseSettleTicks)
-	want := []string{"com.example.cursor", "com.example.claude", "com.example.alma"}
-	if got := fuseSetBundles(a.fuseLastSet()); !slices.Equal(got, want) {
-		t.Fatalf("三个窗口都在组合里：%v", got)
+	by := func(id uint32) *fuseSlot {
+		return a.fuse.slots[slices.IndexFunc(a.fuse.slots, func(s *fuseSlot) bool { return s.ID == id })]
 	}
-
-	delete(h.wins, 8) // Claude 关了窗
-	fuseTicks(a, fuseLostTicks+2)
-	if len(f.slots) != 2 || len(f.missing) != 1 {
-		t.Fatalf("关了的窗口离开融合，但记成暂时不在：slots=%d missing=%d", len(f.slots), len(f.missing))
+	a.fuseStartSplit(f, by(9), by(8))
+	f.named = "写代码"
+	n, _, err := a.store.Add(store.Note{Kind: "text", Text: "待发的一条"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := fuseSetBundles(a.fuseLastSet()); !slices.Equal(got, want) {
-		t.Fatalf("关了窗也留在上次融合里、位置不变：%v", got)
-	}
-
-	a.fuseDetachCur() // 用户移除当前窗口：才从组合删
-	if got := fuseSetBundles(a.fuseLastSet()); slices.Contains(got, f.cur.Bundle) && len(got) != 2 {
-		t.Fatalf("用户移除的应从组合删：%v", got)
-	}
-	fuseAddWin(a, h, 18, 43, "Claude", fuseWinB) // Claude 重新开了窗，加回来回到原位
-	a.fuseEnterTarget()
-	if len(f.missing) != 0 || !slices.Contains(fuseSetBundles(a.fuseLastSet()), "com.example.claude") {
-		t.Fatal("同一应用的窗口加回来就不再算不在")
-	}
-
-	delete(h.wins, 18)
-	fuseTicks(a, fuseLostTicks+2)
-	if len(f.missing) != 1 {
-		t.Fatal("又关了：暂时不在")
-	}
-	a.fuseDropMissing(f.missing[0]) // 菜单「暂时不在的应用 › 从组合移出」
-	if len(f.missing) != 0 || slices.Contains(fuseSetBundles(a.fuseLastSet()), "com.example.claude") {
-		t.Fatalf("移出后组合里不再有它：%v", fuseSetBundles(a.fuseLastSet()))
-	}
-}
-
-// 窗口被藏起来（快捷键切换显示的应用、最小化，或应用重启时新窗口短暂不可见）：留在融合里标「已隐藏」，
-// 不移出、不挪窗口；再出现时仍在原位（用户 2026-12-15：快捷键唤起 Alma 就脱离融合）。
-func TestFuseHiddenWindowStays(t *testing.T) {
-	a, _, h, _ := fuseTestApp(t)
-	a.fuseEnterTarget()
-	fuseAddWin(a, h, 8, 43, "Alma", fuseWinB)
-	a.fuseEnterTarget()
-	fuseAddWin(a, h, 9, 44, "Claude", fuseWinB)
-	a.fuseEnterTarget()
-	f := a.fuse
-	fuseTicks(a, fuseSettleTicks)
-	a.fuseSwitch(f.slots[1]) // Alma 在最上面
-	h.order = append([]uint32{8}, slices.DeleteFunc(h.order, func(id uint32) bool { return id == 8 })...)
-	fuseTicks(a, fuseSettleTicks)
-	at := h.wins[8].win.Frame
-	h.wins[8].hidden = true // 再按一次 Alma 的快捷键：整个应用藏起来
-	fuseTicks(a, fuseLostTicks+25)
-	i := slices.IndexFunc(f.slots, func(s *fuseSlot) bool { return s.ID == 8 })
-	if i != 1 || f.slots[i].absence != macos.HiddenWindow {
-		t.Fatalf("藏起来的窗口应留在原位并标已隐藏：位置 %d", i+1)
-	}
-	if h.wins[8].win.Frame != at {
-		t.Fatalf("藏起来时不挪窗口（不放回原位）：%+v → %+v", at, h.wins[8].win.Frame)
-	}
-	if f.cur.ID == 8 {
-		t.Fatal("当前窗口藏起来了：换到屏上最上面的那个")
-	}
-	h.wins[8].hidden = false // 再按快捷键：回来
-	h.order = append([]uint32{8}, slices.DeleteFunc(h.order, func(id uint32) bool { return id == 8 })...)
-	fuseTicks(a, 3)
-	if f.cur.ID != 8 || f.slots[1].absence != macos.UnknownAbsence || len(f.missing) != 0 {
-		t.Fatal("回来后仍在融合原位、成为当前窗口")
-	}
-	h.wins[8].hidden = true // 藏着的时候应用退出了：按「窗口已关闭」移出，留在组合里等它回来
-	fuseTicks(a, fuseLostTicks+25)
-	delete(h.wins, 8)
-	h.order = slices.DeleteFunc(h.order, func(id uint32) bool { return id == 8 })
-	fuseTicks(a, fuseLostTicks+25)
-	if f.has(8) || len(f.missing) != 1 || f.missing[0].member.Bundle != "com.example.alma" {
-		t.Fatalf("藏着时退出应移出并记为暂时不在：在融合=%v 不在=%d", f.has(8), len(f.missing))
-	}
-}
-
-// 默认组合：融合菜单里手动存一份，融合按钮优先打开它；之后融合怎么变都不改它；清除后按钮回到上次融合。
-func TestFuseDefaultSet(t *testing.T) {
-	a, _, h, _ := fuseTestApp(t)
-	a.patchSettings(func(s *store.Settings) { s.FuseTourSeen = true })
-	a.fuseEnterTarget()
-	fuseAddWin(a, h, 8, 43, "Claude", fuseWinB)
-	a.fuseEnterTarget()
-	set, ok := a.fuseCurrentSet()
-	if !ok {
-		t.Fatal("融合中应能取到当前组合")
-	}
-	a.fuseSaveDefault(set)
-	if _, err := os.Stat(fuseDefaultPath()); err != nil {
-		t.Fatalf("默认组合应写到文件：%v", err)
-	}
-	a.fuseDetachCur() // 之后的变化只进上次融合
-	if got := fuseSetBundles(a.fuseDefaultSet()); len(got) != 2 {
-		t.Fatalf("默认组合不跟着融合变：%v", got)
-	}
-	a.fuseExit("测试")
-	a.defaultSet = nil // 像重新启动：从文件读
-	if a.fuseOpenSet() != a.fuseDefaultSet() {
-		t.Fatal("有默认组合时按钮打开它")
-	}
-	a.hudText = ""
-	a.fuseEntryOpen()
-	if a.fuse == nil || len(a.fuse.slots) != 2 || a.hudText != "" {
-		t.Fatalf("应打开默认组合的两个窗口，窗口已在屏上、不弹气泡：%v %q", a.fuse != nil, a.hudText)
-	}
-	a.fuseExit("测试")
-	a.fuseSaveDefault(fuseSet{})
-	if _, err := os.Stat(fuseDefaultPath()); !os.IsNotExist(err) {
-		t.Fatal("清除后删掉文件")
-	}
-	if a.fuseOpenSet() != a.fuseLastSet() {
-		t.Fatal("没有默认组合时按钮恢复上次融合")
-	}
-}
-
-// 同一应用开着融合外的窗口、用户在那扇里发送：不定向到融合里那扇（否则等不到它聚焦、什么都没粘贴），和不融合时一样发给前台窗口。
-func TestFuseDeliveryWindowOutsideMember(t *testing.T) {
-	a, _, h, _ := fuseTestApp(t)
-	a.fuseEnterTarget()
-	f := a.fuse
-	fuseTicks(a, fuseSettleTicks)
-	a.target.PID = f.cur.PID
-	if got := a.deliveryWindow(); got != f.cur.ID {
-		t.Fatalf("目标就是融合里的那扇：应定向到它，得到 %d", got)
-	}
-	h.add(macos.Win{ID: 30, PID: f.cur.PID, App: "Cursor", Bundle: "com.example.cursor", Title: "融合外的窗口", Frame: fuseWinB})
-	h.order = append([]uint32{30}, slices.DeleteFunc(h.order, func(id uint32) bool { return id == 30 })...)
-	fuseTicks(a, 2)
-	if f.has(30) {
-		t.Fatal("新开的窗口不该自动并入融合")
-	}
-	if got := a.deliveryWindow(); got != 0 {
-		t.Fatalf("同应用融合外的窗口在最上面：不定向，得到 %d", got)
-	}
-}
-
-// 前台换成融合外的应用（推推）：融合暂停（不执行区域提醒的动作），侧脊不藏、悬停照常展开，发送目标仍是那个应用；
-// 外框不在当前桌面这类原因照旧藏（用户 2026-12-15：点融合外的软件侧脊就消失，点不到也划不出）。
-func TestFuseAwayKeepsSpine(t *testing.T) {
-	a, _, _, now := fuseTestApp(t)
-	sys := &frontSys{front: macos.FrontApp{PID: 42}}
-	a.sys = sys
-	a.fuseEnterTarget()
-	f := a.fuse
-	fuseTicks(a, fuseSettleTicks)
-	sys.front = macos.FrontApp{PID: 1865, BundleID: "mac.im.qihoo.net", Name: "推推"}
-	fuseTicks(a, fuseApartTicks+2)
-	if !f.parked || f.park&fuseParkAway == 0 || f.hidesSpine() {
-		t.Fatalf("前台是别的应用：应暂停但侧脊不藏 parked=%v park=%b", f.parked, f.park)
-	}
-	a.target = sys.front // 发送目标跟随前台
-	sp := ui.NewTester(a.panelView, fuseSpineW, 560)
-	sp.Frame()
-	sp.Frame()
-	if _, ok := sp.Find("打开 Toskr · 发送到 推推"); !ok {
-		t.Fatal("侧脊「Toskr」应标出发送对象是推推")
-	}
-	if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" {
-		for _, dark := range []bool{false, true} {
-			sp.SetDark(dark)
-			sp.Frame()
-			sp.Advance(time.Second)
-			sp.Frame()
-			save(t, filepath.Join(dir, "fuse-spine-away-"+map[bool]string{false: "light", true: "dark"}[dark]+".png"), sp.Image())
+	a.fuseQueueFor(by(8), []store.Note{n})
+	panes := func() (out []uint32) {
+		for _, s := range a.fuse.split.slots {
+			if s.own != nil { // 笔记重新开窗，窗口号会变
+				out = append(out, 0)
+				continue
+			}
+			out = append(out, s.ID)
 		}
+		return out
 	}
-	pb := a.fusePanelBounds()
-	pt := mygo.Point{X: pb.X + pb.Width/2, Y: pb.Y + 20}
-	fuseCursor = func() mygo.Point { return pt }
-	fuseTicks(a, fuseHoverTicks+2)
-	if !f.open || f.park&fuseParkAway == 0 {
-		t.Fatalf("前台是别的应用时悬停侧脊应照常展开，且规则动作仍暂停 open=%v park=%b", f.open, f.park)
+	want, cur := panes(), a.fuse.cur.own != nil
+
+	a.fuseExitByUser("测试")
+	if a.fuse != nil || a.hudText != "已退出融合 · 1 条待发没发出" {
+		t.Fatal("应说明还有待发", a.hudText)
 	}
-	pt = mygo.Point{X: pb.X - 400, Y: pb.Y + 20}
+	a.hudUndo()
+	f = a.fuse
+	if f == nil || !slices.Equal(panes(), want) || (f.cur.own != nil) != cur || f.named != "写代码" || a.shelf.busy {
+		t.Fatalf("应原样摆回 %v %v 当前是笔记 %v / %v 名字 %q 忙 %v", panes(), want, f.cur.own != nil, cur, f.named, a.shelf.busy)
+	}
+	if a.fuseNoteSlot("停着的") == nil || notes["停着的"] == nil || note == nil {
+		t.Fatal("笔记应停回来")
+	}
+	if q := f.tools.outboxFor(by(8)); q == nil || len(q.refs) != 1 {
+		t.Fatal("待发应跟着原来那扇回来")
+	}
+
+	a.fuseExitByUser("测试")
+	keepGone(h, 9)
+	a.hudUndo()
+	if a.fuse == nil || a.fuse.has(9) || a.hudText != "已恢复，1 扇窗已关闭" {
+		t.Fatal("少了一扇要说", a.hudText)
+	}
+}
+
+// 分掉最后一扇再撤销：待发也接回来（分出时原件会被改成没有目标）。
+func TestFuseLastDetachUndoOutbox(t *testing.T) {
+	a, _, _, _ := fuseTestApp(t, "待发的一条")
+	a.fuseEnterTarget()
+	a.fuseQueueFor(a.fuse.cur, a.notes)
+	a.fuseDetachByUser(a.fuse.cur)
+	a.hudUndo()
+	if a.fuse == nil || a.fuse.tools.outboxFor(a.fuse.cur) == nil {
+		t.Fatal("待发应跟着窗口回来")
+	}
+}
+
+// 换组合：一扇都没摆上就回到原来的窗口；换成了给「退回」，过了 30 秒不再动窗口；选窗时取消也回到原来的窗口。
+func TestFuseSwitchBack(t *testing.T) {
+	a, _, h, now := fuseTestApp(t)
+	a.patchSettings(func(s *store.Settings) { s.FuseTourSeen = true })
+	launch := fuseLaunchApp
+	t.Cleanup(func() { fuseLaunchApp = launch })
+	fuseLaunchApp = func(context.Context, string) error { return os.ErrNotExist }
+	fuseAddWin(a, h, 8, 43, "Ghostty", fuseWinB)
+	ghostty, none := testNamedSet("终端", "Ghostty"), testNamedSet("空的", "Gone")
+	a.target = macos.FrontApp{PID: 42, BundleID: "com.example.cursor", Name: "Cursor"}
+	a.fuseEnterTarget()
+	stage := h.wins[7].win.Frame
+
+	a.fuseGoSet(none, "终端")
+	if a.fuse == nil || !slices.Equal(fuseIDs(a.fuse), []uint32{7}) || h.wins[7].win.Frame != stage || a.hudText != "「空的」没有开着的窗口，已回到原来的窗口" {
+		t.Fatal("快捷键换不过去应回来", a.hudText)
+	}
+
+	a.fuseOpenNamed(ghostty)
+	if !slices.Equal(fuseIDs(a.fuse), []uint32{8}) || a.hudText != "已切到「终端」" || a.hudAct == nil {
+		t.Fatal("换成了应给「退回」", a.hudText)
+	}
+	back := a.hudAct
+	back()
+	if a.fuse == nil || !slices.Equal(fuseIDs(a.fuse), []uint32{7}) || h.wins[8].win.Frame != fuseWinB {
+		t.Fatal("退回应回到 Cursor", a.hudText)
+	}
+	a.fuseOpenNamed(ghostty)
+	back = a.hudAct
+	*now = now.Add(fuseUndoFor + time.Second)
+	if back(); !slices.Equal(fuseIDs(a.fuse), []uint32{8}) {
+		t.Fatal("过期的退回不动窗口")
+	}
+
+	a.fuseOpenNamed(none)
+	if !slices.Equal(fuseIDs(a.fuse), []uint32{8}) || !strings.Contains(a.hudText, "已回到原来的窗口") {
+		t.Fatal("从菜单换不过去也应回来", a.hudText)
+	}
+	fuseAddWin(a, h, 7, 42, "Cursor", fuseTestOrigin)
+	h.wins[17] = &fakeWin{win: macos.Win{ID: 17, PID: 42, App: "Cursor", Bundle: bossCursor, Title: "另一扇", Frame: fuseWinC}}
+	h.order = append(h.order, 17)
+	a.fuseOpenNamed(testNamedSet("写代码", "Cursor")) // 两扇分不清：停在选窗
+	if a.fuse != nil || a.batch == nil {
+		t.Fatal("应停在选窗", a.hudText)
+	}
+	a.fuseBatchCancel()
+	if a.batch != nil || a.fuse == nil || !slices.Equal(fuseIDs(a.fuse), []uint32{8}) {
+		t.Fatal("取消选窗应回到原来的窗口")
+	}
+}
+
+// 恢复现场：没开着的应用先打开，按标题认回；等的时候卡片上写着在开谁。一扇都摆不回时回到原来的窗口。
+func TestSceneLaunches(t *testing.T) {
+	a, h := sceneTestApp(t)
+	a.fuse.slots[0].Title, a.fuse.slots[1].Title = "main.go", "聊天"
+	h.wins[8].win.Title = "聊天"
+	a.sceneSeal()
+	card := a.sceneCards()[0]
+	keepGone(h, 8)
+	launch := fuseLaunchApp
+	t.Cleanup(func() { fuseLaunchApp = launch })
+	opened, line := "", ""
+	fuseLaunchApp = func(_ context.Context, b string) error {
+		opened, line = opened+b, a.shelf.opening
+		h.wins[18] = &fakeWin{win: macos.Win{ID: 18, PID: 143, App: "Claude", Bundle: b, Title: "聊天", Frame: fuseWinB}}
+		h.order = append(h.order, 18)
+		return nil
+	}
+	a.sceneOpen(card.ID)
+	if opened != bossClaude || line != card.ID || a.shelf.opening != "" {
+		t.Fatal("应先打开没开着的那个", opened, line)
+	}
+	if a.fuse == nil || !slices.Equal(fuseIDs(a.fuse), []uint32{7, 18}) || len(a.sceneCards()) != 0 || !strings.HasPrefix(a.hudText, "已恢复「") {
+		t.Fatal("重新打开的窗口应接回来", a.hudText)
+	}
+
+	// 融合开着时换到另一个现场，那边的窗口在却摆不回来：回到现在这份，卡片留着
+	a, h = sceneTestApp(t)
+	a.sceneSeal()
+	id := a.sceneCards()[0].ID
+	fuseAddWin(a, h, 9, 44, "Chat", fuseWinC)
+	a.fuseEnterTarget()
+	h.hideStuck = map[int32]int{42: 99, 43: 99}
+	a.sceneOpen(id)
+	if a.fuse == nil || !slices.Equal(fuseIDs(a.fuse), []uint32{9}) || len(a.sceneCards()) != 1 || a.sceneCards()[0].ID != id || a.hudText != "现场没能恢复，已回到原来的窗口" {
+		t.Fatal("没成应回到原来的窗口", fuseIDs(a.fuse), len(a.sceneCards()), a.hudText)
+	}
+	h.hideStuck = nil
+	h.setHidden(42, false)
+	h.setHidden(43, false)
+	a.sceneOpen(id)
+	if !slices.Equal(fuseIDs(a.fuse), []uint32{7, 8}) || a.hudAct == nil {
+		t.Fatal("换成了应给「退回」", a.hudText)
+	}
+	a.hudAct()
+	if !slices.Equal(fuseIDs(a.fuse), []uint32{9}) || len(a.sceneCards()) != 1 {
+		t.Fatal("退回应换回来", a.hudText)
+	}
+}
+
+// 退出再打开：两分钟内接着原来的融合，锁着屏就等解锁；隔久了、工作台摆着时不接。
+func TestFuseResume(t *testing.T) {
+	a, h := splitTestApp(t)
+	now := fuseNow()
+	old := fuseNow
+	t.Cleanup(func() { fuseNow = old })
+	fuseNow = func() time.Time { return now }
+	want, frame := fuseIDs(a.fuse), a.fuse.frame
+	quit := func() {
+		t.Helper()
+		if a.fuseQuit(); a.fuse != nil || h.wins[8].win.Frame != fuseWinB {
+			t.Fatal("退出时窗口照样放回")
+		}
+		a.quitting = false
+	}
+	quit()
+	if raw, err := os.ReadFile(fuseResumePath()); err != nil || strings.Contains(string(raw), "Cursor") {
+		t.Fatal("应加密存下", err)
+	}
+	h.locked = true
+	a.fuseRecoverAtStart()
+	if a.fuse != nil || !a.fuseGiving {
+		t.Fatal("锁着屏先不摆")
+	}
+	h.locked = false
+	now = now.Add(2 * time.Second)
 	a.fuseTick()
-	*now = now.Add(fuseLeaveGrace)
-	fuseTicks(a, fuseApartTicks+2)
-	if f.open || !f.parked || f.hidesSpine() {
-		t.Fatalf("移开后收回，仍暂停、侧脊仍不藏 open=%v parked=%v", f.open, f.parked)
+	if a.fuse == nil || !slices.Equal(fuseIDs(a.fuse), want) || a.fuse.frame != frame || a.hudText != "已接着原来的融合" || fileThere(fuseResumePath()) {
+		t.Fatal("解锁后应接着", a.hudText)
 	}
-	f.park |= fuseParkSpace
-	if !f.hidesSpine() {
-		t.Fatal("外框不在当前桌面时照旧藏侧脊")
+	if a.hudAct == nil {
+		t.Fatal("气泡应能退出融合")
+	}
+
+	quit()
+	keepGone(h, 8)
+	a.fuseRecoverAtStart()
+	if a.fuse == nil || a.hudText != "已接着原来的融合，1 扇窗没找到" {
+		t.Fatal("少了的要说", a.hudText)
+	}
+
+	a.fuseQuit()
+	a.quitting = false
+	now = now.Add(fuseResumeFor + time.Second)
+	if a.fuseRecoverAtStart(); a.fuse != nil || fileThere(fuseResumePath()) {
+		t.Fatal("隔久了不接，文件也不留")
+	}
+	a.fuseEnterTarget()
+	a.boss = &fuseBoss{}
+	if a.fuseResumeSave(); fileThere(fuseResumePath()) {
+		t.Fatal("工作台摆着的不存")
+	}
+	a.boss = nil
+}
+
+// 断屏时退出：气泡第二行说明在等；接上后停稳了才放，放回说一声；等的时候用户自己挪过的不再动。
+func TestFuseWaitDesktopNote(t *testing.T) {
+	a, _, h, now := fuseTestApp(t)
+	a.fuseEnterTarget()
+	fuseAddWin(a, h, 8, 43, "Editor", fuseWinB)
+	a.fuseEnterTarget()
+	h.screenLost = true
+	a.fuseExitByUser("测试")
+	if a.hudText != "已退出融合" || a.hudSub != "2 扇窗等屏幕接上再放回" {
+		t.Fatal("应说明在等什么", a.hudText, a.hudSub)
+	}
+	moved := macos.Rect{X: 200, Y: 210, W: 900, H: 600}
+	h.wins[8].win.Frame = moved
+	h.screenLost = false
+	n := len(h.calls)
+	*now = now.Add(3 * time.Second)
+	a.fuseTick()
+	if len(h.calls) != n {
+		t.Fatal("头一眼看到时还可能在动画里，先不放")
+	}
+	*now = now.Add(time.Second)
+	a.fuseTick()
+	if h.wins[7].win.Frame != fuseTestOrigin || h.wins[8].win.Frame != moved || len(a.fuseOwed) != 0 || a.hudText != "Cursor 已放回原位" {
+		t.Fatal("放回没动过的，挪过的留在原处", h.wins[7].win.Frame, h.wins[8].win.Frame, a.hudText)
 	}
 }

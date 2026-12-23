@@ -294,7 +294,7 @@ func TestSceneMissing(t *testing.T) {
 	a.sceneSeal()
 	gone(h, 8)
 	a.sceneOpen(a.sceneCards()[0].ID)
-	if a.fuse == nil || !slices.Equal(fuseIDs(a.fuse), []uint32{7}) || len(a.pins) != 1 || len(a.sceneCards()) != 0 || !strings.Contains(a.hudText, "有窗口没找到") {
+	if a.fuse == nil || !slices.Equal(fuseIDs(a.fuse), []uint32{7}) || len(a.pins) != 1 || len(a.sceneCards()) != 0 || a.hudText != "已恢复，Claude 还没打开" {
 		t.Fatal("其余应照常恢复", a.hudText)
 	}
 
@@ -302,7 +302,7 @@ func TestSceneMissing(t *testing.T) {
 	a.sceneSeal()
 	gone(h, 7, 8)
 	a.sceneOpen(a.sceneCards()[0].ID)
-	if a.fuse != nil || len(a.pins) != 1 || len(a.sceneCards()) != 0 || !strings.Contains(a.hudText, "有窗口没找到") || a.shelf.busy {
+	if a.fuse != nil || len(a.pins) != 1 || len(a.sceneCards()) != 0 || a.hudText != "已恢复，Cursor、Claude 还没打开" || a.shelf.busy {
 		t.Fatal("窗口全关了，钉图还应回来", len(a.pins), a.hudText)
 	}
 
@@ -311,7 +311,7 @@ func TestSceneMissing(t *testing.T) {
 	a.sceneSeal()
 	gone(h, 7, 8)
 	a.sceneOpen(a.sceneCards()[0].ID)
-	if len(a.sceneCards()) != 1 || !strings.Contains(a.hudText, "都已关闭") || a.shelf.busy {
+	if len(a.sceneCards()) != 1 || !strings.Contains(a.hudText, "卡片还留着") || a.shelf.busy {
 		t.Fatal("什么都不剩时应说明并留着卡片", a.hudText)
 	}
 

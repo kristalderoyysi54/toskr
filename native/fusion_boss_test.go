@@ -485,7 +485,7 @@ func TestBossSettings(t *testing.T) {
 		return set
 	}
 	set := page("set-boss-none")
-	for _, want := range []string{"秒切工作台", "一键切到工作组合", "⌃⌥B", "工作组合: 现在的融合", "没开融合时打开上一次的，其他应用全部隐藏", "私密应用", "秒切工作台时也会隐藏它们", "Chat", "Claude"} {
+	for _, want := range []string{"工作台与专注", "一键切到工作组合", "⌃⌥B", "工作组合: 现在的融合", "没开融合时打开上一次的，其他应用全部隐藏", "私密应用", "秒切工作台时也会隐藏它们", "Chat", "Claude"} {
 		if _, ok := set.Find(want); !ok {
 			t.Fatalf("应有 %q：%v", want, set.Texts())
 		}
@@ -518,7 +518,7 @@ func TestBossSettings(t *testing.T) {
 	setLanguage("en", nil)
 	defer setLanguage("zh", nil)
 	set = page("set-boss-en")
-	for _, want := range []string{"Quick switch", "Switch to the work set in one press", "Work set", "Private apps"} {
+	for _, want := range []string{"Work & focus", "Switch to the work set in one press", "Work set", "Private apps"} {
 		if _, ok := set.Find(want); !ok {
 			t.Fatalf("英文界面应有 %q：%v", want, set.Texts())
 		}

@@ -55,7 +55,7 @@ func fuseExamples(bundle string) []fuseExample {
 	add(trAs("工单 · 替换并复制", "Ticket · Reformat and copy"), trAs("将工单整理成 [编号] 标题", "Format as [ID] Title"), "DEV-128：修复登录", `^([A-Z]+-[0-9]+)[:：]\s*(.+)$`, fuseReplace, `[\1] \2`)
 	add(trAs("定位失败原因 · 高亮", "Highlight failures"), trAs("在原位置标出失败关键词", "Mark failures in place"), "测试失败", "测试失败", fuseHighlight, "")
 	add(trAs("变更摘要 · 存笔记", "Save a change summary"), trAs("选笔记文件夹，保存摘要正文", "Choose a note folder for the summary"), "变更摘要：优化了重试逻辑", `^变更摘要[:：]\s*(.+)$`, fuseSave, `\1`)
-	add(trAs("等待确认 · 仅提醒", "Review needed · Alert"), trAs("保留在右栏，不打断操作", "Leave a match in the sidebar"), "是否继续", "是否继续", "", "")
+	add(trAs("等待确认 · 仅提醒", "Review needed · Alert"), trAs("弹气泡，并列在右栏", "Shows a bubble and stays in the sidebar"), "是否继续", "是否继续", "", "")
 	bark := add(trAs("任务完成 · Bark 提醒", "Task done · Bark"), trAs("只推送固定提醒语，冷却 1 分钟", "Fixed message with a one-minute cooldown"), "任务完成", `^任务完成[。.!！]?$`, "", "")
 	bark.rule.Bark, bark.rule.BarkText = true, "任务完成，请查看结果"
 	return list

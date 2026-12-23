@@ -314,7 +314,7 @@ func TestFuseActionHerdr(t *testing.T) {
 	w.line("FAILED latest", false)
 	a.fuseWatchTick()
 	a.fuseWatchTick()
-	if sys.writes != 1 || sys.clip != "FAILED latest" || r.pending.hits != 1001 || !other.pending.failed {
+	if sys.writes != 1 || sys.clip != "FAILED latest" || r.pending.hits != 1001 || !other.pending.yielded || other.pending.failed {
 		t.Fatal(sys, r.pending)
 	}
 	rule.Bundle, rule.Action = fuseAlma, fuseText
