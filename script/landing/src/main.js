@@ -38,9 +38,10 @@ async function start() {
   scene.add(cam);
   const sun = new Sun(2048), post = new Post(4);
 
-  const [buf, tex] = await Promise.all([fetch('assets/mark.bin').then((r) => r.arrayBuffer()), new THREE.TextureLoader().loadAsync('assets/mark.webp'), document.fonts.load('900 40px Rounded', '攒 A')]);
+  const v = new URL(import.meta.url).search; // 自己地址上的版本号（version.py 加的）
+  const [buf, tex] = await Promise.all([fetch('assets/mark.bin' + v).then((r) => r.arrayBuffer()), new THREE.TextureLoader().loadAsync('assets/mark.webp' + v), document.fonts.load('900 40px Rounded', '攒 A')]);
   const img = {};
-  await Promise.all(['claude', 'chatgpt', 'deepseek', 'cursor', 'gemini'].map((n) => new Promise((ok) => { const i = (img[n] = new Image()); i.onload = i.onerror = ok; i.src = `assets/i/${n}.webp`; })));
+  await Promise.all(['claude', 'chatgpt', 'deepseek', 'cursor', 'gemini'].map((n) => new Promise((ok) => { const i = (img[n] = new Image()); i.onload = i.onerror = ok; i.src = `assets/i/${n}.webp${v}`; })));
   const mark = new Mark(buf, tex, sun);
   scene.add(mark.group);
 

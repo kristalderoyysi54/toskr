@@ -1,4 +1,4 @@
-@font-face{font-family:Rounded;src:url(rounded.woff2) format("woff2");font-weight:900;font-display:swap}
+@font-face{font-family:Rounded;src:url(rounded.woff2?v=bda3603d) format("woff2");font-weight:900;font-display:swap}
 :root{
   --ink:#2f2a27;--ink-2:rgba(47,42,39,.78);--paper:#fff3e4;--cream:#fdebd9;--sage:#d4dec6;--orange:#fd8c2c;
   --round:Rounded,"PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
@@ -20,7 +20,7 @@ kbd{font:inherit;font-weight:600;white-space:nowrap}
 /* 画面：先垫一张静图，3D 准备好就盖上去 */
 #gl,#poster{position:fixed;inset:0;width:100%;height:100%;z-index:0}
 #gl{opacity:0;touch-action:pan-y pinch-zoom}
-#poster{background:url(p/hero.webp) center/cover;pointer-events:none}
+#poster{background:url(p/hero.webp?v=bda3603d) center/cover;pointer-events:none}
 .gl #gl{opacity:1;transition:opacity .5s}
 .gl #poster{visibility:hidden;transition:visibility 0s .5s}
 
@@ -108,21 +108,21 @@ output{font-weight:600;font-size:.95rem}
 .flat #gl,.flat #poster{display:none}
 .flat .ch{height:auto!important} /* 几章的高度写在 id 上，不加压不住 */
 .flat .pin{position:relative;height:auto;min-height:100vh;min-height:100svh;padding-top:120px;padding-bottom:60px;background:center/cover no-repeat}
-.flat #hero .pin{background-image:url(p/hero.webp)}
-.flat #collect .pin{background-image:url(p/collect.webp)}
-.flat #arrange .pin{background-image:url(p/arrange.webp)}
-.flat #check .pin{background-image:url(p/check.webp)}
-.flat #send .pin{background-image:url(p/send.webp)}
-.flat #fusion .pin{background-image:url(p/fusion.webp)}
-.flat #more .pin{background-image:url(p/more.webp)}
-.flat #download .pin{background-image:url(p/download.webp)}
+.flat #hero .pin{background-image:url(p/hero.webp?v=bda3603d)}
+.flat #collect .pin{background-image:url(p/collect.webp?v=bda3603d)}
+.flat #arrange .pin{background-image:url(p/arrange.webp?v=bda3603d)}
+.flat #check .pin{background-image:url(p/check.webp?v=bda3603d)}
+.flat #send .pin{background-image:url(p/send.webp?v=bda3603d)}
+.flat #fusion .pin{background-image:url(p/fusion.webp?v=bda3603d)}
+.flat #more .pin{background-image:url(p/more.webp?v=bda3603d)}
+.flat #download .pin{background-image:url(p/download.webp?v=bda3603d)}
 .flat .row:has(output),.flat [data-do],.flat .modes,.flat #still{display:none}
 .flat .mid .card{grid-template-columns:1fr}
 
 /* 竖屏：标题在上、画面在中间、说明在下 */
 @media (max-aspect-ratio:1/1){
   html{font-size:16px}
-  #poster{background-image:url(p/hero-tall.webp)}
+  #poster{background-image:url(p/hero-tall.webp?v=bda3603d)}
   .wide{display:none}
   .pin,.mid .pin{justify-content:space-between;align-items:stretch;text-align:left;padding-top:calc(92px + env(safe-area-inset-top));padding-bottom:calc(18px + env(safe-area-inset-bottom));gap:12px}
   .right .pin{display:flex;align-content:normal;justify-content:space-between}
@@ -142,14 +142,14 @@ output{font-weight:600;font-size:.95rem}
   .feats li:has(.on){grid-column:1/-1;order:-1}
   .flat .pin{background-position:50% 0;padding-bottom:28px}
   .flat .feats span{display:block}
-  .flat #hero .pin{background-image:url(p/hero-tall.webp)}
-  .flat #collect .pin{background-image:url(p/collect-tall.webp)}
-  .flat #arrange .pin{background-image:url(p/arrange-tall.webp)}
-  .flat #check .pin{background-image:url(p/check-tall.webp)}
-  .flat #send .pin{background-image:url(p/send-tall.webp)}
-  .flat #fusion .pin{background-image:url(p/fusion-tall.webp)}
-  .flat #more .pin{background-image:url(p/more-tall.webp)}
-  .flat #download .pin{background-image:url(p/download-tall.webp)}
+  .flat #hero .pin{background-image:url(p/hero-tall.webp?v=bda3603d)}
+  .flat #collect .pin{background-image:url(p/collect-tall.webp?v=bda3603d)}
+  .flat #arrange .pin{background-image:url(p/arrange-tall.webp?v=bda3603d)}
+  .flat #check .pin{background-image:url(p/check-tall.webp?v=bda3603d)}
+  .flat #send .pin{background-image:url(p/send-tall.webp?v=bda3603d)}
+  .flat #fusion .pin{background-image:url(p/fusion-tall.webp?v=bda3603d)}
+  .flat #more .pin{background-image:url(p/more-tall.webp?v=bda3603d)}
+  .flat #download .pin{background-image:url(p/download-tall.webp?v=bda3603d)}
   .wrap{grid-template-columns:1fr;gap:40px}
   .foot{padding-top:48px}
   .real{grid-template-columns:repeat(3,72vw);gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 calc(var(--pad)*-1);padding:0 var(--pad) 48px;scroll-padding:0 var(--pad)}
