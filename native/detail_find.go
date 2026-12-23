@@ -23,6 +23,10 @@ type mdCtx struct {
 	heads  []mdHead
 	scroll float32 // 本帧滚动量与滚动视口上沿：把窗口坐标换回内容坐标
 	top    float32
+	// 划词换算回原文用：整张卡的原文、下一块从哪里找起、各段的对应关系
+	src     string
+	srcFrom int
+	segs    map[uint64]mdSeg
 }
 
 type mdHead struct {
@@ -101,7 +105,7 @@ func (a *app) stepDetailFind(d int) {
 
 // beginDetailMD / endDetailMD 包住阅读态正文的构建。
 func (a *app) beginDetailMD(view ui.Rect) *mdCtx {
-	m := &mdCtx{scroll: a.detail.scroll.Y, top: view.Y}
+	m := &mdCtx{scroll: a.detail.scroll.Y, top: view.Y, segs: map[uint64]mdSeg{}}
 	if a.detail.findOn {
 		m.query, m.cur = a.detail.findQuery, a.detail.findCur
 	}
@@ -111,7 +115,7 @@ func (a *app) beginDetailMD(view ui.Rect) *mdCtx {
 
 func (a *app) endDetailMD(c *ui.Context, m *mdCtx, view ui.Rect) {
 	mdActive = nil
-	a.detail.heads = m.heads
+	a.detail.heads, a.detail.mdSegs = m.heads, m.segs
 	if !a.detail.findOn {
 		return
 	}

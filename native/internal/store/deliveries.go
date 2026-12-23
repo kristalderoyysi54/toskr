@@ -61,6 +61,31 @@ func (s *Store) AddDelivery(d Delivery) Delivery {
 	return d
 }
 
+// SetDeliveryConfirmed 把一次「未确认」的发送改为已发送（on），或改回去（撤销用）；使用概览里的那条结果一起改。
+func (s *Store) SetDeliveryConfirmed(id string, on bool) (Delivery, bool) {
+	from, to, ev, evTo := "unconfirmed", "sent", OutUnconfirmed, OutSent
+	if !on {
+		from, to, ev, evTo = to, from, evTo, ev
+	}
+	var d Delivery
+	err := s.mutate(func() bool {
+		i := slices.IndexFunc(s.deliveries, func(d Delivery) bool { return d.ID == id && d.Status == from })
+		if i < 0 {
+			return false
+		}
+		s.deliveries[i].Status, s.deliveries[i].Unconfirmed = to, !on
+		d = s.deliveries[i]
+		for j := len(s.outcomes) - 1; j >= 0; j-- {
+			if s.outcomes[j].DeliveryID == id && s.outcomes[j].Type == ev {
+				s.outcomes[j].Type = evTo
+				break
+			}
+		}
+		return true
+	})
+	return d, err == nil && d.ID != ""
+}
+
 // DeliveryCandidates：可能以该笔记为回复的发送（成功发往笔记来源应用、发送后 30 分钟内捕获），最新在前。
 func DeliveryCandidates(n Note, ds []Delivery) []Delivery {
 	if n.BundleID == "" {

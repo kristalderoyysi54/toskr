@@ -121,8 +121,7 @@ func (a *app) commandItems(raw string) []cmdItem {
 			hint = tr("已完成")
 		}
 		out = append(out, cmdItem{id: "task:" + t.ID, group: "任务", label: firstLine(t.Text), hint: hint, run: func() {
-			a.switchPage(pageTasks)
-			a.openTaskEdit(t)
+			a.focusTask(t.ID)
 		}})
 	}
 	// 兜底：把查询词带进设置窗搜索（设置搜索覆盖每一行设置项）

@@ -408,6 +408,8 @@ type app struct {
 	payAmount     string
 	periodEdit    string // 正在填「本期金额」的信用卡（C4）
 	periodAmount  string
+	rowJump       string // 正定位到的任务 / 账单行（jumpRow）
+	rowJumpAt     time.Time
 	billJump      bool            // 周 / 月格点了某天：列表滚到该天的第一笔
 	bandOpen      map[string]bool // 智能区 / 分组折叠（已到期、灵感、已完成）
 	taskIn        ui.Handle
@@ -434,7 +436,15 @@ type app struct {
 	retainAskGen     int // 全局保留时长缩短的待确认代次（settings_confirm.go）
 	hudStreak        int // 连续捕获计数：气泡仍在场时再捕获累加（同 Tauri hud.streak）
 	hudGen           int
-	hudUndo          func()           // 可撤销气泡的撤销动作
+	hudUndo          func()     // 可撤销气泡的撤销动作
+	hudStep          int        // 这个动作在 undoLog 里的编号
+	undoLog          []undoStep // ⌘Z 能撤的最近几步（hud_queue.go）
+	undoSeq          int
+	billPend         []store.BillReminder // 还没处理的账单提醒（bill_remind.go）
+	hudBills         []string             // 账单提醒气泡里的账单
+	hudAct2          func()               // 第二颗操作钮
+	hudAct2Label     string
+	duePend          []dueItem        // 还没处理的到期任务：气泡被别的顶掉后，等它收起再出来
 	hudHover         bool             // 光标在气泡上（关闭穿透、显出撤销）
 	hudDock          mygo.Rectangle   // 上次定位时的融合右栏，屏幕坐标
 	hudSide          bool             // 气泡贴在融合右栏左侧
@@ -682,6 +692,7 @@ func (a *app) reload() {
 	a.keepPick()
 	a.selected = max(0, min(a.selected, len(a.notes)-1))
 	a.tasks = a.store.Tasks()
+	a.syncDue()
 	a.bills = a.store.Bills()
 	a.secrets = searchSecrets(a.store.Secrets(), a.query)
 	a.messages = a.store.Messages()
@@ -950,12 +961,12 @@ func (a *app) hidePanelNow() {
 func (a *app) onTrigger() {
 	front, ok := a.sys.Frontmost()
 	if !ok || front.PID == a.sys.SelfPID() {
-		a.panel.Update(a.toggleFromDoubleTap)
+		a.panelUpdate(a.toggleFromDoubleTap)
 		return
 	}
 	if slices.Contains(a.store.Settings().ExcludedApps, front.BundleID) {
 		diag.Push("捕获: %s 在排除名单，跳过", front.BundleID)
-		a.panel.Update(a.toggleFromDoubleTap)
+		a.panelUpdate(a.toggleFromDoubleTap)
 		return
 	}
 	go func() {
@@ -964,11 +975,22 @@ func (a *app) onTrigger() {
 		if !ok {
 			if a.store.Settings().DoubleTapCaptureOnly { // 双击行为「只划词」：无选中不开关面板
 				diag.Push("捕获: 无选中内容，只划词模式不动作 (%dms)", time.Since(started).Milliseconds())
+				a.panelUpdate(func() { a.showHUD("info", tr("没读到选中的内容")) })
 				return
 			}
 			diag.Push("捕获: 无选中内容 → 开关面板 (%dms)", time.Since(started).Milliseconds())
-			a.panel.Update(a.toggleFromDoubleTap)
+			a.panelUpdate(a.toggleFromDoubleTap)
 			return
+		}
+		imgFile := ""
+		if got.PNG != nil { // 选中的是图片：收成图片卡
+			var err error
+			if imgFile, err = a.store.SaveImage(got.PNG); err != nil {
+				diag.Push("捕获: 存图失败 %v", err)
+				a.panelUpdate(func() { a.showHUD("warn", tr("保存失败：")+errText(err)) })
+				return
+			}
+			got.Text = fmt.Sprintf(tr("图片 %d×%d"), got.W, got.H)
 		}
 		if a.captureSecret(got.Text, front.Name) {
 			return // 秘文信封：解密进秘文页，绝不进普通笔记
@@ -1004,20 +1026,24 @@ func (a *app) onTrigger() {
 		}
 		if strings.TrimSpace(got.Text) == "" && blocks == nil {
 			if lostImgs > 0 {
-				a.panel.Update(func() { a.showHUD("warn", trn("%d 张图片未能保存", lostImgs)) })
+				a.panelUpdate(func() { a.showHUD("warn", trn("%d 张图片未能保存", lostImgs)) })
 			}
 			return
 		}
 		srcURL, srcTitle := capturePageSource(a.sys, front.PID, got.SourceURL)
-		note, dup, err := a.store.Add(store.Note{Section: a.captureSection(), Text: got.Text, HTML: got.HTML, Blocks: blocks,
-			SourceApp: front.Name, BundleID: front.BundleID, SourceURL: srcURL, SourceTitle: srcTitle})
+		n := store.Note{Section: a.captureSection(), Text: got.Text, HTML: got.HTML, Blocks: blocks,
+			SourceApp: front.Name, BundleID: front.BundleID, SourceURL: srcURL, SourceTitle: srcTitle}
+		if imgFile != "" {
+			n.Kind, n.ImageFile, n.ImageW, n.ImageH = "image", imgFile, got.W, got.H
+		}
+		note, dup, err := a.store.Add(n)
 		var similar store.Note
 		hasSimilar := false
 		if err == nil && !dup {
 			similar, hasSimilar = store.SimilarNote(a.store.Notes(), note)
 		}
 		diag.Push("捕获: %d 字符 来自 %s dup=%v %dms", len([]rune(got.Text)), front.BundleID, dup, time.Since(started).Milliseconds())
-		a.panel.Update(func() {
+		a.panelUpdate(func() {
 			a.target = front
 			if err != nil {
 				a.showHUD("warn", tr("保存失败：")+errText(err))
@@ -1179,7 +1205,7 @@ func (a *app) deleteNotesUndo(ids []string, msg string) {
 			msg = trn("已删除 %d 条", len(removed))
 		}
 	}
-	a.showHUDUndo("ok", msg, func() {
+	a.showHUDStep("ok", msg, func() {
 		for i := len(removed) - 1; i >= 0; i-- {
 			_ = a.store.Restore(removed[i].n, removed[i].pos)
 		}
@@ -1235,7 +1261,7 @@ func (a *app) clearAllDone(c *ui.Context) {
 			}
 		}
 		if len(removed) > 0 {
-			a.showHUDUndo("ok", trn("已清理 %d 个已完成任务", len(removed)), func() {
+			a.showHUDStep("ok", trn("已清理 %d 个已完成任务", len(removed)), func() {
 				for i := len(removed) - 1; i >= 0; i-- {
 					_ = a.store.RestoreTask(removed[i], pos[i])
 				}
@@ -1251,7 +1277,7 @@ func (a *app) clearAllDone(c *ui.Context) {
 		}
 	}
 	if len(removed) > 0 {
-		a.showHUDUndo("ok", trn("已清理 %d 条已完成", len(removed)), func() { _ = a.store.RestoreMany(removed) })
+		a.showHUDStep("ok", trn("已清理 %d 条已完成", len(removed)), func() { _ = a.store.RestoreMany(removed) })
 	}
 	a.reload()
 }
@@ -1259,7 +1285,7 @@ func (a *app) clearAllDone(c *ui.Context) {
 func (a *app) clearDone(c *ui.Context) {
 	removed := a.store.ClearDone(a.section)
 	if len(removed) > 0 {
-		a.showHUDUndo("ok", trn("已清理 %d 条已完成", len(removed)), func() { _ = a.store.RestoreMany(removed) })
+		a.showHUDStep("ok", trn("已清理 %d 条已完成", len(removed)), func() { _ = a.store.RestoreMany(removed) })
 	}
 }
 
@@ -1539,11 +1565,10 @@ func (a *app) finishDeliver(target macos.FrontApp, ids, texts []string, steps []
 	}
 	if err != nil {
 		d.Status, d.Err = "failed", err.Error()
-	} else if d.ImageCount > 0 || (target.BundleID == macos.ClaudeDesktop && check != core.CheckVerified) {
-		// 输入框文字变化也不能证明附件已收齐。Claude 文本同样需要明确的核验结果。
+	} else if d.ImageCount > 0 || check == core.CheckUnchanged || check == core.CheckNoCaret ||
+		(target.BundleID == macos.ClaudeDesktop && check != core.CheckVerified) {
+		// 输入框文字变化也不能证明附件已收齐。Claude 文本同样需要明确的核验结果。没光标、没变化：多半没贴进去，不标完成
 		d.Status, d.Unconfirmed = "unconfirmed", true
-	} else {
-		d.Unconfirmed = check == core.CheckUnchanged || check == core.CheckNoCaret
 	}
 	d.ID = a.out.id
 	d = a.store.AddDelivery(d)
@@ -1552,8 +1577,8 @@ func (a *app) finishDeliver(target macos.FrontApp, ids, texts []string, steps []
 		a.showHUD("warn", errText(err))
 		return d
 	}
+	a.rememberRedactionMap(d.ID, ph) // 未确认的也记：核对后标完成，之后的回复还要能恢复占位符
 	if d.Status == "sent" {
-		a.rememberRedactionMap(d.ID, ph)
 		_ = a.store.MarkSent(ids, time.Now())
 	}
 	switch {
@@ -1561,17 +1586,63 @@ func (a *app) finishDeliver(target macos.FrontApp, ids, texts []string, steps []
 		a.showHUD("warn", trn("已尝试粘贴 %d 张图片，请核对", d.ImageCount))
 	case check == core.CheckNoCaret:
 		a.showHUD("warn", fmt.Sprintf(tr("%s 里没有光标，内容可能没粘贴进去"), target.Name))
-	case d.Status == "unconfirmed":
-		a.showHUD("warn", fmt.Sprintf(tr("已尝试粘贴，请核对 %s 的输入框"), target.Name))
 	case check == core.CheckUnchanged:
 		a.showHUD("warn", tr("已粘贴，但输入框没变化，请看一眼"))
+	case d.Status == "unconfirmed":
+		a.showHUD("warn", fmt.Sprintf(tr("已尝试粘贴，请核对 %s 的输入框"), target.Name))
 	default:
 		msg := fmt.Sprintf(tr("已发送 %d 条到 %s"), len(ids), target.Name)
 		if !a.dropUsedSecrets(ids, "sent", msg) {
 			a.showHUD("sent", msg)
 		}
 	}
+	if d.Status == "unconfirmed" && a.fanout == nil {
+		a.hudOfferAction(a.confirmLabel(ids), "check", func() { a.confirmDelivered(d.ID) })
+	}
 	return d
+}
+
+// confirmLabel：「已贴上，标完成」；这次发的都不会被标完成时（剪贴、常用卡、任务）只写「已贴上」。
+func (a *app) confirmLabel(ids []string) string {
+	for _, id := range ids {
+		if n, ok := a.store.Note(id); ok && !n.Done && !n.Kept && n.Section != store.SectionClipboard {
+			return tr("已贴上，标完成")
+		}
+	}
+	return tr("已贴上")
+}
+
+// confirmDelivered：用户核对过确实贴上了。记录改为已发送、卡片标完成，之后可以选回复；可撤销。
+func (a *app) confirmDelivered(id string) {
+	d, ok := a.store.SetDeliveryConfirmed(id, true)
+	if !ok {
+		return
+	}
+	var open []string
+	for _, n := range d.SourceIDs {
+		if x, ok := a.store.Note(n); ok && !x.Done {
+			open = append(open, n)
+		}
+	}
+	_ = a.store.MarkSent(d.SourceIDs, d.At)
+	o := a.onboarding()
+	rehearsal := len(d.SourceIDs) == 1 && o.RehearsalStatus == store.RehearsalActive && o.RehearsalNoteID != nil && *o.RehearsalNoteID == d.SourceIDs[0]
+	a.afterDelivered(d.SourceIDs, rehearsal)
+	if !rehearsal {
+		a.tasksSent(d.SourceIDs)
+	}
+	a.reload()
+	msg := fmt.Sprintf(tr("已发送 %d 条到 %s"), len(d.SourceIDs), d.TargetName)
+	if a.dropUsedSecrets(d.SourceIDs, "ok", msg) {
+		return
+	}
+	a.showHUDUndo("ok", msg, func() {
+		a.store.SetDeliveryConfirmed(id, false)
+		for _, n := range open {
+			_ = a.store.SetDone(n, false)
+		}
+		a.reload()
+	})
 }
 
 func (a *app) sendSelected() {
@@ -1677,6 +1748,10 @@ func (a *app) watchClipboard() {
 			if !ok || ev.Source.PID == a.sys.SelfPID() {
 				continue
 			}
+			if len(ev.Files) > 0 { // 另起协程：首次读「桌面」「文稿」要等用户答系统授权框，不能停住监听
+				go a.addClipFiles(ev)
+				continue
+			}
 			if _, err := a.addClip(ev); err != nil {
 				diag.Push("剪贴板: 入库失败 %v", err)
 			}
@@ -1703,7 +1778,7 @@ func (a *app) richBlocks(plain, html, sourceURL string) ([]store.ContentBlock, i
 
 // addClip：外部复制入剪贴页——文字、整段链接（link 卡）或图片（存媒体库）。
 func (a *app) addClip(ev core.ClipEvent) (store.Note, error) {
-	n := store.Note{Section: store.SectionClipboard, Text: ev.Text, SourceApp: ev.Source.Name, BundleID: ev.Source.BundleID}
+	n := store.Note{Section: store.SectionClipboard, Text: ev.Text, Title: ev.Title, SourceApp: ev.Source.Name, BundleID: ev.Source.BundleID}
 	if !ev.Link { // 链接本身就是地址，不另记出处（A1）
 		n.SourceURL, n.SourceTitle = clipSourceOf(a.sys, ev.Source, ev.URL)
 	}

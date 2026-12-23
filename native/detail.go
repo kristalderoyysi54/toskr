@@ -40,6 +40,7 @@ type detailState struct {
 	enterDelay          time.Duration     // 进场推迟多久（窗口从卡片长出来时等它展开过半）
 	leavingAt           time.Time         // 开始缩回卡片的时刻（正文淡出，shrinkDetail）
 	readSel             []ui.SelectedText // 阅读态的划词选区（上一帧）
+	mdSegs              map[uint64]mdSeg  // 阅读态各段显示的字对应原文哪里
 	editSel             [2]int            // 进编辑时要落的选区（rune 偏移，-1 = 无）
 	dblFrames           int               // 双击正文后再等几帧进编辑（等选词结果落进 readSel）
 	editRange           [2]int            // 编辑器当前选区（上一帧，rune 偏移）
@@ -652,11 +653,8 @@ func (a *app) detailKeys(c *ui.Context, n store.Note) {
 		a.openDetailFind()
 	}
 	reading := !a.detail.edit && !a.detail.imgNote && !a.detail.tagOn && !a.detail.altEdit && !a.detail.findOn
-	if reading && c.Shortcut(ui.Cmd, ui.KeyZ) && a.hudUndo != nil { // 同 Tauri 查看态 ⌘Z：执行 HUD 的撤销
-		fn := a.hudUndo
-		a.hudUndo = nil
-		fn()
-		a.showHUD("undone", tr("已撤销"))
+	if reading && c.Shortcut(ui.Cmd, ui.KeyZ) { // 同 Tauri 查看态 ⌘Z：执行 HUD 的撤销
+		a.undoLast()
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyW) { // ⌘W 关窗（关窗时保存）
 		a.closeDetailWin()
@@ -1129,21 +1127,23 @@ func (a *app) detailBody(c *ui.Context, k tokens, s settingsTokens, n store.Note
 					read.Radius(rr(8)).Background(stok(c).primary.Alpha(0.05)).InsetShadow(0, 0, 0, 1, stok(c).primary.Alpha(0.35))
 				}
 				md := a.beginDetailMD(sc.Bounds())
+				md.src = n.Text
+				rfs := a.detailFS() // 代码卡和原文视图同样跟随字号
 				finding := md.query != ""
 				read.Children(func() {
 					if finding && (isCode(n) || a.detail.raw) && !store.HasMixedContent(n.Blocks) {
 						// 查找中的代码 / 原文：逐行成块（视觉同整段等宽文本），命中才能定位到行；代码着色暂让位给命中标记
 						ui.Column(c).Children(func() {
 							for i, line := range strings.Split(n.Text, "\n") {
-								mdText(c.Key("fl-"+itoa(i)), k, cmpOr(line, " "), 13, 21.125, 400, true).Wrap()
+								mdText(c.Key("fl-"+itoa(i)), k, cmpOr(line, " "), rfs, rfs*1.625, 400, true).Wrap()
 							}
 						})
 					} else if isCode(n) && !a.detail.raw { // 代码卡着色（同 Tauri 详情 highlightCode）
-						ui.RichText(c, codeSpans(k, n.Text, n.CodeLang, 0)...).Font(fontMono).FontSize(13).FixedLineHeight(21.125).Wrap()
+						ui.RichText(c, codeSpans(k, n.Text, n.CodeLang, 0)...).Font(fontMono).FontSize(rfs).FixedLineHeight(rfs * 1.625).Wrap()
 					} else if a.detail.raw && store.HasMixedContent(n.Blocks) { // 图文卡「原文」：文字原样、图片保留原位
-						a.detailBlocksRead(c, k, n, n.Blocks, 0, true)
+						a.detailBlocksRead(c, k, n, n.Blocks, rfs, true)
 					} else if a.detail.raw {
-						text(c, n.Text, 13, 21.125, 400, k.fg).Font(fontMono).Wrap()
+						text(c, n.Text, rfs, rfs*1.625, 400, k.fg).Font(fontMono).Wrap()
 					} else if store.HasMixedContent(n.Blocks) { // 混排卡按块内嵌图片；非混排图文卡图片在底部缩略条（同 Tauri shownImages）
 						a.detailRichRead(c, k, n, a.detailFS())
 					} else {
@@ -1179,68 +1179,6 @@ func (a *app) detailBody(c *ui.Context, k tokens, s settingsTokens, n store.Note
 			}
 		})
 	})
-}
-
-// ---- 常用 Markdown 块渲染（13/21.125，块间 0.45em） ----
-
-var (
-	olRe = regexp.MustCompile(`^(\d+)[.)]\s+(.*)$`)
-	ulRe = regexp.MustCompile(`^[-*+]\s+(.*)$`)
-	hRe  = regexp.MustCompile(`^(#{1,6})\s+(.*)$`)
-)
-
-func renderMarkdown(c *ui.Context, k tokens, src string, fs float32) {
-	lh := fs * 1.625
-	lines := strings.Split(strings.ReplaceAll(src, "\r\n", "\n"), "\n")
-	for i := 0; i < len(lines); {
-		line := lines[i]
-		switch {
-		case strings.TrimSpace(line) == "":
-			i++
-		case strings.HasPrefix(strings.TrimSpace(line), "```"):
-			j := i + 1
-			for j < len(lines) && !strings.HasPrefix(strings.TrimSpace(lines[j]), "```") {
-				j++
-			}
-			code := strings.Join(lines[i+1:min(j, len(lines))], "\n")
-			ui.Column(c).Padding(8, 10).Radius(rr(8)).Background(k.track).Key("code" + itoa(i)).Children(func() {
-				mdText(c, k, code, 12, 18, 400, true).Wrap()
-			})
-			i = j + 1
-		case hRe.MatchString(line):
-			m := hRe.FindStringSubmatch(line)
-			size := fs * []float32{1.54, 1.31, 1.15, 1.08, 1, 1}[len(m[1])-1]
-			mdHeading(mdText(c, k, m[2], size, size*1.4, 600, false).Wrap(), m[2], len(m[1]))
-			i++
-		case olRe.MatchString(line) || ulRe.MatchString(line):
-			ordered := olRe.MatchString(line)
-			ui.Column(c).Gap(2).Key("list" + itoa(i)).Children(func() {
-				for i < len(lines) {
-					var marker, body string
-					if m := olRe.FindStringSubmatch(lines[i]); ordered && m != nil {
-						marker, body = m[1]+".", m[2]
-					} else if m := ulRe.FindStringSubmatch(lines[i]); !ordered && m != nil {
-						marker, body = "•", m[1]
-					} else {
-						break
-					}
-					ui.Row(c).AlignItems(ui.Start).Children(func() {
-						text(c, marker, fs, lh, 400, k.fg).Width(18.2).Padding(0, 3.6, 0, 0).TextAlign(ui.End)
-						mdText(c, k, body, fs, lh, 400, false).Wrap().Grow(1).Basis(0)
-					})
-					i++
-				}
-			})
-		default:
-			j := i
-			for j < len(lines) && strings.TrimSpace(lines[j]) != "" && !olRe.MatchString(lines[j]) && !ulRe.MatchString(lines[j]) &&
-				!hRe.MatchString(lines[j]) && !strings.HasPrefix(strings.TrimSpace(lines[j]), "```") {
-				j++
-			}
-			mdText(c, k, strings.Join(lines[i:j], "\n"), fs, lh, 400, false).Wrap()
-			i = j
-		}
-	}
 }
 
 // ---- 选词：按词 / 标点切成可点的块，点两次定区间，复制 / 发送只作用于所选 ----
@@ -2016,7 +1954,7 @@ func (a *app) enterDetailEdit(n store.Note) {
 	a.detail.edit, a.detail.pick, a.detail.text = true, false, n.Text
 	a.detail.blocks, a.detail.editPreview = nil, false
 	a.detail.blkActive, a.detail.blkRange, a.detail.blkSet, a.detail.blkSeen = 0, [2]int{}, [3]int{}, false
-	a.detail.editSel = mapReadSelection(n.Text, a.detail.readSel)
+	a.detail.editSel = mapMDSelection(n.Text, a.detail.readSel, a.detail.mdSegs)
 	a.detail.editRange = [2]int{-1, -1} // 光标未知：编辑器排出来后才有；外部插入按「追加到末尾」处理
 	if a.detail.editSel[0] < 0 {        // 没有划词选区：光标落在正文末尾（面板里点卡片添加进来时接在后面）
 		e := len([]rune(n.Text))

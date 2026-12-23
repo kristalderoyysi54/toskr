@@ -24,7 +24,7 @@ func (a *app) confirmClearClipboard() {
 		a.onMain(func() {
 			removed := a.store.ClearSectionNotes(store.SectionClipboard)
 			a.reload()
-			a.showHUDUndo("ok", trn("已清空 %d 条", len(removed)), func() {
+			a.showHUDStep("ok", trn("已清空 %d 条", len(removed)), func() {
 				_ = a.store.RestoreMany(removed)
 				a.reload()
 			})

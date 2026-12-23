@@ -34,7 +34,7 @@ func (a *app) longToggleOCR(le *longEditor) {
 	o := &shotOCR{busy: true, anchor: -1}
 	e.ocr, le.ocrAt = o, sel
 	onWin(le.win, func(update func(func())) {
-		lines, qr, err := ocrImageCodes(img, true)
+		lines, qr, err := ocrImageCodes(img, true, o.stepper(update))
 		update(func() {
 			if e.ocr == o {
 				o.setResult(lines, qr, err)
@@ -70,7 +70,7 @@ func (a *app) longOCRPanel(c *ui.Context, le *longEditor, pal shotPalette) {
 			licon(c, "scan-text", 14, pal.muted)
 			title := tr("识别结果")
 			if o.busy {
-				title = tr("识别中…")
+				title = o.busyTitle()
 			}
 			text(c, title, 12, 17, 600, pal.fg).SingleLine()
 			if n := len(o.lines); !o.busy && n > 0 {

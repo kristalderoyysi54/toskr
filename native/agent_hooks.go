@@ -54,7 +54,7 @@ var agentKinds = []agentKind{
 			{"PermissionRequest", "ask"}, {"Stop", "done"}, {"Interrupt", "idle"}, {"SessionEnd", "end"},
 		},
 		async: true,
-		note:  "在 Codex 里运行 /hooks 审核一次才生效"},
+		note:  "在 Codex 里运行 /hooks 审核，再发一句话"},
 	// Gemini CLI（~/.gemini/settings.json）的钩子和上面两个是同一个形状：hooks.<事件> 下一组组，组里 type / command / timeout。
 	// 不同的三处：超时按毫秒；没有后台执行这一项（钩子是同步跑的，所以命令必须快、不能有输出——有输出会被当成消息显示给用户）；
 	// 等用户只有「通知」一个事件（工具要批准、提问、交计划都走它），答完没有事件，靠随后的「工具用完」回到运行中。
@@ -290,7 +290,7 @@ const (
 	agentAbsent = iota // 没装这个工具
 	agentOff           // 没接入
 	agentStale         // 接过，但和现在要接的不一样（少了事件、文件位置变了）
-	agentOn            // 已接入
+	agentOn            // 配置已写好；收到过上报没有另看 agentHeard
 )
 
 // probe：凭什么认它装了——配置所在的目录，needFile 时是配置文件本身。
@@ -377,6 +377,19 @@ func agentRewrite(path string, change func([]byte) ([]byte, error)) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// wrote：接入改了哪个文件、备份在哪，给胶囊的悬停说明。
+func (k *agentKind) wrote() string {
+	path := k.file()
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	tip := trAs("已写入 ", "Written to ") + shortHome(path)
+	if _, err := os.Stat(path + ".toskr-backup"); err == nil {
+		tip += trAs("，原文件备份在旁边的 ", ". The original is next to it as ") + filepath.Base(path) + ".toskr-backup"
+	}
+	return tip
 }
 
 func (k *agentKind) install() error { return agentRewrite(k.file(), k.weave) }

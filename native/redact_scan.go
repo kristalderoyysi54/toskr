@@ -178,6 +178,8 @@ func (a *app) redactScan(d *shotDisplay, sel shot.Rect, win *mygo.Window) {
 				a.showHUD("ok", trn("已打码 %d 处敏感文字 · ⌘Z 撤销", added))
 			case found > 0:
 				a.showHUD("info", tr("识别到的敏感文字都已遮挡"))
+			case len(lines) == 0:
+				a.showHUD("warn", tr("没有读到文字，无法检查，请用马赛克手动框选"))
 			default:
 				a.showHUD("info", tr("没有发现敏感文字，可以用马赛克手动框选"))
 			}

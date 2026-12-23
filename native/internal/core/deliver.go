@@ -33,6 +33,7 @@ const (
 	stepGap        = 350 * time.Millisecond // 多段粘贴之间：等目标应用把上一段（尤其图片）落进输入框
 	enterGap       = 120 * time.Millisecond // 等目标应用把粘贴内容落进输入框再回车
 	verifyWait     = 250 * time.Millisecond
+	verifyMore     = 450 * time.Millisecond // 没变化时再等这么久复核一次
 )
 
 // Payload 是一次发送的内容：文本，或图片（PNG，同时附文本作回退）。
@@ -304,7 +305,12 @@ func DeliverWith(sys System, target macos.FrontApp, p Payload, opt Options) (Che
 	if hasBefore {
 		sys.Sleep(verifyWait)
 		if front() && (dest == nil || dest.Valid()) {
-			if after, ok := vr.FocusedValue(); ok {
+			after, ok := vr.FocusedValue()
+			if ok && after == before { // 反应慢的应用可能还没显示出来：再等一会儿看一次才下结论
+				sys.Sleep(verifyMore)
+				after, ok = vr.FocusedValue()
+			}
+			if ok {
 				check = CheckUnchanged
 				if after != before {
 					check = CheckVerified

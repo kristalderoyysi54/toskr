@@ -129,6 +129,9 @@ func (a *app) fuseMarkers(k tokens, f *fusion) []fuseMarker {
 			m.label = trAs("执行中", "Running")
 		case live == nil || live.issue != "" && live.pending == nil:
 			m.label, m.icon, m.ink, m.paused = trAs("暂停监听", "Paused"), "eye-off", k.muted, true
+			if !p.left.IsZero() {
+				m.label = trAs("已停止", "Stopped")
+			}
 			if live != nil {
 				m.label = trAs("读取中断", "Unavailable")
 				if live.panelLost {

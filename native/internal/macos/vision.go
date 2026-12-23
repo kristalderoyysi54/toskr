@@ -115,12 +115,121 @@ func runeBoxes(cand objc.ID, s string) [][2]float64 {
 // OCRLines 同 OCR，但逐行带位置（图内翻译要把译文盖回原处）；w/h 为图片像素尺寸。
 // 语言固定简体中文 + 英文（与 Rust ocr.rs 一致）。
 func OCRLines(path string, w, h int) ([]OCRLine, error) {
-	return ocrLines(path, 0, w, h, false)
+	return ocrTall(path, w, h, false, nil)
 }
 
-// OCRLinesRunes 同 OCRLines，另带每个字的左右边：打码要按字的真实位置盖。
-func OCRLinesRunes(path string, w, h int) ([]OCRLine, error) {
-	return ocrLines(path, 0, w, h, true)
+// OCRLinesRunes 同 OCRLines，另带每个字的左右边：打码要按字的真实位置盖。step 报进度（第几段、共几段），只在图高得要分段时调用。
+func OCRLinesRunes(path string, w, h int, step func(i, n int)) ([]OCRLine, error) {
+	return ocrTall(path, w, h, true, step)
+}
+
+// 系统一次认不全很高的图，还不报错（1600 宽、高 17640 的一行都认不出）：高过 ocrTallH 就分段认，段间重叠 ocrOverlap，
+// 重叠要盖住两行大字，跨段的那行在另一段里是完整的。
+const (
+	ocrTallH   = 2000
+	ocrSegH    = 1600
+	ocrOverlap = 240
+)
+
+// ocrSegments：高 h 的图分成的各段 [上, 下)。
+func ocrSegments(h int) (out [][2]int) {
+	if h <= ocrTallH {
+		return [][2]int{{0, h}}
+	}
+	for y := 0; ; y += ocrSegH - ocrOverlap {
+		if y+ocrSegH >= h {
+			return append(out, [2]int{max(0, h-ocrSegH), h})
+		}
+		out = append(out, [2]int{y, y + ocrSegH})
+	}
+}
+
+// mergeOCRLines：把下一段（范围 seg）的结果并进来。重叠处两段都认出的同一行只留一份：贴着自己那段边缘的是被切断的，留另一份；都完整时留宽的。
+func mergeOCRLines(all, next []OCRLine, prevEnd, segTop int) []OCRLine {
+	cut := func(l OCRLine, edge float64) bool { return l.Y <= edge+3 && l.Y+l.H >= edge-3 }
+	kept := len(all)
+	for _, l := range next {
+		dup := false
+		for i := 0; i < kept; i++ {
+			o := all[i]
+			w := min(o.X+o.W, l.X+l.W) - max(o.X, l.X)
+			h := min(o.Y+o.H, l.Y+l.H) - max(o.Y, l.Y)
+			if w <= 0 || h <= 0 || h < min(o.H, l.H)/2 || w < min(o.W, l.W)/2 {
+				continue
+			}
+			dup = true
+			if oCut, lCut := cut(o, float64(prevEnd)), cut(l, float64(segTop)); oCut && !lCut || oCut == lCut && l.W > o.W {
+				all[i] = l
+			}
+			break
+		}
+		if !dup {
+			all = append(all, l)
+		}
+	}
+	return all
+}
+
+var (
+	cgImageCrop        func(img uintptr, r cgRect) uintptr
+	imageSourceFromURL func(url objc.ID, opts uintptr) uintptr
+	imageSourceImageAt func(src uintptr, i uintptr, opts uintptr) uintptr
+	loadImageIO        = sync.OnceValue(func() error {
+		loadScreen()
+		purego.RegisterLibFunc(&cgImageCrop, cg, "CGImageCreateWithImageInRect")
+		io, err := purego.Dlopen("/System/Library/Frameworks/ImageIO.framework/ImageIO", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+		if err == nil {
+			purego.RegisterLibFunc(&imageSourceFromURL, io, "CGImageSourceCreateWithURL")
+			purego.RegisterLibFunc(&imageSourceImageAt, io, "CGImageSourceCreateImageAtIndex")
+		}
+		return err
+	})
+)
+
+// ocrTall：不高的图一次认完，高的分段认，位置都按整张图算。
+func ocrTall(path string, w, h int, runes bool, step func(i, n int)) ([]OCRLine, error) {
+	segs := ocrSegments(h)
+	if len(segs) == 1 {
+		return ocrLines(path, 0, w, h, runes)
+	}
+	if err := loadImageIO(); err != nil {
+		return nil, err
+	}
+	var img uintptr
+	withPool(func() {
+		if src := imageSourceFromURL(class("NSURL").Send(sel("fileURLWithPath:"), nsString(path)), 0); src != 0 {
+			img = imageSourceImageAt(src, 0, 0)
+			CFRelease(src)
+		}
+	})
+	if img == 0 {
+		return nil, errors.New("图片读取失败")
+	}
+	defer CFRelease(img)
+	var all []OCRLine
+	for i, s := range segs {
+		if step != nil {
+			step(i+1, len(segs))
+		}
+		part := cgImageCrop(img, cgRect{Y: float64(s[0]), W: float64(w), H: float64(s[1] - s[0])})
+		if part == 0 {
+			return nil, errors.New("图片读取失败")
+		}
+		lines, err := ocrLines("", part, w, s[1]-s[0], runes)
+		CFRelease(part)
+		if err != nil {
+			return nil, err
+		}
+		for j := range lines {
+			lines[j].Y += float64(s[0])
+		}
+		if i == 0 {
+			all = lines
+		} else {
+			all = mergeOCRLines(all, lines, segs[i-1][1], s[0])
+		}
+	}
+	return all, nil
 }
 
 // 融合监听直接传入已遮盖的 CGImage，不经文件或剪贴板。

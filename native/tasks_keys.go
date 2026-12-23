@@ -102,7 +102,7 @@ func (a *app) taskKeys(c *ui.Context) {
 			next = ids[idx-1]
 		}
 		if removed, pos, ok := a.store.DeleteTask(t.ID); ok {
-			a.showHUDUndo("ok", tr("已删除 1 个任务"), func() { _ = a.store.RestoreTask(removed, pos) })
+			a.showHUDStep("ok", tr("已删除 1 个任务"), func() { _ = a.store.RestoreTask(removed, pos) })
 		}
 		a.taskFocus = next
 	}
@@ -137,7 +137,7 @@ func (a *app) taskQuickKeys(c *ui.Context, t store.Task) {
 		before := t
 		t.Section = next.ID
 		_ = a.store.UpdateTask(t)
-		a.showHUDUndo("ok", fmt.Sprintf(tr("已移到「%s」"), sectionTitle(next)), func() { _ = a.store.UpdateTask(before) })
+		a.showHUDStep("ok", fmt.Sprintf(tr("已移到「%s」"), sectionTitle(next)), func() { _ = a.store.UpdateTask(before) })
 	}
 }
 

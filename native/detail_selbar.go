@@ -217,7 +217,7 @@ func (a *app) detailSelection(src string) (int, int, string) {
 	if len(d.readSel) == 0 {
 		return 0, 0, ""
 	}
-	m := mapReadSelection(src, d.readSel)
+	m := mapMDSelection(src, d.readSel, d.mdSegs)
 	r := []rune(src)
 	if m[0] < 0 || m[1] > len(r) || m[0] >= m[1] {
 		return 0, 0, ""

@@ -81,6 +81,9 @@ stale = sorted({v for v in re.findall(r"toskr-(\d+\.\d+\.\d+)-", body) if v != v
 if stale:
     errs.append(f"文件名里出现了别的版本号 {', '.join(stale)}（从上一版复制过来没改？）")
 
+if re.search(r"首次打开请右键|right-click the app and choose Open, then", body):
+    errs.append("安装说明还是旧的「右键 → 打开」，macOS 15 起不管用：改成「双击一次点完成，再到 系统设置 → 隐私与安全性 点仍要打开」，写法见 README「安装」")
+
 for w in warns:
     print(f"⚠ {path}：{w}")
 if errs:

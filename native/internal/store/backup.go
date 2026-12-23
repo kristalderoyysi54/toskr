@@ -59,7 +59,8 @@ type Manifest struct {
 	CreatedAt time.Time         `json:"createdAt"`
 	Counts    map[string]int    `json:"counts"`
 	DataSHA   string            `json:"dataSha256"`
-	Media     map[string]string `json:"media"` // 文件名 → 明文 sha256
+	Media     map[string]string `json:"media"`          // 文件名 → 明文 sha256
+	Keys      *backupKeys       `json:"keys,omitempty"` // 设了备份密码才有
 }
 
 func counts(sn snapshot) map[string]int {
@@ -68,7 +69,7 @@ func counts(sn snapshot) map[string]int {
 }
 
 // ExportBackup 写 .toskr-backup（zip）：manifest.json + data.sealed + media/*.sealed。
-// 加密用本机数据密钥（与 Tauri 版一致：换机需同一钥匙串）。
+// 设了备份密码的用这份备份自己的密钥（backup_password.go），没设的用本机数据密钥，只能在本机打开。
 func (s *Store) ExportBackup(path string) (Manifest, error) {
 	if err := s.Flush(); err != nil {
 		return Manifest{}, err
@@ -81,10 +82,17 @@ func (s *Store) ExportBackup(path string) (Manifest, error) {
 		return Manifest{}, err
 	}
 	sum := sha256.Sum256(plain)
-	man := Manifest{Format: "toskr-native-backup/1", CreatedAt: time.Now(), Counts: counts(sn), DataSHA: hex.EncodeToString(sum[:]), Media: map[string]string{}}
+	man := Manifest{Format: backupFormat, CreatedAt: time.Now(), Counts: counts(sn), DataSHA: hex.EncodeToString(sum[:]), Media: map[string]string{}}
+	key, keys, err := s.newBackupKeys()
+	if err != nil {
+		return Manifest{}, err
+	}
+	if keys != nil {
+		man.Format, man.Keys = backupFormatPassword, keys
+	}
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
-	sealed, err := Seal(s.key, PurposeBackup, plain)
+	sealed, err := Seal(key, PurposeBackup, plain)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -98,7 +106,7 @@ func (s *Store) ExportBackup(path string) (Manifest, error) {
 		}
 		h := sha256.Sum256(img)
 		man.Media[f] = hex.EncodeToString(h[:])
-		ms, _ := Seal(s.key, PurposeBackup, img)
+		ms, _ := Seal(key, PurposeBackup, img)
 		if err := writeZip(zw, "media/"+f+".sealed", ms); err != nil {
 			return Manifest{}, err
 		}
@@ -132,7 +140,10 @@ type Preview struct {
 }
 
 // InspectBackup 校验备份（认证解密 + 明文哈希 + 媒体哈希）并给出合并预览，不改任何数据。
-func (s *Store) InspectBackup(path string) (*Preview, error) {
+// 设了密码又不能用本机密钥打开时返回 ErrBackupPassword，带上密码再调 InspectBackupWith。
+func (s *Store) InspectBackup(path string) (*Preview, error) { return s.InspectBackupWith(path, "") }
+
+func (s *Store) InspectBackupWith(path, password string) (*Preview, error) {
 	raw, err := readFileCapped(path)
 	if err != nil {
 		return nil, err
@@ -174,9 +185,16 @@ func (s *Store) InspectBackup(path string) (*Preview, error) {
 	if err := json.Unmarshal(files["manifest.json"], &man); err != nil || !strings.HasPrefix(man.Format, "toskr-native-backup/") {
 		return nil, errors.New("备份清单缺失或格式不支持")
 	}
-	plain, err := Open(s.key, PurposeBackup, files["data.sealed"])
+	key, err := s.backupKey(man, password)
 	if err != nil {
-		return nil, fmt.Errorf("无法解开备份（%w）：需要同一钥匙串的数据密钥", err)
+		return nil, err
+	}
+	plain, err := Open(key, PurposeBackup, files["data.sealed"])
+	if err != nil {
+		if man.Keys == nil {
+			return nil, errBackupOtherMac
+		}
+		return nil, err
 	}
 	if sum := sha256.Sum256(plain); hex.EncodeToString(sum[:]) != man.DataSHA {
 		return nil, errors.New("备份数据与清单哈希不一致")
@@ -186,7 +204,7 @@ func (s *Store) InspectBackup(path string) (*Preview, error) {
 		return nil, ErrCorrupt
 	}
 	for name, want := range man.Media {
-		mb, err := Open(s.key, PurposeBackup, files["media/"+name+".sealed"])
+		mb, err := Open(key, PurposeBackup, files["media/"+name+".sealed"])
 		if h := sha256.Sum256(mb); err != nil || hex.EncodeToString(h[:]) != want {
 			p.MissingMedia++
 			continue

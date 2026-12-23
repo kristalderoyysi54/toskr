@@ -317,7 +317,7 @@ func (a *app) secretCard(c *ui.Context, k tokens, st store.Settings, sec store.S
 				if removed, pos, ok := a.store.DeleteSecret(sec.ID); ok {
 					a.remask(sec.ID)
 					a.reload()
-					a.showHUDUndo("ok", tr("已删除 1 条秘文"), func() { _ = a.store.RestoreSecret(removed, pos); a.reload() })
+					a.showHUDStep("ok", tr("已删除 1 条秘文"), func() { _ = a.store.RestoreSecret(removed, pos); a.reload() })
 				}
 			}
 		})

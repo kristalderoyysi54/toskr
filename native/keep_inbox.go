@@ -228,7 +228,7 @@ func (a *app) keepClipsTo(notes []store.Note, section string) {
 	if len(copies) > 1 {
 		msg += trn(" %d 条", len(copies))
 	}
-	a.showHUDUndo("ok", msg+learned, func() { undo(); a.reload() })
+	a.showHUDStep("ok", msg+learned, func() { undo(); a.reload() })
 }
 
 // remindClip：设提醒等于收下——剪贴卡先收进收件箱，再建一条到期提醒（正文写进提醒备注）。
@@ -282,7 +282,7 @@ func (a *app) fileInbox(ids []string, section func(store.Note) string, quiet boo
 	if len(done) > 1 {
 		msg = fmt.Sprintf(tr("已按建议归好 %d 条"), len(done))
 	}
-	a.showHUDUndo("ok", msg+learned, func() {
+	a.showHUDStep("ok", msg+learned, func() {
 		for _, m := range slices.Backward(done) {
 			_ = a.store.MoveTo(m.id, m.from)
 		}
@@ -415,7 +415,7 @@ func (a *app) inboxDeleteAll() {
 				}
 			}
 			a.reload()
-			a.showHUDUndo("ok", fmt.Sprintf(tr("已清空收件箱 · 删除 %d 条"), len(removed)), func() {
+			a.showHUDStep("ok", fmt.Sprintf(tr("已清空收件箱 · 删除 %d 条"), len(removed)), func() {
 				_ = a.store.RestoreMany(removed)
 				a.reload()
 			})
@@ -435,7 +435,7 @@ func (a *app) inboxDoneAll() {
 		return
 	}
 	a.reload()
-	a.showHUDUndo("ok", trn("收件箱 %d 条已标为完成", len(ids)), func() {
+	a.showHUDStep("ok", trn("收件箱 %d 条已标为完成", len(ids)), func() {
 		for _, id := range ids {
 			_ = a.store.SetDone(id, false)
 		}

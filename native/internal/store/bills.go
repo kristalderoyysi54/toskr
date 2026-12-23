@@ -224,9 +224,31 @@ func (s *Store) RollForward(now time.Time) int {
 	return rolled
 }
 
-// BillsToRemind 返回今天应提醒的（账单, 剩余天数），并记入已提醒档位。
+// SkipPassedReminders：新建或改了账单时，已经过去的提醒档不算漏掉的。
+func (s *Store) SkipPassedReminders(id string, now time.Time) {
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	_ = s.mutate(func() bool {
+		i := s.billIndex(id)
+		if i < 0 {
+			return false
+		}
+		b := &s.bills[i]
+		days, n := int(b.NextDueAt.Sub(today).Hours()/24), len(b.Reminded)
+		for _, d := range b.RemindDays {
+			if days < d && !slices.Contains(b.Reminded, d) {
+				b.Reminded = append(slices.Clone(b.Reminded), d)
+			}
+		}
+		return len(b.Reminded) != n
+	})
+}
+
+// BillsToRemind 返回现在应提醒的（账单, 剩余天数），并记入已提醒档位。每天 9:00 起；那天没开着的，下次打开补最近一档。
 func (s *Store) BillsToRemind(now time.Time) []BillReminder {
 	var out []BillReminder
+	if now.Hour() < 9 {
+		return nil
+	}
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	_ = s.mutate(func() bool {
 		for i := range s.bills {
@@ -235,13 +257,17 @@ func (s *Store) BillsToRemind(now time.Time) []BillReminder {
 				continue
 			}
 			days := int(b.NextDueAt.Sub(today).Hours() / 24)
+			hit := false
 			for _, d := range b.RemindDays {
-				if days == d && !slices.Contains(b.Reminded, d) {
+				if days >= 0 && days <= d && !slices.Contains(b.Reminded, d) {
 					b.Reminded = append(b.Reminded, d)
-					out = append(out, BillReminder{Bill: *b, Days: d})
+					hit = true
 				}
 			}
-			if od := b.OverdueDays(now); od > 0 && od < -trialRemindKey(0) && now.Hour() >= 9 && len(b.RemindDays) > 0 && !slices.Contains(b.Reminded, -od) { // 逾期没还的卡：每天 9:00 起一次，直到标记已还或暂停
+			if hit {
+				out = append(out, BillReminder{Bill: *b, Days: days})
+			}
+			if od := b.OverdueDays(now); od > 0 && od < -trialRemindKey(0) && len(b.RemindDays) > 0 && !slices.Contains(b.Reminded, -od) { // 逾期没还的卡：每天 9:00 起一次，直到标记已还或暂停
 				b.Reminded = append(slices.DeleteFunc(slices.Clone(b.Reminded), func(k int) bool { return k < 0 && k > trialRemindKey(0) }), -od)
 				out = append(out, BillReminder{Bill: *b, Days: -od})
 			}

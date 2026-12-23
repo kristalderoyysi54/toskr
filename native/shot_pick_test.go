@@ -53,7 +53,7 @@ func TestShotOCRPickLines(t *testing.T) {
 		{Text: "视频会员", X: 20, Y: 70, W: 110, H: 24}, {Text: "¥68", X: 200, Y: 70, W: 50, H: 24},
 		{Text: "云盘", X: 20, Y: 120, W: 60, H: 24}, {Text: "¥21", X: 200, Y: 120, W: 50, H: 24},
 	}
-	ocrImageCodes = func(*image.RGBA, bool) ([]macos.OCRLine, []string, error) {
+	ocrImageCodes = func(*image.RGBA, bool, func(int, int)) ([]macos.OCRLine, []string, error) {
 		return lines, []string{"https://example.com/pay?id=1", "WIFI:S:toskr;;"}, nil
 	}
 	var opened string

@@ -82,14 +82,18 @@ When you leave Fusion, every window returns to its original position and size.
 - Image OCR handles supported sensitive text only. It does not detect faces, QR codes, or every kind of visual private information.
 - Core records and privacy processing are local by default, with no account system or telemetry. Optional AI, remote images, link summaries, exchange rates, and update checks may use the network.
 - Clipboard capture and task reminders work only while Toskr is running.
-- Encrypted storage stops other apps from reading or tampering with data files offline. It does not stop memory-level inspection on an unlocked machine. A full exported backup is plaintext, used to move data between machines, and the only recovery path if the keychain key is lost — keep it safe and export regularly.
+- Encrypted storage stops other apps from reading or tampering with data files offline. It does not stop memory-level inspection on an unlocked machine. Exported backups are encrypted. With a backup password, they open on another Mac and still work if the Keychain key is lost. Without one, they open only on the Mac that made them. A forgotten backup password can't be recovered.
 
 ## Install
 
 Requires **macOS 13 or later**, on Apple Silicon or Intel.
 
 1. Download the `.dmg` from the [latest release](https://github.com/kristalderoyysi54/toskr/releases/latest) and drag it into `Applications`.
-2. On first launch, use **right-click → Open** to open the self-signed app.
+2. Allow the first launch by hand. Toskr is self-signed, so macOS blocks it at first:
+   - Double-click the app once, then click **Done** in the warning
+   - Open System Settings → Privacy & Security and scroll down to Security
+   - Click **Open Anyway** and enter your login password if asked
+   - On macOS 13 and 14 you can also right-click the app and choose **Open**
 3. Follow the guide in System Settings → Privacy & Security and grant both permissions.
    - **Accessibility** reads selected text, returns to the target app, and performs the paste
    - **Input Monitoring** detects the global double-tap `⇧ Shift` gesture

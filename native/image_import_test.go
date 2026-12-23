@@ -113,7 +113,7 @@ func TestDraftImageChipOpenAndRemove(t *testing.T) {
 		t.Fatalf("缺查看入口 %v", tt.Texts())
 	}
 	old := a.draftImgs[0].file
-	a.replaceDraftImage(old, whitePNG(t, 50, 40), 50, 40)
+	a.replaceDraftImage(old, whitePNG(t, 50, 40), 50, 40, "")
 	if len(a.draftImgs) != 1 || a.draftImgs[0].w != 50 || a.draftImgs[0].file == old {
 		t.Fatalf("标注后应替换暂存图 %+v", a.draftImgs)
 	}

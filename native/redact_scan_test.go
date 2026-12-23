@@ -71,7 +71,7 @@ func TestShotRedactScan(t *testing.T) {
 	orig := ocrImageCodes
 	t.Cleanup(func() { ocrImageCodes = orig })
 	var cropW int
-	ocrImageCodes = func(img *image.RGBA, _ bool) ([]macos.OCRLine, []string, error) {
+	ocrImageCodes = func(img *image.RGBA, _ bool, _ func(int, int)) ([]macos.OCRLine, []string, error) {
 		cropW = img.Rect.Dx()
 		return []macos.OCRLine{{Text: "KEY=" + testAPIKey(), X: 20, Y: 40, W: 500, H: 30}}, nil, nil
 	}

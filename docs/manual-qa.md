@@ -74,6 +74,12 @@
 56. 回一句进度：设置 › 快捷键 给「回一句进度」录一组键，点进微信、飞书各一个聊天的输入框。① 按快捷键 → 小窗出现在聊天窗口中间偏上，输入框的光标还在闪；按 1～3 或点一句 → 那句出现在输入框里，**没有发出去**，气泡写「已粘贴，回车由你按」；约 1.5 秒后剪贴板还原 ② 发送方案设成「自动按回车」时重复 ① → 仍然不发出去 ③ 打开后直接打字、点别处、⌘Tab 换应用、按 Esc、半分钟不动 → 都自动收起；收起后数字键和 Esc 在别的应用里照常 ④ 任务名里带手机号时选那一句 → 提示含敏感内容、没有粘贴，小窗还在 ⑤ 配了 AI 时点「用 AI 换个说法」→ 换成两句，写的时候原来的照样能选 ⑥ 融合里、全屏 Space 上各试一次
 57. 小窗：用一个正在放视频的浏览器窗口，设置 › 快捷键 给「收成小窗」录一组键。① 按快捷键 → 窗口缩到右下角成为置顶小窗，画面照常在动，菜单栏亮录屏紫点，真窗口不在屏上，键盘到了下一个窗口；鼠标停上去才出按钮，移开只剩画面 ② 拖到任意位置松手 → 停在那里；拖到角落、边中点附近 → 中间写着吸到哪，松手吸过去；拖四边和四角 → 中间写宽高，形状不变；退出 Toskr 再打开、再收一次 → 位置、大小、在哪块屏幕都和上次一样（启动时不会自己打开小窗）③ 依次点「主窗口」、全屏、左半、右半、上半、下半、⋯ ›「弹出为独立窗口」→ 真窗口摆到对应的地方、在最前，小窗和紫点都没了；双击小窗、再按一次快捷键、⌘Tab 切到那个应用 → 都是回主窗口；点 − ＋ 时正在打字的窗口不丢键盘 ④ 点 ✕ → 窗口回原位、不抢前台，气泡上能撤销 ⑤ 收着时关掉那个窗口 → 小窗收起并提示；隐藏应用、最小化 → 写着「窗口已隐藏」，点程序坞叫它回来 → 回主窗口；在菜单栏停掉录屏 → 小窗收起、窗口放回；拔插显示器、锁屏再解锁 → 小窗还在，真窗口重新停好、不露在屏上 ⑥ 收着时 `kill -9` Toskr 再打开 → 窗口回原位 ⑦ 融合里右键左栏图标「收成小窗」→ 离开融合；再从「加入窗口」加回来 → 回到舞台，退出融合后在最初的位置 ⑧ 切到别的桌面、别的应用的全屏桌面再切回来，来回几次 → 小窗一直在、画面照常在动，真窗口始终不露面 ⑨ 私密名单里的应用收成小窗 → 画面蒙着、名字写「私密窗口」，停上去才揭开；按老板键 → 小窗消失、紫点灭，切回后都回来
 58. 键盘选中直接发送、另存为取消、面板里的遮挡：① 剪贴页按 ↓ 选中一条、不勾选，按 ⌘⏎ → 发到目标应用；⌘C → 贴到别处是这一条；搜索框里打字后 ↓ 再 ⌘⏎ 同样 ② 截图遮罩里点「另存为」，在系统保存面板点「取消」→ 气泡可撤销，点开后截图和标注都在；换个文件夹存一次，再存时停在那个文件夹 ③ 发一张带手机号、密钥的截图 → 图片隐私检查的遮挡框对准那几个字，不盖住同一行别的内容
+59. 捕获与剪贴的来源：① 访达里复制一张图、几张图、一个 PDF、几个文件 → 图片各成一张图片卡（标题是文件名、顺序同访达），文件收成完整路径；桌面、文稿里的文件第一次读会弹系统授权，拒绝后气泡写明去哪里允许，路径照样收下 ② Cursor、VS Code 里不选字双击 ⇧ → 开关面板，不把整行收进来；「预览」里选中一块图片双击 → 收成图片卡，没有选区时看会不会把整张图收进来
+60. 发送与到期提示：① 发到反应慢的应用（Electron 聊天窗口、远程桌面）→ 贴上了就标完成；认不出的留在「需处理」，气泡和抽屉里点「已贴上，标完成」后标完成，可撤销 ② 任务和账单同时到期、正在截图时到期 → 气泡一条条出，截完图还在；气泡空处不挡下面应用的点击 ③ 点任务、账单的到期气泡 → 列表滚到那一行
+61. 长截图识别：很长的聊天记录长图点「识别文字」→ 按钮显示进度，结果从头到尾都有；盾牌打码后逐段看一遍，漏掉的用马赛克手动补
+62. 融合里切走停掉规则：给浏览器窗口建一条「填入 / 点击」规则并启用。① 还在等的时候切到别的窗口 → 气泡「切走后停掉「…」」，点「切回并启用」→ 回到那扇窗口、规则重新在等；并排收成一页时同样 ② 不点气泡自己切回来 → 灰点悬停写「已停止 · 几点几分 切走了窗口」③ 等它跑完或失败后不点「标为已读」就切走 → 不弹气泡，切回来结果卡还在
+63. 应用状态的三种样子：设置 › 窗口与外观 › 融合。① Codex 没审核过 → 灰胶囊「等第一次上报」，悬停写改了哪个文件、备份在哪 ② 在 Codex 里运行 /hooks 审核，再发一句话 → 几秒后变绿「已接入」，左栏能看到 Codex 等确认、做完；ChatGPT 桌面端里的 Codex 再试一次 ③ 点「移除」再接入 → 回到「等第一次上报」
+64. 备份密码：① 没设密码点「导出…」→ 先出小窗；设好后导出，再点「立即备份」不再问密码 ② 把这份备份拿到另一台电脑（或另一个 macOS 用户）导入 → 问密码，输错能重试，打开后「整份恢复」，勾着「同时带回…」→ 笔记、图片、模板、化名、共享密钥、规则都在，秘文能解开，主题和快捷键没变 ③ 新电脑上第一次安装，照 README「安装」四小步能打开应用
 
 ## 发版后
 
@@ -90,6 +96,7 @@
 - 双击判定：两击间打字、夹杂其他键、按住过长、带其他修饰键、间隔超时都不触发，间隔可配置 — `TestDoubleTapTriggers` `TestTypingBetweenTapsCancels` `TestOtherKeyDuringTapRejects` `TestLongHoldRejects` `TestShiftWithOtherModifierRejects` `TestGapTimeoutRejectsAndRestarts` `TestConfigurableGap`
 - 划词捕获后还原原剪贴板、复制无效时改用辅助功能读取、无选中交给面板开关；迟到的复制不覆盖、不入库 — `TestCaptureViaCopyRestoresOriginalClipboard` `TestCaptureFallsBackToAXWhenCopyDoesNothing` `TestCaptureNothingSelected` `TestPropLateCopyRestoredNotIngested`
 - 同分组同正文去重并置顶；连续捕获 ×N、「已存在」可定位 — `TestAddDedupesWithinSectionAndMovesToTop` `TestHUDStreakTargetAndStealthUndo`
+- 复制文件：图片各成一张卡，其余收成路径；空选区不收整行，选中图片收成图片卡 — `TestCopiedFilesBecomeImagesOrPaths` `TestClipWatcherPrefersFiles` `TestFilePathResolvesReferenceURL` `TestCaptureEmptySelectionAndImage` `TestTriggerCapturesSelectedImage`
 - 隐身模式：非 warn 气泡静默，warn 照常显示 — `TestStealthSilencesNonWarn`
 
 列表与面板
@@ -115,6 +122,8 @@
 - 发送期间用户复制了新内容：不还原并给 info 气泡 — `TestDeliverDoesNotClobberUserCopyDuringRestoreWindow` `TestPropClipRestoreSkipTold`
 - 发送失败唤回面板、目标不变 — `TestPropFailedSendRevealsPanel`
 - 连点 / 连按只投递一次 — `TestPropDeliverOnceWhileInFlight` `TestQuickDoubleClickSendsOnce`
+- 没核实到贴上的不标完成、留在「需处理」，确认后标完成 — `TestFinishDeliverUnverifiedStaysOpen`
+- 撤销保留 10 步、到期自动作废；到期气泡排队、截图后放回，不处理就一直在；点气泡定位到任务 / 账单那一行；错过的账单提醒补一次 — `TestUndoKeepsSeveralSteps` `TestUndoStepsExpireAndCap` `TestDueToastStaysUntilHandled` `TestFocusTaskShowsRow` `TestFocusBillShowsRow` `TestBillReminderCatchesUp`
 - 有图读不出时整条不发、不标完成 — `TestPropSendNeverDropsImagesSilently`
 - 没有目标时 warn — `TestSendWithoutTargetWarns`
 - 图片说明进正文、图文交错顺序、输出格式（代码块 / 去 Markdown）、粘贴后回车 — `TestSendImageCardWithCaption` `TestSendMixedCardInterleaved` `TestFormatForDelivery` `TestDeliverWithEnterAndImage`
@@ -152,11 +161,13 @@ AI、最近发送与统计
 - 数据文件被外部修改：只读横幅、重新加载 / 另存恢复副本、修改给 warn；更新版本写入的数据只读 — `TestExternalModificationConflict` `TestConflictBannerReloads` `TestReadOnlyEditWarns` `TestNewerSchemaIsReadOnly`
 - 备份：合并导入先写恢复点、整份恢复、所有引用的媒体都进备份、拒绝压缩炸弹；旧 JSON 合并导入 — `TestBackupRoundTripMergesAndWritesRecoveryPoint` `TestReplaceFromBackup` `TestPropBackupCarriesEveryReferencedMedia` `TestPropBackupImportIgnoresExtrasAndRejectsBombs` `TestLegacyJSONImport`
 - 定期自动备份与保留份数、恢复点轮转与恢复 — `TestAutoBackupRun` `TestAutoBackupScheduleAndPrune` `TestRecoveryPointsDedupRotateAndRestore`
+- 备份密码：本机不问、换一把密钥凭密码打开、输错报错；换数据目录和整库换密钥时跟着走，密码文件坏了导出报错；整份恢复可带回模板、化名、共享密钥和规则，本机已有的保留 — `TestBackupPasswordOpensElsewhere` `TestBackupPasswordFollowsData` `TestReplaceFromBackupOwnContent` `TestBackupPasswordSheet` `TestBackupRestoreOnAnotherMac`
 - 恢复点引用的图片不被回收，恢复后图片都在 — `TestRecoveryPointKeepsItsImages`
 - 正式版接续旧版数据与旧版自定义目录 — `TestAdoptLegacyData` `TestInheritLegacyDataDir`
 
 详情窗
 
+- Markdown 正文：粗斜体、删除线、行内代码、链接、引用、任务框、多级列表、表格；划词换算回原文 — `TestParseInline` `TestDetailMarkdown` `TestMapMDSelection` `TestDetailCodeFollowsFontSize`
 - 编辑态 Esc / ⌘⏎ 保存并可撤销、清空不能保存 — `TestDetailEditEscAndCmdEnterSave`
 - 拖入 / ⌘V 图片追加并可撤销；拖进编辑器按落点插入 — `TestDetailDropAndPasteImages` `TestDropIntoDetailDraft`
 - 看图滚轮缩放、拖动平移、双击复位 — `TestDetailImageZoomPan`
@@ -180,6 +191,7 @@ AI、最近发送与统计
 - ⌥⏎ / ⌥ 双击 / 工具条「在编辑窗中打开」转标注窗（不先入库、标注带过去可再编辑、不重复加圆角阴影，标注窗 ✓ 才存入「剪贴」）；普通双击仍直接存入 — `TestShotAltEnterOpensEditor` `TestShotAltDoubleClickOpensEditor` `TestShotEditButtonOpensEditor`
 - 标注窗没出图就关（Esc / ✕ / 标题栏）：未存的截图或有标注时气泡可撤销、原样重开；截图前面板开着时存入或关窗后恢复面板 — `TestShotEditorEscUndoAndRestorePanel` `TestLongEditorEscUndoOnlyWhenSomethingLost` `TestLongEditorDiscardVisibleInStealth`（隐身下改走 warn 照样可见）
 - 另存为取消或失败时截图可找回；记住上次的文件夹 — `TestShotSaveAsCancelCanRestore` `TestLongEditorSaveAsFailureAndLastFolder`
+- 批注说明跟着图走（存入、替换、钉图、另存为）；长图分段识别并显示进度，没读到文字时不说已打码 — `TestWithCallouts` `TestCalloutsFollowEveryOutput` `TestOCRSegmentsAndMerge` `TestOCRTallImage` `TestLongOCRProgressAndEmptyScan`
 - 长截屏拼接（连续、吸顶 / 吸底只留一次、往回滚不重复、快滚不漏） — `TestPlainPageStitchesContiguously` `TestStickyHeaderAndFooterKeptOnce` `TestManualScrollBackDoesNotDuplicate` `TestFastScrollOnSparsePageNeitherDuplicatesNorSkips`
 - 钉图缩放、标注写回钉图、标注窗裁剪保存 — `TestPinWheelZoom` `TestLongEditorWritesBackToPin` `TestLongEditorDrawCropAndSave`
 - 图内翻译先走本机、缺语言包时的提示与改用 AI；本机翻译状态行 — `TestTranslateTextsLocalFirstThenFallback` `TestLocalTranslateStatusRow`
@@ -205,3 +217,4 @@ AI、最近发送与统计
 ## 签名与授权备注
 
 打包用钥匙串里的自签证书「Toskr Dev Signing」（`native/mygo.json` 的 `macos.signingIdentity`），同一证书重新编译不用重新授权辅助功能 / 输入监控。换机器时先在钥匙串建同名代码签名证书并信任，否则需在系统设置里删掉旧条目重新授权。
+- 切走时停掉还在等的一次性规则并提示、能切回启用，已有结果的留着；应用状态收到第一次上报才算接入 — `TestFuseLeaveOneShotRules` `TestFuseReturnWaitsForWindow` `TestAgentHeard` `TestAgentHookSettings`

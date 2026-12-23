@@ -16,7 +16,7 @@ import (
 // 数据目录由数据文件、media/、recovery/ 与 IM 消息账本组成；诊断日志与目录指针始终留在默认目录。
 
 // dirEntries 是迁移时要复制的数据目录成员。
-var dirEntries = []string{DataFile, "media", "recovery", "toskr-im-message-watch.jsonl"}
+var dirEntries = []string{DataFile, "media", "recovery", "toskr-im-message-watch.jsonl", backupKeyFile}
 
 // DirInfo 是数据目录预检结果。
 type DirInfo struct {
@@ -222,8 +222,9 @@ func PruneAutoBackups(dir string, keep int) (int, error) {
 	return n, nil
 }
 
-// ReplaceFromBackup 整份恢复（同 Tauri 完整备份导入）：先写恢复点，再用备份内容替换全部数据；设置保留本机。
-func (s *Store) ReplaceFromBackup(p *Preview) error {
+// ReplaceFromBackup 整份恢复（同 Tauri 完整备份导入）：先写恢复点，再用备份内容替换笔记、任务、订阅、秘文、消息等；设置保留本机。
+// own = true 时把备份里的自建内容（模板、化名、共享密钥、规则）补进设置，本机已有的保留。
+func (s *Store) ReplaceFromBackup(p *Preview, own bool) error {
 	if err := s.Flush(); err != nil {
 		return err
 	}
@@ -240,6 +241,9 @@ func (s *Store) ReplaceFromBackup(p *Preview) error {
 		s.notes, s.sections, s.tasks, s.taskSections = sn.Notes, sn.Sections, sn.Tasks, sn.TaskSections
 		s.bills, s.secrets, s.deliveries, s.outcomes = sn.Bills, sn.Secrets, sn.Deliveries, sn.Outcomes
 		s.messages, s.messagesGone, s.sendCounted = sn.Messages, sn.MessagesGone, sn.SendCounted
+		if own {
+			mergeOwnContent(&s.settings, sn.Settings)
+		}
 		return true
 	}); err != nil {
 		return err
@@ -304,6 +308,9 @@ func (s *Store) RekeyTo(dst string, key []byte) (DirInfo, error) {
 		return DirInfo{}, err
 	}
 	if err := t.Flush(); err != nil {
+		return DirInfo{}, err
+	}
+	if err := s.rekeyBackupPassword(dst, key); err != nil {
 		return DirInfo{}, err
 	}
 	const ledger = "toskr-im-message-watch.jsonl" // 消息账本（不加密）

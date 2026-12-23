@@ -349,6 +349,13 @@ func (a *app) endShot(reopen bool) {
 		return
 	}
 	a.shot = nil
+	if len(a.duePend)+len(a.billPend) > 0 {
+		a.onMain(func() { // 截图时把气泡藏了：没处理的到期任务放回来
+			if a.hud != nil && !a.hud.IsVisible() {
+				a.raiseDue()
+			}
+		})
+	}
 	setShotCursor(false)
 	close(s.done)
 	for _, d := range s.displays {
@@ -405,10 +412,10 @@ func (a *app) commitShot(d *shotDisplay, act shotAction, out *image.RGBA, place 
 	diag.Push("截图: 出图 %d×%d %s", w, h, act)
 	switch act {
 	case shotPin:
-		a.pinShot(out, d.X+place.X, d.Y+place.Y, float64(w)/d.sx, float64(h)/d.sy)
+		a.pinShot(out, d.X+place.X, d.Y+place.Y, float64(w)/d.sx, float64(h)/d.sy, caption)
 		return
 	case shotSaveAs:
-		go a.saveShotAs(raw, keep)
+		go a.saveShotAs(raw, keep, caption)
 		return
 	}
 	a.storeShot(raw, w, h, act, section, caption, front, frontID)
@@ -474,7 +481,8 @@ func shotSaveDir() string {
 
 // saveShotAs：系统保存面板，默认上次的文件夹（没有就是桌面）、「Toskr 截图 2026-10-31 14.05.03.png」。
 // keep 是出图前的样子（图、标注、裁剪）：取消或写入失败时气泡可「撤销」放回编辑窗；nil = 图还在别处（钉图），不用找回。
-func (a *app) saveShotAs(raw []byte, keep *longEditor) {
+// caption 是批注说明：文件里只有编号，存好后气泡给一颗「复制说明」。
+func (a *app) saveShotAs(raw []byte, keep *longEditor, caption string) {
 	name := tr("Toskr 截图") + time.Now().Format(" 2006-01-02 15.04.05.png")
 	path, err := saveShotDialog(mygo.SaveDialogOptions{DefaultPath: filepath.Join(shotSaveDir(), name),
 		CreateDirectories: true, Filters: []mygo.FileFilter{{Name: "PNG", Extensions: []string{"png"}}}})
@@ -499,6 +507,9 @@ func (a *app) saveShotAs(raw []byte, keep *longEditor) {
 			return
 		}
 		a.showHUD("ok", fmt.Sprintf(tr("已保存「%s」"), filepath.Base(path)))
+		if caption != "" {
+			a.hudOfferAction(tr("复制说明"), "copy", func() { a.copyText(caption) })
+		}
 	})
 }
 

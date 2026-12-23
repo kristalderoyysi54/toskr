@@ -161,7 +161,7 @@ func (a *app) bulkComplete(sel []store.Task) {
 	if len(before) == 0 {
 		return
 	}
-	a.showHUDUndo("ok", trn("已完成 %d 个任务", len(before)), func() {
+	a.showHUDStep("ok", trn("已完成 %d 个任务", len(before)), func() {
 		for _, id := range spawned {
 			a.store.DeleteTask(id)
 		}
@@ -182,7 +182,7 @@ func (a *app) bulkDelete(sel []store.Task) {
 			removed = append(removed, gone{r, pos})
 		}
 	}
-	a.showHUDUndo("ok", trn("已删除 %d 个任务", len(removed)), func() {
+	a.showHUDStep("ok", trn("已删除 %d 个任务", len(removed)), func() {
 		for i := len(removed) - 1; i >= 0; i-- {
 			_ = a.store.RestoreTask(removed[i].t, removed[i].pos)
 		}

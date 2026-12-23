@@ -84,6 +84,11 @@ func TestOverdueCardRemindsDaily(t *testing.T) {
 	for _, x := range a.store.Tasks() { // 只看账单：任务的到期气泡另有用例
 		_, _, _ = a.store.DeleteTask(x.ID)
 	}
+	for _, b := range a.store.Bills() { // 只留这张卡：几笔一起到的另有用例
+		if b.ID != card.ID {
+			a.store.DeleteBill(b.ID)
+		}
+	}
 	a.remind(day.Add(9 * time.Hour))
 	a.drainUpdates()
 	if a.hudKind != "due" || a.hudActLabel != "标记已还" {

@@ -90,7 +90,7 @@ func TestReplaceFromBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReplaceFromBackup(p); err != nil {
+	if err := s.ReplaceFromBackup(p, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range s.Notes() {

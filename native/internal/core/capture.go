@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"slices"
 	"strings"
 	"sync"
@@ -66,6 +67,8 @@ func setLateCopy(on bool, after int) {
 type Captured struct {
 	Text, HTML string
 	SourceURL  string // 复制来源网页（富文本图片的 Referer / 拒绝 file:// 判据）
+	PNG        []byte // 选中的是图片（没有文字时）
+	W, H       int
 	Source     macos.FrontApp
 	Warning    string // 剪贴板未能还原等，提示用户
 }
@@ -76,6 +79,19 @@ const (
 	copyPoll      = 15 * time.Millisecond
 	restoreDelay  = 1500 * time.Millisecond
 )
+
+// typeWebCustom：Chromium 系存网页自定义数据的类型。VS Code / Cursor 没选文字时按 ⌘C 会复制整行，并在这里注明是空选区。
+const typeWebCustom = "org.chromium.web-custom-data"
+
+var emptySelMark = utf16le(`"isFromEmptySelection":true`)
+
+func utf16le(s string) []byte {
+	out := make([]byte, 0, len(s)*2)
+	for _, b := range []byte(s) { // 只用于 ASCII
+		out = append(out, b, 0)
+	}
+	return out
+}
 
 // Capture 读取前台应用的选中内容：先 AX 直读，再走「⌘C + 剪贴板快照还原」拿富文本；
 // AX 报空不可信（部分终端从不填充），照样走剪贴板路径。没有选中内容返回 ok=false。
@@ -114,9 +130,23 @@ func Capture(sys System, front macos.FrontApp) (Captured, bool) {
 		if r, ok := sys.(interface{ ReadSourceURL() string }); ok && html != "" {
 			out.SourceURL = r.ReadSourceURL()
 		}
+		var copied []macos.Item // 要在还原之前读出来
+		if types := sys.Types(); slices.Contains(types, typeWebCustom) ||
+			out.Text == "" && (slices.Contains(types, macos.TypePNG) || slices.Contains(types, TypeTIFF)) {
+			copied = sys.Snapshot()
+		}
 		// 还原用户原剪贴板（带临时标记，监听不会把还原当成新复制）
 		markOwn(sys.Write(original, true))
 		setLateCopy(false, 0)
+		if len(copied) > 0 && bytes.Contains(copied[0][typeWebCustom], emptySelMark) {
+			return Captured{Source: front}, false // 编辑器自己说没有选中：复制来的是光标所在行
+		}
+		if out.Text == "" && axText == "" {
+			if ev, ok := ClipImage(copied); ok {
+				out.PNG, out.W, out.H = ev.PNG, ev.W, ev.H
+				return out, true
+			}
+		}
 	} else { // ⌘C 没及时生效：慢应用可能稍后才写，宽限期里守着（锁交给后台，期间别的剪贴板事务排队）
 		held = false
 		go watchLateCopy(sys, original, before)

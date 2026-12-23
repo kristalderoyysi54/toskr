@@ -92,7 +92,8 @@ func (a *app) hudReplaceAction(c *ui.Context, ink ui.Color, to string, ghost boo
 		})
 		if !ghost && b.Clicked() && a.hudReplace != nil {
 			fn := a.hudReplace
-			a.hudReplace, a.hudReplaceTo, a.hudUndo = nil, "", nil
+			a.hudReplace, a.hudReplaceTo = nil, ""
+			a.dropHUDUndo()
 			fn()
 		}
 	})

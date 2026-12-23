@@ -94,11 +94,11 @@ func (a *app) showHUD(kind, text string) { a.showHUDUndo(kind, text, nil) }
 func (a *app) showHUDUndo(kind, text string, undo func()) {
 	if kind != "warn" && a.store.Settings().Stealth {
 		diag.Push("隐身: 静默气泡 kind=%s", kind)
-		a.hudUndo = undo // 同 Tauri：隐身只压气泡，⌘Z 仍可撤销
+		a.pushUndo(kind, text, undo) // 同 Tauri：隐身只压气泡，⌘Z 仍可撤销
 		return
 	}
 	a.showHUDForce(kind, text)
-	a.hudUndo = undo
+	a.pushUndo(kind, text, undo)
 }
 
 func hudOverlapsPanel(b, panel mygo.Rectangle) bool {
@@ -216,6 +216,7 @@ func (a *app) showHUDForce(kind, text string) {
 	a.hudResend, a.hudResendTo = nil, ""
 	a.hudReplace, a.hudReplaceTo = nil, ""
 	a.hudAct, a.hudActLabel, a.hudActIcon = nil, "", ""
+	a.hudAct2, a.hudAct2Label, a.hudBills = nil, "", nil
 	a.hudGen++
 	gen := a.hudGen
 	if a.hud == nil {
@@ -237,7 +238,7 @@ func (a *app) showHUDForce(kind, text string) {
 
 // hudActionable：说话气泡形态（可撤销 / 到期 / 可定位到卡，同 Tauri hudActionable 看 targetId）。
 func (a *app) hudActionable() bool {
-	return a.hudUndo != nil || a.hudAct != nil || len(a.hudDue) > 0 || a.hudTarget != "" || (a.upd.pendingOpen || a.upd.newsPending) && a.hudKind == "info"
+	return a.hudUndo != nil || a.hudAct != nil || len(a.hudDue) > 0 || len(a.hudBills) > 0 || a.hudTarget != "" || (a.upd.pendingOpen || a.upd.newsPending) && a.hudKind == "info"
 }
 
 func (a *app) hudStreakOf(kind string) int {
@@ -296,6 +297,7 @@ func (a *app) dismissHUD() {
 			if a.hudGen == gen && a.hudLeaving {
 				a.hud.Hide()
 				a.hudLeaving = false
+				a.hudGone()
 			}
 		})
 	}()
@@ -313,7 +315,7 @@ type hudBubble struct {
 	sub        string           // 标题下的一行小字
 	resend     string           // 「添加到卡片」气泡：可改发到的目标应用名
 	replace    string           // 捕获气泡：几乎相同的旧卡预览（可用新内容替换它）
-	act        string           // 通用操作钮的文字（hud_action.go）
+	act, act2  string           // 通用操作钮的文字（hud_action.go）
 }
 
 // captureTag：捕获气泡预览前的类型小标——纯文本不标，其余同卡片通栏（图文 ×N / 图片 / 链接 / 语言名）。
@@ -357,7 +359,7 @@ func (a *app) hudView(c *ui.Context) {
 	registerFonts()
 	c.Root().Background(ui.Transparent)
 	reduce := reduceMotion(c)
-	cur := hudBubble{kind: a.hudKind, text: a.hudText, actionable: a.hudActionable(), undo: a.hudUndo != nil, due: a.hudDue, file: a.hudFile, count: a.hudStreakOf(a.hudKind), src: a.hudSrc, tag: a.hudTag, sub: a.hudSub, resend: a.hudResendTo, replace: a.hudReplaceTo, act: a.hudActLabel}
+	cur := hudBubble{kind: a.hudKind, text: a.hudText, actionable: a.hudActionable(), undo: a.hudUndo != nil, due: a.hudDue, file: a.hudFile, count: a.hudStreakOf(a.hudKind), src: a.hudSrc, tag: a.hudTag, sub: a.hudSub, resend: a.hudResendTo, replace: a.hudReplaceTo, act: a.hudActLabel, act2: a.hudAct2Label}
 	// 进场：opacity 0 → 1、y 10 → 0、scale 0.982 → 1（160ms ease-standard）；离场叠乘 opacity → 0、scale → 0.96
 	duration := 160 * time.Millisecond
 	if a.hudSide && !reduce {
@@ -466,7 +468,14 @@ func (a *app) hudBubbleView(c *ui.Context, b hudBubble, ghostMs float32) {
 			}
 			pill.Children(func() {
 				icon()
-				text(c, title, 12, 15, 500, ink).Wrap().MaxLines(3)
+				if b.sub == "" {
+					text(c, title, 12, 15, 500, ink).Wrap().MaxLines(3)
+					return
+				}
+				ui.Column(c).Shrink(1).Children(func() {
+					text(c, title, 12, 15, 500, ink).Wrap().MaxLines(2)
+					text(c, b.sub, 10, 12.5, 400, ink.Alpha(0.55)).SingleLine()
+				})
 			})
 			if !ghost && pill.Clicked() {
 				a.dismissHUD()
@@ -517,14 +526,14 @@ func (a *app) hudBubbleView(c *ui.Context, b hudBubble, ghostMs float32) {
 		if len(b.due) > 0 { // 到期气泡没有撤销，只留关闭
 			x := hudClose(c, ink)
 			if !ghost && x.Clicked() {
-				a.dismissHUD()
+				a.closeHUD()
 			}
 			return
 		}
 		if !b.undo { // 只可定位（如「已存在相同内容」）：不给撤销钮
 			x := hudClose(c, ink)
 			if !ghost && x.Clicked() {
-				a.dismissHUD()
+				a.closeHUD()
 			}
 			return
 		}
@@ -545,6 +554,7 @@ func (a *app) hudBubbleView(c *ui.Context, b hudBubble, ghostMs float32) {
 		})
 		if !ghost && undo.Clicked() && a.hudUndo != nil {
 			fn := a.hudUndo
+			a.dropHUDUndo()
 			a.showHUDForce("undone", tr("已撤销"))
 			fn()
 		}
@@ -565,7 +575,7 @@ func (a *app) hudBubbleView(c *ui.Context, b hudBubble, ghostMs float32) {
 			a.hudReplaceAction(c, ink, b.replace, ghost)
 		}
 		if b.act != "" {
-			a.hudActAction(c, ink, b.act, ghost)
+			a.hudActAction(c, ink, b.act, b.act2, ghost)
 		}
 	})
 	if a.hudSide {
@@ -617,6 +627,9 @@ func vibrancyFor(glassSetting string) mygo.Vibrancy {
 
 // hudBubbleH：气泡区高度（光标在其中时关闭鼠标穿透）；到期气泡多一行操作钮。
 func (a *app) hudBubbleH() int {
+	if len(a.hudDue) > 1 {
+		return 104 // 多一行任务名
+	}
 	if len(a.hudDue) > 0 || len(a.hudFile) > 0 || a.hudResendTo != "" || a.hudReplaceTo != "" || a.hudActLabel != "" {
 		return 88
 	}
@@ -709,11 +722,12 @@ func (a *app) hudResendNow() {
 	if fn == nil {
 		return
 	}
-	a.hudResend, a.hudResendTo, a.hudUndo = nil, "", nil
+	a.hudResend, a.hudResendTo = nil, ""
+	a.dropHUDUndo()
 	fn()
 }
 
-// hudDueActions：任务到期气泡里的「完成 · 10 分钟后 · 1 小时后 · 今晚 20:00 · 明早 9:00」（批量时为「全部…」，没有完成；已过的时刻不给）。
+// hudDueActions：任务到期气泡里的「完成 · 10 分钟后 · 1 小时后 · 今晚 20:00 · 明早 9:00」（批量时作用于全部，没有完成；已过的时刻不给）。
 func (a *app) hudDueActions(c *ui.Context, ink ui.Color, ids []string, ghost bool) {
 	ui.Row(c).Margin(5, 0, 0, 0).Gap(4).Wrap().Children(func() {
 		btn := func(key, label string) bool {
@@ -731,20 +745,12 @@ func (a *app) hudDueActions(c *ui.Context, ink ui.Color, ids []string, ghost boo
 			min   int
 			label string
 		}{{10, "10 分钟后"}, {60, "1 小时后"}} {
-			label := tr(o.label)
-			if len(ids) > 1 {
-				label = fmt.Sprintf(tr("全部%s"), label)
-			}
-			if btn(itoa(o.min), label) {
+			if btn(itoa(o.min), tr(o.label)) {
 				a.hudDueAction(ids, "snooze", o.min)
 			}
 		}
 		for _, o := range dueLaterOptions(a.now()) { // D3：推到今晚 / 明早
-			label := tr(o.label)
-			if len(ids) > 1 {
-				label = fmt.Sprintf(tr("全部%s"), label)
-			}
-			if btn(o.key, label) {
+			if btn(o.key, tr(o.label)) {
 				a.hudDueTo(ids, o.at)
 			}
 		}
@@ -827,10 +833,10 @@ func (a *app) hudDueAction(ids []string, action string, minutes int) {
 // hudOpen：点气泡本体查看——到期提醒去提醒页（单条打开该任务），捕获类定位到那张卡，其余唤出面板。
 func (a *app) hudOpen() {
 	due, target := a.hudDue, a.hudTarget
-	bill := a.hudKind == "due" && len(due) == 0 // 信用卡逾期
+	bills := a.hudBills
 	update := a.upd.pendingOpen && a.hudKind == "info"
 	news := a.upd.newsPending && a.hudKind == "info"
-	a.dismissHUD()
+	a.closeHUD() // 点开看过了：不再弹回来
 	if news {
 		a.openWhatsNew()
 		return
@@ -839,36 +845,25 @@ func (a *app) hudOpen() {
 		a.openUpdate()
 		return
 	}
-	if bill {
+	if len(bills) == 1 {
+		a.focusBill(bills[0])
+	} else if len(bills) > 1 {
 		a.openBills()
-		return
 	}
 	if a.panel != nil {
 		a.showPanel()
 	}
 	switch {
 	case len(due) > 0:
-		a.switchPage(pageTasks)
 		if len(due) == 1 {
-			for _, t := range a.store.Tasks() {
-				if t.ID == due[0] {
-					a.openTaskEdit(t)
-				}
-			}
+			a.focusTask(due[0])
+		} else {
+			a.openDueTasks()
 		}
 	case target != "":
 		if n, ok := a.store.Note(target); ok {
 			a.focusNote(n)
 		}
-	}
-}
-
-// showDueHUD：任务到期气泡（隐身模式下也显示：这是用户自己设的提醒）。
-func (a *app) showDueHUD(text string, ids []string) {
-	a.showHUDForce("due", text)
-	a.hudDue = ids
-	if a.hud != nil {
-		a.hud.SetSize(hudW, hudH+28)
 	}
 }
 

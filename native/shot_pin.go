@@ -30,6 +30,8 @@ type pinWin struct {
 	alpha    int // 透明度 %
 	zoomAt   time.Time
 	original *image.RGBA // 编辑标注前的原图（「还原原图」）
+	caption  string      // 图上批注的说明：存入「剪贴」/ 分组时作正文，另存为时可复制
+	origCaption string   // 编辑标注前的说明
 	win      *mygo.Window
 	frame    pinFrame // 拖动 / 缩放读写的窗口框（即 win；测试换成假窗口）
 	closing  bool
@@ -117,8 +119,8 @@ func pinResizeRect(edge string, r mygo.Rectangle, dx, dy int, ar, minW, maxW flo
 	return mygo.Rectangle{X: int(math.Round(x)), Y: int(math.Round(y)), Width: max(1, int(math.Round(w))), Height: max(1, int(math.Round(h)))}
 }
 
-func (a *app) pinShot(img *image.RGBA, x, y, w, h float64) {
-	a.pinAdd(&pinWin{img: img, w: w, h: h, factor: 1, alpha: 100},
+func (a *app) pinShot(img *image.RGBA, x, y, w, h float64, caption string) {
+	a.pinAdd(&pinWin{img: img, caption: caption, w: w, h: h, factor: 1, alpha: 100},
 		mygo.Rectangle{X: int(math.Round(x)), Y: int(math.Round(y)), Width: max(1, int(math.Round(w))), Height: max(1, int(math.Round(h)))})
 }
 
@@ -343,7 +345,7 @@ func (a *app) pinMenu(c *ui.Context, m *ui.Menu, p *pinWin) {
 		a.pinCopy(p)
 	}
 	if m.Item(tr("存入「剪贴」")).Chosen() {
-		a.storeShot(p.png(), w, h, shotSave, "", "", "", "")
+		a.storeShot(p.png(), w, h, shotSave, "", p.caption, "", "")
 	}
 	m.Submenu(tr("存入分组"), func(sm *ui.Menu) {
 		n := 0
@@ -353,7 +355,7 @@ func (a *app) pinMenu(c *ui.Context, m *ui.Menu, p *pinWin) {
 			}
 			n++
 			if sm.Item(sectionName(sec)).Chosen() {
-				a.storeShot(p.png(), w, h, shotSection, sec.ID, "", "", "")
+				a.storeShot(p.png(), w, h, shotSection, sec.ID, p.caption, "", "")
 			}
 		}
 		if n == 0 {
@@ -361,7 +363,7 @@ func (a *app) pinMenu(c *ui.Context, m *ui.Menu, p *pinWin) {
 		}
 	})
 	if m.Item(tr("另存为图片…")).Chosen() {
-		go a.saveShotAs(p.png(), nil)
+		go a.saveShotAs(p.png(), nil, p.caption)
 	}
 	if m.Item(tr("识别文字…")).Chosen() {
 		a.pinOCR(p)

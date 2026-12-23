@@ -88,60 +88,11 @@ func (a *app) remind(now time.Time) {
 	if due := a.store.DueForReminder(now); len(due) > 0 {
 		a.remindTasks(due, now)
 	}
-	var late []store.Bill
-	for _, r := range a.store.BillsToRemind(now) {
-		if r.Days < 0 {
-			late = append(late, r.Bill)
-			continue
+	if a.store.Settings().SubscriptionsEnabled {
+		if rs := a.store.BillsToRemind(now); len(rs) > 0 {
+			a.remindBills(rs)
 		}
-		amt := money(billCur(r.Bill, a.store.Settings().Currency), r.Bill.Amount)
-		body := trn("%s %s · %d 天后到期", r.Bill.Name, amt, r.Days)
-		switch {
-		case r.Trial && r.Days == 0:
-			body = fmt.Sprintf(tr("%s 免费试用今天结束，之后自动扣 %s；不用了记得取消"), r.Bill.Name, amt)
-		case r.Trial:
-			body = fmt.Sprintf(tr("%s 免费试用明天结束，之后自动扣 %s；不用了记得取消"), r.Bill.Name, amt)
-		case r.Days == 0:
-			body = fmt.Sprintf(tr("%s %s · 今天到期"), r.Bill.Name, amt)
-		case r.Bill.Kind == "subscription":
-			body += tr(" · 还在用吗？点开处理")
-		}
-		a.notify("bill-"+r.Bill.ID, tr("账单提醒"), body)
 	}
-	if len(late) > 0 && a.store.Settings().SubscriptionsEnabled {
-		a.remindOverdue(late, now)
-	}
-}
-
-// remindOverdue：信用卡逾期。系统通知放不了按钮，所以默认出气泡，里面直接「标记已还」；按「提醒方式」只选系统通知时才走通知，
-// 被拒退回气泡。任务的到期气泡正挂着等人处理时也走通知，不顶掉它。
-func (a *app) remindOverdue(late []store.Bill, now time.Time) {
-	b := late[0]
-	body := trn("%s 已逾期 %d 天", b.Name, b.OverdueDays(now))
-	if len(late) > 1 {
-		body = trn("%d 张信用卡逾期未还", len(late))
-	}
-	bubble := func() {
-		a.showHUDForce("due", body)
-		if len(late) > 1 {
-			a.hudOfferAction(tr("去处理"), "credit-card", a.openBills)
-			return
-		}
-		a.hudOfferAction(tr("标记已还"), "check", func() { a.markPaidNow(b) })
-	}
-	via := a.store.Settings().ReminderVia
-	a.panelUpdate(func() {
-		busy := a.hud != nil && a.hud.IsVisible() && a.hudKind == "due"
-		if via != "system" && !busy {
-			bubble()
-		}
-		if via == "system" || via == "both" || busy {
-			if err := sysNotify(a, "bill-"+b.ID, tr("账单提醒"), body); err != nil && via == "system" && !busy {
-				diag.Push("通知失败(%v)，改用气泡", err)
-				bubble()
-			}
-		}
-	})
 }
 
 // openBills：打开面板到订阅子页。
@@ -165,10 +116,7 @@ var sysNotify = func(a *app, id, title, body string) error { // 测试替换
 	n := mygo.NewNotification(mygo.NotificationOptions{ID: id, Title: title, Body: body, Group: "toskr-reminders"})
 	n.OnClick(func() {
 		a.panel.Update(func() {
-			if strings.HasPrefix(id, "bill-") && a.store.Settings().SubscriptionsEnabled { // 账单提醒：直接打开订阅子页处理
-				a.switchPage(pageTasks)
-				a.taskSub = 2
-			}
+			a.openNotified(id)
 			a.showPanel()
 		})
 	})

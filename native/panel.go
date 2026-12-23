@@ -738,11 +738,8 @@ func (a *app) panelKeys(c *ui.Context) {
 		a.searchOpen = true
 		a.search.Focus()
 	}
-	if !typing && c.Shortcut(ui.Cmd, ui.KeyZ) && a.hudUndo != nil { // HUD「撤销」的键盘入口
-		fn := a.hudUndo
-		a.hudUndo = nil
-		fn()
-		a.showHUD("undone", tr("已撤销"))
+	if !typing && c.Shortcut(ui.Cmd, ui.KeyZ) { // HUD「撤销」的键盘入口
+		a.undoLast()
 	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyBackspace) && (a.page == pageTasks || (a.page == pageNotes && a.noteSub == 0)) {
 		a.clearAllDone(c)

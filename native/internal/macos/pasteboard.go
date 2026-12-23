@@ -3,6 +3,7 @@
 package macos
 
 import (
+	"strings"
 	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
@@ -146,6 +147,38 @@ func nsDataBytes(d objc.ID) []byte {
 
 // TypeFileURL：Finder 复制文件时每项一个 file:// URL。
 const TypeFileURL = "public.file-url"
+
+// FilePath 把 file:// 地址换成本机路径（末尾不带 /），不是文件地址返回空。
+// 访达给的常是「file:///.file/id=…」这种按编号的引用，要系统换算成真实路径。
+func FilePath(fileURL string) (p string) {
+	load()
+	withPool(func() {
+		u := class("NSURL").Send(sel("URLWithString:"), nsString(strings.TrimSpace(fileURL)))
+		if u == 0 || !objc.Send[bool](u, sel("isFileURL")) {
+			return
+		}
+		if real := u.Send(sel("filePathURL")); real != 0 {
+			u = real
+		}
+		p = goString(uintptr(u.Send(sel("path"))))
+	})
+	return
+}
+
+// FilePaths 读剪贴板里的本机文件路径（只取地址，不读图标等附带数据）。
+func FilePaths() (out []string) {
+	load()
+	withPool(func() {
+		arr := general().Send(sel("pasteboardItems"))
+		for i, n := 0, objc.Send[int](arr, sel("count")); i < n; i++ {
+			s := goString(uintptr(arr.Send(sel("objectAtIndex:"), i).Send(sel("stringForType:"), nsString(TypeFileURL))))
+			if p := FilePath(s); p != "" {
+				out = append(out, p)
+			}
+		}
+	})
+	return out
+}
 
 // ImageToPNG 用 ImageIO（NSBitmapImageRep）把任意系统可读的位图（JPEG/HEIC/GIF/TIFF/PNG…）转成 PNG；不认识返回 nil。
 func ImageToPNG(data []byte) []byte {

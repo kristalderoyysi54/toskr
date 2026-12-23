@@ -218,6 +218,11 @@ func (a *app) tasksPage(c *ui.Context) {
 }
 
 func (a *app) taskSubBody(c *ui.Context, k tokens, now time.Time) {
+	defer func() {
+		if a.page == pageTasks && a.rowJumpAt.IsZero() {
+			a.rowJump = "" // 这一页里没有要找的那行：不留到以后突然滚动
+		}
+	}()
 	if a.taskSub == 2 {
 		a.billsPage(c, k)
 		return
@@ -794,7 +799,7 @@ func (a *app) taskSection(c *ui.Context, k tokens, g taskGroup, now time.Time) {
 					m.Separator()
 					if m.Item(tr("删除分组")).Chosen() {
 						if undo, ok := a.store.DeleteTaskSection(g.sec.ID); ok {
-							a.showHUDUndo("ok", fmt.Sprintf(tr("已删除分组「%s」，任务移回收集箱"), g.sec.Name), undo)
+							a.showHUDStep("ok", fmt.Sprintf(tr("已删除分组「%s」，任务移回收集箱"), g.sec.Name), undo)
 						}
 					}
 				})
@@ -848,6 +853,7 @@ func (a *app) taskRow(c *ui.Context, k tokens, t store.Task, now time.Time) {
 	if a.taskFocus == t.ID && a.page == pageTasks { // 键盘焦点环（同 Tauri focus ring）
 		card.Border(2, stok(c).primary.Alpha(0.6))
 	}
+	a.jumpRow(c, card, "task-"+t.ID)
 	hovered := card.Hovered()
 	lifted(card, k, hovered) // TaskRow：悬停抬起，150ms
 	card.ContextMenu(func(m *ui.Menu) { a.taskMenu(c, m, t) })
@@ -977,7 +983,7 @@ func (a *app) taskRow(c *ui.Context, k tokens, t store.Task, now time.Time) {
 			}
 			if ghostIconButton(c, k, "tdel-"+t.ID, "trash-2", tr("删除任务"), 16, 12, true, hovered).Clicked() {
 				if removed, pos, ok := a.store.DeleteTask(t.ID); ok {
-					a.showHUDUndo("ok", tr("已删除 1 个任务"), func() { _ = a.store.RestoreTask(removed, pos) })
+					a.showHUDStep("ok", tr("已删除 1 个任务"), func() { _ = a.store.RestoreTask(removed, pos) })
 				}
 			}
 		})
@@ -1057,7 +1063,7 @@ func (a *app) taskMenu(c *ui.Context, m *ui.Menu, t store.Task) {
 	m.Separator()
 	if m.Item(tr("删除")).Chosen() {
 		if removed, pos, ok := a.store.DeleteTask(t.ID); ok {
-			a.showHUDUndo("ok", tr("已删除 1 个任务"), func() { _ = a.store.RestoreTask(removed, pos) })
+			a.showHUDStep("ok", tr("已删除 1 个任务"), func() { _ = a.store.RestoreTask(removed, pos) })
 		}
 	}
 }

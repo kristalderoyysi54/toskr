@@ -284,7 +284,11 @@ func (a *app) runAutoBackup(manual bool, now time.Time) {
 func (a *app) autoBackupRows(c *ui.Context, k tokens, s settingsTokens) []setRow {
 	st := a.store.Settings()
 	on := !st.AutoBackupOff
-	rows := []setRow{{title: tr("定期自动备份"), hint: tr("每天一次，只能在本机恢复"), control: func() {
+	hint := tr("每天一次，只能在本机恢复")
+	if a.store.HasBackupPassword() {
+		hint = trAs("每天一次，用备份密码可以在别的电脑恢复", "Once a day. Opens on another Mac with your backup password.")
+	}
+	rows := []setRow{{title: tr("定期自动备份"), hint: hint, control: func() {
 		if toggle(c, s, &on) {
 			cur := a.store.Settings()
 			cur.AutoBackupOff = !on

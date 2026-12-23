@@ -57,7 +57,7 @@ body.nogl{background:radial-gradient(120% 90% at 72% 40%,var(--pine-2),var(--pin
 .nav .in{display:flex;align-items:center;gap:1.5rem;width:100%;padding-inline:clamp(0px,3vw,3rem)}
 .mark{font:900 1.35rem/1 var(--display);letter-spacing:.02em;text-decoration:none;display:flex;align-items:center;gap:.55rem}
 .mark i{width:.62rem;height:.62rem;border-radius:50%;background:var(--amber);box-shadow:0 0 14px var(--ember)}
-.nav nav{display:flex;gap:1.4rem;margin-left:auto;font-size:.9rem}
+.nav nav{display:flex;align-items:center;gap:1.4rem;margin-left:auto;font-size:.9rem}
 .nav nav a{text-decoration:none;color:var(--bone-2)}
 .nav nav a:hover{color:var(--bone)}
 .btn{display:inline-flex;align-items:center;gap:.6rem;min-height:44px;padding:.55rem 1.15rem;border-radius:999px;
@@ -229,7 +229,7 @@ footer.end{position:relative;z-index:2;display:flex;flex-wrap:wrap;gap:.5rem 1.5
         <li><b>加密存储</b>笔记、图片和消息记录以 AES-256-GCM 加密落盘，密钥放在 macOS 登录钥匙串。</li>
         <li><b>不用账号，没有遥测</b>存储、识别、替换、OCR、截图与标注都在本机完成。</li>
       </ul>
-      <p class="note">可能联网的功能：AI 助手、远程图片、链接摘要、汇率、更新检查。图片 OCR 只处理支持识别的敏感文字，不识别人脸、二维码等其他视觉信息。完整导出的备份是明文，请妥善保管。</p>
+      <p class="note">可能联网的功能：AI 助手、远程图片、链接摘要、汇率、更新检查。图片 OCR 只处理支持识别的敏感文字，不识别人脸、二维码等其他视觉信息。导出的备份是加密的，设了备份密码才能在别的电脑打开。</p>
     </div>
   </section>
 
@@ -293,7 +293,7 @@ footer.end{position:relative;z-index:2;display:flex;flex-wrap:wrap;gap:.5rem 1.5
       </div>
       <ol class="steps">
         <li><span><b>拖进「应用程序」</b>打开下载的 .dmg，把 Toskr 拖到旁边的「应用程序」快捷方式上。</span></li>
-        <li><span><b>第一次：右键 → 打开</b>Toskr 是自签名应用，第一次需要右键选「打开」，之后正常双击即可。</span></li>
+        <li><span><b>第一次：手动放行</b>双击打开一次，看到提示点「完成」。再到「系统设置 → 隐私与安全性」，滑到「安全性」，点「仍要打开」并输入登录密码。之后正常双击即可。macOS 13、14 也可以直接右键 → 打开。</span></li>
         <li><span><b>授予两项权限</b>辅助功能用来读取选中文字、切回目标应用并粘贴。输入监控用来识别全局连按两下 ⇧ Shift。</span></li>
       </ol>
     </div>

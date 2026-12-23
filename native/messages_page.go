@@ -228,18 +228,18 @@ func (a *app) msgBulkBar(c *ui.Context, k tokens, chosen []store.Message) {
 		if button(c, s, trAs("恢复", "Restore")) {
 			a.store.SetMessagesStatus(ids, "new")
 			a.clearMsgChosen()
-			a.showHUDUndo("ok", fmt.Sprintf(tr("已恢复 %d 条为待处理"), len(ids)), func() { a.store.SetMessagesStatus(ids, "done") })
+			a.showHUDStep("ok", fmt.Sprintf(tr("已恢复 %d 条为待处理"), len(ids)), func() { a.store.SetMessagesStatus(ids, "done") })
 		}
 	} else if button(c, s, "已处理") {
 		prev := a.msgFilter
 		a.store.SetMessagesStatus(ids, "done")
 		a.clearMsgChosen()
-		a.showHUDUndo("ok", trn("已处理 %d 条消息", len(ids)), func() { a.store.SetMessagesStatus(ids, prev) })
+		a.showHUDStep("ok", trn("已处理 %d 条消息", len(ids)), func() { a.store.SetMessagesStatus(ids, prev) })
 	}
 	if a.iconButton(c, k, "trash-2", 22, 13, tr("删除所选消息")) {
 		removed := a.store.RemoveMessages(ids)
 		a.clearMsgChosen()
-		a.showHUDUndo("ok", trn("已删除 %d 条消息", len(removed)), func() { a.store.RestoreMessages(removed) })
+		a.showHUDStep("ok", trn("已删除 %d 条消息", len(removed)), func() { a.store.RestoreMessages(removed) })
 	}
 	if a.iconButton(c, k, "x", 22, 13, tr("取消选择")) {
 		a.clearMsgChosen()
@@ -257,7 +257,7 @@ func (a *app) clearDoneMessages() {
 		return
 	}
 	removed := a.store.RemoveMessages(ids)
-	a.showHUDUndo("ok", trn("已清空 %d 条已处理消息", len(removed)), func() { a.store.RestoreMessages(removed) })
+	a.showHUDStep("ok", trn("已清空 %d 条已处理消息", len(removed)), func() { a.store.RestoreMessages(removed) })
 }
 
 // msgClick：点卡选择（同 Tauri handleCardClick）——⇧ 范围并入、⌘ 切换、单选再点取消。
@@ -468,7 +468,7 @@ func (a *app) messageActions(c *ui.Context, k tokens, m store.Message) {
 		} else if btn("check", tr("标记已处理")).Clicked() {
 			prev := m.Status
 			a.store.SetMessagesStatus([]string{m.ID}, "done")
-			a.showHUDUndo("ok", tr("已标记处理"), func() { a.store.SetMessagesStatus([]string{m.ID}, prev) })
+			a.showHUDStep("ok", tr("已标记处理"), func() { a.store.SetMessagesStatus([]string{m.ID}, prev) })
 		}
 		btn("alarm-clock", tr("提醒我")).Menu(func(menu *ui.Menu) {
 			a.presetMenu(menu, func(at time.Time) { a.messageToTask(m, "reminder", at) })
@@ -494,7 +494,7 @@ func (a *app) messageActions(c *ui.Context, k tokens, m store.Message) {
 				menu.Separator()
 				if menu.Item(tr("删除消息")).Chosen() {
 					removed := a.store.RemoveMessages([]string{m.ID})
-					a.showHUDUndo("ok", tr("已删除这条消息"), func() { a.store.RestoreMessages(removed) })
+					a.showHUDStep("ok", tr("已删除这条消息"), func() { a.store.RestoreMessages(removed) })
 				}
 			}
 		})
@@ -617,7 +617,7 @@ func (a *app) messageMenu(menu *ui.Menu, m store.Message) {
 	} else if menu.Item(tr("标记已处理")).Chosen() {
 		prev := m.Status
 		a.store.SetMessagesStatus([]string{m.ID}, "done")
-		a.showHUDUndo("ok", tr("已标记处理"), func() { a.store.SetMessagesStatus([]string{m.ID}, prev) })
+		a.showHUDStep("ok", tr("已标记处理"), func() { a.store.SetMessagesStatus([]string{m.ID}, prev) })
 	}
 	menu.Submenu(tr("提醒我"), func(sm *ui.Menu) {
 		a.presetMenu(sm, func(at time.Time) { a.messageToTask(m, "reminder", at) })
@@ -643,6 +643,6 @@ func (a *app) messageMenu(menu *ui.Menu, m store.Message) {
 	}
 	if m.Status == "done" && menu.Item(tr("删除消息")).Chosen() {
 		removed := a.store.RemoveMessages([]string{m.ID})
-		a.showHUDUndo("ok", tr("已删除这条消息"), func() { a.store.RestoreMessages(removed) })
+		a.showHUDStep("ok", tr("已删除这条消息"), func() { a.store.RestoreMessages(removed) })
 	}
 }

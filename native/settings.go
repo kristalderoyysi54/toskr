@@ -586,7 +586,7 @@ func (a *app) settingsView(c *ui.Context) {
 			{{title: tr("AI 智能"), rows: a.aiSettingsRows(c, k, s, st, &changed)}},
 			{
 				{title: tr("提醒"), rows: []setRow{
-					{title: tr("任务到期与账单提醒"), hint: tr("账单走系统通知"), control: setToggle(st.DueReminders, func(s *store.Settings, v bool) { s.DueReminders = v })},
+					{title: tr("任务到期与账单提醒"), hint: tr("Toskr 没开时不提醒，下次打开补上"), control: setToggle(st.DueReminders, func(s *store.Settings, v bool) { s.DueReminders = v })},
 					{title: tr("任务提醒方式"), hint: tr("系统通知在锁屏时也能看到"), control: func() {
 						sel := max(0, slices.Index([]string{"hud", "system", "both"}, cmpOr(st.ReminderVia, "hud")))
 						if segmented(c, k, &sel, tr("气泡"), tr("系统通知"), tr("两者")) {
@@ -671,11 +671,16 @@ func (a *app) dataSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 	backup := append(a.dataDirRows(c, k, s), []setRow{
 		{title: tr("导出备份"), hint: tr("换电脑时用"), tip: tr("备份文件是加密的"), control: func() {
 			if button(c, s, "导出…") {
-				a.exportBackup(c)
+				if a.store.HasBackupPassword() {
+					a.exportBackup()
+				} else {
+					a.askBackupPassword(true)
+				}
 			}
 		}},
+		a.backupPasswordRow(c, k, s),
 		a.legacyMigrationRow(c, k, s),
-		{title: tr("从备份导入"), hint: tr("合并，或整份恢复"), tip: tr("合并：两边都有的保留本机的。整份恢复：用备份替换全部数据，设置保留。导入前会先存一个恢复点。"), control: func() {
+		{title: tr("从备份导入"), hint: tr("合并，或整份恢复"), tip: tr("合并：两边都有的保留本机的。整份恢复：换成备份里的数据，设置保留。导入前会先存一个恢复点。"), control: func() {
 			if button(c, s, "选择文件…") {
 				a.inspectBackup(c)
 			}
@@ -707,15 +712,7 @@ func (a *app) dataSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 		backup = append(backup, setRow{title: tr("待导入的备份"), hint: hint, control: func() {
 			ui.Row(c).Gap(6).Children(func() {
 				if !legacy && button(c, s, "整份恢复") {
-					err := a.store.ReplaceFromBackup(p)
-					importPreview = nil
-					if err != nil {
-						a.showHUD("warn", tr("恢复失败：")+errText(err))
-					} else {
-						a.showHUD("ok", tr("已用备份替换全部数据（恢复前的数据存了一个恢复点）"))
-						a.recovery = a.store.RecoveryPoints()
-						a.reload()
-					}
+					a.askReplaceBackup(p)
 				}
 				if button(c, s, "合并导入") {
 					n, err := a.store.ImportBackup(p)
@@ -788,21 +785,6 @@ func cmpOr(a, b string) string {
 	return b
 }
 
-func (a *app) exportBackup(c *ui.Context) {
-	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: a.settingsWin, Title: tr("导出备份"),
-		DefaultPath: "Toskr-" + time.Now().Format("20060102-1504") + ".toskr-backup",
-		Filters:     []mygo.FileFilter{{Name: tr("Toskr 备份"), Extensions: []string{"toskr-backup"}}}})
-	if err != nil || path == "" {
-		return
-	}
-	man, err := a.store.ExportBackup(path)
-	if err != nil {
-		a.showHUD("warn", tr("导出失败：")+errText(err))
-		return
-	}
-	a.showHUD("ok", trn("已导出：笔记 %d · 图片 %d", man.Counts["notes"], len(man.Media)))
-}
-
 func (a *app) inspectBackup(c *ui.Context) {
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.settingsWin, Title: tr("选择备份"),
 		Filters: []mygo.FileFilter{{Name: tr("Toskr 备份 / 旧 JSON"), Extensions: []string{"toskr-backup", "json", "bak"}}}})
@@ -813,12 +795,7 @@ func (a *app) inspectBackup(c *ui.Context) {
 		a.inspectTauriSnapshot(paths[0])
 		return
 	}
-	p, err := a.store.InspectBackup(paths[0])
-	if err != nil {
-		a.showHUD("warn", tr("备份无法使用：")+errText(err))
-		return
-	}
-	importPreview = p
+	a.openBackup(paths[0])
 }
 
 // inspectTauriSnapshot：解 Tauri 迁移保险档（recovery/pre-encrypt-*.bak）。取钥匙串可能弹授权，放后台。
@@ -1179,8 +1156,9 @@ func (a *app) mergeReleaseRow(c *ui.Context, s settingsTokens) setRow {
 
 // agentHookStates：各工具的接入情况。读的是对方的配置文件（几十 KB），设置页每帧都画，缓存两秒。
 var agentStateCache struct {
-	at time.Time
-	v  map[string]int
+	at    time.Time
+	v     map[string]int
+	heard map[string]int64 // 设置页用到时才读，跟着 v 一起过期
 }
 
 func agentHookStates() map[string]int {
@@ -1189,15 +1167,18 @@ func agentHookStates() map[string]int {
 		for i := range agentKinds {
 			v[agentKinds[i].id] = agentKinds[i].state()
 		}
-		agentStateCache.v, agentStateCache.at = v, time.Now()
+		agentStateCache.v, agentStateCache.heard, agentStateCache.at = v, nil, time.Now()
 	}
 	return agentStateCache.v
 }
 
 // agentHookRows：设置 › 窗口与外观 › 融合 的几行——每个工具一行，接入情况在右侧：
-// 没装是灰胶囊，没接是「接入」，接过的旧版是「更新」，已接入是绿胶囊 + 文字链「移除」。
+// 没装是灰胶囊，没接是「接入」，接过的旧版是「更新」；配置写好但还没收到过上报是灰胶囊「等第一次上报」，收到过才是绿胶囊「已接入」，都带文字链「移除」。
 func (a *app) agentHookRows(c *ui.Context, k tokens, s settingsTokens) []setRow {
 	states := agentHookStates()
+	if agentStateCache.heard == nil {
+		agentStateCache.heard = agentHeard()
+	}
 	rows := make([]setRow, 0, len(agentKinds))
 	for i := range agentKinds {
 		ak := &agentKinds[i]
@@ -1209,6 +1190,17 @@ func (a *app) agentHookRows(c *ui.Context, k tokens, s settingsTokens) []setRow 
 				row.hint = trAs("悬停图标查看任务和时长", "Hover the icon for tasks and runtime")
 			case "codex":
 				row.hint = trAs("接入后在 Codex 运行 /hooks 确认", "After connecting, run /hooks in Codex to confirm")
+			}
+		}
+		heard := agentStateCache.heard[ak.id] == agentHeardYes
+		if st == agentOn {
+			switch {
+			case heard:
+				row.hint = trAs("悬停图标查看任务和时长", "Hover the icon for tasks and runtime")
+			case ak.note != "":
+				row.hint = tr(ak.note)
+			default:
+				row.hint = trAs("新开一个会话，发一句话就会上报", "Start a new session and send a message")
 			}
 		}
 		row.control = func() {
@@ -1225,7 +1217,15 @@ func (a *app) agentHookRows(c *ui.Context, k tokens, s settingsTokens) []setRow 
 						a.agentHookToggle(ak, true)
 					}
 				case agentOn:
-					grantedPill(c, k, tr("已接入"))
+					pill := ui.Box(c)
+					tipOf(c, pill, ak.wrote())
+					pill.Children(func() {
+						if heard {
+							grantedPill(c, k, tr("已接入"))
+						} else {
+							mutedPill(c, k, trAs("等第一次上报", "Waiting for first report"))
+						}
+					})
 					if linkButton(c, k, "agent-remove-"+ak.id, tr("移除")) {
 						a.agentHookToggle(ak, false)
 					}
@@ -1250,7 +1250,9 @@ func (a *app) agentHookToggle(k *agentKind, on bool) {
 	if on {
 		err = k.install()
 	} else {
-		err = k.remove()
+		if err = k.remove(); err == nil {
+			agentForget(k.id)
+		}
 	}
 	agentStateCache.v = nil
 	switch {
@@ -1260,7 +1262,7 @@ func (a *app) agentHookToggle(k *agentKind, on bool) {
 	case on:
 		diag.Push("钩子: 已接入 %s（%d 个事件）", k.name, len(k.events))
 		if k.note != "" {
-			a.showHUD("info", fmt.Sprintf(tr("已接入 %s，还差一步"), k.name)+"："+tr(k.note))
+			a.showHUD("info", fmt.Sprintf(tr("%s 还差一步"), k.name)+"："+tr(k.note))
 		} else {
 			a.showHUD("ok", fmt.Sprintf(tr("已接入 %s，新开的会话生效"), k.name))
 		}

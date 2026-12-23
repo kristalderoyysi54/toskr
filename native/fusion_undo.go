@@ -28,6 +28,7 @@ func (a *app) fuseExitByUser(why string) {
 			a.fuseUndoRestore(set)
 		}
 	})
+	a.undoExpires(func() bool { return fuseNow().Sub(at) > fuseUndoFor })
 }
 
 // fuseDetachByUser：用户把 s 分出去。撤销 = 放回融合里原来的位置；分掉的是最后一个时融合已经关了，恢复整份。
@@ -58,6 +59,7 @@ func (a *app) fuseDetachByUser(s *fuseSlot) {
 				a.fuseOwnMiss(a.fuseOwnBlock(), ownMissFloat())
 			}
 		})
+		a.undoExpires(func() bool { return fuseNow().Sub(when) > fuseUndoFor })
 		return
 	}
 	set, owed := a.fuseSetCopy(), len(a.fuseOwed) // 分掉最后一个时保存的那份会被清掉：先留一份
@@ -83,6 +85,7 @@ func (a *app) fuseDetachByUser(s *fuseSlot) {
 			a.fuseJoin(back, &fuseRejoin{index: at})
 		})
 	})
+	a.undoExpires(func() bool { return fuseNow().Sub(when) > fuseUndoFor })
 }
 
 // fuseUndoFor：退出 / 分离之后这么久以内还能撤销。气泡收起后撤销动作还留着（⌘Z 的入口），

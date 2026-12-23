@@ -41,7 +41,7 @@ func TestDueReminderHUD(t *testing.T) {
 		t.Fatalf("%+v %q", got, a.hudText)
 	}
 
-	// 两条同时到期：批量文案，只有「全部…」，没有完成
+	// 两条同时到期：批量文案，没有完成
 	st := a.store.Settings()
 	st.ReminderVia = "system"
 	_ = a.store.SetSettings(st)
@@ -49,14 +49,14 @@ func TestDueReminderHUD(t *testing.T) {
 	a.store.AddTask(store.Task{Text: "B", DueAt: now.Add(-time.Minute)})
 	a.remind(now)
 	a.drainUpdates()
-	if sent != 1 || a.hudKind != "due" || len(a.hudDue) != 2 || a.hudText != "2 个任务提醒" {
+	if sent != 1 || a.hudKind != "due" || len(a.hudDue) != 2 || a.hudText != "2 个任务到期" {
 		t.Fatalf("系统通知被拒应退回气泡 sent=%d %q %v", sent, a.hudText, a.hudDue)
 	}
 	hud.Frame()
-	if hud.HasText("完成") || !hud.HasText("全部10 分钟后") {
+	if hud.HasText("完成") || !hud.HasText("10 分钟后") {
 		t.Fatalf("%v", hud.Texts())
 	}
-	hud.Click("全部1 小时后")
+	hud.Click("1 小时后")
 	if a.hudText == "" || a.store.Tasks()[0].DueAt.Sub(now) < 59*time.Minute {
 		t.Fatal("批量稍后")
 	}

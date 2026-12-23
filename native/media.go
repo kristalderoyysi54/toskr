@@ -119,7 +119,7 @@ func (a *app) pinImageFile(file string) {
 	s := min(1, 640/w, 480/h)
 	w, h = w*s, h*s
 	b := d.WorkArea
-	a.pinShot(img, float64(b.X)+(float64(b.Width)-w)/2, float64(b.Y)+(float64(b.Height)-h)/2, w, h)
+	a.pinShot(img, float64(b.X)+(float64(b.Width)-w)/2, float64(b.Y)+(float64(b.Height)-h)/2, w, h, "")
 }
 
 // copyPrivate 写临时类型剪贴板：本应用与其他剪贴板管理器都不记录（秘文、口令封装结果）。

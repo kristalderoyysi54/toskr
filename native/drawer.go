@@ -261,6 +261,9 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 				})
 				pick.Children(func() { text(c, label, 10, 14, 400, k.muted) })
 			}
+			if d.Status == "unconfirmed" && footLink(c, k, a.confirmLabel(d.SourceIDs), "ok-"+d.ID) {
+				a.confirmDelivered(d.ID)
+			}
 			if (d.Status == "failed" || d.Status == "blocked" || d.Status == "unconfirmed") && len(src) > 0 {
 				if footLink(c, k, tr("重新准备"), "re-"+d.ID) {
 					a.drawerOpen = false

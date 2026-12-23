@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -205,9 +206,16 @@ func (a *app) longFinish(le *longEditor, act shotAction, section string) {
 			if le.closed {
 				return
 			}
-			if err != nil {
-				diag.Push("打码复检跳过：复检 OCR 不可用（%v）", err)
+			if err != nil || len(lines) == 0 { // 一行都没认出：可能真没字，也可能没认出来，不能当成通过
+				diag.Push("打码复检跳过：复检 OCR 不可用（%v）识别行=%d", err, len(lines))
+				gen := a.hudGen
 				a.longFinishNow(le, act, section)
+				note := tr("没读到文字，打码没有复检")
+				if a.hudGen != gen && a.hudKind != "warn" { // 出图有自己的气泡：写在第二行
+					a.hudSub = note
+				} else if a.hudGen == gen {
+					a.showHUD("info", note)
+				}
 				return
 			}
 			bad := redactFailing(d, sel, shapes, out, lines)
@@ -223,6 +231,30 @@ func (a *app) longFinish(le *longEditor, act shotAction, section string) {
 	})
 }
 
+// calloutHead：批注说明那一段的标题。
+const calloutHead = "图上的标注（序号对应图中区域）："
+
+// withCallouts 把批注说明接到正文末尾：只有占位标题时直接用说明；正文已经以一段说明结尾就接在那段里，同样的不再加一遍
+// （不替换上一次的说明：那次的编号还画在图上）。
+func withCallouts(body, caption string) string {
+	b := strings.TrimRight(body, " \n")
+	if caption == "" {
+		return body
+	}
+	if strings.TrimSpace(b) == "" || store.IsImagePlaceholder(b) {
+		return caption
+	}
+	head := tr(calloutHead)
+	items := strings.TrimPrefix(caption, head+"\n")
+	if i := strings.LastIndex(b, head); i >= 0 && !strings.Contains(b[i:], "\n\n") {
+		if strings.Contains(b[i:], items) {
+			return b
+		}
+		return b + "\n" + items
+	}
+	return b + "\n\n" + caption
+}
+
 func (a *app) longFinishNow(le *longEditor, act shotAction, section string) {
 	d, e := le.d, &le.d.ed
 	sel := le.cropRect()
@@ -231,27 +263,27 @@ func (a *app) longFinishNow(le *longEditor, act shotAction, section string) {
 	if out == nil {
 		return
 	}
-	caption := shot.CalloutPromptIn(shapes, sel, tr("图上的标注（序号对应图中区域）："))
+	caption := shot.CalloutPromptIn(shapes, sel, tr(calloutHead))
 	le.close()
 	if le.origin.reopen && (act == shotSave || act == shotSection) {
 		restorePanelFn(a)
 	}
 	if act == shotSave && le.origin.pin != nil {
-		a.pinReplace(le.origin.pin, out)
+		a.pinReplace(le.origin.pin, out, caption)
 		return
 	}
 	var buf bytes.Buffer
 	_ = (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&buf, out)
 	if f := le.origin.draft; act == shotSave && f != "" {
-		a.replaceDraftImage(f, buf.Bytes(), out.Rect.Dx(), out.Rect.Dy())
+		a.replaceDraftImage(f, buf.Bytes(), out.Rect.Dx(), out.Rect.Dy(), caption)
 		return
 	}
 	if n := le.origin.note; act == shotSave && n != nil {
-		a.replaceNoteImage(*n, le.origin.file, buf.Bytes(), out.Rect.Dx(), out.Rect.Dy(), tr("已替换卡片里的图片"))
+		a.replaceNoteImage(*n, le.origin.file, buf.Bytes(), out.Rect.Dx(), out.Rect.Dy(), tr("已替换卡片里的图片"), caption)
 		return
 	}
 	if act == shotSaveAs {
-		go a.saveShotAs(buf.Bytes(), le)
+		go a.saveShotAs(buf.Bytes(), le, caption)
 		return
 	}
 	a.storeShot(buf.Bytes(), out.Rect.Dx(), out.Rect.Dy(), act, section, caption, le.origin.front, le.origin.frontID)
@@ -778,13 +810,14 @@ func (a *app) pinEdit(p *pinWin) *longEditor {
 }
 
 // pinReplace：标注后的图换进钉图（保留原图供「还原原图」），按原像素密度换算窗口大小。
-func (a *app) pinReplace(p *pinWin, img *image.RGBA) {
+func (a *app) pinReplace(p *pinWin, img *image.RGBA, caption string) {
 	if p.closing {
 		return
 	}
 	if p.original == nil {
-		p.original = p.img
+		p.original, p.origCaption = p.img, p.caption
 	}
+	p.caption = withCallouts(p.caption, caption)
 	a.pinSetImage(p, img)
 }
 
@@ -793,7 +826,7 @@ func (a *app) pinRestore(p *pinWin) {
 		return
 	}
 	a.pinSetImage(p, p.original)
-	p.original = nil
+	p.original, p.caption = nil, p.origCaption
 }
 
 func (a *app) pinSetImage(p *pinWin, img *image.RGBA) {
@@ -826,8 +859,8 @@ func (a *app) openDraftImage(file string) {
 	a.openLongEditor(img, math.Max(d.ScaleFactor, 1), disp, longOrigin{draft: file})
 }
 
-// replaceDraftImage：标注后的新图入媒体库，换掉输入区里原来那张（还在暂存时）。
-func (a *app) replaceDraftImage(old string, raw []byte, w, h int) {
+// replaceDraftImage：标注后的新图入媒体库，换掉输入区里原来那张（还在暂存时），批注说明接到输入区末尾。
+func (a *app) replaceDraftImage(old string, raw []byte, w, h int, caption string) {
 	file, err := a.store.SaveImage(raw)
 	if err != nil {
 		a.showHUD("warn", errText(err))
@@ -838,6 +871,7 @@ func (a *app) replaceDraftImage(old string, raw []byte, w, h int) {
 			imgs := slices.Clone(a.draftImgs)
 			imgs[i] = pastedImage{file, w, h}
 			a.draftImgs = imgs
+			a.draft = withCallouts(a.draft, caption)
 			return
 		}
 	}
@@ -865,8 +899,8 @@ func (a *app) annotateFile(n store.Note, file string) {
 	a.openLongEditor(img, math.Max(d.ScaleFactor, 1), disp, longOrigin{note: &n, file: file, front: n.SourceApp, frontID: n.BundleID})
 }
 
-// replaceNoteImage：新图入媒体库、原位换掉卡片里的 old（任意卡型），气泡可撤销（换回原图）。
-func (a *app) replaceNoteImage(n store.Note, old string, raw []byte, w, h int, done string) {
+// replaceNoteImage：新图入媒体库、原位换掉卡片里的 old（任意卡型），批注说明接到正文末尾；气泡可撤销（图和正文一起回去）。
+func (a *app) replaceNoteImage(n store.Note, old string, raw []byte, w, h int, done, caption string) {
 	file, err := a.store.SaveImage(raw)
 	if err != nil {
 		a.showHUD("warn", errText(err))
@@ -886,5 +920,17 @@ func (a *app) replaceNoteImage(n store.Note, old string, raw []byte, w, h int, d
 		return
 	}
 	a.replaceDetailDraftImage(n.ID, old, file, w, h)
+	if caption != "" {
+		if a.detail.id == n.ID && (a.detail.edit || a.detail.imgNote) { // 正在编辑：接到草稿里，随这次编辑保存
+			if bs := slices.Clone(a.detail.blocks); len(bs) > 0 {
+				a.detail.blocks = append(bs, store.ContentBlock{Type: "text", Text: "\n" + caption})
+			} else {
+				a.detail.text = withCallouts(a.detail.text, caption)
+			}
+		} else {
+			_ = a.store.Update(n.ID, withCallouts(prev.Text, caption))
+		}
+		done = tr("已替换图片，说明已加到正文")
+	}
 	a.showHUDUndo("ok", done, func() { a.store.RestoreContent(prev) })
 }

@@ -78,7 +78,7 @@ func TestDetailGalleryEditsCurrentImage(t *testing.T) {
 	if dt.HasText("添加文字备注") {
 		t.Fatal("图文卡看图层不应出图片备注条")
 	}
-	a.replaceNoteImage(n, fs[1], colorPNG(t, 64, 48, color.RGBA{1, 2, 3, 255}), 64, 48, "已替换卡片里的图片")
+	a.replaceNoteImage(n, fs[1], colorPNG(t, 64, 48, color.RGBA{1, 2, 3, 255}), 64, 48, "已替换卡片里的图片", "")
 	cur, _ := a.store.Note(n.ID)
 	got := cur.MediaFiles()
 	if len(got) != 3 || got[0] != fs[0] || got[1] == fs[1] || got[2] != fs[2] {
@@ -118,7 +118,7 @@ func TestDetailBlocksImageEditing(t *testing.T) {
 		t.Fatalf("单击应选中 %d %v", a.detail.imgSel, dt.Texts())
 	}
 	a.detail.blocks = append(a.detail.blocks, store.ContentBlock{Type: "image", File: fs[1]}) // 草稿里新粘贴、未保存
-	a.replaceNoteImage(n, fs[1], colorPNG(t, 20, 20, color.RGBA{9, 9, 9, 255}), 20, 20, "已替换")
+	a.replaceNoteImage(n, fs[1], colorPNG(t, 20, 20, color.RGBA{9, 9, 9, 255}), 20, 20, "已替换", "")
 	if last := a.detail.blocks[len(a.detail.blocks)-1]; last.File == fs[1] || last.Width != 20 {
 		t.Fatalf("草稿里那张应被替换 %+v", last)
 	}

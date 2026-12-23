@@ -28,11 +28,12 @@ import (
 
 // scenePin 是卡片里的一张钉图。
 type scenePin struct {
-	File   string         // scenePinDir 里的文件名
-	Frame  mygo.Rectangle // 封存时在屏幕上的位置和大小
-	W, H   float64        // 原大小（pt）
-	Factor float64
-	Alpha  int
+	File    string         // scenePinDir 里的文件名
+	Frame   mygo.Rectangle // 封存时在屏幕上的位置和大小
+	W, H    float64        // 原大小（pt）
+	Factor  float64
+	Alpha   int
+	Caption string `json:",omitempty"` // 图上批注的说明
 }
 
 type sceneCard struct {
@@ -193,7 +194,7 @@ func (a *app) sceneWritePins(pins []*pinWin) ([]scenePin, error) {
 	seal, _ := a.store.SceneCodec()
 	var wg sync.WaitGroup // 一张整屏图压缩要几十毫秒：几张一起压
 	for i, p := range pins {
-		out[i] = scenePin{File: rand.Text() + ".bin", Frame: p.frame.Bounds(), W: p.w, H: p.h, Factor: p.factor, Alpha: p.alpha}
+		out[i] = scenePin{File: rand.Text() + ".bin", Frame: p.frame.Bounds(), W: p.w, H: p.h, Factor: p.factor, Alpha: p.alpha, Caption: p.caption}
 		wg.Go(func() {
 			raw, err := seal(p.png())
 			if err == nil {
@@ -563,7 +564,7 @@ func (a *app) sceneOpened(card *sceneCard, imgs []*image.RGBA, complete bool) {
 			lost++
 			continue
 		}
-		a.pinAdd(&pinWin{img: imgs[i], w: p.W, h: p.H, factor: p.Factor, alpha: p.Alpha}, scenePinFrame(p.Frame))
+		a.pinAdd(&pinWin{img: imgs[i], w: p.W, h: p.H, factor: p.Factor, alpha: p.Alpha, caption: p.Caption}, scenePinFrame(p.Frame))
 	}
 	rest := slices.DeleteFunc(slices.Clone(a.sceneCards()), func(x *sceneCard) bool { return x.ID == card.ID })
 	if err := a.sceneCommit(rest); err != nil {

@@ -77,6 +77,23 @@ func (s fuseRuleState) dot(c *ui.Context, r *fuseRunState) {
 	}
 }
 
+// runHere：这条规则在当前窗口看到的运行记录。别的窗口上已经跑完、只留着结果没读的，在这里等于没启用。
+func (f *fusion) runHere(id string) *fuseRunState {
+	r := f.tools.runs[id]
+	if r != nil && r.source != f.cur && r.flow != nil && r.flow.stopped.Load() {
+		return nil
+	}
+	return r
+}
+
+// idleState：没在运行的规则——自己暂停的写「已暂停」，切走窗口停掉的写「已停止 · 16:02 切走了窗口」。
+func (f *fusion) idleState(k tokens, id string) fuseRuleState {
+	if at := f.cur.pausedRules[id].left; !at.IsZero() {
+		return fuseRuleState{trAs("已停止", "Stopped"), clockText(at, "15:04") + trAs(" 切走了窗口", " · Switched windows"), k.muted}
+	}
+	return f.ruleState(k, nil)
+}
+
 func (f *fusion) ruleState(k tokens, r *fuseRunState) fuseRuleState {
 	if r == nil {
 		return fuseRuleState{tr("已暂停"), "", k.muted}

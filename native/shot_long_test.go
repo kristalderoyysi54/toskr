@@ -199,7 +199,7 @@ func TestLongEditorRedactScan(t *testing.T) {
 	orig := ocrImageCodes
 	t.Cleanup(func() { ocrImageCodes = orig })
 	key := strings.Join([]string{"sk-", "proj-", strings.Repeat("Ab3", 10)}, "")
-	ocrImageCodes = func(*image.RGBA, bool) ([]macos.OCRLine, []string, error) {
+	ocrImageCodes = func(*image.RGBA, bool, func(int, int)) ([]macos.OCRLine, []string, error) {
 		return []macos.OCRLine{evenRunes(macos.OCRLine{Text: "OPENAI_API_KEY=" + key, X: 40, Y: 100, W: 600, H: 30}), {Text: "普通的一行说明", X: 40, Y: 200, W: 300, H: 30}}, nil, nil
 	}
 	wait := func() { tt.Frame() } // 无窗口：识别同步完成
@@ -254,6 +254,9 @@ func TestLongEditorRedactFillAndVerify(t *testing.T) {
 	tt.Frame()
 	if !le.closed {
 		t.Fatal("复检通过出图")
+	}
+	if a.hudSub != "没读到文字，打码没有复检" && a.hudText != "没读到文字，打码没有复检" {
+		t.Fatalf("一行都没认出不能当成通过：%q / %q", a.hudText, a.hudSub)
 	}
 }
 

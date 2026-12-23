@@ -547,12 +547,13 @@ func (a *app) saveBillForm() {
 	}
 	if f.id == "" {
 		b.CatalogID, b.CreatedAt = f.catalog, now
-		a.store.AddBill(b)
+		b = a.store.AddBill(b)
 		a.showHUD("added", fmt.Sprintf(tr("已添加「%s」"), name))
 	} else {
 		_ = a.store.UpdateBill(b)
 		a.showHUD("ok", fmt.Sprintf(tr("已更新「%s」"), name))
 	}
+	a.store.SkipPassedReminders(b.ID, now) // 刚填的日子已经近了：不当成漏掉的提醒补发
 	*f = billForm{}
 	a.reload()
 }

@@ -46,7 +46,7 @@ func TestFusePicksShots(t *testing.T) {
 		a.bark.loaded = true // 无头测试不读钥匙串：按「没设置过 Bark」画
 		set = ui.NewTester(a.settingsView, 1040, 760)
 		settled(set, dark)
-		for _, want := range []string{"Claude Code", "Codex", "Gemini CLI", "已接入", "未安装", "接入", "手机推送（Bark）", "离线文字识别", "启动时恢复上次融合"} {
+		for _, want := range []string{"Claude Code", "Codex", "Gemini CLI", "等第一次上报", "未安装", "接入", "手机推送（Bark）", "离线文字识别", "启动时恢复上次融合"} {
 			if _, ok := set.Find(want); !ok {
 				t.Fatalf("融合页应有 %q：%v", want, set.Texts())
 			}

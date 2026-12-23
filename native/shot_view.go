@@ -632,7 +632,7 @@ func (a *app) shotConfirm(d *shotDisplay, act shotAction, section string) {
 		return
 	}
 	place := shot.Point{X: e.sel.X - fr.Shadow, Y: e.sel.Y - fr.Shadow}
-	caption := shot.CalloutPromptIn(shapes, *e.sel, tr("图上的标注（序号对应图中区域）："))
+	caption := shot.CalloutPromptIn(shapes, *e.sel, tr(calloutHead))
 	a.commitShot(d, act, out, place, section, caption)
 }
 

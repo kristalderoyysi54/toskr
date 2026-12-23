@@ -84,7 +84,7 @@ func (a *app) fuseSavedRules(c *ui.Context, k tokens, saved []store.FusionRule) 
 					tipOf(c, text(c, info, 11, 15, 400, k.muted).SingleLine(), info)
 				})
 				i := slices.IndexFunc(group, func(rule store.FusionRule) bool {
-					run := f.tools.runs[rule.ID]
+					run := f.runHere(rule.ID)
 					return run == nil || run.source == f.cur
 				})
 				label := trAs("同区加规则", "Add rule here")
@@ -139,8 +139,11 @@ func (a *app) fuseRuleControl(c *ui.Context, k tokens, rule store.FusionRule, r 
 
 func (a *app) fuseAreaRuleRow(c *ui.Context, k tokens, rule store.FusionRule) {
 	f := a.fuse
-	r := f.tools.runs[rule.ID]
+	r := f.runHere(rule.ID)
 	state := f.ruleState(k, r)
+	if r == nil {
+		state = f.idleState(k, rule.ID)
+	}
 	linked := r != nil && r.source == f.cur && r.flow != nil && len(r.flow.steps) > 1
 	issue := ""
 	if r != nil && r.source == f.cur && !linked {

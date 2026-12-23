@@ -27,7 +27,7 @@ func TestLongEditorOCR(t *testing.T) {
 		{Text: "云盘", X: 40, Y: 200, W: 80, H: 30}, {Text: "¥21", X: 400, Y: 200, W: 80, H: 30},
 	}
 	var gotW, gotH int
-	ocrImageCodes = func(img *image.RGBA, codes bool) ([]macos.OCRLine, []string, error) {
+	ocrImageCodes = func(img *image.RGBA, codes bool, _ func(int, int)) ([]macos.OCRLine, []string, error) {
 		gotW, gotH = img.Rect.Dx(), img.Rect.Dy()
 		return lines, nil, nil
 	}
@@ -125,7 +125,7 @@ func TestLongEditorOCRFindSelectSend(t *testing.T) {
 		{Text: "渠道商户号", X: 40, Y: 40, W: 200, H: 30}, {Text: "1607695263", X: 40, Y: 120, W: 200, H: 30},
 		{Text: "1603430874", X: 40, Y: 2800, W: 200, H: 30}, {Text: "1607 695263", X: 40, Y: 2900, W: 200, H: 30},
 	}
-	ocrImageCodes = func(*image.RGBA, bool) ([]macos.OCRLine, []string, error) { return lines, nil, nil }
+	ocrImageCodes = func(*image.RGBA, bool, func(int, int)) ([]macos.OCRLine, []string, error) { return lines, nil, nil }
 	_ = tt.Click("识别文字")
 	tt.Frame()
 	o := le.d.ed.ocr
@@ -206,7 +206,7 @@ func TestLongEditorOCRSendMenuAndFanout(t *testing.T) {
 	origOCR, origApps := ocrImageCodes, runningTargets
 	t.Cleanup(func() { ocrImageCodes, runningTargets = origOCR, origApps })
 	runningTargets = fanApps
-	ocrImageCodes = func(*image.RGBA, bool) ([]macos.OCRLine, []string, error) {
+	ocrImageCodes = func(*image.RGBA, bool, func(int, int)) ([]macos.OCRLine, []string, error) {
 		return []macos.OCRLine{{Text: "商户号 1603430874", X: 40, Y: 40, W: 300, H: 30}}, nil, nil
 	}
 	_ = tt.Click("识别文字")

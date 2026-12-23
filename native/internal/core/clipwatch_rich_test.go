@@ -47,3 +47,73 @@ func TestClipImageRejectsHugeDeclaredSize(t *testing.T) {
 		t.Fatalf("正常图片照收：%+v %v", ev, ok)
 	}
 }
+
+// 访达复制文件：剪贴板里同时有文件名文字和图标位图，收到的应是文件地址。
+func TestClipWatcherPrefersFiles(t *testing.T) {
+	icon := pngOf(t, 3, 2)
+	f := &fileSys{fake: fake{items: original(), count: 5, front: macos.FrontApp{PID: 9, BundleID: finderID}}}
+	w := &ClipWatcher{Sys: f}
+	w.Tick()
+	f.paths = []string{"/tmp/a.pdf", "/tmp/b.pdf"}
+	item := macos.Item{macos.TypeFileURL: []byte("file:///tmp/a.pdf"), macos.TypeString: []byte("a.pdf"), macos.TypePNG: icon}
+	f.Write([]macos.Item{item}, false)
+	ev, ok := w.Tick()
+	if !ok || len(ev.Files) != 2 || ev.Text != "" || ev.PNG != nil {
+		t.Fatalf("%v %+v", ok, ev)
+	}
+	f.front.BundleID = "com.chat"
+	f.Write([]macos.Item{item}, false)
+	if ev, _ = w.Tick(); len(ev.Files) != 2 || ev.PNG == nil {
+		t.Fatalf("别的应用附带的位图要带上 %+v", ev)
+	}
+}
+
+type fileSys struct {
+	fake
+	paths []string
+}
+
+func (f *fileSys) FilePaths() []string { return f.paths }
+
+func pngOf(t *testing.T, w, h int) []byte {
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, w, h))); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// 编辑器没选文字时复制整行、只选了图片：前者按没选中处理，后者收图。两种都要还原原剪贴板。
+func TestCaptureEmptySelectionAndImage(t *testing.T) {
+	f := &itemSys{fake: fake{items: original(), count: 10, selKind: macos.SelEmpty}}
+	mark := append([]byte{1, 0, 0, 0}, utf16le(`{"version":1,"isFromEmptySelection":true,"mode":"go"}`)...)
+	f.copied = macos.Item{macos.TypeString: []byte("整行代码"), typeWebCustom: mark}
+	if got, ok := Capture(f, macos.FrontApp{PID: 42}); ok || got.Text != "" {
+		t.Fatalf("空选区不该收：%+v", got)
+	}
+	if s, _ := f.ReadString(); s != "用户原剪贴板" {
+		t.Fatalf("没有还原：%q", s)
+	}
+	f.copied = macos.Item{macos.TypeString: []byte("选中的代码"), typeWebCustom: utf16le(`{"isFromEmptySelection":false}`)}
+	if got, ok := Capture(f, macos.FrontApp{PID: 42}); !ok || got.Text != "选中的代码" {
+		t.Fatalf("%v %+v", ok, got)
+	}
+	f.copied = macos.Item{macos.TypePNG: pngOf(t, 12, 8)}
+	if got, ok := Capture(f, macos.FrontApp{PID: 42}); !ok || got.W != 12 || got.H != 8 || got.Text != "" {
+		t.Fatalf("%v %+v", ok, got)
+	}
+	if s, _ := f.ReadString(); s != "用户原剪贴板" {
+		t.Fatalf("没有还原：%q", s)
+	}
+}
+
+type itemSys struct {
+	fake
+	copied macos.Item
+}
+
+func (f *itemSys) PostKey(k uint16, _ uint64) {
+	if k == macos.KeyC {
+		f.Write([]macos.Item{f.copied}, false)
+	}
+}

@@ -28,6 +28,11 @@ type confirmSpec struct {
 	facts       []confirmFact
 	note        string // 底部补充说明（小字）
 	ok          string // 确认按钮文字
+
+	form   func(c *ui.Context, k tokens) (changed, submit bool) // 说明下面的输入区；submit = 在输入框里按了 ⏎
+	try    func() string                                        // 点确认时先做，返回错误就写在输入区下面、窗口不关
+	link   string                                               // 左下角的文字链接，点了关窗并执行 onLink
+	onLink func()
 }
 
 // String：确认窗上全部文字（测试断言用）。
@@ -47,6 +52,7 @@ type confirmWin struct {
 	answer func(bool)
 	h      int
 	wa     mygo.Rectangle
+	err    string // try 返回的错误
 }
 
 func (cw *confirmWin) finish(ok bool) {
@@ -55,11 +61,20 @@ func (cw *confirmWin) finish(ok bool) {
 	}
 	f := cw.answer
 	cw.answer = nil
-	f(ok)
 	if w := cw.win; w != nil {
 		cw.win = nil
-		mygo.RunOnMain(w.Destroy) // 不在构建帧里销毁自己的窗口
+		mygo.RunOnMain(w.Destroy) // 不在构建帧里销毁自己的窗口；排在答复要做的事前面
 	}
+	f(ok)
+}
+
+func (cw *confirmWin) accept() {
+	if cw.answer != nil && cw.spec.try != nil {
+		if cw.err = cw.spec.try(); cw.err != "" {
+			return
+		}
+	}
+	cw.finish(true)
 }
 
 // confirmAsk 弹确认窗并阻塞到用户选择，返回是否确认。只能在后台 goroutine 里调（主线程上会死锁）。
@@ -106,7 +121,7 @@ func confirmView(c *ui.Context, cw *confirmWin) {
 		cw.finish(false)
 		return
 	case c.Shortcut(ui.Cmd, ui.KeyEnter), !s.danger && c.Shortcut(0, ui.KeyEnter):
-		cw.finish(true)
+		cw.accept()
 		return
 	}
 	tone := stok(c).primary
@@ -128,6 +143,18 @@ func confirmView(c *ui.Context, cw *confirmWin) {
 		if len(s.facts) > 0 {
 			confirmFacts(c, k, s.facts, tone)
 		}
+		submit := false
+		if s.form != nil {
+			ui.Column(c).FillWidth().Gap(8).Children(func() {
+				var changed bool
+				if changed, submit = s.form(c, k); changed {
+					cw.err = ""
+				}
+				if cw.err != "" {
+					text(c, cw.err, 11, 16, 500, k.danger).Wrap()
+				}
+			})
+		}
 		if s.note != "" {
 			ui.Row(c).Gap(6).AlignItems(ui.Start).Children(func() {
 				licon(c, "info", 12, k.muted).Margin(2, 0, 0, 0)
@@ -135,6 +162,10 @@ func confirmView(c *ui.Context, cw *confirmWin) {
 			})
 		}
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(4, 0, 0, 0).Children(func() {
+			if s.link != "" && linkButton(c, k, "cf-link", s.link) {
+				cw.finish(false)
+				s.onLink()
+			}
 			ui.Box(c).Grow(1)
 			if confirmButton(c, k, "cf-cancel", tr("取消"), "esc", false, tone) {
 				cw.finish(false)
@@ -143,8 +174,8 @@ func confirmView(c *ui.Context, cw *confirmWin) {
 			if s.danger {
 				hint = "⌘⏎"
 			}
-			if confirmButton(c, k, "cf-ok", s.ok, hint, true, tone) {
-				cw.finish(true)
+			if confirmButton(c, k, "cf-ok", s.ok, hint, true, tone) || submit {
+				cw.accept()
 			}
 		})
 	})

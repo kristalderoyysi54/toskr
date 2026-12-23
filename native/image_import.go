@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image/png"
 	"net/url"
@@ -41,8 +42,8 @@ func isImagePath(p string) bool { return slices.Contains(imageExts, strings.ToLo
 func clipFilePaths(items []macos.Item) []string {
 	var out []string
 	for _, it := range items {
-		if u, err := url.Parse(strings.TrimSpace(string(it[macos.TypeFileURL]))); err == nil && u.Scheme == "file" && u.Path != "" {
-			out = append(out, u.Path)
+		if p := macos.FilePath(string(it[macos.TypeFileURL])); p != "" {
+			out = append(out, p)
 		}
 	}
 	return out
@@ -60,6 +61,22 @@ func (a *app) savePNG(raw []byte) (pastedImage, bool) {
 	return pastedImage{name, cfg.Width, cfg.Height}, true
 }
 
+// readImageFile 读一个本地图片文件，转成 PNG；坏文件由 PNG 解码时发现。
+func readImageFile(p string) ([]byte, error) {
+	fi, err := os.Stat(p)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > maxImportImage {
+		return nil, errors.New("不是普通文件或太大")
+	}
+	raw, err := os.ReadFile(p)
+	if err == nil && !bytes.HasPrefix(raw, []byte("\x89PNG")) {
+		raw = toPNG(raw)
+	}
+	return raw, err
+}
+
 // importImagePaths：本地图片文件入库，非图片 / 过大 / 坏文件跳过。
 func (a *app) importImagePaths(paths []string) []pastedImage {
 	var out []pastedImage
@@ -67,15 +84,9 @@ func (a *app) importImagePaths(paths []string) []pastedImage {
 		if !isImagePath(p) {
 			continue
 		}
-		if fi, err := os.Stat(p); err != nil || !fi.Mode().IsRegular() || fi.Size() > maxImportImage {
-			continue
-		}
-		raw, err := os.ReadFile(p)
+		raw, err := readImageFile(p)
 		if err != nil {
 			continue
-		}
-		if !bytes.HasPrefix(raw, []byte("\x89PNG")) {
-			raw = toPNG(raw)
 		}
 		if im, ok := a.savePNG(raw); ok && !slices.ContainsFunc(out, func(x pastedImage) bool { return x.file == im.file }) {
 			out = append(out, im)

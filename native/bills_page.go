@@ -395,6 +395,9 @@ func (a *app) billRow(c *ui.Context, k tokens, b store.Bill, cur string, now tim
 			a.billJump = false
 		}
 	}
+	if scope == "list" {
+		a.jumpRow(c, row, "bill-"+b.ID)
+	}
 	hovered := row.Hovered()
 	rowBg := ui.Transparent
 	if hovered {
@@ -547,10 +550,9 @@ func (a *app) markPaidNow(was store.Bill) {
 func (a *app) billMenu(c *ui.Context, m *ui.Menu, b store.Bill, scope string) {
 	if m.Item(tr("编辑")).Chosen() {
 		if scope == "today" || scope == "cal" { // 同 Tauri TodayPage / TaskCalendar onEdit：切到订阅子页（编辑框只在那里渲染）
-			a.taskSub = 2
-		} else {
-			a.openBillForm(&b)
+			a.focusBill(b.ID)
 		}
+		a.openBillForm(&b)
 	}
 	set := func(status, msg string) {
 		b.Status = status
@@ -572,7 +574,7 @@ func (a *app) billMenu(c *ui.Context, m *ui.Menu, b store.Bill, scope string) {
 	if m.Item(tr("删除")).Chosen() {
 		removed := b
 		if a.store.DeleteBill(b.ID) {
-			a.showHUDUndo("ok", fmt.Sprintf(tr("已删除「%s」"), b.Name), func() {
+			a.showHUDStep("ok", fmt.Sprintf(tr("已删除「%s」"), b.Name), func() {
 				_ = a.store.RestoreBill(removed)
 				a.reload()
 			})

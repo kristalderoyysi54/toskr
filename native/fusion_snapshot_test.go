@@ -623,7 +623,7 @@ func TestScenePinAnnotating(t *testing.T) {
 	done := image.NewRGBA(image.Rect(0, 0, 60, 40))
 	done.Set(3, 4, color.RGBA{G: 200, A: 255})
 	le.close()
-	a.pinReplace(p, done)
+	a.pinReplace(p, done, "")
 	a.sceneSeal()
 	if a.fuse != nil || len(a.sceneCards()) != 2 {
 		t.Fatal("标注完应能封存", a.hudText)

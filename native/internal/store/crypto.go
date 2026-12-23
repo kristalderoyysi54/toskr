@@ -28,6 +28,8 @@ const (
 	PurposeIMWatch  Purpose = "imwatch"
 	PurposeScene    Purpose = "scene" // 融合现场快照与它的钉图
 	PurposeWorkLog  Purpose = "worklog"
+
+	PurposeBackupKey Purpose = "backup-key" // 备份密码推导出的密钥、每份备份自己的密钥
 )
 
 func Sealed(b []byte) bool { return len(b) >= 4 && string(b[:4]) == string(magic) }

@@ -134,7 +134,7 @@ func (a *app) moveNotesTo(ns []store.Note, sec string) {
 	if len(back) > 1 {
 		msg = trn("%d 条已移到「%s」", len(back), name)
 	}
-	a.showHUDUndo("ok", msg, func() {
+	a.showHUDStep("ok", msg, func() {
 		slices.SortStableFunc(back, func(x, y spot) int { return x.pos - y.pos }) // 由前往后插回，位置才对得上
 		for _, b := range back {
 			_ = a.store.MoveToAt(b.id, b.sec, b.pos)

@@ -83,6 +83,7 @@ type fuseTools struct {
 	sample                   *fuseSample
 	anchor                   *macos.FusionPanel
 	runs                     map[string]*fuseRunState
+	back                     *fuseReturn
 	watches                  map[string]*herdrWatch
 	next                     time.Time
 	quiet                    int // 当前窗口连续没有文字变化的采样次数
@@ -96,6 +97,14 @@ type fusePaused struct {
 	content macos.Rect
 	anchor  *macos.FusionPanel
 	rule    store.FusionRule
+	left    time.Time // 切走窗口时被停掉的时刻；手动暂停为零值
+}
+
+// fuseReturn：气泡上点了「切回…」，等那个窗口真的成为当前窗口再做的事（并排要等各窗口摆好）。
+type fuseReturn struct {
+	to   *fuseSlot
+	till time.Time
+	do   func()
 }
 
 type fuseRunState struct {
@@ -212,9 +221,16 @@ func (a *app) fuseToolsSwitch(from, to *fuseSlot) {
 	t.revision.Add(1)
 	t.creating = false
 	t.clearEditor()
+	var left []*fuseRunState
 	for _, r := range t.runs {
-		if r.source == from && r.flow != nil {
-			t.stopFlow(r.flow, trAs("已切换窗口，流程停止", "Window switched"))
+		if q := r.flow; r.source == from && q != nil {
+			if !q.stopped.Load() {
+				left = append(left, q.steps[0])
+				t.stopFlow(q, trAs("已切换窗口，流程停止", "Window switched"))
+				from.keepLeft(q)
+			} else if slices.ContainsFunc(q.steps, func(s *fuseRunState) bool { return s.pending != nil }) {
+				continue // 结果还没标为已读：留在来源窗口，切回来还在
+			}
 			t.stopRun(r.rule.ID)
 			continue
 		}
@@ -230,6 +246,63 @@ func (a *app) fuseToolsSwitch(from, to *fuseSlot) {
 				r.pending = nil
 			}
 		}
+	}
+	if len(left) > 0 && to != nil && slices.Contains(a.fuse.slots, from) {
+		a.fuseLeftHUD(from, left)
+	}
+}
+
+// keepLeft：切走时停掉的规则记在来源窗口上，切回来看得到是什么时候停的。
+func (s *fuseSlot) keepLeft(q *fuseSequence) {
+	if s.pausedRules == nil {
+		s.pausedRules = make(map[string]fusePaused)
+	}
+	for _, r := range q.steps {
+		s.pausedRules[r.rule.ID] = fusePaused{r.target, r.content, r.anchor, r.rule, fuseNow()}
+	}
+}
+
+// fuseLeftHUD：还在等的一次性规则因为切走而停了，当场说，并给一颗切回去的按钮。
+func (a *app) fuseLeftHUD(from *fuseSlot, left []*fuseRunState) {
+	if len(left) > 1 {
+		a.showHUD("warn", trAs("切走后停掉 ", "Switching stopped ")+itoa(len(left))+trAs(" 条规则", " rules"))
+		a.hudOfferAction(trAs("查看", "View"), "", func() {
+			a.fuseBackTo(from, func() { a.fuseToolsOpen(false) })
+		})
+		return
+	}
+	id := left[0].rule.ID
+	a.showHUD("warn", trAs("切走后停掉「", "Switching stopped “")+clipRunes(fuseCondition(left[0].rule), 12)+trAs("」", "”"))
+	a.hudOfferAction(trAs("切回并启用", "Go back and enable"), "", func() {
+		a.fuseBackTo(from, func() {
+			if p, ok := from.pausedRules[id]; ok { // 已经自己启用或删掉的不再管
+				a.fuseResumeRule(p.rule)
+			}
+		})
+	})
+}
+
+func (a *app) fuseBackTo(s *fuseSlot, do func()) {
+	f := a.fuse
+	if f == nil || !slices.Contains(f.slots, s) {
+		a.showHUD("warn", trAs("来源窗口已不可用", "Source window unavailable"))
+		return
+	}
+	f.tools.back = &fuseReturn{s, fuseNow().Add(5 * time.Second), do}
+	if f.cur == s {
+		a.fuseArrived()
+		return
+	}
+	a.fuseSwitch(s)
+}
+
+// fuseArrived：当前窗口换好了。等的正是它就接着做；到了别的窗口或等太久都作废。
+func (a *app) fuseArrived() {
+	t := &a.fuse.tools
+	b := t.back
+	t.back = nil
+	if b != nil && b.to == a.fuse.cur && fuseNow().Before(b.till) {
+		b.do()
 	}
 }
 
@@ -501,7 +574,7 @@ func (a *app) fusePauseRule(r *fuseRunState) {
 	if f.cur.pausedRules == nil {
 		f.cur.pausedRules = make(map[string]fusePaused)
 	}
-	f.cur.pausedRules[r.rule.ID] = fusePaused{r.target, r.content, r.anchor, r.rule}
+	f.cur.pausedRules[r.rule.ID] = fusePaused{r.target, r.content, r.anchor, r.rule, time.Time{}}
 	if r.flow != nil {
 		f.tools.stopFlow(r.flow, trAs("手动暂停", "Paused manually"))
 	}

@@ -803,6 +803,7 @@ func (a *app) fuseSetCur(s *fuseSlot, why string) {
 	a.shadeStage()
 	a.fuseRepaint()
 	diag.Push("融合: 当前窗口 → %s（%s）", s.Bundle, why)
+	a.fuseArrived()
 }
 
 // fuseSwitch：把 s 换到最上面（轨道上点了它的图标）。

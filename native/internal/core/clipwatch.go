@@ -23,11 +23,15 @@ type ClipEvent struct {
 	Link   bool   // 整段是一个 http(s) 链接
 	PNG    []byte // 复制的是图片（无文字时）
 	W, H   int
+	Files  []string // 复制的是文件：各文件的本机路径。同时有 PNG = 复制方（不是访达）另外给了位图
+	Title  string   // 入库时的标题（文件名）
 	Source macos.FrontApp
 }
 
 // TypeTIFF：截图、预览、浏览器「拷贝图像」常只给 TIFF。
 const TypeTIFF = "public.tiff"
+
+const finderID = "com.apple.finder"
 
 const (
 	maxClipImage  = 32 << 20
@@ -108,6 +112,17 @@ func (w *ClipWatcher) Tick() (ClipEvent, bool) {
 	srcURL := "" // 复制所在网页（Chromium 系写进剪贴板）：图文用它补全相对图片地址，也记作出处
 	if r, ok := w.Sys.(interface{ ReadSourceURL() string }); ok {
 		srcURL = r.ReadSourceURL()
+	}
+	// 先看文件地址：访达复制文件时文字是文件名、位图是文件图标，两样都不是要的内容
+	if r, ok := w.Sys.(interface{ FilePaths() []string }); ok && slices.Contains(w.Sys.Types(), macos.TypeFileURL) {
+		if files := r.FilePaths(); len(files) > 0 {
+			ev := ClipEvent{}
+			if front.BundleID != finderID {
+				ev, _ = ClipImage(w.Sys.Snapshot())
+			}
+			ev.Files, ev.Source, ev.URL = files, front, srcURL
+			return ev, true
+		}
 	}
 	text, html := w.Sys.ReadString()
 	if text = normalize(text); text != "" {

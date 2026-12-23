@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -47,9 +48,66 @@ var agentEventsFile = func() string { return filepath.Join(dataDir(), agentEvent
 
 // agentTrimEvents：启动时调——事件文件太大就清空。里面只有状态事件，丢了只影响进融合时回看到的旧状态。
 func agentTrimEvents() {
+	agentHeard() // 清空前先记下哪些工具上报过
 	if fi, err := os.Stat(agentEventsFile()); err == nil && fi.Size() > agentKeep {
 		_ = os.Truncate(agentEventsFile(), 0)
 	}
+}
+
+// 哪些工具真的上报过，记在事件文件旁边（事件文件会清空，不能只翻它）：工具 → 从事件文件的哪里起算，agentHeardYes = 已经收到过。
+const agentHeardYes = -1
+
+func agentHeardFile() string {
+	return filepath.Join(filepath.Dir(agentEventsFile()), "toskr-agent-heard.json")
+}
+
+func agentHeardLoad() map[string]int64 {
+	m := map[string]int64{}
+	if b, err := os.ReadFile(agentHeardFile()); err == nil {
+		_ = json.Unmarshal(b, &m)
+	}
+	return m
+}
+
+func agentHeardSave(m map[string]int64) {
+	b, _ := json.Marshal(m)
+	if err := os.WriteFile(agentHeardFile(), b, 0o600); err != nil {
+		diag.Push("钩子: 没能记下哪些工具上报过：%v", err)
+	}
+}
+
+// agentHeard：各工具收到过上报没有。没收到过的翻一遍事件文件，翻到就记下来。
+func agentHeard() map[string]int64 {
+	m := agentHeardLoad()
+	data, _ := os.ReadFile(agentEventsFile())
+	found := false
+	for i := range agentKinds {
+		id := agentKinds[i].id
+		from := m[id]
+		if from == agentHeardYes {
+			continue
+		}
+		if from < 0 || from > int64(len(data)) { // 事件文件清空过
+			from = 0
+		}
+		if rest := data[from:]; bytes.HasPrefix(rest, []byte(id+" ")) || bytes.Contains(rest, []byte("\n"+id+" ")) {
+			m[id], found = agentHeardYes, true
+		}
+	}
+	if found {
+		agentHeardSave(m)
+	}
+	return m
+}
+
+// agentForget：移除接入后从头算——事件文件里已有的那些行不再算数。
+func agentForget(id string) {
+	m := agentHeardLoad()
+	m[id] = 0
+	if fi, err := os.Stat(agentEventsFile()); err == nil {
+		m[id] = fi.Size()
+	}
+	agentHeardSave(m)
 }
 
 type fuseSess struct {

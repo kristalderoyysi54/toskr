@@ -142,9 +142,7 @@ func init() {
 		"本期账单金额": "This statement", "「%s」本期账单 %s": "“%s” statement %s", "填本期金额": "Enter statement", "试用剩 %d 天": "Trial: %d {day|days} left",
 		"试用今天结束": "Trial ends today", "首次扣款": "First charge", "%s · %d 笔": "%s · %d due", "%s 没有到期": "%s: nothing due",
 		"%d 笔 · %s": "%d · %s", "30 天内": "Within 30 days", "未来 30 天没有到期账单": "Nothing due in the next 30 days",
-		"%s 免费试用今天结束，之后自动扣 %s；不用了记得取消": "%s free trial ends today, then charges %s. Cancel if you don't need it",
-		"%s 免费试用明天结束，之后自动扣 %s；不用了记得取消": "%s free trial ends tomorrow, then charges %s. Cancel if you don't need it",
-		" · 还在用吗？点开处理":                 " · Still using it? Click to review", "免费试用至（可选）": "Free trial until (optional)", "设置试用截止日": "Set trial end", "免费试用至": "Free trial until", "清除试用截止日": "Clear trial end",
+		"免费试用至（可选）": "Free trial until (optional)", "设置试用截止日": "Set trial end", "免费试用至": "Free trial until", "清除试用截止日": "Clear trial end",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

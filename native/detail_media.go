@@ -116,7 +116,7 @@ func (a *app) detailBlocksRead(c *ui.Context, k tokens, n store.Note, bs []store
 		case b.Type == "image":
 			a.detailInlineImage(c, k, n, b.File)
 		case raw:
-			text(c, b.Text, 13, 21.125, 400, k.fg).Font(fontMono).Wrap()
+			text(c, b.Text, fs, fs*1.625, 400, k.fg).Font(fontMono).Wrap()
 		default:
 			renderMarkdown(c, k, b.Text, fs)
 		}

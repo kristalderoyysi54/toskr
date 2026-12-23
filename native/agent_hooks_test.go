@@ -303,8 +303,18 @@ func TestAgentHookSettings(t *testing.T) {
 		if agentKindOf("claude").state() != agentOn || !strings.Contains(a.hudText, "Claude Code") {
 			t.Fatalf("点接入后应已接入，气泡 %q", a.hudText)
 		}
-		if _, ok := set.Find("已接入"); !ok {
-			t.Fatal("行上应写已接入")
+		if _, ok := set.Find("等第一次上报"); !ok || set.HasText("已接入") {
+			t.Fatal("还没收到过事件，不该写已接入", set.Texts())
+		}
+		shot("set-agent-wait")
+		if err := os.MkdirAll(filepath.Dir(agentEventsFile()), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(agentEventsFile(), []byte("claude run 700 s1\n"), 0o600)
+		agentStateCache.v = nil
+		frame()
+		if _, ok := set.Find("已接入"); !ok || set.HasText("等第一次上报") {
+			t.Fatal("收到第一条事件后应写已接入", set.Texts())
 		}
 		shot("set-agent-on")
 		if err := set.Click("移除"); err != nil {
@@ -370,5 +380,47 @@ func TestFuseOwnersLive(t *testing.T) {
 	t.Logf("应用进程树 %d 个进程（上限 %d）；会话 %d 归到 %d，不在的 %v", len(fuseTreeOf(app)), fuseOwnTreeMax, sess, owner[sess], dead)
 	if owner[sess] != app {
 		t.Fatal("没归到")
+	}
+}
+
+// 「收到过」单独记：事件文件清空后还在；移除后从头算，旧的事件行不算；别的工具的事件不算它的。
+func TestAgentHeard(t *testing.T) {
+	home := agentTestHome(t)
+	_ = os.MkdirAll(filepath.Join(home, ".codex"), 0o755)
+	_ = os.MkdirAll(filepath.Dir(agentEventsFile()), 0o755)
+	write := func(s string) { _ = os.WriteFile(agentEventsFile(), []byte(s), 0o600) }
+	yes := func(id string) bool { return agentHeard()[id] == agentHeardYes }
+
+	write("claude run 1 codex\nclaude done 1 s\n")
+	if !yes("claude") || yes("codex") {
+		t.Fatal("只有 Claude 上报过", agentHeard())
+	}
+	write("claude run 1 s\ncodex idle 2 s\n" + strings.Repeat("claude run 1 s\n", agentKeep/15+1))
+	agentTrimEvents()
+	if fi, _ := os.Stat(agentEventsFile()); fi.Size() != 0 || !yes("codex") {
+		t.Fatal("启动时清空事件文件前应先记下 Codex 上报过")
+	}
+
+	write("codex run 2 s\n")
+	a, _ := testApp(t)
+	a.agentHookToggle(agentKindOf("codex"), true)
+	if !strings.Contains(a.hudText, "/hooks") {
+		t.Fatal(a.hudText)
+	}
+	if tip := agentKindOf("codex").wrote(); !strings.Contains(tip, "hooks.json") || strings.Contains(tip, "备份") {
+		t.Fatal("原来没有配置文件就没有备份", tip)
+	}
+	a.agentHookToggle(agentKindOf("codex"), false)
+	if yes("codex") || !yes("claude") {
+		t.Fatal("移除后 Codex 应从头算，别的不变", agentHeard())
+	}
+	write("codex run 2 s\ncodex done 2 s\n")
+	if !yes("codex") {
+		t.Fatal("重新收到事件应算数")
+	}
+	a.agentHookToggle(agentKindOf("codex"), false)
+	write("codex run 3 s\n") // 文件清空过，比记下的位置短
+	if !yes("codex") {
+		t.Fatal("事件文件变短后应从头翻")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"math"
@@ -26,6 +27,7 @@ import (
 type shotOCR struct {
 	text string
 	busy bool
+	step [2]int // 长图分段识别：第几段 / 共几段
 	err  string
 	// 选行 / 二维码 / 表格（shot_pick.go）
 	lines   []macos.OCRLine // 各行文字与框（选区内的图片像素坐标）
@@ -86,12 +88,12 @@ func (d *shotDisplay) crop(sel shot.Rect) (*image.RGBA, shot.Rect) {
 
 // ocrImage：Vision 逐行识别（简中 + 英文），框为图片像素坐标。
 func ocrImage(img *image.RGBA) ([]macos.OCRLine, error) {
-	lines, _, err := ocrImageCodes(img, false)
+	lines, _, err := ocrImageCodes(img, false, nil)
 	return lines, err
 }
 
-// ocrImageCodes：同 ocrImage，codes 为 true 时顺带找图里的二维码 / 条码（同一张临时图，不重复编码）。
-var ocrImageCodes = func(img *image.RGBA, codes bool) ([]macos.OCRLine, []string, error) { // 测试替换
+// ocrImageCodes：同 ocrImage，codes 为 true 时顺带找图里的二维码 / 条码（同一张临时图，不重复编码）。长图分段识别，step 报第几段。
+var ocrImageCodes = func(img *image.RGBA, codes bool, step func(i, n int)) ([]macos.OCRLine, []string, error) { // 测试替换
 	f, err := os.CreateTemp("", "toskr-ocr-*.png")
 	if err != nil {
 		return nil, nil, err
@@ -102,7 +104,7 @@ var ocrImageCodes = func(img *image.RGBA, codes bool) ([]macos.OCRLine, []string
 	if err != nil {
 		return nil, nil, err
 	}
-	lines, err := macos.OCRLinesRunes(f.Name(), img.Rect.Dx(), img.Rect.Dy())
+	lines, err := macos.OCRLinesRunes(f.Name(), img.Rect.Dx(), img.Rect.Dy(), step)
 	var qr []string
 	if codes {
 		qr, _ = detectBarcodes(f.Name()) // 找不到 / 失败都不影响文字识别
@@ -124,13 +126,26 @@ func (a *app) shotRunOCR(c *ui.Context, d *shotDisplay) {
 	o := &shotOCR{busy: true, anchor: -1}
 	e.ocr = o
 	go func() {
-		lines, qr, err := ocrImageCodes(img, true)
+		lines, qr, err := ocrImageCodes(img, true, o.stepper(d.update))
 		d.update(func() {
 			if e.ocr == o {
 				o.setResult(lines, qr, err)
 			}
 		})
 	}()
+}
+
+// stepper：识别进度回到主线程（update），面板标题跟着变。
+func (o *shotOCR) stepper(update func(func())) func(i, n int) {
+	return func(i, n int) { update(func() { o.step = [2]int{i, n} }) }
+}
+
+// busyTitle：「识别中…」，长图写第几段「识别中 3 / 12」。
+func (o *shotOCR) busyTitle() string {
+	if o.step[1] > 1 {
+		return fmt.Sprintf(tr("识别中 %d / %d"), o.step[0], o.step[1])
+	}
+	return tr("识别中…")
 }
 
 // setResult：识别结果回填面板（截图遮罩与标注窗共用）。
@@ -201,7 +216,7 @@ func (a *app) shotOCRPanel(c *ui.Context, d *shotDisplay, pal shotPalette, toolb
 		ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 			title := tr("识别结果")
 			if o.busy {
-				title = tr("识别中…")
+				title = o.busyTitle()
 			}
 			text(c, title, 11, 16, 400, pal.muted)
 			x := ui.Box(c).Size(20, 20).Radius(rr(8)).Center().Label(tr("关闭")).Role(ui.RoleButton)

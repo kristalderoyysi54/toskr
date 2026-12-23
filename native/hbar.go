@@ -569,7 +569,7 @@ func (a *app) taskTile(c *ui.Context, k tokens, t store.Task, h float32) {
 			}
 			if ghostIconButton(c, k, "tdel-"+t.ID, "trash-2", tr("删除任务"), 16, 12, true, hovered).Clicked() {
 				if removed, pos, ok := a.store.DeleteTask(t.ID); ok {
-					a.showHUDUndo("ok", tr("已删除 1 个任务"), func() { _ = a.store.RestoreTask(removed, pos) })
+					a.showHUDStep("ok", tr("已删除 1 个任务"), func() { _ = a.store.RestoreTask(removed, pos) })
 				}
 			}
 		})
