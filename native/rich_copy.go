@@ -5,8 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo"
-
 	"github.com/toskr/native/internal/core"
 	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
@@ -17,7 +15,7 @@ func (a *app) copyNote(n store.Note) {
 	if a.copyNoteMedia(n) {
 		return
 	}
-	mygo.Clipboard.WriteText(n.Text)
+	core.WriteOwn(a.sys, []macos.Item{{macos.TypeString: []byte(n.Text)}}) // 同 clipDo：不让监听再收一次
 	a.showHUD("ok", tr("已复制"))
 }
 

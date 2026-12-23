@@ -649,7 +649,7 @@ func (a *app) cpImages(c *ui.Context, k tokens, n store.Note, files []string) {
 				if bw <= 0 {
 					bw = cpW - 22
 				}
-				ocrBoxes(c, k, n, store.SearchFreeText(a.query), bw, h, iw, ih)
+				ocrBoxes(c, k, n, a.query, bw, h, iw, ih)
 			}
 		}
 		if len(files) > 1 {

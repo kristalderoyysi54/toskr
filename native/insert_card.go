@@ -298,8 +298,9 @@ func (a *app) undoDraft(s draftSnap) {
 	}
 	if a.detail.id == s.id && a.detail.edit {
 		if s.reading {
-			a.detail.edit, a.detail.blocks = false, nil
+			a.detail.edit, a.detail.blocks, a.detail.origin = false, nil, nil
 			a.detail.text = s.note.Text
+			a.restoreEdited(s.note) // 停手后可能已经静默保存过
 		} else {
 			a.detail.text, a.detail.title, a.detail.blocks = s.text, s.title, slices.Clone(s.blocks)
 			if s.blocks != nil {

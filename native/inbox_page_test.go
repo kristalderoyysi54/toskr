@@ -254,7 +254,7 @@ func TestInboxTriageKeys(t *testing.T) {
 		t.Fatal(err, tt.Texts())
 	}
 	tt.Frame()
-	if !a.triageOn || !tt.HasText("第 1 / 3 条") || !tt.HasText("1–3") {
+	if !a.triageOn || !tt.HasText("第 1 / 3 条") || !tt.HasText("⌫") {
 		t.Fatal("应打开逐条整理并显示进度与键位", tt.Texts())
 	}
 	sec := func(text string) string { return noteByText(a, text).Section }
@@ -277,7 +277,7 @@ func TestInboxTriageKeys(t *testing.T) {
 		t.Fatal("没有未处理的条目后应自动关闭")
 	}
 	// 再开：Esc 退出且不归类
-	a.triageOn, a.triageSkip = true, map[string]bool{}
+	a.startInboxTriage()
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()

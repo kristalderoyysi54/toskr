@@ -41,7 +41,7 @@ func (a *app) clipStrips(c *ui.Context, k tokens) {
 		return
 	}
 	a.clipStrip(c, k, "clip-paused", "circle-pause", k.amberText, pauseLeft(st.ClipPauseUntil, a.now()),
-		stripLink{"resume", tr("恢复"), func() { a.pauseClipboard(0); a.showHUD("ok", tr("已恢复剪贴板收集")) }})
+		stripLink{"resume", tr("恢复"), func() { a.pauseClipboard(0); a.showHUD("ok", tr("已恢复记录剪贴板")) }})
 }
 
 // clipTick：每 30 秒一次（主线程）。先删到点的含密钥剪贴（A4）；剪贴页开着且有暂停条或密钥倒计时时重绘，剩余分钟走、到点消失。

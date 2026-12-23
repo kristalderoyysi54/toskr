@@ -39,7 +39,7 @@ func TestDetailEditEscAndCmdEnterSave(t *testing.T) {
 	if got, _ := a.store.Note(n.ID); got.Text != "原文改" || a.detail.edit {
 		t.Fatalf("Esc 应保存并退出 %q edit=%v", got.Text, a.detail.edit)
 	}
-	if a.hudText != "已保存" || a.hudUndo == nil {
+	if a.hudText != "已保存「原文改」" || a.hudUndo == nil {
 		t.Fatalf("应有可撤销「已保存」%q", a.hudText)
 	}
 	a.hudUndo()

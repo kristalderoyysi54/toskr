@@ -25,7 +25,7 @@ func (a *app) queueKeys(c *ui.Context) {
 			a.sendFromList(a.keyNotes())
 		}
 	}
-	if c.Shortcut(ui.Cmd|ui.Alt, ui.KeyEnter) {
+	if a.page == pageNotes && c.Shortcut(ui.Cmd|ui.Alt, ui.KeyEnter) { // 只给笔记队列：剪贴页会把整份历史放进预检
 		a.sendQueue()
 	}
 	if a.page == pageClip && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter) { // 按内容推荐的模板发送（C2）
@@ -62,9 +62,11 @@ func (a *app) queueKeys(c *ui.Context) {
 	}
 	if c.Shortcut(0, ui.KeyDown) {
 		a.moveFocus(c, 1)
+		a.followDetail()
 	}
 	if c.Shortcut(0, ui.KeyUp) {
 		a.moveFocus(c, -1)
+		a.followDetail()
 	}
 	if id := a.headOn(); id != "" { // 停在组头上：→ / ⏎ 展开并选中第一张，← 收起；卡片的键都不生效
 		if c.Shortcut(0, ui.KeyRight) || c.Shortcut(0, ui.KeyEnter) {
@@ -109,27 +111,11 @@ func (a *app) queueKeys(c *ui.Context) {
 			a.chosen.Add(cur.ID)
 		}
 	}
-	if c.Shortcut(0, ui.KeyD) {
-		_ = a.store.SetDone(cur.ID, !cur.Done)
-		if cur.Done {
-			a.showHUD("ok", tr("已取消完成"))
-		} else {
-			a.showHUD("ok", tr("已标记完成"))
-		}
+	if a.page == pageNotes && c.Shortcut(0, ui.KeyD) { // 剪贴条目没有「已完成」
+		a.toggleDone(a.actionNotes())
 	}
 	if c.Shortcut(0, ui.KeyP) {
-		_ = a.store.SetKept(cur.ID, !cur.Kept)
-		clip := cur.Section == store.SectionClipboard
-		switch {
-		case cur.Kept && clip:
-			a.showHUD("ok", tr("已取消置顶"))
-		case cur.Kept:
-			a.showHUD("ok", tr("已取消常用"))
-		case clip:
-			a.showHUD("ok", tr("已置顶"))
-		default:
-			a.showHUD("ok", tr("已设为常用"))
-		}
+		a.toggleKept(a.actionNotes())
 	}
 	if c.Shortcut(0, ui.KeyEnter) { // 输入框聚焦时由它先处理回车
 		a.startEdit()
@@ -140,6 +126,47 @@ func (a *app) queueKeys(c *ui.Context) {
 			a.showHUDStep("ok", trn("已删除 %d 条", 1), func() { _ = a.store.Restore(r, pos) })
 		}
 	}
+}
+
+// toggleDone / toggleKept：菜单和 d / p 键共用，作用于 ns 全部。有一张没标就都标上，全都标了才一起取消；气泡可撤销。
+func (a *app) toggleDone(ns []store.Note) {
+	if a.flipNotes(ns, func(n store.Note) bool { return n.Done }, a.store.SetDone, tr("已标记完成"), tr("已取消完成")) && len(ns) > 1 {
+		a.chosen.Clear() // 标完就收进「已完成」了，不留看不见的勾选
+	}
+}
+
+func (a *app) toggleKept(ns []store.Note) {
+	on, off := tr("已设为常用"), tr("已取消常用")
+	if a.page == pageClip {
+		on, off = tr("已置顶"), tr("已取消置顶")
+	}
+	a.flipNotes(ns, func(n store.Note) bool { return n.Kept }, a.store.SetKept, on, off)
+}
+
+func (a *app) flipNotes(ns []store.Note, is func(store.Note) bool, set func(string, bool) error, on, off string) (want bool) {
+	want = slices.ContainsFunc(ns, func(n store.Note) bool { return !is(n) })
+	var hit []string
+	for _, n := range ns {
+		if is(n) != want && set(n.ID, want) == nil {
+			hit = append(hit, n.ID)
+		}
+	}
+	if len(hit) == 0 {
+		return want
+	}
+	msg := off
+	if want {
+		msg = on
+	}
+	if len(hit) > 1 {
+		msg += trn(" · %d 张", len(hit))
+	}
+	a.showHUDStep("ok", msg, func() {
+		for _, id := range hit {
+			_ = set(id, !want)
+		}
+	})
+	return want
 }
 
 // focusAt：键盘焦点移到第 i 张（夹在范围内）。
@@ -615,24 +642,25 @@ func (a *app) menuEntry(c *ui.Context, m *ui.Menu, id string, n store.Note, mult
 		}
 	case "done":
 		label := tr("标记完成")
-		if n.Done {
+		if !slices.ContainsFunc(a.chosenNotes(), func(x store.Note) bool { return !x.Done }) {
 			label = tr("取消完成")
 		}
-		if m.Item(label).Chosen() { // 同 Tauri toggleDone(note.id)：只切这一张
-			_ = a.store.SetDone(n.ID, !n.Done)
+		if m.Item(label + count).Chosen() {
+			a.toggleDone(a.chosenNotes())
 		}
 	case "keep":
 		label := tr("设为常用 · 发送后保留")
+		kept := !slices.ContainsFunc(a.chosenNotes(), func(x store.Note) bool { return !x.Kept })
 		switch {
-		case isClip && n.Kept:
-			label = tr("取消固定")
+		case isClip && kept:
+			label = tr("取消置顶")
 		case isClip:
-			label = tr("固定 · 不被清理")
-		case n.Kept:
+			label = tr("置顶 · 不被清理")
+		case kept:
 			label = tr("取消常用")
 		}
-		if m.Item(label).Chosen() {
-			_ = a.store.SetKept(n.ID, !n.Kept)
+		if m.Item(label + count).Chosen() {
+			a.toggleKept(a.chosenNotes())
 		}
 	case "blur":
 		label := tr("模糊内容")
@@ -690,9 +718,7 @@ func (a *app) menuEntry(c *ui.Context, m *ui.Menu, id string, n store.Note, mult
 					continue
 				}
 				if !isClip && s.ID != n.Section && s.ID != store.SectionClipboard && sm.Item(sectionName(s)).Chosen() {
-					for _, x := range a.chosenNotes() {
-						_ = a.store.MoveToAt(x.ID, s.ID, 0)
-					}
+					a.moveNotesTo(a.chosenNotes(), s.ID)
 					a.chosen.Clear()
 				}
 			}

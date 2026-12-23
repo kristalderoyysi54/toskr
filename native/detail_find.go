@@ -47,7 +47,7 @@ func mdText(c *ui.Context, k tokens, s string, size, lh float32, weight int, mon
 	if m == nil || strings.TrimSpace(m.query) == "" {
 		return text(c, s, size, lh, weight, k.fg).Font(font)
 	}
-	segs := splitHighlight(s, m.query)
+	segs := splitPhrase(s, m.query)
 	if len(segs) == 1 && !segs[0].hit {
 		return text(c, s, size, lh, weight, k.fg).Font(font)
 	}
@@ -69,9 +69,26 @@ func mdText(c *ui.Context, k tokens, s string, size, lh float32, weight int, mon
 	}
 	el := ui.RichText(c, spans...).Font(font).FontSize(size).FixedLineHeight(lh).FontWeight(weight)
 	if hasCur {
-		m.curR, m.curOK = el.Bounds(), true
+		before := ""
+		for i := 0; spans[i].Background != strong; i++ {
+			before += segs[i].text
+		}
+		m.curAt(c, el, ui.Span{Text: before, Size: size, Font: font, Weight: weight}, lh)
 	}
 	return el
+}
+
+// curAt：记下当前命中的位置。命中在一大段中间时，按它前面的字折了几行往下算，滚到那一行，不是段首。
+func (m *mdCtx) curAt(c *ui.Context, el ui.Element, before ui.Span, lh float32) {
+	r := el.Bounds()
+	if r.W > 0 {
+		before.Text += "国"
+		_, h := c.MeasureText(r.W, before)
+		before.Text = "国"
+		_, one := c.MeasureText(0, before)
+		r.Y, r.H = r.Y+max(float32(int(h/max(one, 1)+0.5))-1, 0)*lh, lh
+	}
+	m.curR, m.curOK = r, true
 }
 
 // mdHeading：记下标题在内容里的纵坐标，供大纲跳转。
@@ -88,7 +105,25 @@ func (a *app) detailFindable(n store.Note) bool {
 }
 
 func (a *app) openDetailFind() {
-	a.detail.findOn, a.detail.findFocus = true, true
+	a.detail.findOn, a.detail.findFocus, a.detail.findAuto = true, true, false
+}
+
+// findFromSearch：从搜索结果打开的卡，查找栏带上搜索词并滚到第一处。整句在正文里就找整句，否则找最先出现的那个词。
+func (a *app) findFromSearch(n store.Note) {
+	if !a.searching() || n.Kind == "image" || n.Kind == "secret" || !hasHit(n.Text, a.query) {
+		return
+	}
+	d := a.detail
+	d.findOn, d.findAuto, d.findJump = true, true, true
+	if d.findQuery = store.SearchFreeText(a.query); d.findQuery != "" && splitPhrase(n.Text, d.findQuery)[0] != (hlSeg{n.Text, false}) {
+		return
+	}
+	for _, s := range splitHighlight(n.Text, a.query) {
+		if s.hit {
+			d.findQuery = s.text
+			return
+		}
+	}
 }
 
 func (a *app) closeDetailFind() {
@@ -162,6 +197,9 @@ func (a *app) detailFindBar(c *ui.Context, k tokens) {
 			}
 			return true
 		})
+		if in.Focused() {
+			d.findAuto = false
+		}
 		if d.findFocus {
 			in.Focus()
 			d.findFocus = false

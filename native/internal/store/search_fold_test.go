@@ -15,15 +15,18 @@ func searchPlain(notes []Note, q string, now time.Time) []Note {
 		return notes
 	}
 	sq := ParseSearch(q)
-	text := strings.ToLower(sq.Text)
 	wd := (int(now.Weekday()) + 6) % 7
 	y, m, d := now.Date()
 	week := time.Date(y, m, d-wd, 0, 0, 0, 0, now.Location())
 	var out []Note
 	for _, n := range notes {
-		hit := text == ""
-		for _, v := range []string{n.Text, n.SourceApp, n.Title, n.LinkTitle, n.OCRText()} {
-			hit = hit || strings.Contains(strings.ToLower(v), text)
+		hit := true
+		for _, w := range sq.Words {
+			in := false
+			for _, v := range append([]string{n.Text, n.SourceApp, n.Title, n.LinkTitle, n.OCRText()}, n.Tags...) {
+				in = in || strings.Contains(strings.ToLower(v), w)
+			}
+			hit = hit && in
 		}
 		if !hit || sq.App != "" && !strings.Contains(strings.ToLower(n.SourceApp), sq.App) ||
 			sq.Sent == 1 && n.SendCount == 0 || sq.Sent == -1 && n.SendCount > 0 ||
@@ -63,7 +66,7 @@ func TestSearchMatchesPlain(t *testing.T) {
 	check("第一遍")
 	check("记住之后")
 	for i := range ns { // 改正文、标题、来源、图里的字，都不能搜到旧的
-		switch r.IntN(5) {
+		switch r.IntN(6) {
 		case 0:
 			ns[i].Text = word()
 		case 1:
@@ -74,6 +77,8 @@ func TestSearchMatchesPlain(t *testing.T) {
 			ns[i].OCR = &ImageText{File: "a.png", Lines: []TextLine{{Text: word()}}}
 		case 4:
 			ns[i].ImageFile = "b.png"
+		case 5:
+			ns[i].Tags = []string{word()}
 		}
 	}
 	check("改过之后")

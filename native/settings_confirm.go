@@ -12,7 +12,7 @@ import (
 
 var clearClipAsk = func() bool { // 测试替换；Dialog.Message 阻塞，调用方在后台 goroutine
 	return confirmAsk(confirmSpec{icon: "trash-2", danger: true, title: tr("删除剪贴板历史记录？"),
-		body: tr("已固定（★）的记录不会被删除。"), note: tr("删除后可在主面板的提示气泡中撤销一次。"), ok: tr("清除")})
+		body: tr("置顶的记录不会被删除。"), note: tr("删除后可在主面板的提示气泡中撤销一次。"), ok: tr("清除")})
 }
 
 // confirmClearClipboard：确认后清空未固定的剪贴记录，HUD 可撤销。
@@ -54,7 +54,7 @@ func (a *app) askRetention(old, next int) {
 			}
 			label := retentionLabel(next)
 			title := fmt.Sprintf(tr("确定把保留时长调整为「%s」吗？"), label)
-			msg := tr("比新的时长限制更旧的记录将被立即清理。\n已固定（★）的记录不会被删除。")
+			msg := tr("比新的时长限制更旧的记录将被立即清理。\n置顶的记录不会被删除。")
 			pfGo(func() {
 				ok := retentionAsk(title, msg)
 				a.onMain(func() {

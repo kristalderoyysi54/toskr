@@ -516,7 +516,7 @@ func (a *app) settingsView(c *ui.Context) {
 					{title: tr("记录剪贴板历史"), control: func() {
 						changed = toggle(c, s, &a.setClip) || changed
 					}},
-					{title: tr("暂停收集"), hint: a.clipPauseHint(st), hidden: !st.ClipboardWatch, control: func() {
+					{title: tr("暂停记录"), hint: a.clipPauseHint(st), hidden: !st.ClipboardWatch, control: func() {
 						if a.now().Before(st.ClipPauseUntil) {
 							if button(c, s, "立即恢复") {
 								a.pauseClipboard(0)
@@ -540,13 +540,14 @@ func (a *app) settingsView(c *ui.Context) {
 							a.setRetain, changed = float64(retentionSteps[int(retainIdx)]), true
 						}
 					}},
+					{title: trAs("单独设置", "Exceptions"), hint: trAs("这些应用按自己的时长保留", "Kept for their own duration"), hidden: len(st.ClipAppRetention) == 0, below: func() { a.retentionChips(c, k) }},
 					{title: tr("含密钥的条目"), hint: secretTTLHint(st.ClipSecretTTL), control: func() {
 						i := max(0, slices.Index(secretTTLModes, st.ClipSecretTTL))
 						if segmented(c, k, &i, "用一次就删", "10 分钟后删", "按保留时长") {
 							a.setSecretTTL(secretTTLModes[i])
 						}
 					}},
-					{title: tr("删除历史"), hint: tr("只清未固定的，可撤销"), control: func() {
+					{title: tr("删除历史"), hint: tr("只清未置顶的，可撤销"), control: func() {
 						if button(c, s, "清除…") {
 							a.confirmClearClipboard()
 						}

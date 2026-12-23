@@ -178,7 +178,7 @@ func (a *app) trayTip(state string) string {
 	case "overdue":
 		return "Toskr · " + tr("有逾期任务")
 	case "paused":
-		return "Toskr · " + fmt.Sprintf(trAs("已暂停剪贴板收集，%s 恢复", "Clipboard collection paused until %s"), a.clipResumeAt())
+		return "Toskr · " + fmt.Sprintf(trAs("已暂停记录剪贴板，%s 恢复", "Clipboard recording paused until %s"), a.clipResumeAt())
 	case "stealth":
 		return "Toskr · " + tr("隐身模式")
 	}

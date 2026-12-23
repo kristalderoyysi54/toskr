@@ -506,11 +506,23 @@ func (a *app) todayView(c *ui.Context, k tokens, now time.Time) {
 var emptyIn = ui.ElementTransition{Animation: &emptyInAnim, Enter: &ui.Motion{Scale: 0.98}}
 var emptyInAnim = ui.Animation{Duration: 200 * time.Millisecond, Ease: easeStandard, Delay: 240 * time.Millisecond}
 
-func (a *app) emptyState(c *ui.Context, k tokens, icon, title, body string) {
+type emptyLink struct {
+	label string
+	do    func()
+}
+
+func (a *app) emptyState(c *ui.Context, k tokens, icon, title, body string, links ...emptyLink) {
 	ui.Column(c).Padding(64, 24, 40, 24).Gap(8).AlignItems(ui.Center).Key("empty-" + icon).Transition(emptyIn).Children(func() {
 		licon(c, icon, 24, k.muted.Alpha(0.5))
 		text(c, title, 13, 18, 500, k.muted)
-		text(c, body, 11, 16.5, 400, k.muted).TextAlign(ui.Center).Wrap()
+		if body != "" {
+			text(c, body, 11, 16.5, 400, k.muted).TextAlign(ui.Center).Wrap()
+		}
+		for i, l := range links {
+			if linkButton(c, k, "empty-link-"+itoa(i), l.label) {
+				l.do()
+			}
+		}
 	})
 }
 

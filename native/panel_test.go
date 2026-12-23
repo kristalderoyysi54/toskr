@@ -282,7 +282,7 @@ func TestHelpers(t *testing.T) {
 	}
 }
 
-// 底部键位提示随状态变化：空闲只留长按 ⌥，多选给 ⌘M 合并、聚焦给 d 完成、行内改名给保存 / 取消；提示行常驻、面板菜单不再提供开关。
+// 底部键位提示随状态变化：空闲只留长按 ⌥，多选给 d 完成 N 张（合并在批量条上有按钮）、聚焦给 d 完成、行内改名给保存 / 取消；提示行常驻、面板菜单不再提供开关。
 func TestKeyHintsFollowState(t *testing.T) {
 	a, tt := testApp(t, "卡一", "卡二")
 	keys := func() []string {
@@ -303,7 +303,7 @@ func TestKeyHintsFollowState(t *testing.T) {
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Frame()
-	if got := keys(); a.chosen.Len() != 2 || !slices.Contains(got, "⌘M") || !tt.HasText("合并") {
+	if got := keys(); a.chosen.Len() != 2 || !slices.Contains(got, "d") || !slices.Contains(got, "⌘C") || !tt.HasText("完成 2 张") {
 		t.Fatalf("多选 %d %v", a.chosen.Len(), got)
 	}
 	a.chosen.Clear()

@@ -458,6 +458,7 @@ func (a *app) searchRow(c *ui.Context, k tokens) {
 		}
 	})
 	a.searchHints(c, k) // 过滤词 / 标签联想
+	a.tagPopover(c, k)
 }
 
 // listMenuInfo：当前页的列表操作——能否切紧凑、有几条已完成可清、是不是笔记分组列表。
@@ -766,6 +767,10 @@ func (a *app) panelKeys(c *ui.Context) {
 			a.clipPick = ""
 		case a.remindPick != "": // 剪贴卡「提醒我」浮层
 			a.remindPick = ""
+		case a.tagPop.open || a.tagPop.edit != "":
+			a.tagPopBack()
+		case a.triageOn && a.tri.more: // 逐条整理里的分组搜索先退
+			a.tri.more, a.tri.q = false, ""
 		case a.triageOn: // 逐条整理浮层
 			a.triageOn = false
 		case a.triage != nil && a.page == pageTasks: // 任务逐条处理

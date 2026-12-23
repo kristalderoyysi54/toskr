@@ -30,10 +30,10 @@ func TestSectionsDeleteMovesNotesToInbox(t *testing.T) {
 		t.Fatalf("新分组应插在剪贴板之前: %+v", secs)
 	}
 	n, _, _ := s.Add(Note{Section: id, Text: "a"})
-	if s.DeleteSection(SectionInbox) {
+	if _, ok := s.DeleteSection(SectionInbox); ok {
 		t.Fatal("系统分组不可删")
 	}
-	if !s.DeleteSection(id) {
+	if _, ok := s.DeleteSection(id); !ok {
 		t.Fatal("删除失败")
 	}
 	if got := s.Notes()[0]; got.ID != n.ID || got.Section != SectionInbox {

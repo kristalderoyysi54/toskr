@@ -3,12 +3,14 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func streamServer(t *testing.T, h http.HandlerFunc) Config {
@@ -88,5 +90,41 @@ func TestRewriteStreamCancel(t *testing.T) {
 	_, err := RewriteStream(ctx, cfg, "i", "t", func(string) { cancel() })
 	if err == nil {
 		t.Fatal("取消应返回错误")
+	}
+}
+
+// 断流、超时、连不上：中文原因；断在半路时已收到的那部分一起返回。
+func TestRewriteStreamBroken(t *testing.T) {
+	part := func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"写到一半\"}}]}\n\n")
+		w.(http.Flusher).Flush()
+	}
+	cut := streamServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		part(w)
+		c, _, _ := w.(http.Hijacker).Hijack()
+		_ = c.Close()
+	})
+	if out, err := RewriteStream(context.Background(), cut, "i", "t", nil); out != "写到一半" || !errors.Is(err, ErrCut) || Cause(err) == "" {
+		t.Fatalf("断流 %q %v", out, err)
+	}
+	old := streamIdle
+	streamIdle = 60 * time.Millisecond
+	defer func() { streamIdle = old }()
+	slow := streamServer(t, func(w http.ResponseWriter, r *http.Request) {
+		part(w)
+		<-r.Context().Done()
+	})
+	if out, err := RewriteStream(context.Background(), slow, "i", "t", nil); out != "写到一半" || !errors.Is(err, ErrIdle) {
+		t.Fatalf("超时 %q %v", out, err)
+	}
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close()
+	gone := Config{Endpoint: srv.URL, Key: "k", Model: "m"}
+	if out, err := RewriteStream(context.Background(), gone, "i", "t", nil); out != "" || !errors.Is(err, ErrConnect) {
+		t.Fatalf("连不上 %q %v", out, err)
+	}
+	if _, err := Rewrite(context.Background(), gone, "i", "t"); !errors.Is(err, ErrConnect) {
+		t.Fatalf("%v", err)
 	}
 }

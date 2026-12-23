@@ -96,7 +96,7 @@ func minutesLabel(m int) string {
 // primaryButton：卡片里的主操作（主色实底，次操作用 reviewLink 文字链接）。
 func primaryButton(c *ui.Context, k tokens, key, label string) bool {
 	s := stok(c)
-	b := ui.Row(c).Height(24).Padding(0, 10).Radius(rr(8)).Background(s.primary).AlignItems(ui.Center).Shrink(0).Key(key).Role(ui.RoleButton).Label(label)
+	b := ui.Row(c).Height(24).Padding(0, 10).Radius(rr(8)).Background(s.primary).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Key(key).Role(ui.RoleButton).Label(label)
 	if b.Hovered() {
 		b.Background(s.primary.Alpha(0.88))
 	}

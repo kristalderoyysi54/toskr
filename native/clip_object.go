@@ -281,7 +281,7 @@ func (a *app) objectMeta(c *ui.Context, k tokens, n store.Note, show, secret boo
 			part()
 			text(c, t, 11, 16, 400, k.muted).FontFeatures("tnum").Shrink(0)
 		}
-		if n.SourceApp != "" {
+		if n.SourceApp != "" && (a.clipView != "source" || n.Kept) { // 按来源看时段头已经写了；置顶段里来源各不相同，照写
 			part()
 			text(c, n.SourceApp, 11, 16, 400, k.muted).SingleLine().Shrink(1)
 		}
@@ -322,7 +322,7 @@ func (a *app) objectMeta(c *ui.Context, k tokens, n store.Note, show, secret boo
 			if i == 2 {
 				break
 			}
-			text(c, "#"+t, 11, 16, 500, stok(c).primary).SingleLine().Shrink(0)
+			highlightText(c, k, "#"+t, a.query, 11, 16, stok(c).primary).FontWeight(500).SingleLine().Shrink(0)
 		}
 	})
 }
@@ -345,58 +345,61 @@ func (a *app) objectActs(c *ui.Context, k tokens, n store.Note, show bool, right
 	// 不是每行都构建：首次出现（AnimatePose 头一帧直接到位）与不再构建时由进出场补上同一段滑入淡显
 	away := &ui.Motion{X: 6}
 	bar.Transition(ui.ElementTransition{Animation: &springControl, Enter: away, Exit: away})
-	bar.Children(func() {
-		icon := func(name, tip string, danger bool) ui.Element {
-			return ghostIconButton(c, k, "oa-"+name, name, tip, 22, 12, danger, true)
-		}
-		send, sendTip := "send", tr("发送 / 添加（双击卡片同效）") // 目的地如实：详情窗开着时进那张卡（「添加」），否则外发
-		if a.insertsIntoOpenCard(a.clipMoveTargets(n)) {
-			send, sendTip = "text-cursor-input", tr("添加到打开的卡片光标处（双击卡片同效）")
-		}
-		if icon(send, sendTip, false).Clicked() {
-			a.clipDo(n, "send")
-		}
-		pinTip := tr("置顶（固定不清理）")
-		if n.Kept {
-			pinTip = tr("取消置顶")
-		}
-		b := icon("pin", pinTip, false)
-		if n.Kept && !b.Hovered() { // 已置顶：钮常亮一层底
-			b.Background(k.pressed)
-		}
-		if b.Clicked() {
-			a.clipDo(n, "pin")
-		}
-		if icon("copy", tr("复制原文（不脱敏）"), false).Clicked() {
-			a.clipDo(n, "copy")
-		}
-		if a.fuse != nil && icon("blend", tr("在融合里打开"), false).Transition(fusePopTr(c)).Clicked() { // 融合开着才有（同笔记页预览那一格）
-			a.clipDo(n, "blend")
-		}
-		ui.Box(c).Shrink(0).Key("oa-inbox-wrap").Children(func() { // 包一层：长按提示（小三角、按住填满）画在钮的位置上
-			a.clipInboxButtonOn(icon("inbox", tr("收下（长按选择分类）"), false), n, c)
-		})
-		r := icon("alarm-clock", tr("提醒（同时收进收件箱）"), false)
-		if a.remindPick == n.ID {
-			r.Background(k.pressed)
-		}
-		if r.Clicked() { // 「提醒」浮层挂在这颗钮下
-			if a.remindPick == n.ID {
-				a.remindPick = ""
-			} else {
-				a.clipPick = ""
-				a.remindPick, a.remindAt, a.remindText = n.ID, r.Bounds(), ""
-			}
-		}
-		if f, ok := clipFixOf(n); ok { // 一键处理：只出现适用于这一条的那一个（D2），名称在悬停提示里
-			if icon("wand-sparkles", f.label, false).Clicked() {
-				a.applyClipFix(n, f)
-			}
-		}
-		if icon("trash-2", tr("删除"), true).Clicked() {
-			a.clipDo(n, "trash-2")
-		}
+	bar.Children(func() { a.clipActButtons(c, k, n) })
+}
+
+// clipActButtons：物件行和紧凑行共用的一组操作钮。
+func (a *app) clipActButtons(c *ui.Context, k tokens, n store.Note) {
+	icon := func(name, tip string, danger bool) ui.Element {
+		return ghostIconButton(c, k, "oa-"+name, name, tip, 22, 12, danger, true)
+	}
+	send, sendTip := "send", tr("发送 / 添加（双击卡片同效）") // 目的地如实：详情窗开着时进那张卡（「添加」），否则外发
+	if a.insertsIntoOpenCard(a.clipMoveTargets(n)) {
+		send, sendTip = "text-cursor-input", tr("添加到打开的卡片光标处（双击卡片同效）")
+	}
+	if icon(send, sendTip, false).Clicked() {
+		a.clipDo(n, "send")
+	}
+	pinTip := tr("置顶（不被清理）")
+	if n.Kept {
+		pinTip = tr("取消置顶")
+	}
+	b := icon("pin", pinTip, false)
+	if n.Kept && !b.Hovered() { // 已置顶：钮常亮一层底
+		b.Background(k.pressed)
+	}
+	if b.Clicked() {
+		a.clipDo(n, "pin")
+	}
+	if icon("copy", tr("复制原文（不脱敏）"), false).Clicked() {
+		a.clipDo(n, "copy")
+	}
+	if a.fuse != nil && icon("blend", tr("在融合里打开"), false).Transition(fusePopTr(c)).Clicked() { // 融合开着才有（同笔记页预览那一格）
+		a.clipDo(n, "blend")
+	}
+	ui.Box(c).Shrink(0).Key("oa-inbox-wrap").Children(func() { // 包一层：长按提示（小三角、按住填满）画在钮的位置上
+		a.clipInboxButtonOn(icon("inbox", tr("收下（长按选择分类）"), false), n, c)
 	})
+	r := icon("alarm-clock", tr("提醒（同时收进收件箱）"), false)
+	if a.remindPick == n.ID {
+		r.Background(k.pressed)
+	}
+	if r.Clicked() { // 「提醒」浮层挂在这颗钮下
+		if a.remindPick == n.ID {
+			a.remindPick = ""
+		} else {
+			a.clipPick = ""
+			a.remindPick, a.remindAt, a.remindText = n.ID, r.Bounds(), ""
+		}
+	}
+	if f, ok := clipFixOf(n); ok { // 一键处理：只出现适用于这一条的那一个（D2），名称在悬停提示里
+		if icon("wand-sparkles", f.label, false).Clicked() {
+			a.applyClipFix(n, f)
+		}
+	}
+	if icon("trash-2", tr("删除"), true).Clicked() {
+		a.clipDo(n, "trash-2")
+	}
 }
 
 // justCaptured：这一条是 1.5 秒内刚复制进来的（新捕获或重复复制排到最前），行展开、物件落进口袋（B4）。
@@ -1029,7 +1032,7 @@ func hostTint(host string) ui.Color {
 func init() {
 	for k, v := range map[string]string{
 		"已模糊的内容": "Blurred content", "发送": "Send", "添加": "Add", "提醒（同时收进收件箱）": "Remind (also keeps it in Inbox)",
-		"置顶（固定不清理）": "Pin (never cleaned up)", "取消置顶": "Unpin", "复制原文（不脱敏）": "Copy original (unredacted)",
+		"置顶（不被清理）": "Pin (never cleaned up)", "取消置顶": "Unpin", "复制原文（不脱敏）": "Copy original (unredacted)",
 		"收下（长按选择分类）":          "Keep (hold to choose a group)",
 		"发送 / 添加（双击卡片同效）":     "Send / add (or double-click the card)",
 		"添加到打开的卡片光标处（双击卡片同效）": "Add at the cursor of the open card (or double-click the card)",

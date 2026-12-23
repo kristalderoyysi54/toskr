@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -46,7 +47,7 @@ func (a *app) ocrSweep(notes []store.Note) {
 				diag.Push("剪贴识别文字失败: %v", err)
 				return
 			}
-			if len(core.Scan(joinOCR(lines), rules)) > 0 { // 图里有密钥：不留识别文字（记空结果，免得反复识别）
+			if slices.ContainsFunc(core.Scan(joinOCR(lines), rules), func(f core.Finding) bool { return secretCats[f.Category] }) { // 图里有密钥：不留识别文字（记空结果，免得反复识别）；邮箱、手机号这类照留，不然整张图都搜不到
 				lines = nil
 			}
 			if a.store.SetOCR(id, file, lines) {

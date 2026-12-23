@@ -85,7 +85,7 @@ func TestReloadBufferNotShared(t *testing.T) {
 			t.Fatal("删掉的笔记还留在那块内存里")
 		}
 	}
-	a.query = "笔记 1"
+	a.query = `"笔记 1"` // 带引号才是整句，不然按空格分词会多搜到「笔记 21」
 	a.switchPage(pageNotes)
 	a.reload()
 	if len(a.notes) != 11 || len(groups) == 0 {

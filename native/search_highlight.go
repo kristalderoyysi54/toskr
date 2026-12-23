@@ -15,18 +15,36 @@ type hlSeg struct {
 	hit  bool
 }
 
-func splitHighlight(s, q string) []hlSeg {
-	q = strings.TrimSpace(store.SearchFreeText(q)) // 过滤词（app: / #标签 / 已发送…）不参与高亮
-	if q == "" {
+// splitHighlight：搜索词拆开后逐个标（过滤词 app: / #标签 / 已发送… 不参与）。
+func splitHighlight(s, q string) []hlSeg { return splitWords(s, store.SearchMarks(q)) }
+
+// splitPhrase：整句照原样标，用在文内查找。
+func splitPhrase(s, q string) []hlSeg {
+	if q = strings.TrimSpace(q); q == "" {
 		return []hlSeg{{s, false}}
 	}
-	ls, lq := strings.ToLower(s), strings.ToLower(q)
-	if len(ls) != len(s) { // 大小写转换改变了字节长度（极少数字符）：不高亮，避免切错 UTF-8
+	return splitWords(s, []string{strings.ToLower(q)})
+}
+
+// firstHit：words（小写）里最先在 ls 出现的位置和长度，同一处取最长的；没有为 -1。
+func firstHit(ls string, words []string) (at, n int) {
+	at = -1
+	for _, w := range words {
+		if j := strings.Index(ls, w); j >= 0 && (at < 0 || j < at || j == at && len(w) > n) {
+			at, n = j, len(w)
+		}
+	}
+	return
+}
+
+func splitWords(s string, words []string) []hlSeg {
+	ls := strings.ToLower(s)
+	if len(words) == 0 || len(ls) != len(s) { // 大小写转换改变了字节长度（极少数字符）：不高亮，避免切错 UTF-8
 		return []hlSeg{{s, false}}
 	}
 	var out []hlSeg
 	for i := 0; i < len(s); {
-		j := strings.Index(ls[i:], lq)
+		j, n := firstHit(ls[i:], words)
 		if j < 0 {
 			out = append(out, hlSeg{s[i:], false})
 			break
@@ -34,8 +52,8 @@ func splitHighlight(s, q string) []hlSeg {
 		if j > 0 {
 			out = append(out, hlSeg{s[i : i+j], false})
 		}
-		out = append(out, hlSeg{s[i+j : i+j+len(lq)], true})
-		i += j + len(lq)
+		out = append(out, hlSeg{s[i+j : i+j+n], true})
+		i += j + n
 	}
 	return out
 }
@@ -66,6 +84,10 @@ func highlightText(c *ui.Context, k tokens, s, q string, size, lh float32, col u
 	if len(segs) == 1 && !segs[0].hit {
 		return text(c, s, size, lh, 400, col)
 	}
+	return ui.RichText(c, hitSpans(k, segs, col)...).Font(fontSans).FontSize(size).FixedLineHeight(lh)
+}
+
+func hitSpans(k tokens, segs []hlSeg, col ui.Color) []ui.Span {
 	mark := k.amberBar.Alpha(0.6) // token-exception: 同 Tauri bg-amber-300/60 搜索 mark
 	if k.dark {
 		mark = k.amberBar.Alpha(0.4)
@@ -77,7 +99,7 @@ func highlightText(c *ui.Context, k tokens, s, q string, size, lh float32, col u
 			spans[i].Background, spans[i].Radius = mark, 2
 		}
 	}
-	return ui.RichText(c, spans...).Font(fontSans).FontSize(size).FixedLineHeight(lh)
+	return spans
 }
 
 // searchMatchCount 同 Tauri matchCount：剪贴页 = 剪贴命中；秘文 / 消息子页 = 各自命中；笔记 = 各分组（含已完成）命中合计。

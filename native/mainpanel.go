@@ -476,7 +476,7 @@ func (a *app) notesList(c *ui.Context, k tokens) {
 				case total == 0 && coach:
 					return
 				case total == 0 && a.query != "":
-					text(c, fmt.Sprintf(tr("没有匹配「%s」的卡片"), a.query), 12, 18, 400, k.muted).Padding(32, 0).TextAlign(ui.Center).FillWidth()
+					a.noteNoMatch(c, k)
 					return
 				case total == 0 && a.noteFilter == "":
 					a.emptyQueue(c, k)
@@ -646,8 +646,7 @@ func (a *app) sectionHeadMenu(c *ui.Context, m *ui.Menu, g noteGroup) {
 		a.pickNoteGroup(g.sec.ID)
 	}
 	if len(g.done) > 0 && m.Item(tr("清理已完成")).Chosen() {
-		a.section = g.sec.ID
-		a.clearDone(c)
+		a.clearDone(g.sec.ID)
 	}
 	if g.sec.ID == store.SectionInbox && len(g.open) > 0 {
 		m.Separator()
@@ -1441,6 +1440,9 @@ func (a *app) compactCard(c *ui.Context, k tokens, n store.Note, hovered, active
 	})
 	ui.Row(c).Grow(1).Basis(0).Padding(0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
 		title, line := compactText(n)
+		if a.searching() && !n.Blur && !hasHit(title, a.query) && !hasHit(runesPrefix(line, 24), a.query) { // 一行放不下命中处
+			line = cmpOr(searchSnippet(n.Text, a.query, 6, 60), line)
+		}
 		log := a.isLog(n)
 		files := n.MediaFiles()
 		if len(files) > 0 && !n.Blur { // 带图行：首图 24pt 缩略
@@ -1455,15 +1457,22 @@ func (a *app) compactCard(c *ui.Context, k tokens, n store.Note, hovered, active
 		if n.Kind == "link" && !n.Blur && a.appIcon(n.BundleID) != nil { // 没有来源图标时站标已在行首
 			a.linkFavicon(c, n, 16)
 		}
+		if a.rowInlineInput(c, k, n, 11) { // 改名 / 新标签：输入框占住整行，不出操作钮
+			hovered = false
+			return
+		}
 		r := a.store.Settings().ListScale()                // 列表字号：主文字放大（行高 40 放得下 16 号）
 		a.marqueeLine(c, n.ID, active, func() ui.Element { // 悬停行文字溢出时跑马灯（同 Tauri MarqueeLine）
 			switch {
 			case n.Blur:
 				return doneText(text(c, title, lsz(r, 11), lsz(r, 16), 500, k.muted), k, n)
 			case title != "": // 同 Tauri CompactRow：命名过的卡「标题 — 摘要」，摘要淡色
-				spans := []ui.Span{{Text: title, Weight: 500, Color: k.fg}}
+				spans := hitSpans(k, splitHighlight(title, a.query), k.fg)
+				for i := range spans {
+					spans[i].Weight = 500
+				}
 				if line != "" {
-					spans = append(spans, ui.Span{Text: " — " + line, Color: k.muted})
+					spans = append(append(spans, ui.Span{Text: " — ", Color: k.muted}), hitSpans(k, splitHighlight(line, a.query), k.muted)...)
 				}
 				return doneText(ui.RichText(c, spans...).Font(fontSans).FontSize(lsz(r, 11)).FixedLineHeight(lsz(r, 16)), k, n)
 			case isCode(n) || log:
@@ -1575,7 +1584,11 @@ func (a *app) noteActions(c *ui.Context, k tokens, n store.Note, mk func(key, ic
 // codeText：代码卡卡面着色；搜索时让位给命中高亮（同 Tauri note.codeLang && !query），完成态弱化。
 func (a *app) codeText(c *ui.Context, k tokens, n store.Note, l cardLayout) {
 	if a.query != "" || n.CodeLang == "" { // 报错卡（不是代码）同样等宽、不着色
-		doneText(highlightText(c, k, n.Text, a.query, lsz(l.r, 11), l.lineH, k.fg).Font(fontMono).Wrap().MaxLines(l.lines), k, n)
+		body := n.Text
+		if l.found {
+			body = l.body
+		}
+		doneText(highlightText(c, k, body, a.query, lsz(l.r, 11), l.lineH, k.fg).Font(fontMono).Wrap().MaxLines(l.lines), k, n)
 		return
 	}
 	doneText(ui.RichText(c, codeSpans(k, n.Text, n.CodeLang, 600)...).Font(fontMono).FontSize(lsz(l.r, 11)).FixedLineHeight(l.lineH).Wrap().MaxLines(l.lines), k, n)
@@ -1744,7 +1757,11 @@ func (a *app) keyHints() [][2]string {
 	case a.page == pageNotes && a.noteSub != subNotes:
 		return [][2]string{{tr("长按 ⌥ Option"), tr("快捷键")}}
 	case a.chosen.Len() > 1: // 多选：合并只对 ≥ 2 张有意义
-		return [][2]string{{"⌘⏎", fmt.Sprintf(tr("发送 %d 张"), a.chosen.Len())}, {"⌘M", tr("合并")}, {"⌘C", tr("复制为列表")}, {"Esc", tr("取消勾选")}}
+		hints := [][2]string{{"⌘⏎", fmt.Sprintf(tr("发送 %d 张"), a.chosen.Len())}, {"⌘M", tr("合并")}, {"⌘C", tr("复制为列表")}, {"Esc", tr("取消勾选")}}
+		if a.page == pageNotes && a.focusList && focused { // d 作用于全部勾选的；合并在批量条上有按钮，让它的位置
+			hints[1] = [2]string{"d", fmt.Sprintf(tr("完成 %d 张"), a.chosen.Len())}
+		}
+		return hints
 	case a.chosen.Len() > 0:
 		return [][2]string{{"⌘⏎", fmt.Sprintf(tr("发送 %d 张"), a.chosen.Len())}, {"⌘C", tr("复制为列表")}, {"Esc", tr("取消勾选")}, {"⌘K", tr("命令")}}
 	case a.headOn() != "":
@@ -2006,6 +2023,21 @@ func blurOverlay(c *ui.Context, k tokens, icon float32) ui.Element {
 // cardInlineInput 用通栏白字；物件行没有通栏，用 cardInlineInputOn 传正文色。
 func (a *app) cardInlineInput(c *ui.Context, k tokens, n store.Note) bool {
 	return a.cardInlineInputOn(c, k, n, k.cardHeadText)
+}
+
+// rowInlineInput：一行高的卡片（紧凑行、分组速览）里的改名 / 新标签输入框。改名顶替标题；加标签时标题留在前面，看得出给谁加。
+func (a *app) rowInlineInput(c *ui.Context, k tokens, n store.Note, size float32) bool {
+	if a.titleEditID != n.ID && a.tagEditID != n.ID {
+		return false
+	}
+	ui.Row(c).Grow(1).Basis(0).Gap(6).AlignItems(ui.Center).Key("inline-edit").Children(func() {
+		if a.tagEditID == n.ID {
+			text(c, shownTitle(a.withBlur(n)), size, 16, 500, k.fg).SingleLine().Shrink(1).MaxWidth(110)
+			licon(c, "hash", 11, k.muted).Shrink(0).Margin(0, -4, 0, 0)
+		}
+		a.cardInlineInputOn(c, k, n, k.fg)
+	})
+	return true
 }
 
 func (a *app) cardInlineInputOn(c *ui.Context, k tokens, n store.Note, fg ui.Color) bool {

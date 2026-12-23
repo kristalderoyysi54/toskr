@@ -2,15 +2,17 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"os/exec"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/toskr/native/internal/core"
+	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -168,7 +170,7 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 						return
 					}
 					a.clipHeader(c, k, "", true)
-					a.emptyState(c, k, "clipboard-list", tr("还没有剪贴板记录"), tr("复制任意文字、链接或图片试试，会自动出现在这里。"))
+					a.clipEmpty(c, k)
 					return
 				}
 				// 行定高（物件行 76 / 紧凑行 32，紧凑行间不留缝）：只构建视口附近的卡，其余等高占位（同笔记页）
@@ -196,13 +198,34 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 						i = j
 						continue
 					}
+					rows := list[i:j]
+					if list[i].Kept {
+						rows = rows[:min(len(rows), a.clipPinMax())]
+					}
+					more := func() { // 置顶多于 3 条：末尾一行「还有 N 条」/「收起」
+						if !list[i].Kept || j-i <= clipPinShow || a.query != "" {
+							return
+						}
+						label := trAs("收起", "Show less")
+						if n := j - i - len(rows); n > 0 {
+							label = fmt.Sprintf(trAs("还有 %d 条", "%d more"), n)
+						}
+						ui.Row(c).Height(clipMoreH).Justify(ui.Center).AlignItems(ui.Center).Key("pin-more-" + a.clipView).Children(func() {
+							if linkButton(c, k, "pin-more", label) {
+								a.clipPinAll = !a.clipPinAll
+								a.reload()
+							}
+						})
+						y += clipMoreH
+					}
 					if a.clipView == "image" {
 						if cols, tile := a.clipWall(c); pick != "" {
-							for x, n := range list[i:j] {
+							for x, n := range rows {
 								reveal(n, y+float32(x/cols)*(tile+clipWallGap), tile)
 							}
 						}
-						y += a.clipGrid(c, k, list[i:j], band, y, vis)
+						y += a.clipGrid(c, k, rows, band, y, vis)
+						more()
 						a.clipBandSpans = append(a.clipBandSpans, clipBandSpan{band, y0, y, j - i})
 						i = j
 						continue
@@ -222,7 +245,7 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 							}
 						}
 						h := a.clipCardH(layout) // 行定高：每帧算一次（此前每行都取一遍设置，2000 条时占一帧的两成）
-						for _, n := range list[i:j] {
+						for _, n := range rows {
 							lay := layout
 							reveal(n, y, h)
 							if !a.ahead.build(n.ID, y, h) && !a.chosen.Has(n.ID) {
@@ -239,6 +262,7 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 						flush()
 					})
 					y -= gap
+					more()
 					a.clipBandSpans = append(a.clipBandSpans, clipBandSpan{band, y0, y, j - i})
 					i = j
 				}
@@ -266,6 +290,19 @@ type clipBandSpan struct {
 	label  string
 	y0, y1 float32
 	count  int
+}
+
+const (
+	clipPinShow = 3 // 置顶段平时露几条：置顶多了会把刚复制的挤出一屏
+	clipMoreH   = float32(26)
+)
+
+// clipPinMax：置顶段现在列几条；搜索时、点开「还有 N 条」后不限。
+func (a *app) clipPinMax() int {
+	if a.clipPinAll || a.query != "" {
+		return math.MaxInt
+	}
+	return clipPinShow
 }
 
 // clipCollapseKey：折叠状态按「视图 + 分段名」记（按时间的「今天」与按来源的某个应用互不影响）。
@@ -341,7 +378,7 @@ func (a *app) clipHeader(c *ui.Context, k tokens, label string, first bool, band
 			}
 		}
 		hd.Children(func() {
-			if fold { // 同 Tauri 来源组头：箭头 ·（按来源）应用图标（固定组为星标）· 名称 · 条数
+			if fold { // 同 Tauri 来源组头：箭头 ·（按来源）应用图标（置顶段为图钉）· 名称 · 条数
 				chev := "chevron-right"
 				if !a.clipSrcCollapsed[a.clipCollapseKey(label)] {
 					chev = "chevron-down"
@@ -350,7 +387,7 @@ func (a *app) clipHeader(c *ui.Context, k tokens, label string, first bool, band
 			}
 			if byApp {
 				if band[0].Kept {
-					licon(c, "star", 12, k.muted).Margin(0, -4, 0, 0)
+					licon(c, "pin", 12, k.muted).Margin(0, -4, 0, 0)
 				} else if img := a.appIcon(band[0].BundleID); img != nil {
 					ui.Image(c, img).Size(14, 14).Margin(0, -4, 0, 0)
 				}
@@ -503,7 +540,8 @@ func (a *app) clipCard(c *ui.Context, k tokens, n store.Note, layout string) {
 		a.clipPeekFocus(c, box, n, focused)
 		a.clipRow(c, k, n, hovered, isLink, active, box.Pressed())
 		if hovered {
-			a.clipActions(c, k, n, isLink, 5)
+			bar := clipActsBar(c, k).Right(4).Top(4)
+			bar.Children(func() { a.clipActButtons(c, k, n) })
 		}
 		a.cardOverlays(c, k, n, checked, true)
 		a.quickBadge(c, k, idx, 8)
@@ -518,22 +556,13 @@ func (a *app) clipCard(c *ui.Context, k tokens, n store.Note, layout string) {
 }
 
 // clipActions 是悬停操作条（用户 2026-11-18：与内容页行操作条同款——一个浮起的胶囊里排无底图标钮，不再是一个个独立浮钮）：发送 / 置顶 / 复制 / 收进笔记 / 详情（链接为打开页面）/ 编辑 / 模糊 / 删除。
-// top ≥ 0：距顶偏移（紧凑行垂直居中，元数据悬停让位）；< 0：挂底缘右端（横栏卡、图片网格瓷砖）。
-func (a *app) clipActions(c *ui.Context, k tokens, n store.Note, isLink bool, top float32, grid ...bool) {
+// 挂底缘右端，用在横栏卡和图片网格瓷砖上；物件行、紧凑行是 clipActButtons。
+func (a *app) clipActions(c *ui.Context, k tokens, n store.Note, isLink bool, grid ...bool) {
 	open := "expand"
 	if isLink {
 		open = "external-link"
 	}
-	fade := ui.ElementTransition{Duration: 100 * time.Millisecond, Ease: easeTw, Enter: &ui.Motion{}, Exit: &ui.Motion{}} // 悬停浮钮 opacity 100ms
-	row := ui.Row(c).Absolute().Right(6).Bottom(4 + a.bandLift(n.ID, false))
-	if top >= 0 {
-		row = ui.Row(c).Absolute().Right(4).Top(top)
-	}
-	row.Height(24).Padding(0, 2).Radius(rr(8)).AlignItems(ui.Center)
-	if !floatEdge(row, k) {
-		row.Background(k.card).Border(1, k.inputBorder).Shadow(0, 1, 2, 0, k.floatShadowA).Shadow(0, 6, 14, -6, k.floatShadowB)
-	}
-	row.Key("acts").Transition(fade).Children(func() {
+	clipActsBar(c, k).Right(6).Bottom(4 + a.bandLift(n.ID, false)).Children(func() {
 		alias := a.aliasCount(n) > 0
 		openTip := "预览（Space）"
 		if isLink {
@@ -541,7 +570,7 @@ func (a *app) clipActions(c *ui.Context, k tokens, n store.Note, isLink bool, to
 		}
 		// 同 Tauri 顺序与提示：发送 · 置顶 · 复制 · 移入笔记 · [恢复化名] · 预览 · 编辑 · 模糊 · 删除
 		for _, act := range []struct{ icon, tip string }{
-			{"send", "发送 / 添加（双击卡片同效）"}, {"pin", "置顶（固定不清理）"}, {"copy", "复制原文（不脱敏）"}, {"inbox", "收下（长按选择分类）"},
+			{"send", "发送 / 添加（双击卡片同效）"}, {"pin", "置顶（不被清理）"}, {"copy", "复制原文（不脱敏）"}, {"inbox", "收下（长按选择分类）"},
 			{"venetian-mask", "恢复化名"}, {"blend", "在融合里打开（Space）"}, {open, openTip}, {"pencil", "编辑"}, {"eye-off", "模糊内容"}, {"trash-2", "删除"},
 		} {
 			if act.icon == "venetian-mask" && !alias {
@@ -588,6 +617,16 @@ func (a *app) clipActions(c *ui.Context, k tokens, n store.Note, isLink bool, to
 	})
 }
 
+// clipActsBar：悬停操作钮的浮起胶囊（opacity 100ms 淡入淡出）。
+func clipActsBar(c *ui.Context, k tokens) ui.Element {
+	fade := ui.ElementTransition{Duration: 100 * time.Millisecond, Ease: easeTw, Enter: &ui.Motion{}, Exit: &ui.Motion{}}
+	row := ui.Row(c).Absolute().Height(24).Padding(0, 2).Radius(rr(8)).AlignItems(ui.Center).Key("acts").Transition(fade)
+	if !floatEdge(row, k) {
+		row.Background(k.card).Border(1, k.inputBorder).Shadow(0, 1, 2, 0, k.floatShadowA).Shadow(0, 6, 14, -6, k.floatShadowB)
+	}
+	return row
+}
+
 // clipDo 执行剪贴卡的一个悬停动作（按图标名）：紧凑行与网格瓷砖的浮钮、物件行的操作行、侧边速览的底栏共用。
 // 发送、收下、删除跟多选走（同 Tauri sendSelfOrChecked / deleteSelfOrChecked）。
 func (a *app) clipDo(n store.Note, icon string) {
@@ -602,7 +641,7 @@ func (a *app) clipDo(n store.Note, icon string) {
 		if a.copyNoteMedia(n) || a.copySecretOnce(n) { // 含密钥且「用一次就删」：复制后删掉（A4）
 			break
 		}
-		mygo.Clipboard.WriteText(n.Text)
+		core.WriteOwn(a.sys, []macos.Item{{macos.TypeString: []byte(n.Text)}}) // 登记为自己写的：监听再收一次会把来源和时间改成现在的
 		a.showHUD("ok", tr("已复制"))
 	case "inbox":
 		a.moveClipsTo(a.clipMoveTargets(n), store.SectionInbox)
@@ -704,7 +743,27 @@ func (a *app) clipRow(c *ui.Context, k tokens, n store.Note, hovered, isLink, ac
 	text(c, ago(n.CreatedAt, a.now()), 10, 14, 400, k.muted)
 }
 
-// clipOffState：剪贴板历史未开启时的空状态（同 Tauri ClipHistoryOff）——说明 + 一键开启 / 调整规则。
+// clipEmpty：列表是空的，说清是哪一种——搜不到、图片视图里没有图、真的一条都没有。
+func (a *app) clipEmpty(c *ui.Context, k tokens) {
+	switch {
+	case strings.TrimSpace(a.query) != "":
+		a.emptyState(c, k, "search", fmt.Sprintf(trAs("没有匹配「%s」的剪贴", "No clips match “%s”"), preview(a.query, 24)), "",
+			emptyLink{trAs("清除搜索", "Clear search"), a.clearSearch})
+	case a.clipView == "image" && len(a.searchPool(true)) > 0:
+		a.emptyState(c, k, "image", trAs("还没有图片", "No images yet"), trAs("截图或复制图片后会出现在这里", "Screenshots and copied images show up here"),
+			emptyLink{trAs("看全部记录", "Show all clips"), func() { a.clipSwapDX, a.clipViewNext, a.clipNextArmed = -24, "time", false }})
+	default:
+		a.emptyState(c, k, "clipboard-list", tr("还没有剪贴板记录"), tr("复制任意文字、链接或图片试试，会自动出现在这里。"))
+	}
+}
+
+// clearSearch：清掉搜索词，搜索框留着接着打。
+func (a *app) clearSearch() {
+	a.query, a.selected = "", 0
+	a.reload()
+}
+
+// clipOffState：剪贴板历史未开启时的空状态（同 Tauri ClipHistoryOff）——说明 + 一键开启，下面是「调整规则」。
 func (a *app) clipOffState(c *ui.Context, k tokens) {
 	st := a.store.Settings()
 	lines := []string{tr("只存在本机，加密保存，不上传")}
@@ -713,7 +772,7 @@ func (a *app) clipOffState(c *ui.Context, k tokens) {
 		lines = append(lines, tr("自动忽略密码管理器和标记为隐藏的内容"))
 	}
 	if st.ClipRetainDays > 0 {
-		lines = append(lines, trn("超过 %d 天自动清理，固定 ★ 的保留", st.ClipRetainDays))
+		lines = append(lines, trn("超过 %d 天自动清理，置顶的保留", st.ClipRetainDays))
 	}
 	ui.Column(c).Padding(48, 24, 40, 24).Gap(8).AlignItems(ui.Center).Children(func() {
 		licon(c, "clipboard-list", 24, k.muted.Alpha(0.5))
@@ -727,15 +786,16 @@ func (a *app) clipOffState(c *ui.Context, k tokens) {
 				})
 			}
 		})
-		ui.Row(c).Gap(8).Children(func() {
-			s := stok(c)
-			if button(c, s, "开启剪贴板历史") {
+		ui.Column(c).FillWidth().Gap(8).Children(func() {
+			if primaryButton(c, k, "clip-on", tr("开启剪贴板历史")) {
 				cur := a.store.Settings()
 				cur.ClipboardWatch = true
 				_ = a.store.SetSettings(cur)
 				a.setClip = true
 			}
-			if button(c, s, "调整规则") {
+		})
+		ui.Row(c).Children(func() {
+			if linkButton(c, k, "clip-rules", tr("调整规则")) {
 				a.setJump = "剪贴板" // 设置 → 捕获 → 剪贴板（按名字跳，不依赖页序）
 				a.openSettings()
 			}
@@ -812,7 +872,11 @@ func (a *app) clipTile(c *ui.Context, k tokens, n store.Note, size float32, move
 		if files := n.MediaFiles(); len(files) > 1 { // 同 Tauri 网格瓷砖：多图并排 3 张 +N
 			a.cardImages(c, k, files, size-12, size-12-20, a.rowThumb)
 		} else {
-			ui.Box(c).Grow(1).Basis(0).FillWidth().Radius(4).Background(k.fg.Alpha(0.04)).Center().Clip().Children(func() {
+			pic := ui.Box(c).Grow(1).Basis(0).FillWidth().Radius(4).Background(k.fg.Alpha(0.04)).Center().Clip()
+			if tip := clipTileTip(n); tip != "" {
+				tipOf(c, pic, tip)
+			}
+			pic.Children(func() {
 				if img := a.rowThumb(n.ImageFile); img != nil {
 					iw, ih := ui.ImageSize(img)
 					aw, ah := size-12, size-12-20
@@ -826,16 +890,13 @@ func (a *app) clipTile(c *ui.Context, k tokens, n store.Note, size float32, move
 		meta := ui.Row(c).Height(16).Gap(4).AlignItems(ui.Center)
 		meta.Opacity(meta.AnimateTo("meta", map[bool]float32{true: 0, false: 1}[hovered], tweenTw)).Children(func() {
 			a.sourceIcon(c, n, 14)
-			ui.Spacer(c)
-			if n.ImageW > 0 {
-				text(c, fmt.Sprintf("%d × %d", n.ImageW, n.ImageH), 10, 14, 400, k.muted).FontFeatures("tnum")
-			}
+			highlightText(c, k, clipTileLine(n, a.query), a.query, 10, 14, k.muted).FontFeatures("tnum").SingleLine().Shrink(1)
 		})
 		if n.Blur {
 			blurOverlay(c, k, 20).Bottom(26) // 只遮图：来源和尺寸照写
 		}
 		if hovered {
-			a.clipActions(c, k, n, false, -1, true)
+			a.clipActions(c, k, n, false, true)
 		}
 		a.cardOverlays(c, k, n, checked, false)
 		k.th.CardOutline(c)
@@ -848,6 +909,48 @@ func (a *app) clipTile(c *ui.Context, k tokens, n store.Note, size float32, move
 	if dbl && idx >= 0 {
 		a.cardDoubleClick(n, idx, true)
 	}
+}
+
+// clipTileLine：瓷砖底行的一句话——搜索时写命中的那一行；平时写标题 / 备注，没有就写图里第一行字，都没有才写尺寸。
+func clipTileLine(n store.Note, q string) string {
+	size := ""
+	if n.ImageW > 0 {
+		size = fmt.Sprintf("%d × %d", n.ImageW, n.ImageH)
+	}
+	if n.Blur { // 图遮着，字也不写
+		return cmpOr(strings.TrimSpace(n.Title), size)
+	}
+	note := strings.TrimSpace(imageNoteText(n))
+	if store.IsImagePlaceholder(note) {
+		note = ""
+	}
+	head := cmpOr(strings.TrimSpace(n.Title), firstLine(note))
+	if q != "" && !hasHit(head, q) {
+		if hit := cmpOr(searchSnippet(note, q, 6, 40), ocrHitLine(n, q)); hit != "" {
+			return hit
+		}
+	}
+	return cmpOr(head, cmpOr(ocrTitle(n), size))
+}
+
+// clipTileTip：悬停看全文——标题 / 备注或图里的字，末尾带尺寸。
+func clipTileTip(n store.Note) string {
+	parts := []string{}
+	if note := strings.TrimSpace(imageNoteText(n)); !n.Blur {
+		if store.IsImagePlaceholder(note) {
+			note = ""
+		}
+		if s := cmpOr(note, n.OCRText()); s != "" {
+			if r := []rune(s); len(r) > 200 {
+				s = string(r[:200]) + "…"
+			}
+			parts = append(parts, s)
+		}
+	}
+	if n.ImageW > 0 {
+		parts = append(parts, fmt.Sprintf("%d × %d", n.ImageW, n.ImageH))
+	}
+	return strings.Join(parts, "\n")
 }
 
 // clipSwapStep：剪贴视图切换与顶部页签换页同款（用户 2026-12-03 指定，代替 2026-11-09 的「旧内容直接让位」）：

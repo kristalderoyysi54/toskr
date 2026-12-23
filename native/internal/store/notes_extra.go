@@ -46,6 +46,56 @@ func (s *Store) AllTags() []string {
 	return out
 }
 
+// CleanTag：标签去掉开头的 # 和空白，超长截断。
+func CleanTag(t string) string {
+	t = strings.TrimSpace(strings.TrimLeft(t, " \t\n#"))
+	if r := []rune(t); len(r) > TagMaxLength {
+		t = string(r[:TagMaxLength])
+	}
+	return t
+}
+
+// ReplaceTag 把每张卡上的标签 old 换成 to（to 为空 = 去掉；卡上已有 to 时只留一个）。返回改了几张和撤销——
+// 撤销只还原这期间标签没再动过的卡。
+func (s *Store) ReplaceTag(old, to string) (n int, undo func()) {
+	to = CleanTag(to)
+	type change struct{ before, after []string }
+	changed := map[string]change{}
+	_ = s.mutate(func() bool {
+		for i := range s.notes {
+			tags := s.notes[i].Tags
+			if !slices.Contains(tags, old) {
+				continue
+			}
+			var next []string
+			for _, t := range tags {
+				if t == old {
+					t = to
+				}
+				if t != "" && !slices.ContainsFunc(next, func(x string) bool { return strings.EqualFold(x, t) }) {
+					next = append(next, t)
+				}
+			}
+			if slices.Equal(tags, next) {
+				continue
+			}
+			changed[s.notes[i].ID] = change{tags, next}
+			s.notes[i].Tags = next
+		}
+		return len(changed) > 0
+	})
+	return len(changed), func() {
+		_ = s.mutate(func() bool {
+			for i := range s.notes {
+				if c, ok := changed[s.notes[i].ID]; ok && slices.Equal(s.notes[i].Tags, c.after) {
+					s.notes[i].Tags = c.before
+				}
+			}
+			return true
+		})
+	}
+}
+
 // ConvertToTask 把笔记原子地换成任务（同 Tauri convertNoteToTask / Smart）：删笔记、任务插到最前。
 // title 为空用正文；返回被删的笔记与位置供撤销。图片 / 图文卡不支持。
 func (s *Store) ConvertToTask(id, title string, checklist []string) (Task, Note, int, bool) {

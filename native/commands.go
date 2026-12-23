@@ -106,9 +106,9 @@ func (a *app) openCommands() {
 func (a *app) pauseItems() []cmdItem {
 	var out []cmdItem
 	for _, m := range clipPauseMinutes {
-		out = append(out, cmdItem{id: "clip-pause-" + itoa(m), group: "动作", label: tr("暂停剪贴板收集") + " · " + pauseLabel(m), run: func() {
+		out = append(out, cmdItem{id: "clip-pause-" + itoa(m), group: "动作", label: tr("暂停记录剪贴板") + " · " + pauseLabel(m), run: func() {
 			a.pauseClipboard(m)
-			a.showHUD("ok", tr("已暂停剪贴板收集")+" · "+pauseLabel(m))
+			a.showHUD("ok", tr("已暂停记录剪贴板")+" · "+pauseLabel(m))
 		}})
 	}
 	return out
@@ -130,7 +130,7 @@ func (a *app) commandItems(raw string) []cmdItem {
 	if a.cmdPause { // 二级：选暂停多久
 		var out []cmdItem
 		for i, it := range a.pauseItems() {
-			it.group, it.label = "暂停剪贴板收集", pauseLabel(clipPauseMinutes[i])
+			it.group, it.label = "暂停记录剪贴板", pauseLabel(clipPauseMinutes[i])
 			if strings.Contains(strings.ToLower(it.label), q) {
 				out = append(out, it)
 			}
@@ -287,9 +287,9 @@ func (a *app) sharedActions() []cmdItem {
 			add("collect-start", tr("开始采集"), "", a.startCollect)
 		}
 		if a.now().Before(st.ClipPauseUntil) {
-			add("clip-resume", tr("恢复剪贴板收集"), "", func() { a.pauseClipboard(0); a.showHUD("ok", tr("已恢复剪贴板收集")) })
+			add("clip-resume", tr("恢复记录剪贴板"), "", func() { a.pauseClipboard(0); a.showHUD("ok", tr("已恢复记录剪贴板")) })
 		} else {
-			add("clip-pause", tr("暂停剪贴板收集")+"…", "", func() { a.cmdPause, a.cmdQuery, a.cmdCursor = true, "", 0 })
+			add("clip-pause", tr("暂停记录剪贴板")+"…", "", func() { a.cmdPause, a.cmdQuery, a.cmdCursor = true, "", 0 })
 			out[len(out)-1].stay = true
 		}
 	}
@@ -451,6 +451,7 @@ func (a *app) focusNote(n store.Note) {
 		}
 		if page == pageClip { // 在折叠的分段里：先展开那一段
 			delete(a.clipSrcCollapsed, a.clipCollapseKey(a.clipBandAt(n, newBandClock(a.now()))))
+			a.clipPinAll = a.clipPinAll || n.Kept
 		}
 		a.reload()
 	}

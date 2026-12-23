@@ -43,7 +43,7 @@ func TestSearchUnfoldsGroups(t *testing.T) {
 		a.reload()
 		settle()
 	}
-	search("第 3 条")
+	search(`"第 3 条"`) // 加引号按整句找，不然「第 13 条」也算
 	for _, s := range []string{"丙组 第 3 条", "甲组 第 3 条", "乙组 第 3 条", "乙组 做完的 第 3 条"} {
 		if !tt.HasText(s) {
 			t.Fatalf("搜索应直接列出 %q：%v", s, tt.Texts())

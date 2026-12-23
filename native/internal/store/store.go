@@ -928,10 +928,7 @@ func (s *Store) SetTags(id string, tags []string) error {
 	var clean []string
 	seen := map[string]bool{}
 	for _, t := range tags {
-		t = strings.TrimSpace(strings.TrimLeft(t, " \t\n#"))
-		if r := []rune(t); len(r) > TagMaxLength {
-			t = string(r[:TagMaxLength])
-		}
+		t = CleanTag(t)
 		if k := strings.ToLower(t); t != "" && !seen[k] && len(clean) < TagMaxCount {
 			seen[k] = true
 			clean = append(clean, t)

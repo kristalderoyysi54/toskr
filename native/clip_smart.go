@@ -331,18 +331,14 @@ func (a *app) applyClipFix(n store.Note, f clipFix) {
 
 // ---- C5 ----
 
-// searchSnippet：q 在 s 里第一次命中处前后的一段（换行换成空格），命中前留 before 个字，总长约 total 个字；
+// searchSnippet：搜索词 q 在 s 里第一次命中处前后的一段（换行换成空格），命中前留 before 个字，总长约 total 个字；
 // 前面截掉了补「…」。没命中返回空串。大小写不敏感（转换改变字节长度的极少数文字按原样匹配）。
 func searchSnippet(s, q string, before, total int) string {
-	q = strings.TrimSpace(q)
-	if q == "" {
-		return ""
-	}
-	ls, lq := strings.ToLower(s), strings.ToLower(q)
+	ls := strings.ToLower(s)
 	if len(ls) != len(s) {
-		ls, lq = s, q
+		ls = s
 	}
-	i := strings.Index(ls, lq)
+	i, hit := firstHit(ls, store.SearchMarks(q))
 	if i < 0 {
 		return ""
 	}
@@ -356,7 +352,7 @@ func searchSnippet(s, q string, before, total int) string {
 		_, sz := utf8.DecodeRuneInString(s[end:])
 		end += sz
 	}
-	end = max(end, i+len(q))
+	end = max(end, i+hit)
 	out := strings.Join(strings.Fields(s[start:end]), " ")
 	if start > 0 {
 		out = "…" + out
@@ -364,10 +360,10 @@ func searchSnippet(s, q string, before, total int) string {
 	return out
 }
 
-// hasHit：s 里有 q（大小写不敏感）。
+// hasHit：s 里有搜索词 q 的任何一个词（大小写不敏感）。
 func hasHit(s, q string) bool {
-	q = strings.TrimSpace(q)
-	return q != "" && strings.Contains(strings.ToLower(s), strings.ToLower(q))
+	i, _ := firstHit(strings.ToLower(s), store.SearchMarks(q))
+	return i >= 0
 }
 
 // ---- D1 ----

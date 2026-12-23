@@ -38,7 +38,49 @@ var (
 	ErrBadEndpoint = errors.New("AI 地址必须是 https（本机 http://localhost 除外）")
 	ErrDisabled    = errors.New("AI 智能未启用（设置 → AI）")
 	ErrRedirect    = errors.New("AI 服务要求跳转到别的地址，已停止发送")
+	ErrIdle        = errors.New("60 秒没有收到内容")
+	ErrConnect     = errors.New("连不上 AI 服务，检查地址或网络")
+	ErrCut         = errors.New("和 AI 服务的连接断了")
 )
+
+// netErr：给人看的是 msg 那句中文，系统的英文原因留给诊断日志。
+type netErr struct{ msg, cause error }
+
+func (e *netErr) Error() string   { return e.msg.Error() }
+func (e *netErr) Unwrap() []error { return []error{e.msg, e.cause} }
+
+// Cause：网络错误的系统原因（写诊断日志用），不是网络错误返回空。
+func Cause(err error) string {
+	if e := (*netErr)(nil); errors.As(err, &e) {
+		return e.cause.Error()
+	}
+	return ""
+}
+
+// netFail：请求没走完的原因。parent 是调用方的 ctx（用户取消时原样返回），waiting 是我们自己的等待时限到了没有。
+func netFail(parent context.Context, waited bool, during, err error) error {
+	switch {
+	case parent.Err() != nil:
+		return parent.Err()
+	case errors.Is(err, ErrRedirect):
+		return err
+	case waited:
+		return &netErr{ErrIdle, err}
+	}
+	return &netErr{during, err}
+}
+
+func statusErr(code int, msg string) error {
+	switch {
+	case code == http.StatusUnauthorized && msg != "":
+		return fmt.Errorf("AI 密钥无效：%s", msg)
+	case code == http.StatusUnauthorized:
+		return errors.New("AI 密钥无效")
+	case msg != "":
+		return fmt.Errorf("AI 返回 %d：%s", code, msg)
+	}
+	return fmt.Errorf("AI 返回 %d", code)
+}
 
 // client 只跟随同一协议、主机和端口内的跳转：用户确认的是把内容发给所填的地址，而 307 / 308 会把正文原样转发，
 // 同主机由 https 跳到 http 时标准库还会带上密钥。时限由各请求的 ctx 管（流式请求不限总时长，不能在这里设）。
@@ -147,18 +189,19 @@ func ListModels(ctx context.Context, cfg Config) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	cfg.setAuth(req)
 	resp, err := send(req)
 	if err != nil {
-		return nil, err
+		return nil, netFail(parent, false, ErrConnect, err)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("AI 返回 %d", resp.StatusCode)
+		return nil, statusErr(resp.StatusCode, "")
 	}
 	var out struct {
 		Data []struct {
@@ -224,6 +267,7 @@ func post(ctx context.Context, cfg Config, endpoint, system, user string) (strin
 		},
 		"temperature": 0.3,
 	})
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
@@ -231,10 +275,13 @@ func post(ctx context.Context, cfg Config, endpoint, system, user string) (strin
 	cfg.setAuth(req)
 	resp, err := send(req)
 	if err != nil {
-		return "", err
+		return "", netFail(parent, ctx.Err() != nil, ErrConnect, err)
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return "", netFail(parent, ctx.Err() != nil, ErrCut, err)
+	}
 	var out struct {
 		Choices []struct {
 			Message message `json:"message"`
@@ -245,10 +292,10 @@ func post(ctx context.Context, cfg Config, endpoint, system, user string) (strin
 	}
 	_ = json.Unmarshal(raw, &out)
 	if resp.StatusCode != http.StatusOK {
-		if out.Error != nil && out.Error.Message != "" {
-			return "", fmt.Errorf("AI 返回 %d：%s", resp.StatusCode, out.Error.Message)
+		if out.Error != nil {
+			return "", statusErr(resp.StatusCode, out.Error.Message)
 		}
-		return "", fmt.Errorf("AI 返回 %d", resp.StatusCode)
+		return "", statusErr(resp.StatusCode, "")
 	}
 	if len(out.Choices) == 0 || strings.TrimSpace(out.Choices[0].Message.Content) == "" {
 		return "", errors.New("AI 没有返回内容")

@@ -84,3 +84,48 @@ func TestComposerDraftTools(t *testing.T) {
 		t.Fatalf("转大窗编辑 %+v draft=%q", got, a.draft)
 	}
 }
+
+// 每个处理项恰好在一个子菜单里；AI 没开时菜单上段只留一行，点了去设置的「AI 智能」；开了就列动作。
+func TestTextOpGroups(t *testing.T) {
+	n := map[string]int{}
+	for _, g := range textOpGroups {
+		for _, id := range g.ids {
+			n[id]++
+		}
+	}
+	for _, op := range textOps {
+		if n[op.id] != 1 {
+			t.Errorf("%s 出现 %d 次", op.id, n[op.id])
+		}
+	}
+	if len(n) != len(textOps) {
+		t.Errorf("组里有表里没有的项 %v", n)
+	}
+	a, _ := testApp(t, "hello world")
+	dt := detailTester(t, a, a.store.Notes()[0])
+	open := func() {
+		mustClick(t, dt, "处理")
+		dt.Frame()
+		dt.Advance(300 * time.Millisecond)
+		dt.Frame()
+	}
+	off := false
+	a.patchSettings(func(s *store.Settings) { s.AIEnabled = &off })
+	open()
+	if !dt.HasText("开启 AI 改写…") || dt.HasText("润色") {
+		t.Fatal(dt.Texts())
+	}
+	shotLD(t, a, dt, "ops-off")
+	mustClick(t, dt, "开启 AI 改写…")
+	if a.setJump != "AI 智能" {
+		t.Fatal(a.setJump)
+	}
+	on := true
+	a.patchSettings(func(s *store.Settings) { s.AIEnabled = &on })
+	dt.Frame()
+	open()
+	if dt.HasText("开启 AI 改写…") || !dt.HasText("润色") || !dt.HasText("按行处理") {
+		t.Fatal(dt.Texts())
+	}
+	shotLD(t, a, dt, "ops-on")
+}

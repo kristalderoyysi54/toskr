@@ -53,9 +53,22 @@ func init() {
 	}
 }
 
+// aloneTLDs：域名单独出现（没有 www.、路径、端口）时，只认这些后缀——sh、app、so、ai、me、run、in、dev、io 这些
+// 更常见于脚本、应用、库和包的名字（deploy.sh、Toskr.app、socket.io），当成网址会把本机的名字发到外网去抓标题。
+var aloneTLDs = map[string]bool{}
+
+func init() {
+	for _, t := range strings.Fields("com org net edu gov mil int info biz cn hk tw jp kr sg us uk de fr ru") {
+		aloneTLDs[t] = true
+	}
+}
+
+// bundleHead：包标识（com.toskr.app）的第一段。
+var bundleHead = regexp.MustCompile(`(?i)^(com|org|net|io|dev|app|cn)\.`)
+
 var (
 	schemeURL = regexp.MustCompile(`(?i)^https?://\S+$`)
-	bareURL   = regexp.MustCompile(`(?i)^((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+([a-z]{2,24}))(?::\d{1,5})?(?:[/?#]\S*)?$`)
+	bareURL   = regexp.MustCompile(`(?i)^((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+([a-z]{2,24}))((?::\d{1,5})?(?:[/?#]\S*)?)$`)
 )
 
 // Detect：整段文本就是一个链接时返回可打开的完整 URL（裸域名补 https://），否则 ""。
@@ -70,6 +83,14 @@ func Detect(text string) string {
 	m := bareURL.FindStringSubmatch(t)
 	if m == nil || !bareTLDs[strings.ToLower(m[2])] {
 		return ""
+	}
+	if www := len(t) > 4 && strings.EqualFold(t[:4], "www."); !www {
+		switch tld := strings.ToLower(m[2]); {
+		case bundleHead.MatchString(t), m[3] == "" && !aloneTLDs[tld]:
+			return ""
+		case tld == "app" && strings.HasPrefix(m[3], "/Contents"): // 应用包里的路径
+			return ""
+		}
 	}
 	if _, err := url.Parse("https://" + t); err != nil {
 		return ""

@@ -81,8 +81,10 @@
 63. 应用状态的三种样子：设置 › 窗口与外观 › 融合。① Codex 没审核过 → 灰胶囊「等第一次上报」，悬停写改了哪个文件、备份在哪 ② 在 Codex 里运行 /hooks 审核，再发一句话 → 几秒后变绿「已接入」，左栏能看到 Codex 等确认、做完；ChatGPT 桌面端里的 Codex 再试一次 ③ 点「移除」再接入 → 回到「等第一次上报」
 64. 备份密码：① 没设密码点「导出…」→ 先出小窗；「设置密码并导出」和「只在本机用，直接导出」各点一次，都是小窗先收起、再出系统存储面板；设好后再点「立即备份」不再问密码 ② 把这份备份拿到另一台电脑（或另一个 macOS 用户）导入 → 问密码，输错能重试，打开后「整份恢复」，勾着「同时带回…」→ 笔记、图片、模板、化名、共享密钥、规则都在，秘文能解开，主题和快捷键没变 ③ 新电脑上第一次安装，照 README「安装」四小步能打开应用
 65. 屏缘唤回与多块屏：① 面板收进右侧屏缘后，鼠标快速划过屏缘 → 不弹出；停住约 0.2 秒 → 弹出并拿到键盘 ② 弹出后鼠标留在右上角菜单栏（面板高度之外）不动 → 不来回滑；移进面板再移走 → 约 0.6 秒后收起 ③ 接两块屏、面板设为「屏幕右侧」，在左边那块屏唤出 → 不滑到右边那块屏上，Esc 和快捷键仍能收起；设为「屏幕底部」、下面有屏时同样
-66. 菜单栏菜单：① 有 4 条以上逾期任务时点开 → 最上面灰字「逾期 N 项」、最早 3 条、「查看全部」，点一条 → 面板打开并定位到它；做完一条后马上再点开 → 已拿掉 ② 开隐身模式 → 只有一行「逾期 N 项」 ③ 暂停收集 1 小时 → 写「恢复剪贴板收集 · 15:30 自动恢复」，过几分钟再点开时刻不变，鼠标停在图标上也写恢复时刻
+66. 菜单栏菜单：① 有 4 条以上逾期任务时点开 → 最上面灰字「逾期 N 项」、最早 3 条、「查看全部」，点一条 → 面板打开并定位到它；做完一条后马上再点开 → 已拿掉 ② 开隐身模式 → 只有一行「逾期 N 项」 ③ 暂停记录 1 小时 → 写「恢复记录剪贴板 · 15:30 自动恢复」，过几分钟再点开时刻不变，鼠标停在图标上也写恢复时刻
 67. 面板键盘与提示：① 长按 ⌥ → 笔记、剪贴、任务页列的键不同，横栏里排成几列，面板拉到最矮也不切字；融合开着时最上面有「融合」一组 ② 鼠标点 ☰ 后按 ↑↓ ↵ → 菜单自己响应，背后的卡不动；→ 进「位置与停靠」，← 返回 ③ Tab 到卡片左侧把手、空格拾起后打开它的详情 → 气泡「已放下」，再按 ↓ 顺序不变 ④ 勾选着卡时按全局「新建笔记」→ 输入框回来，直接能打字 ⑤ 系统设置打开「增强对比度」→ 面板和设置窗的次要文字、边线立刻变重，关掉后恢复
+68. 详情窗换卡与保存：① 面板里按空格打开一张，再按 ↑↓ → 详情窗跟着换，面板仍拿着键盘；窗口位置和大小不变 ② 点一下详情窗，按 ↓ → 先滚正文，到底停一下再按才换下一张，列表里选中的也跟着走 ③ 编辑到一半直接关窗（⌘W、点红灯、点别的卡各一次）→ 出「已保存「…」」，点「撤销」回到进编辑前 ④ 新建空白笔记，打几个字停 3 秒，再全删掉关窗 → 不留下空卡
+69. 剪贴与 AI：① 同一段话 10 秒内连着复制两次 → 出「已置顶 · 10 秒内复制了两次」，能撤销 ② 剪贴页点「复制」→ 那条的来源和时间不变，不会跳到最前 ③ AI 改写到一半断开网络 → 留住已收到的字，能另存、能重试；地址填错 → 写「连不上 AI 服务…」；改写途中关掉详情窗 → 提示已取消
 
 ## 发版后
 
@@ -213,6 +215,15 @@ AI、最近发送与统计
 - 真窗口关了、藏了、被挪走、换大小、切到它；停流后重取；和融合互相进出；崩溃、退出后放回；老板键与截图时藏起；私密应用蒙着；自己取画面不算有人在看屏幕 — `TestMiniWatchesWindow` `TestMiniFollowsSwitchToWindow` `TestMiniStreamStops` `TestMiniAndFusion` `TestMiniLastFusedWindow` `TestMiniYieldsToFullFusion` `TestMiniGivesWindowBack` `TestMiniHold` `TestMiniPrivateApp` `TestMiniIsNotAWatcher`
 - 切桌面、最小化的动画和锁屏时报的假位置不算数；系统自己挪的（隐藏后显示、解锁、程序坞变高）重新停过去，不和它一直争 — `TestMiniIgnoresAnimatedBounds` `TestMiniSystemMovesWindow` `TestMiniMovedWhileAsking` `TestMiniGivesUpParking` `TestMiniShows`
 - 悬停出按钮、每个按钮与菜单、窄小窗少放按钮、拖动与缩放、双击、各入口 — `TestMiniViewButtons` `TestMiniViewStep` `TestMiniViewNarrow` `TestMiniMenu` `TestMiniViewDrag` `TestMiniViewDoubleClick` `TestMiniViewCovers` `TestMiniEntrances`
+
+剪贴与笔记（12-23 清单第 4 批）
+
+- 搜索分词、整句、过滤词、来源候选、没结果时的建议、命中片段与打开后的查找 — `TestSearchWordsApart` `TestSearchDayAndKind` `TestSearchAppHints` `TestSearchSuggest` `TestSearchShowsPassage`
+- 删分组可撤销、只清当前组、多选菜单、紧凑行内改名；标签改名、合并、移除 — `TestDeleteSectionUndo` `TestSectionClearDoneKeepsTarget` `TestMultiSelectMenuActs` `TestCompactInlineEdit` `TestTagManage`
+- 剪贴空状态、置顶收起、复制不再收一次、自动置顶提示、图片墙底行、单独设置的保留时长、紧凑行操作钮；单独写的域名认不认链接 — `TestClipEmptyStates` `TestClipPinsFold` `TestClipCopyOwnAndAutoPin` `TestClipIgnoresQueueKeys` `TestClipTileLine` `TestClipRetentionExceptions` `TestClipCompactActs` `TestDetect`
+- 逐条整理的进度、上一条、图片与长文、第 10 个以后的分组 — `TestInboxTriageKeys` `TestInboxTriageBackAndProgress` `TestInboxTriageManyGroups`
+- 离开详情时的保存与撤销、静默保存、↑↓ 换卡；AI 断流、超时、连不上 — `TestDetailLeaveUndo` `TestDetailArrowsSwitch` `TestAIReviewCut` `TestRewriteStreamBroken`
+- 「处理」菜单分组、主按钮 — `TestTextOpGroups` `TestDockPrimary`
 
 融合规则与应用状态
 

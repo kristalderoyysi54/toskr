@@ -143,7 +143,7 @@ func TestBlurredNoteNeverShowsBody(t *testing.T) {
 	shotLD(t, a, tt, "blur-notes-compact")
 	a.patchSettings(func(x *store.Settings) { x.CardDensity = "" })
 
-	a.triageOn, a.triageSkip = true, map[string]bool{}
+	a.startInboxTriage()
 	tt.Frame()
 	leak("逐条整理")
 	shotLD(t, a, tt, "blur-triage")

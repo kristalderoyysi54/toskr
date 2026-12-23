@@ -3,10 +3,10 @@ package ai
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -14,11 +14,11 @@ import (
 )
 
 // streamIdle：流式请求里两次数据之间最长等多久（整次请求不设总时限，长文可以慢慢出）。
-const streamIdle = 60 * time.Second
+var streamIdle = 60 * time.Second // 测试里调短
 
 // RewriteStream 同 Rewrite，但用 stream: true 请求，每收到一段增量就调 onDelta（在请求 goroutine 上）。
 // 服务端不支持流式时自动退回：返回普通 JSON 就按整段处理；带 stream 参数被 400 / 404 / 422 拒绝就改发非流式请求。
-// 返回完整结果（已去首尾空白）。
+// 返回完整结果（已去首尾空白）。中途断了时连同已收到的那部分一起返回错误。
 func RewriteStream(ctx context.Context, cfg Config, instruction, text string, onDelta func(string)) (string, error) {
 	endpoint, system, user, err := prepare(cfg, instruction, text)
 	if err != nil {
@@ -33,6 +33,7 @@ func RewriteStream(ctx context.Context, cfg Config, instruction, text string, on
 		"temperature": 0.3,
 		"stream":      true,
 	})
+	parent := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	idle := time.AfterFunc(streamIdle, cancel)
@@ -43,7 +44,7 @@ func RewriteStream(ctx context.Context, cfg Config, instruction, text string, on
 	cfg.setAuth(req)
 	resp, err := send(req)
 	if err != nil {
-		return "", err
+		return "", netFail(parent, ctx.Err() != nil, ErrConnect, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -63,10 +64,10 @@ func RewriteStream(ctx context.Context, cfg Config, instruction, text string, on
 			} `json:"error"`
 		}
 		_ = json.Unmarshal(raw, &e)
-		if e.Error != nil && e.Error.Message != "" {
-			return "", fmt.Errorf("AI 返回 %d：%s", resp.StatusCode, e.Error.Message)
+		if e.Error != nil {
+			return "", statusErr(resp.StatusCode, e.Error.Message)
 		}
-		return "", fmt.Errorf("AI 返回 %d", resp.StatusCode)
+		return "", statusErr(resp.StatusCode, "")
 	}
 	if !strings.Contains(resp.Header.Get("Content-Type"), "event-stream") { // 忽略了 stream：整段 JSON
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
@@ -112,7 +113,7 @@ func RewriteStream(ctx context.Context, cfg Config, instruction, text string, on
 			continue
 		}
 		if chunk.Error != nil && chunk.Error.Message != "" {
-			return "", errors.New("AI：" + chunk.Error.Message)
+			return strings.TrimSpace(full.String()), errors.New("AI：" + chunk.Error.Message)
 		}
 		if len(chunk.Choices) == 0 || chunk.Choices[0].Delta.Content == "" {
 			continue
@@ -126,13 +127,10 @@ func RewriteStream(ctx context.Context, cfg Config, instruction, text string, on
 			break
 		}
 	}
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	if err := sc.Err(); err != nil {
-		return "", err
-	}
 	res := strings.TrimSpace(full.String())
+	if err := cmp.Or(sc.Err(), ctx.Err()); err != nil {
+		return res, netFail(parent, ctx.Err() != nil, ErrCut, err)
+	}
 	if res == "" {
 		return "", errors.New("AI 没有返回内容")
 	}

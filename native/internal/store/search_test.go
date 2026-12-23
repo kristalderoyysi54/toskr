@@ -33,7 +33,7 @@ func TestSearchFilters(t *testing.T) {
 		"#不存在":                  "",
 		"本周":                    "acd", // 周一 11-30 起
 		"有图":                    "d",
-		"app:":                  "", // 只有前缀：按文字找「app:」
+		"app:":                  "abcdef", // 还在挑应用：先不收窄
 	} {
 		if got := ids(q); got != want {
 			t.Errorf("%q = %q，应为 %q", q, got, want)

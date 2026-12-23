@@ -215,7 +215,7 @@ func TestObjectRowHoverActions(t *testing.T) {
 	if !ok {
 		t.Fatal(tt.Texts())
 	}
-	_ = tt.Click("置顶（固定不清理）")
+	_ = tt.Click("置顶（不被清理）")
 	for key, n := range notes {
 		if n, _ := a.store.Note(n.ID); n.Kept != (key == "kept") {
 			t.Fatalf("不悬停时操作行不接点击：%s", key)
@@ -244,7 +244,7 @@ func TestObjectRowHoverActions(t *testing.T) {
 	if n, _ := a.store.Note(notes["text"].ID); n.Blur || a.detail.id != "" {
 		t.Fatal("操作行里没有模糊 / 编辑")
 	}
-	b, ok := tt.Find("置顶（固定不清理）")
+	b, ok := tt.Find("置顶（不被清理）")
 	if !ok || b.Y < r.Y || b.Y > r.Y+60 {
 		t.Fatalf("悬停行的操作行应出现：%v %v", b, ok)
 	}
@@ -398,7 +398,7 @@ func TestClipPeekView(t *testing.T) {
 	}
 	for _, key := range []string{"text", "link", "multi", "blur"} { // 行上已有的功能这里不重复
 		pv := open(key)
-		for _, label := range []string{"发送", "删除", "置顶（固定不清理）", "复制原文（不脱敏）"} {
+		for _, label := range []string{"发送", "删除", "置顶（不被清理）", "复制原文（不脱敏）"} {
 			if pv.Click(label) == nil {
 				t.Fatalf("%s 速览不该有「%s」", key, label)
 			}
@@ -685,11 +685,11 @@ func TestObjectRowActsWithDeliveryBand(t *testing.T) {
 	if p := shotPath("object-row-band-hover-light.png"); p != "" {
 		save(t, p, tt.Image())
 	}
-	b, ok := tt.Find("置顶（固定不清理）")
+	b, ok := tt.Find("置顶（不被清理）")
 	if !ok || b.Y < r.Y || b.Y > r.Y+60 {
 		t.Fatalf("悬停行的操作条应出现：%v %v", b, ok)
 	}
-	if err := tt.Click("置顶（固定不清理）"); err != nil {
+	if err := tt.Click("置顶（不被清理）"); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := a.store.Note(id); !n.Kept {

@@ -142,27 +142,49 @@ func (s *Store) UpdateSection(sec Section) error {
 	})
 }
 
-// DeleteSection 删除自定义分组，组内笔记移回收件箱（不丢数据）。
-func (s *Store) DeleteSection(id string) bool {
+// DeleteSection 删除自定义分组，组内笔记移回收件箱（不丢数据）；分组设了默认模糊时把模糊写到每张卡上，免得变成明文。
+// 返回撤销用的函数：分组回到原位，还在收件箱里的卡各回原组。
+func (s *Store) DeleteSection(id string) (undo func(), ok bool) {
 	if IsSystemSection(id) {
-		return false
+		return nil, false
 	}
-	ok := false
+	var sec Section
+	var pos int
+	moved := map[string]bool{} // 卡片 → 模糊是不是这次加上的
 	_ = s.mutate(func() bool {
-		i := slices.IndexFunc(s.sections, func(x Section) bool { return x.ID == id })
-		if i < 0 {
+		pos = slices.IndexFunc(s.sections, func(x Section) bool { return x.ID == id })
+		if pos < 0 {
 			return false
 		}
-		s.sections = slices.Delete(s.sections, i, i+1)
+		sec = s.sections[pos]
+		s.sections = slices.Delete(s.sections, pos, pos+1)
 		for k := range s.notes {
-			if s.notes[k].Section == id {
-				s.notes[k].Section = SectionInbox
+			if n := &s.notes[k]; n.Section == id {
+				moved[n.ID] = sec.Blur && !n.Blur
+				n.Section, n.Blur = SectionInbox, n.Blur || sec.Blur
 			}
 		}
 		ok = true
 		return true
 	})
-	return ok
+	if !ok {
+		return nil, false
+	}
+	return func() {
+		_ = s.mutate(func() bool {
+			if slices.ContainsFunc(s.sections, func(x Section) bool { return x.ID == id }) {
+				return false
+			}
+			s.sections = slices.Insert(s.sections, min(pos, len(s.sections)), sec)
+			for k := range s.notes {
+				n := &s.notes[k]
+				if blurred, in := moved[n.ID]; in && n.Section == SectionInbox {
+					n.Section, n.Blur = id, n.Blur && !blurred
+				}
+			}
+			return true
+		})
+	}, true
 }
 
 func (s *Store) MoveSection(id string, delta int) error {

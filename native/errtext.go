@@ -164,6 +164,8 @@ var enMsgs = map[string]string{
 	"未配置 AI 密钥（设置 → AI）":                     "No AI key set (Settings → AI)",
 	"AI 地址必须是 https（本机 http://localhost 除外）": "The AI address must use https (except http://localhost)",
 	"AI 智能未启用（设置 → AI）":                      "AI is off (Settings → AI)",
+	"AI 密钥无效：%s": "Invalid AI key: %s", "AI 密钥无效": "Invalid AI key",
+	"60 秒没有收到内容": "Nothing received for 60 seconds", "连不上 AI 服务，检查地址或网络": "Can't reach the AI service. Check the address or your network", "和 AI 服务的连接断了": "The connection to the AI service dropped",
 	"AI 返回 %s：%s":                            "AI returned %s: %s",
 	"AI 返回 %s":                               "AI returned %s",
 	"AI 服务要求跳转到别的地址，已停止发送：%s":                "The AI service redirected to another address, so nothing was sent there: %s",

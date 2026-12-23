@@ -212,6 +212,9 @@ func (a *app) closeGroupPeek(why string, refocus bool) {
 	if a.cp.inGP {
 		a.closeClipPeek("分组速览收起", false) // 弹框里的行弹出的速览一起收
 	}
+	if a.inlineEditing() { // 行里改到一半：输入框跟着弹框没了，状态也要清，否则列表的快捷键一直停用
+		a.titleEditID, a.tagEditID = "", ""
+	}
 	was, blurred := p.focused, p.blurred
 	p.sec, p.arm, p.focused, p.blurred = "", "", false, false
 	if p.win != nil {
@@ -264,7 +267,7 @@ func (a *app) gpWatch(gen int) {
 				p.win.Focus()
 				diag.Push("分组速览: 取焦点")
 			}
-			if time.Since(p.menuAt) > 600*time.Millisecond && p.arm == "" && !a.gpCursorNear(cur) { // 正在等另一个分组头的计时：先不收，等它弹出直接换
+			if time.Since(p.menuAt) > 600*time.Millisecond && p.arm == "" && !a.inlineEditing() && !a.gpCursorNear(cur) { // 正在等另一个分组头的计时：先不收，等它弹出直接换
 				if p.away += gpTick; p.away >= gpLeave {
 					a.closeGroupPeek("光标离开", true)
 					return
@@ -305,6 +308,9 @@ func (a *app) gpCursorNear(cur mygo.Point) bool {
 	return in(hx1, wb.Y, wb.X+gpPad, wb.Y+wb.Height)
 }
 
+// inlineEditing：正在行里改标题或加标签。
+func (a *app) inlineEditing() bool { return a.titleEditID != "" || a.tagEditID != "" }
+
 func (a *app) gpSend(c *ui.Context, n store.Note) {
 	if !a.quickClickOnce(n.ID, c.Now()) { // 同常用区：双击也只发一次
 		return
@@ -339,7 +345,7 @@ func (a *app) groupPeekView(c *ui.Context) {
 				prev := p.query
 				in := ui.TextInputBase(c, &p.query).Grow(1).Font(fontSans).FontSize(12).FixedLineHeight(16).TextColor(k.fg).
 					Placeholder(fmt.Sprintf(tr("搜索 %s…"), sec.Name))
-				if !p.leaving { // 离场中不抢焦点（刚把焦点还给面板）
+				if !p.leaving && !a.inlineEditing() { // 离场中不抢焦点（刚把焦点还给面板）；行内改名时键盘归那个输入框
 					in = in.Focus()
 				}
 				in.OnTextKey(func(key ui.TextKey) bool {
@@ -389,6 +395,13 @@ func (a *app) groupPeekView(c *ui.Context) {
 								p.keyMove = false
 								row.ScrollIntoView()
 							}
+						}
+						if a.titleEditID == n.ID || a.tagEditID == n.ID {
+							row.Children(func() {
+								a.gpLead(c, k, n)
+								a.rowInlineInput(c, k, n, 11.5)
+							})
+							continue
 						}
 						active := a.gpRowHover(c, row, n)
 						row.Children(func() {

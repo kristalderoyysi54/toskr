@@ -164,7 +164,7 @@ var en = map[string]string{
 	"切换到%s；双击返回列表起点；拖动可调整顺序": "Switch to %s; double-click to return to the top; drag to reorder",
 	"在「%s」中添加内容":             "Add to “%s”", "新笔记": "New note",
 	"处理新增草稿": "Process draft", "处理当前草稿": "Process current draft", "去首尾空白": "Trim whitespace", "去空行": "Remove blank lines", "转大写": "Uppercase", "转小写": "Lowercase", "JSON 格式化": "Format JSON", "URL 解码": "URL-decode", "去 Markdown 标记": "Strip Markdown", "转大窗编辑": "Edit in a larger window", "处理失败：": "Failed: ",
-	"清除到期时间": "Clear due date", "已清除 %d 个任务的到期时间": "Cleared due dates of %d {task|tasks}", "剪贴板历史未开启": "Clipboard history is off", "%d 张图片未能保存": "%d {image|images} could not be saved", "开启后，复制过的文字、链接和图片会自动收集到这里": "Once on, copied text, links and images are collected here", "只存在本机，加密保存，不上传": "Stored only on this Mac, encrypted, never uploaded", "自动忽略密码管理器和标记为隐藏的内容": "Password managers and concealed content are ignored", "超过 %d 天自动清理，固定 ★ 的保留": "Cleared after %d {day|days}; pinned ★ items are kept", "开启剪贴板历史": "Turn on clipboard history", "调整规则": "Adjust rules", "⚠️ 需要辅助功能权限（点击设置）": "⚠️ Accessibility permission needed (click to fix)", "⚠️ 需要输入监控权限（点击设置）": "⚠️ Input Monitoring permission needed (click to fix)",
+	"清除到期时间": "Clear due date", "已清除 %d 个任务的到期时间": "Cleared due dates of %d {task|tasks}", "剪贴板历史未开启": "Clipboard history is off", "%d 张图片未能保存": "%d {image|images} could not be saved", "开启后，复制过的文字、链接和图片会自动收集到这里": "Once on, copied text, links and images are collected here", "只存在本机，加密保存，不上传": "Stored only on this Mac, encrypted, never uploaded", "自动忽略密码管理器和标记为隐藏的内容": "Password managers and concealed content are ignored", "超过 %d 天自动清理，置顶的保留": "Cleared after %d {day|days}; pinned items are kept", "开启剪贴板历史": "Turn on clipboard history", "调整规则": "Adjust rules", "⚠️ 需要辅助功能权限（点击设置）": "⚠️ Accessibility permission needed (click to fix)", "⚠️ 需要输入监控权限（点击设置）": "⚠️ Input Monitoring permission needed (click to fix)",
 	"苹果日历": "Apple Calendar", "显示苹果日历日程": "Show Apple Calendar events", "日程": "Events", "扣款": "Charges", "全天": "All day", "（无标题）": "(No title)",
 	"只读，不会改动日历": "Read-only; your calendar is never changed",
 	"未获得日历访问权限": "No calendar access", "在「系统设置 → 隐私与安全性 → 日历」里允许 Toskr Native 完整访问": "Allow full access for Toskr Native in System Settings → Privacy & Security → Calendars",
@@ -177,7 +177,7 @@ var en = map[string]string{
 	"合并、回复关联与删除始终显示": "Merge, reply link and delete always show",
 	"一级菜单 · 发送":      "Top level · Send", "一级菜单 · 常用": "Top level · Common", "整理": "Organize", "转换与导出": "Convert & export",
 	"预览 / 打开链接": "Preview / open link", "复制内容": "Copy content", "复制为列表": "Copy as list", "导出笔记包": "Export note bundle",
-	"设为常用 / 固定": "Favorite / pin", "移动到分组": "Move to group", "移入笔记分组": "Move to notes group", "检查后发送": "Check before sending",
+	"设为常用 / 置顶": "Favorite / pin", "移动到分组": "Move to group", "移入笔记分组": "Move to notes group", "检查后发送": "Check before sending",
 	"确认获取链接预览…": "Fetch link preview…", "确认获取链接预览": "Fetch Link Preview?", "仅本次允许": "Allow once", "已更新链接预览": "Link preview updated",
 	"没取到预览":  "No preview",
 	"%d 小时后": "In %d h", "%d 分钟后": "In %d min", "今天 %s": "Today %s", "明天 %s": "Tomorrow %s", "下个%s %s": "Next %s %s",
@@ -397,8 +397,8 @@ func init() { // 文本处理扩充（textops.go）
 
 func init() { // 命令面板扩充（commands.go sharedActions / settingsJumps）
 	for k, v := range map[string]string{
-		"在设置里搜索「%s」": "Search settings for “%s”", "恢复剪贴板收集": "Resume clipboard collection", "已恢复剪贴板收集": "Clipboard collection resumed",
-		"已暂停剪贴板收集": "Clipboard collection paused", "关闭隐身模式": "Turn off stealth mode", "开启隐身模式（不弹捕获提示）": "Turn on stealth mode (no capture bubbles)",
+		"在设置里搜索「%s」": "Search settings for “%s”", "恢复记录剪贴板": "Resume clipboard recording", "已恢复记录剪贴板": "Clipboard recording resumed",
+		"已暂停记录剪贴板": "Clipboard recording paused", "关闭隐身模式": "Turn off stealth mode", "开启隐身模式（不弹捕获提示）": "Turn on stealth mode (no capture bubbles)",
 		"已关闭隐身模式": "Stealth mode off", "切换为舒适列表": "Switch to comfortable list", "切换为紧凑列表": "Switch to compact list",
 		"主题：跟随系统": "Theme: system", "主题：浅色": "Theme: light", "主题：深色": "Theme: dark", "取消保持面板展开": "Stop keeping panel open",
 		"快捷键速查表": "Shortcut cheat sheet",
@@ -445,7 +445,7 @@ func init() { // 空状态（mainpanel.go emptyQueue / emptySection）
 
 func init() { // 菜单栏图标状态（tray_icon.go）
 	for k, v := range map[string]string{
-		"权限需要处理": "Permission needs attention", "有逾期任务": "Overdue tasks", "已暂停剪贴板收集": "Clipboard collection paused", "隐身模式": "Stealth mode",
+		"权限需要处理": "Permission needs attention", "有逾期任务": "Overdue tasks", "已暂停记录剪贴板": "Clipboard recording paused", "隐身模式": "Stealth mode",
 		"菜单栏显示下一个到期": "Show next due time in menu bar",
 	} {
 		if _, ok := en[k]; !ok {

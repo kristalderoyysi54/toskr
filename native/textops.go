@@ -14,6 +14,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/toskr/native/internal/store"
 )
 
@@ -187,4 +189,48 @@ func (a *app) expandDraft() {
 		a.detail.editSel = [2]int{0, len([]rune(n.Text))}
 		a.detail.blank = !dup
 	}
+}
+
+// textOpGroups：「处理」菜单里的四组（子菜单）。每个处理项恰好在一组里（TestTextOpGroups 会查）。
+var textOpGroups = []struct {
+	zh, en string
+	ids    []string
+}{
+	{"清理", "Clean up", []string{"trim", "strip-blank-lines", "strip-md", "cjk-space"}},
+	{"大小写与全半角", "Case and width", []string{"upper", "lower", "to-halfwidth", "to-fullwidth"}},
+	{"编码与格式", "Encode and format", []string{"json-pretty", "url-decode", "base64-encode", "base64-decode", "timestamp"}},
+	{"按行处理", "By line", []string{"dedupe-lines", "sort-lines", "extract-links"}},
+}
+
+// textOpItems：文本处理的四个子菜单（详情窗的「处理」、编辑时的「处理」、划词工具条共用）。
+func textOpItems(m *ui.Menu, run func(label string, apply func(string) (string, error))) {
+	for _, g := range textOpGroups {
+		m.Submenu(trAs(g.zh, g.en), func(sm *ui.Menu) {
+			for _, id := range g.ids {
+				for _, op := range textOps {
+					if op.id == id && sm.Item(tr(op.label)).Chosen() {
+						run(op.label, op.apply)
+					}
+				}
+			}
+		})
+	}
+}
+
+// aiItems：菜单上段的 AI 动作。没开启时只留一行，点了去设置里开。
+func (a *app) aiItems(m *ui.Menu, run func(aiAction)) {
+	if !a.store.Settings().AIOn() {
+		if m.Item(trAs("开启 AI 改写…", "Turn on AI rewriting…")).Chosen() {
+			a.setJump = "AI 智能"
+			a.openSettings()
+		}
+		m.Separator()
+		return
+	}
+	for _, act := range a.allAIActions() {
+		if m.Item(tr(act.label)).Chosen() {
+			run(act)
+		}
+	}
+	m.Separator()
 }

@@ -23,7 +23,7 @@ const (
 )
 
 func (a *app) drawerMode() bool {
-	return inboxDrawer && !a.hbar() && a.query == "" && a.noteFilter == "" && len(a.fileTargets()) > 0
+	return inboxDrawer && !a.hbar() && a.query == "" && a.noteFilter == "" && len(a.allFileTargets()) > 0
 }
 
 // inboxDrawerOpen：抽屉展开着（记在设置里，重启后保持）。
@@ -68,7 +68,7 @@ func (a *app) inboxPiles(open []store.Note) []inboxPile {
 		p.ids = append(p.ids, n.ID)
 	}
 	var out []inboxPile
-	for _, s := range a.fileTargets() {
+	for _, s := range a.allFileTargets() {
 		if p := by[s.ID]; p != nil && len(p.ids) >= 2 {
 			p.sec = s
 			out = append(out, *p)
@@ -142,7 +142,7 @@ func (a *app) inboxDrawerView(c *ui.Context, k tokens) {
 				ui.Box(c).Grow(1)
 			}
 			if open && len(g.open) >= 2 && pillChip(c, k, "inbox-triage", "layers", tr("逐条整理"), tr("一条一条看，按数字键归类"), false) {
-				a.triageOn, a.triageSkip = true, map[string]bool{}
+				a.startInboxTriage()
 			}
 			if len(g.open) > 0 { // 整批操作：不随悬停 / 开合显隐（菜单选择下一帧才送达）
 				ghostIconButton(c, k, "inbox-more", "ellipsis", tr("整批操作"), 20, 13, false, true).Shrink(0).Menu(a.inboxBulkMenu)

@@ -18,18 +18,7 @@ import (
 //   - 收件箱里每条给一个建议分组：先看归类规则，再看同一来源应用 + 类型的内容大多归在哪
 //   - 同一来源 + 类型归到同一分组满 3 次，自动记成规则（设置里可看可删）
 
-// fileTargets：「收到哪里」与逐条整理里可选的分组（用户分组，按分组顺序，最多 9 个，对应数字键 1–9）。
-func (a *app) fileTargets() []store.Section {
-	var out []store.Section
-	for _, s := range a.store.Sections() {
-		if !store.IsSystemSection(s.ID) && len(out) < 9 {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-// allFileTargets：全部用户分组（按分组顺序，不截断）。「收到哪里」多于 9 个时用搜索挑。
+// allFileTargets：能归入的分组——全部用户分组，按分组顺序。前 9 个对应数字键 1–9；「收到哪里」和逐条整理里多于 9 个时用搜索挑。
 func (a *app) allFileTargets() []store.Section {
 	var out []store.Section
 	for _, s := range a.store.Sections() {
@@ -90,7 +79,7 @@ type fileIndex struct {
 }
 
 func (a *app) newFileIndex(all []store.Note) fileIndex {
-	ix := fileIndex{rules: a.store.Settings().FileRules, order: a.fileTargets(), valid: map[string]bool{}, counts: map[string]map[string]int{}}
+	ix := fileIndex{rules: a.store.Settings().FileRules, order: a.allFileTargets(), valid: map[string]bool{}, counts: map[string]map[string]int{}}
 	for _, s := range ix.order {
 		ix.valid[s.ID] = true
 	}
@@ -374,7 +363,7 @@ func (a *app) inboxOpenNotes() []store.Note {
 // 整批归类不记归类规则（一次全归不代表「这个来源以后都归这里」）。
 func (a *app) inboxBulkMenu(m *ui.Menu) {
 	n := len(a.inboxOpenNotes())
-	if targets := a.fileTargets(); len(targets) > 0 {
+	if targets := a.allFileTargets(); len(targets) > 0 {
 		m.Submenu(fmt.Sprintf(tr("全部归到（%d 条）"), n), func(sm *ui.Menu) {
 			for _, sec := range targets {
 				if sm.Item(sectionName(sec)).Chosen() {

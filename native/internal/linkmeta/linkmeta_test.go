@@ -19,15 +19,29 @@ import (
 
 func TestDetect(t *testing.T) {
 	for in, want := range map[string]string{
-		"https://a.com/x":       "https://a.com/x",
-		"  http://a.com  ":      "http://a.com",
-		"github.com/egoist/x":   "https://github.com/egoist/x",
-		"www.example.cn:8080/a": "https://www.example.cn:8080/a",
-		"README.md":             "",
-		"com.apple.Terminal":    "",
-		"package.json":          "",
-		"看 https://a.com":       "",
-		"https://a.com b":       "",
+		"https://a.com/x":          "https://a.com/x",
+		"  http://a.com  ":         "http://a.com",
+		"github.com/egoist/x":      "https://github.com/egoist/x",
+		"www.example.cn:8080/a":    "https://www.example.cn:8080/a",
+		"README.md":                "",
+		"com.apple.Terminal":       "",
+		"package.json":             "",
+		"看 https://a.com":          "",
+		"example.com":              "https://example.com",
+		"baidu.cn":                 "https://baidu.cn",
+		"linear.app/team/x":        "https://linear.app/team/x",
+		"go.dev:443":               "https://go.dev:443",
+		"www.go.dev":               "https://www.go.dev",
+		"https://go.dev":           "https://go.dev",
+		"deploy.sh":                "",
+		"Toskr.app":                "",
+		"libfoo.so":                "",
+		"socket.io":                "",
+		"com.toskr.app":            "",
+		"com.toskr.native.cn":      "",
+		"com.toskr.app/v1":         "",
+		"Toskr.app/Contents/MacOS": "",
+		"https://a.com b":          "",
 	} {
 		if got := Detect(in); got != want {
 			t.Errorf("Detect(%q)=%q want %q", in, got, want)

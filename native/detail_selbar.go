@@ -471,24 +471,15 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 			}
 			ops.Children(func() { licon(c, "wand-sparkles", 12, k.muted) })
 			ops.PopoverMenuButton(func(m *ui.Menu) {
-				for _, op := range textOps {
-					if m.Item(tr(op.label)).Chosen() {
-						out, err := op.apply(sel)
-						if err != nil {
-							a.showHUD("warn", tr("处理失败：")+errText(err))
-							continue
-						}
-						a.replaceDetailRange(n, lo, hi, out)
+				a.aiItems(m, func(act aiAction) { a.runAIOnSelection(n, lo, hi, sel, act) }) // 只改写选中的这一段
+				textOpItems(m, func(_ string, apply func(string) (string, error)) {
+					out, err := apply(sel)
+					if err != nil {
+						a.showHUD("warn", tr("处理失败：")+errText(err))
+						return
 					}
-				}
-				if a.store.Settings().AIOn() { // AI 动作（含自定义）：只改写选中的这一段
-					m.Separator()
-					for _, act := range a.allAIActions() {
-						if m.Item(tr(act.label)).Chosen() {
-							a.runAIOnSelection(n, lo, hi, sel, act)
-						}
-					}
-				}
+					a.replaceDetailRange(n, lo, hi, out)
+				})
 			})
 		})
 		// 浮层朝远离选区一侧展开（同 Tauri popBelow），工具条本身不动

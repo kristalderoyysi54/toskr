@@ -22,7 +22,7 @@ var MenuRegistry = []struct{ ID, Label, Group string }{
 	{"edit", "编辑", "main"},
 	{"ocr", "识别文字 (OCR)", "convert"},
 	{"done", "标记完成", "main"},
-	{"keep", "设为常用 / 固定", "main"},
+	{"keep", "设为常用 / 置顶", "main"},
 	{"blur", "模糊内容", "organize"},
 	{"rename", "重命名", "organize"},
 	{"tags", "标签", "organize"},

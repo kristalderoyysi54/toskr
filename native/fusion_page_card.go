@@ -349,6 +349,8 @@ func (a *app) fuseCardFull() string {
 		return "回复检查"
 	case a.billForm.open || a.billAnalytics:
 		return "账单"
+	case a.tagPop.open || a.tagPop.edit != "":
+		return "标签"
 	case a.triageOn:
 		return "逐条整理"
 	case a.drawerOpen:

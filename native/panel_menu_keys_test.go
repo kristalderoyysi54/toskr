@@ -181,7 +181,7 @@ func TestTrayPauseAndOverdue(t *testing.T) {
 	now := time.Date(2026, 12, 23, 14, 30, 0, 0, time.Local)
 	a.clock = func() time.Time { return now }
 	a.pauseClipboard(60)
-	if got := a.clipResumeAt(); got != "15:30" || a.trayTip("paused") != "Toskr · 已暂停剪贴板收集，15:30 恢复" {
+	if got := a.clipResumeAt(); got != "15:30" || a.trayTip("paused") != "Toskr · 已暂停记录剪贴板，15:30 恢复" {
 		t.Fatal(got, a.trayTip("paused"))
 	}
 	now = now.Add(25 * time.Minute)
@@ -289,19 +289,19 @@ func TestCommandRecentAndPause(t *testing.T) {
 	}
 	use("暂停 30")
 	got := cmdLabels(a.commandItems(""))
-	if !slices.Contains(got, "恢复剪贴板收集") || got[0] != "切到剪贴页" || got[1] != "切换为舒适列表" {
+	if !slices.Contains(got, "恢复记录剪贴板") || got[0] != "切到剪贴页" || got[1] != "切换为舒适列表" {
 		t.Fatalf("新的在前、暂停着时不列暂停 %v", got[:4])
 	}
 	a.pauseClipboard(0)
 	a.cmdRecent = nil // 重开应用：从文件读
 	got = cmdLabels(a.commandItems(""))
-	if got[0] != "暂停剪贴板收集 · 暂停 30 分钟" || got[1] != "切到剪贴页" || strings.Count(strings.Join(got, "\n"), "切到剪贴页") != 1 {
+	if got[0] != "暂停记录剪贴板 · 暂停 30 分钟" || got[1] != "切到剪贴页" || strings.Count(strings.Join(got, "\n"), "切到剪贴页") != 1 {
 		t.Fatalf("最近用过 %v", got[:5])
 	}
 	if b, _ := os.ReadFile(a.cmdRecentPath()); string(b) != `["clip-pause-30","page-clipboard","density"]` {
 		t.Fatalf("文件里只该有命令编号 %s", b)
 	}
-	if n := strings.Count(strings.Join(got, "\n"), "暂停剪贴板收集"); n != 2 { // 最近那条 + 合成的那条
+	if n := strings.Count(strings.Join(got, "\n"), "暂停记录剪贴板"); n != 2 { // 最近那条 + 合成的那条
 		t.Fatalf("暂停占了 %d 行", n)
 	}
 	use("暂停")

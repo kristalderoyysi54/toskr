@@ -29,10 +29,12 @@ var (
 	appDisplayName = macos.AppDisplayName
 )
 
-// presetAppNames：预置终端的显示名——本机没装时系统查不到名称，不能把包名露给用户。
+// presetAppNames：预置终端和预置忽略名单里应用的显示名——本机没装时系统查不到名称，不能把包名露给用户。
 var presetAppNames = map[string]string{
 	"com.apple.Terminal": "Terminal", "com.googlecode.iterm2": "iTerm", "dev.warp.Warp-Stable": "Warp",
 	"com.github.wez.wezterm": "WezTerm", "net.kovidgoyal.kitty": "kitty", "io.alacritty": "Alacritty", "com.mitchellh.ghostty": "Ghostty",
+	"com.1password.1password": "1Password", "com.agilebits.onepassword7": "1Password 7", "com.bitwarden.desktop": "Bitwarden",
+	"com.apple.Passwords": "密码", "com.apple.keychainaccess": "钥匙串访问",
 }
 
 func (a *app) appName(bundle string) string {
@@ -45,7 +47,7 @@ func (a *app) appName(bundle string) string {
 	n := appDisplayName(bundle)
 	if n == "" {
 		a.appMissing[bundle] = true
-		if n = presetAppNames[bundle]; n == "" {
+		if n = tr(presetAppNames[bundle]); n == "" {
 			n = bundle
 		}
 	}
@@ -95,6 +97,9 @@ func (a *app) appListEditor(c *ui.Context, k tokens, s settingsTokens, key strin
 					ui.Box(c).Size(20, 20).Radius(4).Background(k.track)
 				}
 				tipOf(c, text(c, a.appName(b), 13, 18, 400, k.fg).SingleLine().Grow(1).Basis(0), b)
+				if !a.appInstalled(b) {
+					text(c, trAs("未安装", "Not installed"), 11, 16, 400, k.muted).Shrink(0)
+				}
 				if ghostIconButton(c, k, key+"-rm-"+b, "x", tr("移除")+" "+a.appName(b), 22, 13, true, hov).Clicked() {
 					apps = slices.DeleteFunc(apps, func(x string) bool { return x == b })
 					*list, changed = strings.Join(apps, "\n"), true

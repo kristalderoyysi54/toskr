@@ -361,51 +361,107 @@ func (a *app) toggleBlur(n store.Note) {
 
 // ---- C1 / C2 搜索提示 ----
 
-var searchFilterHints = []struct{ label, insert, tip string }{
-	{"app:", "app:", "按来源应用，如 app:Safari"},
-	{"#标签", "#", "按标签"},
-	{"已发送", "已发送", "发送过的"},
-	{"未发送", "未发送", "还没发送过的"},
-	{"本周", "本周", "本周一以来收进的"},
-	{"有图", "有图", "带图片的"},
+type searchHint struct{ label, insert, tip string }
+
+// 一行放得下七个：剪贴页多按时间和类型找，笔记页多按标签和发没发过找。没列出来的照样能打字用。
+var searchFilterHints = map[int][]searchHint{
+	pageNotes: {
+		{"app:", "app:", "按来源应用，如 app:Safari"}, {"#标签", "#", "按标签"}, {"已发送", "已发送", "发送过的"},
+		{"未发送", "未发送", "还没发送过的"}, {"今天", "今天", "今天收进的"}, {"本周", "本周", "本周一以来收进的"}, {"有图", "有图", "带图片的"},
+	},
+	pageClip: {
+		{"app:", "app:", "按来源应用，如 app:Safari"}, {"今天", "今天", "今天收进的"}, {"昨天", "昨天", "昨天收进的"}, {"本周", "本周", "本周一以来收进的"},
+		{"链接", "链接", "链接，或写着「链接」的"}, {"代码", "代码", "代码，或写着「代码」的"}, {"有图", "有图", "带图片的"},
+	},
 }
 
-// searchHints：搜索框下的一行小胶囊。空搜索时列过滤词；正在输入 #… 时列匹配的标签（带张数）。
+// searchPool：这一页的搜索从哪些卡里找。
+func (a *app) searchPool(clip bool) []store.Note {
+	return slices.DeleteFunc(a.store.Notes(), func(n store.Note) bool { return (n.Section == store.SectionClipboard) != clip })
+}
+
+type appCount struct {
+	name, bundle string
+	n            int
+}
+
+// searchApps：有记录的来源应用（名字含 pre），条数多的在前。
+func (a *app) searchApps(pre string) (out []appCount) {
+	at := map[string]int{}
+	for _, n := range a.searchPool(a.page == pageClip) {
+		if n.SourceApp == "" || !strings.Contains(strings.ToLower(n.SourceApp), pre) {
+			continue
+		}
+		i, ok := at[n.SourceApp]
+		if !ok {
+			i = len(out)
+			at[n.SourceApp] = i
+			out = append(out, appCount{name: n.SourceApp, bundle: n.BundleID})
+		}
+		out[i].n++
+	}
+	slices.SortStableFunc(out, func(x, y appCount) int { return y.n - x.n })
+	return out[:min(len(out), 8)]
+}
+
+// searchHints：搜索框下的一行小胶囊。空搜索时列过滤词；正在输入 #… 时列匹配的标签、app:… 时列来源应用（都带数量）。
 func (a *app) searchHints(c *ui.Context, k tokens) {
 	if a.hbar() || !(a.page == pageClip || a.page == pageNotes && a.noteSub == 0) {
 		return
 	}
 	q := a.query
-	fields := strings.Fields(q)
-	tagMode := len(fields) > 0 && strings.HasPrefix(fields[len(fields)-1], "#") && !strings.HasSuffix(q, " ")
-	if strings.TrimSpace(q) != "" && !tagMode {
+	fields := store.SearchTokens(q)
+	last, rest := "", ""
+	if n := len(fields); n > 0 && strings.HasSuffix(q, fields[n-1]) { // 最后一个词还没打完
+		last, rest = fields[n-1], strings.TrimSuffix(q, fields[n-1])
+	}
+	tagMode, appMode := strings.HasPrefix(last, "#"), len(last) >= 4 && strings.EqualFold(last[:4], "app:")
+	if strings.TrimSpace(q) != "" && !tagMode && !appMode {
 		return
 	}
-	type chip struct{ label, tip string }
+	type chip struct {
+		label, tip string
+		icon       ui.ImageSource
+		tag        string // 标签胶囊：右键改名、移除
+	}
 	var chips []chip
 	var apply []func()
+	more := 0
 	if tagMode {
-		pre := strings.ToLower(strings.TrimPrefix(fields[len(fields)-1], "#"))
+		pre := strings.ToLower(strings.TrimPrefix(last, "#"))
 		counts := store.TagCounts(a.store.Notes())
 		for _, t := range a.store.AllTags() {
 			if pre != "" && !strings.HasPrefix(strings.ToLower(t), pre) || strings.EqualFold(t, pre) {
 				continue
 			}
-			chips = append(chips, chip{fmt.Sprintf("#%s · %d", t, counts[t]), ""})
-			apply = append(apply, func() { a.applySearch(c, strings.Join(append(fields[:len(fields)-1:len(fields)-1], "#"+t), " ")+" ") })
 			if len(chips) == 8 {
+				more = len(a.store.AllTags())
 				break
 			}
+			chips = append(chips, chip{label: fmt.Sprintf("#%s · %d", t, counts[t]), tag: t})
+			apply = append(apply, func() { a.applySearch(c, rest+"#"+t+" ") })
+		}
+		if len(chips) == 0 {
+			return
+		}
+	} else if appMode {
+		for _, x := range a.searchApps(strings.ToLower(strings.Trim(last[4:], "\"“” "))) {
+			chips = append(chips, chip{label: fmt.Sprintf("%s · %d", x.name, x.n), icon: a.appIcon(x.bundle)})
+			name := x.name
+			if strings.ContainsAny(name, " \u00a0") {
+				name = `"` + name + `"`
+			}
+			apply = append(apply, func() { a.applySearch(c, rest+"app:"+name+" ") })
 		}
 		if len(chips) == 0 {
 			return
 		}
 	} else {
-		for _, h := range searchFilterHints {
+		for _, h := range searchFilterHints[a.page] {
 			if h.label == "#标签" && len(a.store.AllTags()) == 0 {
 				continue
 			}
-			chips = append(chips, chip{tr(h.label), tr(h.tip)})
+			chips = append(chips, chip{label: tr(h.label), tip: tr(h.tip)})
 			apply = append(apply, func() {
 				sep := " "
 				if strings.HasSuffix(h.insert, ":") || h.insert == "#" {
@@ -415,21 +471,41 @@ func (a *app) searchHints(c *ui.Context, k tokens) {
 			})
 		}
 	}
-	ui.Row(c).Height(20).Margin(-2, 12, 6, 14).Gap(4).AlignItems(ui.Center).Clip().Key("search-hints").Children(func() {
+	row := func() {
 		for i, ch := range chips {
-			b := ui.Row(c).Height(18).Padding(0, 7).Radius(rr(6)).Background(k.track).AlignItems(ui.Center).Shrink(0).
+			b := ui.Row(c).Height(18).Padding(0, 7).Gap(4).Radius(rr(6)).Background(k.track).AlignItems(ui.Center).Shrink(0).
 				Key("sh-" + itoa(i)).Role(ui.RoleButton).Label(ch.label)
 			if ch.tip != "" {
 				tipOf(c, b, ch.tip)
 			}
+			if ch.tag != "" {
+				b.ContextMenu(func(m *ui.Menu) { a.tagMenu(m, ch.tag) })
+			}
 			if b.Hovered() {
 				b.Background(k.hoverBg)
 			}
-			b.Children(func() { text(c, ch.label, 10.5, 14, 500, k.muted).SingleLine() })
+			b.Children(func() {
+				if ch.icon != nil {
+					ui.Image(c, ch.icon).Size(12, 12)
+				}
+				text(c, ch.label, 10.5, 14, 500, k.muted).SingleLine()
+			})
 			if b.Clicked() {
 				apply[i]()
 			}
 		}
+	}
+	ui.Row(c).Height(20).Margin(-2, 12, 6, 14).Gap(4).AlignItems(ui.Center).Key("search-hints").Children(func() {
+		if more == 0 {
+			ui.Row(c).Grow(1).Basis(0).Height(20).Gap(4).AlignItems(ui.Center).Clip().Children(row)
+			return
+		}
+		ui.Row(c).Shrink(1).Height(20).Gap(4).AlignItems(ui.Center).Clip().Children(row)
+		ui.Box(c).Shrink(0).Children(func() { // 固定在行尾：不能被前面的胶囊挤出去
+			if linkButton(c, k, "sh-all", trn("全部 %d 个", more)) {
+				a.tagPop = tagPop{open: true, pick: func(t string) { a.applySearch(c, rest+"#"+t+" ") }}
+			}
+		})
 	})
 }
 
@@ -449,7 +525,7 @@ func (a *app) tagChip(c *ui.Context, k tokens, n store.Note, t string) {
 		col = k.fg
 	}
 	tipOf(c, b, tr("只看此标签"))
-	b.Children(func() { text(c, "#"+t, 10, 14, 400, col).SingleLine() })
+	b.Children(func() { highlightText(c, k, "#"+t, a.query, 10, 14, col).SingleLine() })
 	if b.Clicked() {
 		a.applySearch(c, "#"+t+" ")
 	}

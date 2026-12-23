@@ -148,7 +148,7 @@ func (a *app) refreshTray() {
 	}
 	if st.ClipboardWatch {
 		if at := a.clipResumeAt(); at != "" {
-			items = append(items, &mygo.MenuItem{Label: fmt.Sprintf(trAs("恢复剪贴板收集 · %s 自动恢复", "Resume clipboard collection · auto at %s"), at),
+			items = append(items, &mygo.MenuItem{Label: fmt.Sprintf(trAs("恢复记录剪贴板 · %s 自动恢复", "Resume clipboard recording · auto at %s"), at),
 				Click: func(*mygo.MenuItem, *mygo.Window) { a.pauseClipboard(0) }})
 		} else {
 			var sub []*mygo.MenuItem
@@ -156,7 +156,7 @@ func (a *app) refreshTray() {
 				m := m
 				sub = append(sub, &mygo.MenuItem{Label: pauseLabel(m), Click: func(*mygo.MenuItem, *mygo.Window) { a.pauseClipboard(m) }})
 			}
-			items = append(items, &mygo.MenuItem{Label: tr("暂停剪贴板收集"), Submenu: sub})
+			items = append(items, &mygo.MenuItem{Label: tr("暂停记录剪贴板"), Submenu: sub})
 		}
 	}
 	items = append(items,

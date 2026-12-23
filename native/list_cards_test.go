@@ -181,7 +181,7 @@ func TestClipActionsPill(t *testing.T) {
 			save(t, filepath.Join(dir, "clip-actions-"+map[bool]string{false: "light", true: "dark"}[dark]+".png"), tt.Image())
 		}
 	}
-	if err := tt.Click("置顶（固定不清理）"); err != nil {
+	if err := tt.Click("置顶（不被清理）"); err != nil {
 		t.Fatalf("%v %v", err, tt.Texts())
 	}
 	if got, _ := a.store.Note(n.ID); !got.Kept {

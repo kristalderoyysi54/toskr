@@ -247,7 +247,7 @@ func TestDetailDockMoreMenu(t *testing.T) {
 	if got := open(); !slices.Equal(got, []string{"渲染", "处理", "复制", "编辑"}) {
 		t.Fatalf("选词模式下其余操作应在「⋯」里 %v", got)
 	}
-	if err := dt.ChooseMenuItem("处理", "转大写"); err != nil {
+	if err := dt.ChooseMenuItem("处理", "大小写与全半角", "转大写"); err != nil {
 		t.Fatal(err)
 	}
 	dt.Frame()

@@ -48,6 +48,10 @@ type detailState struct {
 	bodyView            ui.Rect           // 本帧正文滚动区视口（窗口坐标，上一帧布局）
 	bodyInset           [2]float32        // 视口顶部被标题栏、底部被编辑坞压住的高度
 	title               string            // 编辑态标题草稿（同 Tauri draftTitle）
+	origin              *store.Note       // 进编辑前的卡：「已保存」的撤销恢复到这里（中途的静默保存不算）
+	seen                editDraft         // 上一帧的草稿：停手一会儿就静默保存
+	keyAt               time.Time         // 上一次用 ↑↓ 滚正文 / 换卡的时刻
+	keyTo               float32           // 这一次要滚到哪里
 	titleFocus          bool              // 上一帧标题框持有窗内焦点（窗口失焦也算）：面板里「添加到光标处」进标题而不是正文
 	titleRange          [2]int            // 标题框选区（rune 偏移）；titleSet 时为待落下的光标
 	titleSet            bool              // titleRange 待落到标题框（插入后一帧）
@@ -90,6 +94,7 @@ type detailState struct {
 	findOn, findFocus  bool
 	findJump           bool // 待把当前命中滚进视口
 	findQuery          string
+	findAuto           bool // 从搜索结果打开时自动带出来的：没点进查找框之前，阅读态的键照常
 	findCur, findTotal int
 	heads              []mdHead
 	review             *aiReview // AI 改写核对（ai_review.go）
@@ -231,13 +236,14 @@ func (a *app) openDetailThen(n store.Note, dock bool, then func(docked bool)) {
 		then(false)
 		return
 	}
-	a.saveDetail()
+	a.leaveDetail()
 	if a.detailWin != nil {
 		a.rememberDetailSize(a.detailWin)
 		a.detailWin.Destroy() // 每次重建：位图随窗口释放
 	}
 	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, enter: true, editSel: [2]int{-1, -1}, title: n.Title}
 	a.detail.text = n.Text
+	a.findFromSearch(n)
 	w, h, x, y := a.detailFrame()
 	var col mygo.Rectangle
 	if dock {
@@ -304,7 +310,7 @@ func (a *app) openDetailThen(n store.Note, dock bool, then func(docked bool)) {
 		if !p.docked { // 停着的窗口是舞台上一栏的大小，不是用户定的详情窗尺寸
 			a.rememberDetailSize(win) // 记住用户拖过的尺寸，下次打开沿用（同 Tauri TEXT_PREVIEW_SIZED）
 		}
-		a.saveDetail()
+		a.leaveDetail()
 		a.discardBlankDraft()
 		a.detailWin, a.detail.id = nil, ""
 		a.panes = slices.DeleteFunc(a.panes, func(x *detailPane) bool { return x == p })
@@ -653,7 +659,8 @@ func (a *app) detailKeys(c *ui.Context, n store.Note) {
 	if c.Shortcut(ui.Cmd, ui.KeyF) && a.detailFindable(n) { // ⌘F 文内查找（再按一次回到输入框）
 		a.openDetailFind()
 	}
-	reading := !a.detail.edit && !a.detail.imgNote && !a.detail.tagOn && !a.detail.altEdit && !a.detail.findOn
+	a.autosaveDetail()
+	reading := !a.detail.edit && !a.detail.imgNote && !a.detail.tagOn && !a.detail.altEdit && (!a.detail.findOn || a.detail.findAuto)
 	if reading && c.Shortcut(ui.Cmd, ui.KeyZ) { // 同 Tauri 查看态 ⌘Z：执行 HUD 的撤销
 		a.undoLast()
 	}
@@ -675,10 +682,19 @@ func (a *app) detailKeys(c *ui.Context, n store.Note) {
 			}
 		}
 	}
+	if reading && !a.detail.pick && !a.detail.gallery && !a.detail.refsOpen && !a.detail.fanOpen && a.detail.compare == "" && !ro &&
+		(n.Kind != "image" || a.detail.view == zoomView{} || a.detail.view == fitView) { // 放大看图时不接管
+		if c.Shortcut(0, ui.KeyDown) {
+			a.detailStep(c.Now(), n, 1)
+		}
+		if c.Shortcut(0, ui.KeyUp) {
+			a.detailStep(c.Now(), n, -1)
+		}
+	}
 	if c.Shortcut(ui.Cmd, ui.KeyV) && !a.detail.edit && !a.detail.imgNote && !a.detail.altEdit && !ro { // 阅读态 ⌘V：把剪贴板图片加进当前卡
 		a.pasteIntoDetail(n, "")
 	}
-	if c.Shortcut(0, ui.KeyW) && !a.detail.edit && !a.detail.altEdit && !a.detail.gallery && !a.detail.findOn && n.Kind != "image" && !ro { // W 切换选词模式（同 Tauri）
+	if c.Shortcut(0, ui.KeyW) && !a.detail.edit && !a.detail.altEdit && !a.detail.gallery && (!a.detail.findOn || a.detail.findAuto) && n.Kind != "image" && !ro { // W 切换选词模式（同 Tauri）
 		a.detail.pick, a.detail.pickAnchor, a.detail.pickEnd = !a.detail.pick, -1, -1
 	}
 	imgView := (n.Kind == "image" && a.detail.virt == nil) || a.detail.gallery
@@ -726,7 +742,9 @@ func (a *app) detailKeys(c *ui.Context, n store.Note) {
 			a.saveImageNote()
 		case a.detail.edit: // 同 Tauri exitEditing：保存并退出；草稿清空了才算放弃
 			if a.detailDraftEmpty(n) {
-				a.detail.edit, a.detail.text, a.detail.title = false, n.Text, n.Title
+				a.finishDetailEdit()
+				n, _ = a.store.Note(n.ID)
+				a.detail.text, a.detail.title = n.Text, n.Title
 			} else {
 				a.commitDetailEdit(n)
 			}
@@ -1513,6 +1531,45 @@ func dockButton(c *ui.Context, k tokens, icon, label string, active bool) ui.Ele
 	return b
 }
 
+// sendFace：主按钮的底（发送、保存、全部采纳同一套）。返回底色、描边、字色和字重；主题有自己的推钮时用主题的。
+func sendFace(k tokens, b ui.Element) (fill, border, fg ui.Color, weight int, pushed bool) {
+	fill, fg, border = gray(1, 1), gray(0.145, 1), gray(0, 0.1)
+	if k.dark {
+		fill, fg, border = gray(0.92, 1), gray(0.205, 1), gray(1, 0.08)
+	}
+	b.Background(fill).Border(1, border)
+	pfg, pw, pushed := k.th.PushButton(b)
+	switch {
+	case pushed:
+		return fill, border, pfg, pw, true
+	case k.dark:
+		b.Shadow(0, 1, 2, 0, gray(0, 0.5)).InsetShadow(0, 1, 0, 0, gray(1, 0.7))
+	default:
+		b.Shadow(0, 1, 2, 0, gray(0, 0.12))
+	}
+	return fill, border, fg, 500, false
+}
+
+// dockPrimary：操作坞的主按钮，样子同「发送」。label 末尾的键位写小一号。
+func dockPrimary(c *ui.Context, k tokens, icon, label string) ui.Element {
+	b := ui.Row(c).Height(32).Padding(0, 16).Gap(6).Radius(16).AlignItems(ui.Center).Shrink(0).Margin(0, 0, 0, ddockGap).
+		Key("dock-" + label).Role(ui.RoleButton).Label(label)
+	_, _, fg, weight, _ := sendFace(k, b)
+	b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), 0.98)}, tweenControl)
+	b.Children(func() {
+		k.th.DefaultRing(c)
+		if icon != "" {
+			licon(c, icon, 12, fg)
+		}
+		main, hint := strings.CutSuffix(label, " ⌘⏎")
+		text(c, main, 13, 18, weight, fg).SingleLine()
+		if hint {
+			text(c, "⌘⏎", 9, 18, 500, fg).Opacity(0.7)
+		}
+	})
+	return b
+}
+
 func (a *app) detailDock(c *ui.Context, k tokens, s settingsTokens, n store.Note) {
 	d := a.detail
 	if rv := a.activeReview(n); rv != nil {
@@ -1537,7 +1594,7 @@ func (a *app) detailDock(c *ui.Context, k tokens, s settingsTokens, n store.Note
 			imgs, _ := a.pasteImages()
 			a.addImagesToDetail(n, imgs, tr("剪贴板里没有可用图片"))
 		}
-		b := dockButton(c, k, "", tr("保存 ⌘⏎"), true)
+		b := dockPrimary(c, k, "", tr("保存 ⌘⏎"))
 		if a.detailDraftEmpty(n) {
 			tipOf(c, b.Opacity(0.5), tr("笔记内容不能为空"))
 		}
@@ -1695,23 +1752,11 @@ func (a *app) detailDock(c *ui.Context, k tokens, s settingsTokens, n store.Note
 	}
 
 	// 分体发送钮：左「发送到 目标 ⌘⏎」，右下拉
-	dark := k.dark
-	fill, fg, border := gray(1, 1), gray(0.145, 1), gray(0, 0.1)
-	if dark {
-		fill, fg, border = gray(0.92, 1), gray(0.205, 1), gray(1, 0.08)
-	}
 	ui.Row(c).Margin(0, 0, 0, ddockGap).Children(func() {
-		left := ui.Row(c).Height(32).Padding(0, 12, 0, 20).Gap(6).Radius(16, 0, 0, 16).Background(fill).Border(1, border).AlignItems(ui.Center)
-		weight := 500
-		pfg, pw, pushed := k.th.PushButton(left)
-		switch {
-		case pushed: // 主题的默认动作推钮：左右内边距对称，下拉另成一钮
+		left := ui.Row(c).Height(32).Padding(0, 12, 0, 20).Gap(6).Radius(16, 0, 0, 16).AlignItems(ui.Center)
+		fill, border, fg, weight, pushed := sendFace(k, left)
+		if pushed { // 主题的默认动作推钮：左右内边距对称，下拉另成一钮
 			left.Padding(0, 12)
-			fg, weight = pfg, pw
-		case dark:
-			left.Shadow(0, 1, 2, 0, gray(0, 0.5)).InsetShadow(0, 1, 0, 0, gray(1, 0.7))
-		default:
-			left.Shadow(0, 1, 2, 0, gray(0, 0.12))
 		}
 		if mode >= sendFloor { // 目标名可能被截 / 没显示：悬停给全称与键位
 			tipOf(c, left, label+" ⌘⏎")
@@ -1786,37 +1831,30 @@ func (a *app) detailDock(c *ui.Context, k tokens, s settingsTokens, n store.Note
 	})
 }
 
-// detailTextOps：「处理」的菜单项——本地文本处理（同 Tauri TEXT_OPS，作用于全文，可撤销）+ AI 动作。
+// detailTextOps：「处理」的菜单项——上段 AI 动作，下段本地文本处理（同 Tauri TEXT_OPS，作用于全文，可撤销）分四个子菜单。
 // 坞上是窗内弹层；按钮收进「⋯」后是它的子菜单。
 func (a *app) detailTextOps(m *ui.Menu, n store.Note) {
-	for _, op := range textOps {
-		if m.Item(tr(op.label)).Chosen() {
-			prev := n                            // 撤销整卡还原
-			if store.HasMixedContent(n.Blocks) { // 图文卡逐文字块处理，图片位置不变（同编辑态）
-				bs, err := mapTextBlocks(n.Blocks, op.apply)
-				if err != nil {
-					a.showHUD("warn", tr("处理失败：")+errText(err))
-					continue
-				}
-				_, _ = a.store.SetBlocks(n.ID, bs)
-				a.showHUDUndo("ok", tr("已处理 · ")+tr(op.label), func() { a.store.RestoreContent(prev) })
-				continue
-			}
-			out, err := op.apply(n.Text)
+	a.aiItems(m, func(act aiAction) { a.runAI(n, act) })
+	textOpItems(m, func(label string, apply func(string) (string, error)) {
+		prev := n                            // 撤销整卡还原
+		if store.HasMixedContent(n.Blocks) { // 图文卡逐文字块处理，图片位置不变（同编辑态）
+			bs, err := mapTextBlocks(n.Blocks, apply)
 			if err != nil {
 				a.showHUD("warn", tr("处理失败：")+errText(err))
-				continue
+				return
 			}
-			_ = a.store.Update(n.ID, out)
-			a.showHUDUndo("ok", tr("已处理 · ")+tr(op.label), func() { a.store.RestoreContent(prev) })
+			_, _ = a.store.SetBlocks(n.ID, bs)
+			a.showHUDUndo("ok", tr("已处理 · ")+tr(label), func() { a.store.RestoreContent(prev) })
+			return
 		}
-	}
-	m.Separator()
-	for _, act := range a.allAIActions() {
-		if m.Item(tr(act.label)).Chosen() {
-			a.runAI(n, act)
+		out, err := apply(n.Text)
+		if err != nil {
+			a.showHUD("warn", tr("处理失败：")+errText(err))
+			return
 		}
-	}
+		_ = a.store.Update(n.ID, out)
+		a.showHUDUndo("ok", tr("已处理 · ")+tr(label), func() { a.store.RestoreContent(prev) })
+	})
 }
 
 var runningTargets = macos.RegularApps // 测试替换
@@ -1918,21 +1956,7 @@ func (a *app) commitDetailEdit(n store.Note) bool {
 		a.showHUD("warn", tr("笔记内容不能为空"))
 		return false
 	}
-	before, _ := a.store.Note(n.ID)
-	a.saveDetail()
-	a.detail.edit, a.detail.editPreview = false, false
-	after, ok := a.store.Note(n.ID)
-	if !ok || (after.Text == before.Text && after.Title == before.Title && slices.Equal(after.Blocks, before.Blocks)) {
-		return true
-	}
-	a.showHUDUndo("ok", tr("已保存"), func() {
-		if len(before.Blocks) > 0 {
-			_, _ = a.store.SetBlocks(before.ID, before.Blocks)
-		} else {
-			_ = a.store.Update(before.ID, before.Text)
-		}
-		_ = a.store.SetTitle(before.ID, before.Title)
-	})
+	a.finishDetailEdit()
 	return true
 }
 
@@ -1952,6 +1976,9 @@ func (a *app) discardBlankDraft() {
 // enterDetailEdit：进编辑态；阅读态有划词选区时换算成原文偏移，编辑器里选中同一段。
 func (a *app) enterDetailEdit(n store.Note) {
 	a.saveDetail()
+	if o := a.detail.origin; o == nil || o.ID != n.ID || !a.detail.edit {
+		a.detail.origin = &n
+	}
 	a.detail.edit, a.detail.pick, a.detail.text = true, false, n.Text
 	a.detail.blocks, a.detail.editPreview = nil, false
 	a.detail.blkActive, a.detail.blkRange, a.detail.blkSet, a.detail.blkSeen = 0, [2]int{}, [3]int{}, false
@@ -2220,11 +2247,7 @@ func (a *app) editTextOpMenu(c *ui.Context, k tokens, n store.Note) {
 		scope = tr("处理选中内容")
 	}
 	tipOf(c, dockButton(c, k, "wand-sparkles", tr("处理"), false), scope).PopoverMenuButton(func(m *ui.Menu) {
-		for _, op := range textOps {
-			if m.Item(tr(op.label)).Chosen() {
-				a.applyEditTextOp(n, op.apply)
-			}
-		}
+		textOpItems(m, func(_ string, apply func(string) (string, error)) { a.applyEditTextOp(n, apply) })
 	})
 }
 

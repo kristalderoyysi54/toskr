@@ -2,6 +2,7 @@ package main
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -49,6 +50,9 @@ type cardLayout struct {
 	chips    bool    // 有可选交互芯片行（在底部元数据行之上）
 	blur     bool    // 模糊卡：保留一行内容高度给磨砂遮罩
 	auto     string  // 没起标题的长文：取第一句作的显示标题（正文从下一句起）
+	cut      bool    // 正文没排完（后面还有）
+	hits     int     // 搜索词在这张卡里出现几次
+	found    bool    // 正文换成了命中那一段（见 cardFindHit）
 	log      bool    // 报错卡：等宽正文、交互行「报错」小标与「发给 AI 解释」
 	r        float32 // 列表字号倍率（Settings.ListScale）：正文、标题与它们的行高按它放大
 	headH    float32 // 标题行高（cardHeadH × r）
@@ -111,8 +115,128 @@ type cardCached struct {
 	l                             cardLayout
 }
 
-// cardLayoutOf：按可用宽度算出一行卡片的排版（结果缓存，见 cardKey）。
+// cardLayoutOf：按可用宽度算出一行卡片的排版；搜索时命中处不在看得见的几行里，正文换成命中那一段。
 func (a *app) cardLayoutOf(c *ui.Context, n store.Note) cardLayout {
+	l := a.cardBaseLayout(c, n)
+	if a.page != pageNotes || !a.searching() || n.Blur || n.Kind == "secret" || n.Kind == "link" {
+		return l
+	}
+	key := cardKey{n.ID, int(a.cardInnerW(c)), int(l.r*12 + 0.5)}
+	e, ok := a.cardHits[key]
+	if !ok || e.q != a.query || e.text != n.Text || e.title != n.Title || e.ocr != n.OCR {
+		if a.cardHits == nil || len(a.cardHits) > 2000 {
+			a.cardHits = map[cardKey]cardHit{}
+		}
+		e = cardHit{q: a.query, text: n.Text, title: n.Title, ocr: n.OCR}
+		e.body, e.lines = a.cardFindHit(c, n, l)
+		for _, s := range splitHighlight(n.Title+"\n"+n.Text, a.query) {
+			if s.hit {
+				e.n++
+			}
+		}
+		a.cardHits[key] = e
+	}
+	l.hits = e.n
+	if e.lines > 0 {
+		l.body, l.lines, l.found = e.body, e.lines, true
+		return cardFinish(l)
+	}
+	return l
+}
+
+// cardHit：一张卡在当前搜索词下的命中情况（按卡 + 宽缓存，搜索词或内容变了重算）。
+type cardHit struct {
+	q, text, title string
+	ocr            *store.ImageText
+	n              int
+	body           string // 换上去的正文；lines 为 0 = 不用换
+	lines          int
+}
+
+// cardFindHit：命中处看不见时，正文换成什么、排几行。没有标题的留住开头一行（认得出是哪张），下面接命中处前后的文字；
+// 图片卡命中的是图里的字或图片说明，就写那一行。
+func (a *app) cardFindHit(c *ui.Context, n store.Note, l cardLayout) (string, int) {
+	if n.Kind == "image" {
+		if hasHit(n.Title, a.query) || hasHit(l.body, a.query) {
+			return "", 0
+		}
+		s := ocrHitLine(n, a.query)
+		for _, alt := range n.AltTexts() {
+			if s == "" && hasHit(alt, a.query) {
+				s = alt
+			}
+		}
+		if s == "" {
+			return "", 0
+		}
+		return s, 1
+	}
+	if !l.cut || l.lines == 0 {
+		return "", 0
+	}
+	w, mono := a.cardInnerW(c), isCode(n) || l.log
+	size := lsz(l.r, 12)
+	font := fontSans
+	if mono {
+		size, font = lsz(l.r, 11), fontMono
+	}
+	measure := func(s string) int {
+		_, h := c.MeasureText(w, ui.Span{Text: s, Size: size, Font: font})
+		_, one := c.MeasureText(0, ui.Span{Text: "国", Size: size, Font: font})
+		return max(int(h/max(one, 1)+0.5), 1)
+	}
+	low := strings.ToLower(l.body)
+	at, hit := firstHit(low, store.SearchMarks(a.query))
+	if at < 0 && hasHit(cmpOr(n.Title, l.auto), a.query) {
+		return "", 0 // 命中的是标题
+	}
+	if at >= 0 && len(low) == len(l.body) && measure(l.body[:at+hit]) <= l.lines {
+		return "", 0 // 看得见
+	}
+	rows := max(l.lines, 2)
+	head := ""
+	if !l.hasTitle {
+		rows--
+		head = firstLine(n.Text)
+		for rs := []rune(head); len(rs) > 1 && measure(head+"…") > 1; {
+			rs = rs[:len(rs)*9/10]
+			head = string(rs) + "…"
+		}
+		head += "\n"
+	}
+	perLine := int(w / size)
+	sn := searchSnippet(n.Text, a.query, 10, perLine*rows*2)
+	if mono { // 代码、报错保留换行：从命中的那一行开始
+		sn = hitLines(n.Text, a.query, rows)
+	}
+	if sn == "" {
+		return "", 0
+	}
+	return head + sn, min(measure(sn), rows) + map[bool]int{true: 1}[head != ""]
+}
+
+// hitLines：从命中的那一行起的几行原文，前面加「…」。
+func hitLines(s, q string, rows int) string {
+	low := strings.ToLower(s)
+	if len(low) != len(s) {
+		low = s
+	}
+	at, _ := firstHit(low, store.SearchMarks(q))
+	if at < 0 {
+		return ""
+	}
+	from := strings.LastIndexByte(s[:at], '\n') + 1
+	for ; from < at && at-from > 200; from = at - 40 { // 一行特别长（压缩过的代码）：别从行首起
+	}
+	for from > 0 && from < len(s) && !utf8.RuneStart(s[from]) {
+		from++
+	}
+	lines := strings.SplitN(s[from:], "\n", rows+1)
+	return "…" + strings.TrimLeft(runesPrefix(strings.Join(lines[:min(len(lines), rows)], "\n"), 1000), " \t")
+}
+
+// cardBaseLayout：不管搜索时的排版（结果缓存，见 cardKey）。
+func (a *app) cardBaseLayout(c *ui.Context, n store.Note) cardLayout {
 	w := a.cardInnerW(c)
 	r := a.listScale()
 	key := cardKey{n.ID, int(w), int(r*12 + 0.5)}
@@ -175,7 +299,9 @@ func (a *app) cardLayoutOf(c *ui.Context, n store.Note) cardLayout {
 			}
 			_, th := c.MeasureText(w, sp)
 			_, lh := c.MeasureText(0, one)
-			l.lines = min(max(int(th/max(lh, 1)+0.5), 1), maxLines)
+			all := max(int(th/max(lh, 1)+0.5), 1)
+			l.lines = min(all, maxLines)
+			l.cut = all > l.lines || len(l.body) < len(strings.TrimSpace(n.Text))-len(l.auto)-8
 		}
 	}
 	a.cardLayouts[key] = cardCached{text: n.Text, title: n.Title, link: n.LinkTitle, url: n.URL, image: n.ImageFile, media: media, blur: n.Blur, l: l}
@@ -314,7 +440,7 @@ func (a *app) cardRow(c *ui.Context, k tokens, n store.Note, l cardLayout, activ
 		} else if above {
 			metaMT = cardMetaGap
 		}
-		a.cardMetaRow(c, k, n, active, metaMT)
+		a.cardMetaRow(c, k, n, l, active, metaMT)
 	})
 }
 
@@ -370,7 +496,7 @@ func (a *app) cardChipsRow(c *ui.Context, k tokens, n store.Note, l cardLayout, 
 
 // cardMetaRow：行底统一元数据行（对齐剪贴物件行 objectRow / objectMeta）：
 // 最左侧来源 / 类型小图标（14pt，悬停放大 1.1）+ 时间 · 来源应用 · 类型/行数 + 常用 / 发送状态 / AI 处理中。
-func (a *app) cardMetaRow(c *ui.Context, k tokens, n store.Note, active bool, mt float32) {
+func (a *app) cardMetaRow(c *ui.Context, k tokens, n store.Note, l cardLayout, active bool, mt float32) {
 	ui.Row(c).Margin(mt, 0, 0, 0).Height(cardFootH).FillWidth().Gap(5).Shrink(0).AlignItems(ui.Center).Clip().Key("row-meta").Children(func() {
 		lead := ui.Box(c).Shrink(0).Key("row-lead")
 		lead.AnimatePose(ui.Pose{Scale: map[bool]float32{true: 1.1, false: 1}[active]}, springControl)
@@ -396,6 +522,10 @@ func (a *app) cardMetaRow(c *ui.Context, k tokens, n store.Note, active bool, mt
 			if hl := headLabel(n); hl != "" && n.Kind != "link" {
 				part()
 				text(c, hl, 11, 16, 400, k.muted).SingleLine().Shrink(0)
+			}
+			if l.hits > 1 {
+				part()
+				text(c, trn("%d 处", l.hits), 11, 16, 400, k.muted).FontFeatures("tnum").SingleLine().Shrink(0)
 			}
 			a.aiBusyMark(c, k, n.ID)
 			if a.bandFor(n.ID) == nil {

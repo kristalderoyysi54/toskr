@@ -79,7 +79,7 @@ func (a *app) aiBusyMark(c *ui.Context, k tokens, id string) {
 
 // runAI 改写笔记：结果作为新笔记插在原笔记上方（原文保留，便于对照与撤销）。
 func (a *app) runAI(n store.Note, act aiAction) {
-	if a.aiBusy != "" {
+	if a.aiTaken() {
 		return
 	}
 	if aiReviewable(n) { // 纯文字卡：在详情窗里流式显示并逐段核对
@@ -88,13 +88,14 @@ func (a *app) runAI(n store.Note, act aiAction) {
 	}
 	st := a.store.Settings()
 	cfg := ai.Config{Endpoint: st.AIEndpoint, Key: aiKey(), Model: st.AIModel, Off: !st.AIOn(), Purpose: tr(act.label), Subject: aiSubject(n.Title, n.Text)}
-	a.aiBusy = n.ID
+	a.aiBusy, a.aiSel = n.ID, false
 	ctx, cancel := context.WithCancel(context.Background())
 	a.aiCancel = cancel
 	head, tail := ai.Split(n.Text)
 	go func() {
 		out, err := aiRewrite(ctx, cfg, act.instruction, head)
 		diag.Push("AI: %s %d→%d 字 err=%v", act.label, len([]rune(head)), len([]rune(out)), err != nil)
+		aiCause(err)
 		a.onMain(func() {
 			if ctx.Err() != nil { // 已取消：结果丢弃（同 Tauri AiError cancelled）
 				return

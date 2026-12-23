@@ -36,8 +36,9 @@ type aiReview struct {
 	buf     string // 已收到的结果
 	started time.Time
 	done    bool
-	dead    bool // 已取消 / 已处理：视图下一帧丢弃
-	replace bool // 全文替换：并排显示，不做差异
+	dead    bool   // 已取消 / 已处理：视图下一帧丢弃
+	replace bool   // 全文替换：并排显示，不做差异
+	cut     string // 中途断了的原因：buf 只是收到的那部分，只能另存或重试
 	segs    []reviewSeg
 	cancel  context.CancelFunc
 }
@@ -71,6 +72,9 @@ func reviewSegments(old, new string) []reviewSeg {
 
 // result：按各块的决定拼出最终文本；待定的块按 pending 处理（1 = 当作采纳，2 = 当作还原）。
 func (r *aiReview) result(pending int) string {
+	if r.cut != "" {
+		return r.buf
+	}
 	if r.replace {
 		return r.buf + r.tail
 	}
@@ -131,7 +135,7 @@ func aiReviewable(n store.Note) bool {
 
 // startAIReview：打开这张卡的详情窗并开始流式改写。
 func (a *app) startAIReview(n store.Note, act aiAction) {
-	if a.aiBusy != "" {
+	if a.aiTaken() {
 		return
 	}
 	st := a.store.Settings()
@@ -151,7 +155,7 @@ func (a *app) startAIReview(n store.Note, act aiAction) {
 	head, tail := ai.Split(n.Text)
 	rv := &aiReview{noteID: n.ID, act: act, orig: head, tail: tail, started: time.Now(), cancel: cancel}
 	a.detail.review, a.detail.pick, a.detail.findOn = rv, false, false
-	a.aiBusy, a.aiCancel, a.aiReviewing = n.ID, cancel, rv
+	a.aiBusy, a.aiCancel, a.aiReviewing, a.aiSel = n.ID, cancel, rv, false
 	go func() {
 		out, err := aiRewriteStream(ctx, cfg, act.instruction, head, func(d string) {
 			a.onMain(func() {
@@ -162,12 +166,18 @@ func (a *app) startAIReview(n store.Note, act aiAction) {
 			})
 		})
 		diag.Push("AI: %s %d→%d 字 流式 err=%v", act.label, len([]rune(head)), len([]rune(out)), err != nil)
+		aiCause(err)
 		a.onMain(func() {
 			if ctx.Err() != nil || rv.dead { // 已取消：结果丢弃
 				return
 			}
 			cancel()
 			a.aiBusy, a.aiCancel, a.aiReviewing = "", nil, nil
+			if err != nil && out != "" { // 断在半路：留住已收到的
+				rv.buf, rv.done, rv.cut = out, true, errText(err)
+				a.invalidateAll()
+				return
+			}
 			if err != nil {
 				rv.dead = true
 				if errors.Is(err, ai.ErrNoKey) {
@@ -203,6 +213,27 @@ func (a *app) activeReview(n store.Note) *aiReview {
 		return nil
 	}
 	return rv
+}
+
+func (a *app) retryReview(n store.Note, rv *aiReview) {
+	a.closeReview(rv)
+	a.startAIReview(n, rv.act)
+}
+
+// aiTaken：上一个 AI 请求还在跑时说一声。
+func (a *app) aiTaken() bool {
+	if a.aiBusy == "" {
+		return false
+	}
+	a.showHUD("info", trAs("上一个还在生成", "The previous one is still running"))
+	return true
+}
+
+// aiCause：网络错误的系统原因只进诊断日志。
+func aiCause(err error) {
+	if s := ai.Cause(err); s != "" {
+		diag.Push("AI: 请求没走完 %s", s)
+	}
 }
 
 func (a *app) closeReview(rv *aiReview) {
@@ -247,7 +278,10 @@ func (a *app) reviewKeys(c *ui.Context, n store.Note) bool {
 		return false
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyEnter) {
-		if rv.done {
+		switch {
+		case rv.cut != "":
+			a.retryReview(n, rv)
+		case rv.done:
 			a.applyReview(n, rv, 1)
 		}
 		return true
@@ -308,6 +342,8 @@ func (a *app) reviewView(c *ui.Context, k tokens, n store.Note, rv *aiReview) {
 			})
 			status := ""
 			switch total, decided := rv.changes(); {
+			case rv.cut != "":
+				status = rv.cut
 			case !rv.done:
 				status = fmt.Sprintf(tr("生成中，已 %d 秒"), int(c.Now().Sub(rv.started).Seconds()))
 				c.AnimationFrame()
@@ -318,12 +354,19 @@ func (a *app) reviewView(c *ui.Context, k tokens, n store.Note, rv *aiReview) {
 			default:
 				status = trn("%d 处改动", total)
 			}
-			text(c, status, 10, 14, 400, k.muted).SingleLine().Grow(1).Basis(0)
+			col := k.muted
+			if rv.cut != "" {
+				col = k.amberText
+			}
+			text(c, status, 10, 14, 400, col).SingleLine().Grow(1).Basis(0)
 		})
 		if s := aiTailNote(rv.orig, rv.tail); s != "" {
 			text(c, s, 11, 16, 400, k.amberText).Wrap()
 		}
 		switch {
+		case rv.cut != "":
+			text(c, trAs("已收到的部分", "Received so far"), 10, 14, 500, k.muted)
+			text(c, rv.buf, fs, lh, 400, k.fg).Wrap().Key("ai-cut")
 		case !rv.done: // 流式：边到边显示
 			body := rv.buf
 			if body == "" {
@@ -357,11 +400,11 @@ func (a *app) reviewView(c *ui.Context, k tokens, n store.Note, rv *aiReview) {
 					switch sg.state {
 					case 0:
 						ui.RichText(c, diffSpans(k, sg.old, sg.new)...).Font(fontSans).FontSize(fs).FixedLineHeight(lh).Wrap().Grow(1).Basis(0)
-						ui.Row(c).Gap(4).Padding(1, 0, 0, 0).Shrink(0).Children(func() {
-							if reviewBtn(c, k, "acc-"+itoa(i), tr("采纳")) {
+						ui.Row(c).Gap(2).Shrink(0).Children(func() {
+							if ghostIconButton(c, k, "acc-"+itoa(i), "check", tr("采纳"), 22, 13, false, true).Clicked() {
 								sg.state = 1
 							}
-							if reviewBtn(c, k, "rev-"+itoa(i), tr("还原")) {
+							if ghostIconButton(c, k, "rev-"+itoa(i), "undo-2", tr("还原"), 22, 13, false, true).Clicked() {
 								sg.state = 2
 							}
 						})
@@ -401,11 +444,21 @@ func (a *app) reviewDock(c *ui.Context, k tokens, n store.Note, rv *aiReview) {
 		a.saveReviewAsNew(n, rv)
 		return
 	}
-	if reviewLink(c, k, "rv-drop", tr("全部还原")) {
+	drop := tr("全部还原")
+	if rv.cut != "" {
+		drop = trAs("放弃", "Discard")
+	}
+	if reviewLink(c, k, "rv-drop", drop) {
 		a.closeReview(rv)
 		return
 	}
 	ui.Box(c).Width(8)
+	if rv.cut != "" { // 只收到一部分，对应不上原文的哪一段：不给「替换」
+		if dockPrimary(c, k, "rotate-ccw", trAs("重试 ⌘⏎", "Try again ⌘⏎")).Clicked() {
+			a.retryReview(n, rv)
+		}
+		return
+	}
 	label := tr("全部采纳 ⌘⏎")
 	switch _, decided := rv.changes(); {
 	case rv.replace:
@@ -413,20 +466,20 @@ func (a *app) reviewDock(c *ui.Context, k tokens, n store.Note, rv *aiReview) {
 	case decided > 0:
 		label = tr("应用 ⌘⏎")
 	}
-	if dockButton(c, k, "check-check", label, true).Clicked() {
+	if dockPrimary(c, k, "check-check", label).Clicked() {
 		a.applyReview(n, rv, 1)
 	}
 }
 
 // runAIOnSelection：划词工具条里的 AI 动作——只改写选中的一段，完成后就地替换（选区期间变了就不替换）。
 func (a *app) runAIOnSelection(n store.Note, lo, hi int, sel string, act aiAction) {
-	if a.aiBusy != "" || strings.TrimSpace(sel) == "" {
+	if strings.TrimSpace(sel) == "" || a.aiTaken() {
 		return
 	}
 	st := a.store.Settings()
 	cfg := ai.Config{Endpoint: st.AIEndpoint, Key: aiKey(), Model: st.AIModel, Off: !st.AIOn(), Purpose: tr(act.label), Subject: aiSubject("", sel)}
 	ctx, cancel := context.WithCancel(context.Background())
-	a.aiBusy, a.aiCancel = n.ID, cancel
+	a.aiBusy, a.aiCancel, a.aiSel = n.ID, cancel, true
 	a.showHUD("info", tr("AI 处理选中内容…"))
 	head, tail := ai.Split(sel)
 	go func() {

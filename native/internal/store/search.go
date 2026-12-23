@@ -4,29 +4,74 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
 // SearchQuery：搜索框里的过滤词（空格分隔，可与普通文字混写）：
-// app:名字（来源应用）、#标签、已发送 / 未发送、本周（本周一起捕获的）、有图。其余词拼回成 Text 做全文包含匹配。
+// app:名字（来源应用）、#标签、已发送 / 未发送、本周（本周一起捕获的）、今天 / 昨天、有图、链接、代码。
+// 其余的词各自匹配（可以分别落在正文、标题、来源、标签里），全部命中才算；加引号的按整句。
 type SearchQuery struct {
-	Text  string
+	Text  string   // 普通文字拼回一句（按分组名找时用）
+	Words []string // 普通文字的各个词，小写
 	App   string
 	Tags  []string
 	Sent  int // 1 已发送 / -1 未发送 / 0 不限
 	Week  bool
+	Day   int // 1 今天 / 2 昨天 / 0 不限
 	Image bool
+	Link  bool // 链接卡；正文里写着「链接」的也算，免得这两个字搜不了
+	Code  bool // 同上，代码
 }
 
-// ParseSearch 拆出过滤词；只写了前缀（「app:」「#」）的词按普通文字处理。
+// SearchTokens 按空格把搜索词拆开；写在词头或 app: 后面的引号里，空格不拆。词保持原样（带引号），拼回去就是原来的搜索词。
+func SearchTokens(q string) []string {
+	var out []string
+	var cur []rune
+	quoted := false
+	flush := func() {
+		if len(cur) > 0 {
+			out = append(out, string(cur))
+		}
+		cur, quoted = cur[:0], false
+	}
+	for _, r := range q {
+		switch {
+		case quoted:
+			if cur = append(cur, r); isQuote(r) {
+				flush()
+			}
+		case unicode.IsSpace(r):
+			flush()
+		default:
+			quoted = isQuote(r) && (len(cur) == 0 || strings.EqualFold(string(cur), "app:"))
+			cur = append(cur, r)
+		}
+	}
+	flush()
+	return out
+}
+
+func isQuote(r rune) bool { return r == '"' || r == '“' || r == '”' }
+
+func unquote(s string) string { return strings.TrimSpace(strings.TrimFunc(s, isQuote)) }
+
+// ParseSearch 拆出过滤词；只写了一个「#」的按普通文字处理。
 func ParseSearch(q string) SearchQuery {
 	var sq SearchQuery
 	var free []string
-	for _, f := range strings.Fields(q) {
+	for _, f := range SearchTokens(q) {
 		lf := strings.ToLower(f)
+		if first, _ := utf8.DecodeRuneInString(f); isQuote(first) {
+			if w := unquote(f); w != "" {
+				free = append(free, w)
+				sq.Words = append(sq.Words, strings.ToLower(w))
+			}
+			continue
+		}
 		switch {
-		case strings.HasPrefix(lf, "app:") && len(lf) > 4:
-			sq.App = lf[4:]
+		case strings.HasPrefix(lf, "app:"): // 只打了「app:」：还在挑应用，不收窄
+			sq.App = unquote(lf[4:])
 		case strings.HasPrefix(f, "#") && len(f) > 1:
 			sq.Tags = append(sq.Tags, lf[1:])
 		case f == "已发送":
@@ -35,10 +80,19 @@ func ParseSearch(q string) SearchQuery {
 			sq.Sent = -1
 		case f == "本周":
 			sq.Week = true
+		case f == "今天":
+			sq.Day = 1
+		case f == "昨天":
+			sq.Day = 2
 		case f == "有图":
 			sq.Image = true
+		case f == "链接":
+			sq.Link = true
+		case f == "代码":
+			sq.Code = true
 		default:
 			free = append(free, f)
+			sq.Words = append(sq.Words, lf)
 		}
 	}
 	sq.Text = strings.Join(free, " ")
@@ -47,6 +101,18 @@ func ParseSearch(q string) SearchQuery {
 
 // SearchFreeText：搜索词里的普通文字部分（命中高亮用）。
 func SearchFreeText(q string) string { return ParseSearch(q).Text }
+
+// SearchMarks：要在结果里标出来的词（小写）。
+func SearchMarks(q string) []string {
+	sq := ParseSearch(q)
+	if sq.Link {
+		sq.Words = append(sq.Words, "链接")
+	}
+	if sq.Code {
+		sq.Words = append(sq.Words, "代码")
+	}
+	return sq.Words
+}
 
 // Search 按搜索框内容过滤（空 = 全部）。
 func Search(notes []Note, q string) []Note { return SearchAt(notes, q, time.Now()) }
@@ -62,22 +128,25 @@ func SearchAt(notes []Note, q string, now time.Time) []Note {
 // SearchFilters 只按过滤词（app: / #标签 / 已发送…）过滤，不看普通文字：分组名命中搜索词时用它列出整组。
 func SearchFilters(notes []Note, q string) []Note {
 	sq := ParseSearch(q)
-	sq.Text = ""
+	sq.Words = nil
 	return search(notes, sq, time.Now())
 }
 
 func search(notes []Note, sq SearchQuery, now time.Time) []Note {
-	text := strings.ToLower(sq.Text)
 	wd := (int(now.Weekday()) + 6) % 7 // 周一 = 0
 	y, m, d := now.Date()
 	week := time.Date(y, m, d-wd, 0, 0, 0, 0, now.Location())
+	today, yesterday := time.Date(y, m, d, 0, 0, 0, 0, now.Location()), time.Date(y, m, d-1, 0, 0, 0, 0, now.Location())
 	return pick(notes, func(n *Note) bool {
 		switch {
-		case text != "" && !folded(n).has(text):
+		case len(sq.Words) > 0 && !folded(n).hasAll(sq.Words):
 		case sq.App != "" && !strings.Contains(strings.ToLower(n.SourceApp), sq.App):
 		case sq.Sent == 1 && n.SendCount == 0, sq.Sent == -1 && n.SendCount > 0:
 		case sq.Week && n.CreatedAt.Before(week):
+		case sq.Day == 1 && n.CreatedAt.Before(today), sq.Day == 2 && (n.CreatedAt.Before(yesterday) || !n.CreatedAt.Before(today)):
 		case sq.Image && len(n.MediaFiles()) == 0:
+		case sq.Link && n.Kind != "link" && !folded(n).has("链接"):
+		case sq.Code && n.Kind != "code" && n.CodeLang == "" && !folded(n).has("代码"):
 		case !hasTags(n.Tags, sq.Tags):
 		default:
 			return true
@@ -109,13 +178,14 @@ func pick(notes []Note, ok func(*Note) bool) []Note {
 	return out
 }
 
-// fold 是一条笔记能被搜到的文字，转成小写后的样子：正文、来源应用、自定义标题、链接卡网页标题、图片里识别出的字。
+// fold 是一条笔记能被搜到的文字，转成小写后的样子：正文、来源应用、自定义标题、链接卡网页标题、图片里识别出的字、标签、图片说明。
 // src 是转之前的原文：和现在的对得上才用，不用管笔记是在哪里被改的（没改过时两边是同一份字符串，比较不逐字看）。
 type fold struct {
 	src [4]string
 	ocr *ImageText
 	img string // OCR 只对识别时的那张图有效
-	low [5]string
+	tag string // 标签、图片说明（多数卡没有）
+	low [6]string
 }
 
 // folds：搜索框每打一个字都要全文比一遍，几千条每次重转小写要好几毫秒，所以按 ID 记着。
@@ -128,19 +198,21 @@ const maxFolds = 20000 // 删掉的笔记会留在里面：太多就清空重来
 
 func folded(n *Note) *fold {
 	src := [4]string{n.Text, n.SourceApp, n.Title, n.LinkTitle}
+	tag := tagText(n)
 	folds.Lock()
 	defer folds.Unlock()
-	if f := folds.m[n.ID]; f != nil && f.src == src && f.ocr == n.OCR && f.img == n.ImageFile {
+	if f := folds.m[n.ID]; f != nil && f.src == src && f.ocr == n.OCR && f.img == n.ImageFile && f.tag == tag {
 		return f
 	}
 	if len(folds.m) >= maxFolds {
 		clear(folds.m)
 	}
-	f := &fold{src: src, ocr: n.OCR, img: n.ImageFile}
+	f := &fold{src: src, ocr: n.OCR, img: n.ImageFile, tag: tag}
 	for i, v := range src {
 		f.low[i] = strings.ToLower(v)
 	}
 	f.low[4] = strings.ToLower(n.OCRText())
+	f.low[5] = strings.ToLower(tag)
 	folds.m[n.ID] = f
 	return f
 }
@@ -150,6 +222,33 @@ func FoldAll(notes []Note) {
 	for i := range notes {
 		folded(&notes[i])
 	}
+}
+
+// tagText：标签和图片说明，一行一个。
+func tagText(n *Note) string {
+	if len(n.Tags) == 0 && len(n.ImageAlts) == 0 && len(n.Blocks) == 0 {
+		return ""
+	}
+	return strings.Join(append(n.Tags[:len(n.Tags):len(n.Tags)], n.AltTexts()...), "\n")
+}
+
+// AltTexts：这条笔记里写了说明的图片，各自的说明。
+func (n Note) AltTexts() (out []string) {
+	for _, f := range n.MediaFiles() {
+		if s := n.AltOf(f); s != "" {
+			out = append(out, s)
+		}
+	}
+	return
+}
+
+func (f *fold) hasAll(words []string) bool {
+	for _, w := range words {
+		if !f.has(w) {
+			return false
+		}
+	}
+	return true
 }
 
 func (f *fold) has(q string) bool {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -375,7 +376,7 @@ func (p mdPaint) line(c *ui.Context, l mdLine, size, lh float32, weight int, mon
 	})
 	if m := mdActive; m != nil {
 		if hasCur {
-			m.curR, m.curOK = el.Bounds(), true
+			m.curAt(c, el, ui.Span{Text: string(in.r[:slices.Index(hits, 2)]), Size: size, Font: font, Weight: weight}, lh)
 		}
 		m.segs[el.ID()] = mdSeg{in.at, in.wraps}
 	}
@@ -421,7 +422,7 @@ func mdHits(s string) (mdHitMap, bool) {
 	if m == nil || strings.TrimSpace(m.query) == "" {
 		return nil, false
 	}
-	segs := splitHighlight(s, m.query)
+	segs := splitPhrase(s, m.query)
 	if len(segs) == 1 && !segs[0].hit {
 		return nil, false
 	}

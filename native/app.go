@@ -91,6 +91,7 @@ type app struct {
 	search                      ui.Handle
 	draft                       string
 	draftIn                     ui.Handle
+	clipPinAll                  bool            // 置顶段展开了全部（平时只露 clipPinShow 条）
 	clipSrcCollapsed            map[string]bool // 折叠的分段：键为「视图 + 分段名」（clipCollapseKey）
 	clipBandSpans               []clipBandSpan  // 本帧各分段在列表内容里的上下界（分段胶囊吸顶用）
 	chosenOrder                 []string        // 剪贴页多选的点选顺序（C2）
@@ -123,6 +124,8 @@ type app struct {
 	holdOpen, holdNext          bool     // 快捷键 / 双击唤出：拖动或 Esc 前不随失焦收起、不贴边滑出（同 Tauri shortcutHoldOpen + panel_auto_hide_armed）
 	edgeAway                    time.Duration
 	trayStale                   bool
+	cardHits                    map[cardKey]cardHit
+	suggest                     searchSuggestion // 搜不到时的建议（search_suggest.go）
 	edgeTouch                   time.Duration // 收在屏缘时鼠标在屏缘停了多久
 	edgeStay                    bool          // 刚从屏缘唤回、鼠标还没进过面板也没离开屏缘
 	edgeMachineUntil            time.Time
@@ -519,6 +522,10 @@ type app struct {
 	quickDragLast  string                    // 上一帧拖起的常用方块（拖到列表上下缘自动滚）
 	triageOn       bool                      // 收件箱「逐条整理」进行中
 	triageSkip     map[string]bool           // 逐条整理里按空格跳过的条目
+	followGen      int                       // 面板 ↑↓ 带着详情换卡：只认最后一次
+	aiSel          bool                      // 正在跑的 AI 只改详情里选中的一段
+	tagPop         tagPop                    // 全部标签 / 标签改名的浮层
+	tri            inboxTriage               // 逐条整理走过的每一步、「更多分组」的搜索
 	triageShown    string                    // 逐条整理里点开看了正文的模糊卡
 	remindPick     string                    // 弹出「提醒我」浮层的剪贴卡
 	pasteFocus     pasteFocusCheck
@@ -629,6 +636,7 @@ func (a *app) reload() {
 	all := a.store.AppendNotes(buf[:0])
 	clear(all[len(all):max(len(all), min(len(buf), cap(all)))]) // 删掉的那几条不留着
 	defer func() { a.reloadBuf = all }()
+	a.suggest.q = "\x00" // 内容变了：搜不到时的建议重算
 	a.trayStale = true // 菜单栏里列着逾期任务，做完一条就要拿掉（startEdgeSupervisor 下一拍刷新）
 	a.sweepLinks(all)
 	a.ocrSweep(all) // 新捕获的剪贴图片后台识别文字（A2）
@@ -647,7 +655,13 @@ func (a *app) reload() {
 		a.clipList = slices.Clone(a.notes)
 		if !a.hbar() { // 折叠的分段不参与 ↑↓、⌘1–9、⌘A，与笔记页一致；画段头用的 clipList 不变
 			bc := newBandClock(a.now())
-			a.notes = slices.DeleteFunc(a.notes, func(n store.Note) bool { return a.clipSrcCollapsed[a.clipCollapseKey(a.clipBandAt(n, bc))] })
+			pins := 0
+			a.notes = slices.DeleteFunc(a.notes, func(n store.Note) bool {
+				if n.Kept {
+					pins++
+				}
+				return a.clipSrcCollapsed[a.clipCollapseKey(a.clipBandAt(n, bc))] || n.Kept && pins > a.clipPinMax()
+			})
 		}
 	} else {
 		// 笔记页：所有非剪贴板分组按顺序展开，键盘选择在扁平列表上移动
@@ -789,7 +803,7 @@ func (a *app) chosenHidden(chosen []store.Note) []store.Note {
 func (a *app) showAllChosen() {
 	a.query, a.searchOpen, a.noteFilter = "", false, ""
 	if a.page == pageClip {
-		a.clipView = "time"
+		a.clipView, a.clipPinAll = "time", true
 		clear(a.clipSrcCollapsed)
 	}
 	a.reload()
@@ -1295,8 +1309,8 @@ func (a *app) clearAllDone(c *ui.Context) {
 	a.reload()
 }
 
-func (a *app) clearDone(c *ui.Context) {
-	removed := a.store.ClearDone(a.section)
+func (a *app) clearDone(sec string) {
+	removed := a.store.ClearDone(sec)
 	if len(removed) > 0 {
 		a.showHUDStep("ok", trn("已清理 %d 条已完成", len(removed)), func() { _ = a.store.RestoreMany(removed) })
 	}
@@ -1830,7 +1844,7 @@ func (a *app) addClip(ev core.ClipEvent) (store.Note, error) {
 	if err == nil && dup { // 重复复制：刷新时间与来源，排到历史最新（同 Tauri）
 		_ = a.store.BumpClip(added.ID, now, ev.Source.Name, ev.Source.BundleID, n.SourceURL, n.SourceTitle)
 	}
-	// 连续复制两次自动置顶（同 Tauri clipDoubleCopyKeep：10 秒内复制两次同一内容 → 固定 ★）。
+	// 连续复制两次自动置顶（同 Tauri clipDoubleCopyKeep：10 秒内复制两次同一内容）。
 	// 含密钥的不自动置顶：置顶的不按短保留删，点两下复制钮不该让密钥永久留下
 	a.lastClipMu.Lock()
 	again := a.lastClipID == added.ID && now.Sub(a.lastClipAt) <= 10*time.Second
@@ -1839,7 +1853,10 @@ func (a *app) addClip(ev core.ClipEvent) (store.Note, error) {
 	if err == nil && dup && again && !a.store.Settings().ClipDoubleCopyOff && !added.Kept && !heldSecret(added, a.scanRules()) {
 		_ = a.store.SetKept(added.ID, true)
 		added.Kept = true
-		diag.Push("剪贴板: 连续复制两次，已固定")
+		diag.Push("剪贴板: 连续复制两次，已置顶")
+		a.onMain(func() {
+			a.showHUDUndo("ok", trAs("已置顶 · 10 秒内复制了两次", "Pinned · copied twice within 10s"), func() { _ = a.store.SetKept(added.ID, false) })
+		})
 	}
 	return added, err
 }

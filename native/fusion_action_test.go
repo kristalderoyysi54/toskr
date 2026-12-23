@@ -248,7 +248,7 @@ func TestFuseActionFolder(t *testing.T) {
 		t.Fatal("窗口间串用绑定")
 	}
 	f.cur.Bundle = claude
-	if !a.store.DeleteSection(g) || a.fuseFolder(claude) != "" {
+	if _, ok := a.store.DeleteSection(g); !ok || a.fuseFolder(claude) != "" {
 		t.Fatal("删除仍可见")
 	}
 	count := len(a.store.Notes())

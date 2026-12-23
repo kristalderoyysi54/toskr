@@ -92,21 +92,7 @@ func (a *app) clipSourceMenu(row ui.Element, label string, band []store.Note) {
 		}
 		m.Separator()
 		st := a.store.Settings()
-		cur, has := st.ClipAppRetention[key]
-		m.Submenu(tr("保留时长"), func(sm *ui.Menu) {
-			def := tr("永久")
-			if st.ClipRetainDays > 0 {
-				def = formatRetention(st.ClipRetainDays)
-			}
-			if sm.Item(fmt.Sprintf(tr("默认（%s）"), def)).Radio(!has).Chosen() {
-				a.setClipRetention(key, label, 0, band)
-			}
-			for _, d := range clipAppRetentionSteps {
-				if sm.Item(formatRetention(d)).Radio(has && cur == d).Chosen() {
-					a.setClipRetention(key, label, d, band)
-				}
-			}
-		})
+		m.Submenu(tr("保留时长"), func(sm *ui.Menu) { a.retentionMenu(sm, key, label, band) })
 		if bundle != "" {
 			excluded := slices.Contains(st.ClipExcludedApps, bundle)
 			title := fmt.Sprintf(tr("不再收集来自「%s」"), label)
@@ -116,6 +102,47 @@ func (a *app) clipSourceMenu(row ui.Element, label string, band []store.Note) {
 			if m.Item(title).Disabled(excluded).Chosen() {
 				a.excludeClipApp(bundle, label) // 只停剪贴收集，不影响双击划词（同 Tauri）；可撤销
 			}
+		}
+	})
+}
+
+// retentionMenu：某个来源的保留时长选项（来源段头右键、设置里的例外胶囊共用）。
+func (a *app) retentionMenu(m *ui.Menu, key, label string, band []store.Note) {
+	st := a.store.Settings()
+	cur, has := st.ClipAppRetention[key]
+	def := tr("永久")
+	if st.ClipRetainDays > 0 {
+		def = formatRetention(st.ClipRetainDays)
+	}
+	if m.Item(fmt.Sprintf(tr("默认（%s）"), def)).Radio(!has).Chosen() {
+		a.setClipRetention(key, label, 0, band)
+	}
+	for _, d := range clipAppRetentionSteps {
+		if m.Item(formatRetention(d)).Radio(has && cur == d).Chosen() {
+			a.setClipRetention(key, label, d, band)
+		}
+	}
+}
+
+// retentionChips：设置里列出单独设过保留时长的来源——点胶囊改时长，✕ 恢复默认。
+func (a *app) retentionChips(c *ui.Context, k tokens) {
+	m := a.store.Settings().ClipAppRetention
+	ui.Row(c).Wrap().Gap(6).Margin(6, 0, 0, 0).Children(func() {
+		for _, key := range slices.Sorted(maps.Keys(m)) {
+			label := a.appName(key) // 没有标识的来源按应用名存，查不到时原样返回
+			band := func() []store.Note {
+				return slices.DeleteFunc(a.store.Section(store.SectionClipboard), func(n store.Note) bool { return store.ClipSourceKey(n) != key })
+			}
+			ui.Row(c).Height(26).Padding(0, 3, 0, 8).Gap(2).Radius(rr(8)).Border(1, k.inputBorder).AlignItems(ui.Center).Key("ret-" + key).Children(func() {
+				name := fmt.Sprintf("%s · %s", label, formatRetention(m[key]))
+				b := tipOf(c, ui.Row(c).AlignItems(ui.Center).Role(ui.RoleButton).Label(name).Key("set"), trAs("改保留时长", "Change duration"))
+				col := hoverLink(b, k)
+				b.Children(func() { text(c, name, 12, 17, 400, col).SingleLine() })
+				b.Menu(func(mn *ui.Menu) { a.retentionMenu(mn, key, label, band()) })
+				if ghostIconButton(c, k, "reset", "x", fmt.Sprintf(trAs("「%s」恢复默认时长", "Reset “%s” to default"), label), 20, 11, false, true).Clicked() {
+					a.setClipRetention(key, label, 0, band())
+				}
+			})
 		}
 	})
 }
@@ -170,7 +197,7 @@ func (a *app) setClipRetention(key, label string, days int, band []store.Note) {
 		dur = formatRetention(days)
 	}
 	title := fmt.Sprintf(tr("确定把「%s」的保留时长调整为「%s」吗？"), label, dur)
-	msg := trn("「%s」有 %d 条记录超过新的保留时长，会被立即清理。\n已固定（★）的记录不会被删除。", label, doomed)
+	msg := trn("「%s」有 %d 条记录超过新的保留时长，会被立即清理。\n置顶的记录不会被删除。", label, doomed)
 	pfGo(func() {
 		if retentionAsk(title, msg) {
 			a.onMain(apply)

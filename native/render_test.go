@@ -122,6 +122,10 @@ func TestDetailSelectionToolbar(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	if err := tt.Click("大小写与全半角"); err != nil {
+		t.Fatalf("%v %v", err, tt.Texts())
+	}
+	tt.Frame()
 	if err := tt.Click("转大写"); err != nil {
 		t.Fatalf("%v %v", err, tt.Texts())
 	}
@@ -242,6 +246,10 @@ func TestDetailPickParaAndTextOps(t *testing.T) {
 	tt.Frame()
 	if err := tt.Click("处理"); err != nil {
 		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("大小写与全半角"); err != nil {
+		t.Fatalf("%v %v", err, tt.Texts())
 	}
 	tt.Frame()
 	if err := tt.Click("转大写"); err != nil {

@@ -26,7 +26,7 @@ func (a *app) clipRecordMenu(m *ui.Menu, n store.Note) {
 	if st.ClipboardWatch && !a.now().Before(st.ClipPauseUntil) {
 		if m.Item(tr("暂停记录 30 分钟")).Chosen() {
 			a.pauseClipboard(30)
-			a.showHUDUndo("ok", tr("已暂停剪贴板收集")+" · "+pauseLabel(30), func() { a.pauseClipboard(0) })
+			a.showHUDUndo("ok", tr("已暂停记录剪贴板")+" · "+pauseLabel(30), func() { a.pauseClipboard(0) })
 		}
 	}
 }

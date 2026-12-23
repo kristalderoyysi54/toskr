@@ -61,7 +61,7 @@ func confirmTester(spec confirmSpec) (*confirmWin, *[]bool, *ui.Tester) {
 	return cw, got, tt
 }
 
-var dangerSpec = confirmSpec{icon: "trash-2", danger: true, title: "删除剪贴板历史记录？", body: "已固定（★）的记录不会被删除。", note: "删除后可在主面板的提示气泡中撤销一次。", ok: "清除"}
+var dangerSpec = confirmSpec{icon: "trash-2", danger: true, title: "删除剪贴板历史记录？", body: "置顶的记录不会被删除。", note: "删除后可在主面板的提示气泡中撤销一次。", ok: "清除"}
 
 // Esc / 点取消 = 取消；危险操作单按 ⏎ 不确认、⌘⏎ 才确认；普通确认 ⏎ 即确认；只回答一次。
 func TestConfirmKeys(t *testing.T) {

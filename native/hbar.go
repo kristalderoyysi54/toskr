@@ -477,7 +477,7 @@ func (a *app) stripNoteTile(c *ui.Context, k tokens, n store.Note, h float32, cl
 		})
 		if hovered || focused {
 			if clip {
-				a.clipActions(c, k, n, isLink, -1) // 同 Tauri：横栏剪贴卡不是网格瓷砖，给完整操作钮
+				a.clipActions(c, k, n, isLink) // 同 Tauri：横栏剪贴卡不是网格瓷砖，给完整操作钮
 			} else {
 				a.cardActions(c, k, n)
 			}

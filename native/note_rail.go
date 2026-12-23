@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/store"
@@ -99,7 +101,13 @@ func (a *app) sectionMenu(m *ui.Menu, s store.Section, i, n int) {
 			if a.noteFilter == s.ID {
 				a.pickNoteGroup("")
 			}
-			a.store.DeleteSection(s.ID)
+			if undo, ok := a.store.DeleteSection(s.ID); ok {
+				msg := fmt.Sprintf(tr("已删除「%s」"), sectionName(s))
+				if len(members) > 0 {
+					msg += trn(" · %d 张进收件箱", len(members))
+				}
+				a.showHUDStep("ok", msg, undo)
+			}
 		}
 	}
 }
