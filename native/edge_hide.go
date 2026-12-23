@@ -355,6 +355,7 @@ func (a *app) startEdgeSupervisor() {
 				a.fuseDragTick()
 				a.fuseSupervise()
 				a.shadeSupervise()
+				a.miniTick()
 				a.progressTick()
 				a.refreshPasteFocus()
 			})

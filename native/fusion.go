@@ -459,23 +459,57 @@ func (a *app) fusePickerState() (*fusePicker, fuseHost, func(uint32) bool) {
 // fuseScout：逐个应用问标题可能要等，光标到达按钮时就从后台预取。
 func (a *app) fuseScout() {
 	p, h, docked := a.fusePickerState()
-	if p.scouting || fuseNow().Sub(p.candAt) < fuseCandEvery || a.fuseGiving || (a.fuse != nil && len(a.fuse.slots) >= fuseMaxSlots) || !h.Trusted() {
+	if f := a.fuse; !a.fuseGiving && (f == nil || len(f.slots) < fuseMaxSlots) {
+		a.scoutWins(p, h, docked, func() bool { return a.fuse == f })
+	}
+}
+
+// scoutWins：后台列一遍窗口记进 p，skip 的不列。列完时 keep 说不要了就扔掉。小窗的「换一个窗口」也用（mini_view.go）。
+func (a *app) scoutWins(p *fusePicker, h fuseHost, skip func(uint32) bool, keep func() bool) {
+	if p.scouting || fuseNow().Sub(p.candAt) < fuseCandEvery || !h.Trusted() {
 		return
 	}
-	f := a.fuse
 	p.scouting = true
 	fuseAsync(func() {
 		ws := h.Windows()
 		a.onMain(func() {
 			p.scouting = false
-			if a.fuse == f {
-				p.cands, p.candAt = fuseCandsOf(ws, docked), fuseNow()
+			if keep() {
+				p.cands, p.candAt = fuseCandsOf(ws, skip), fuseNow()
 			}
 		})
 	})
 }
 
-// fuseAddMenu：标题栏「融合」和轨道「+」共用。预取尚未完成时按窗口叠放顺序列出应用名。
+// menuWins：菜单里该列的窗口。预取尚未完成时按窗口叠放顺序列出应用名。
+func (a *app) menuWins(p *fusePicker, h fuseHost, skip func(uint32) bool) []fuseCand {
+	cands := p.cands
+	if fuseNow().Sub(p.candAt) > fuseCandFresh {
+		cands = nil
+		names, self := fuseAppNames(), int32(a.sys.SelfPID())
+		for _, w := range h.Stack() {
+			if name := names[w.PID]; name != "" && w.Layer == 0 && w.PID != self && !skip(w.ID) && w.Frame.W >= 320 && w.Frame.H >= 200 && len(cands) < fuseCandMax {
+				cands = append(cands, fuseCand{id: w.ID, app: name})
+			}
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(cands), func(cd fuseCand) bool { return skip(cd.id) })
+}
+
+// fuseCandItems：候选窗口一扇一项，选中的交给 pick。
+func fuseCandItems(m *ui.Menu, key string, cands []fuseCand, pick func(id uint32)) {
+	for _, cd := range cands {
+		it := m.Item(cd.app).ID(key + strconv.FormatUint(uint64(cd.id), 10))
+		if cd.title != "" && cd.title != cd.app {
+			it.Subtitle(clipRunes(cd.title, 42))
+		}
+		if it.Chosen() {
+			pick(cd.id)
+		}
+	}
+}
+
+// fuseAddMenu：标题栏「融合」和轨道「+」共用。
 func (a *app) fuseAddMenu(m *ui.Menu) {
 	p, h, docked := a.fusePickerState()
 	switch {
@@ -486,39 +520,22 @@ func (a *app) fuseAddMenu(m *ui.Menu) {
 		m.Item(tr("融合里的窗口已经放满了")).Disabled(true)
 		return
 	}
-	cands := p.cands
-	if fuseNow().Sub(p.candAt) > fuseCandFresh {
-		cands = nil
-		names, self := fuseAppNames(), int32(a.sys.SelfPID())
-		for _, w := range h.Stack() {
-			if name := names[w.PID]; name != "" && w.Layer == 0 && w.PID != self && !docked(w.ID) && w.Frame.W >= 320 && w.Frame.H >= 200 && len(cands) < fuseCandMax {
-				cands = append(cands, fuseCand{id: w.ID, app: name})
-			}
-		}
-	}
-	cands = slices.DeleteFunc(slices.Clone(cands), func(cd fuseCand) bool { return docked(cd.id) })
+	cands := a.menuWins(p, h, docked)
 	if len(cands) == 0 || a.fuseGiving {
 		m.Item(tr("没有可以加入的窗口")).Disabled(true)
 		return
 	}
-	for _, cd := range cands {
-		it := m.Item(cd.app).ID("fuse-add-" + strconv.FormatUint(uint64(cd.id), 10))
-		if cd.title != "" && cd.title != cd.app {
-			it.Subtitle(clipRunes(cd.title, 42))
-		}
-		if it.Chosen() {
-			id := cd.id
-			diag.Push("融合: 从菜单里选了窗口 %d", id)
-			a.fuseFetch(h, func(ws []macos.Win) macos.Win {
-				for _, w := range ws {
-					if w.ID == id {
-						return w
-					}
+	fuseCandItems(m, "fuse-add-", cands, func(id uint32) {
+		diag.Push("融合: 从菜单里选了窗口 %d", id)
+		a.fuseFetch(h, func(ws []macos.Win) macos.Win {
+			for _, w := range ws {
+				if w.ID == id {
+					return w
 				}
-				return macos.Win{}
-			}, nil)
-		}
-	}
+			}
+			return macos.Win{}
+		}, nil)
+	})
 }
 
 // fuseFetch：后台找到要摆进来的窗口（pick 从屏上的标准窗口里挑），读它的位置、取它的边缘色，再回界面线程摆上舞台。
@@ -581,6 +598,14 @@ func (a *app) fuseAdmit(h fuseHost, w macos.Win, origin macos.Rect, where mygo.P
 		return
 	}
 	d := fuseDock{ID: w.ID, PID: w.PID, App: w.App, Bundle: w.Bundle, Title: w.Title, Origin: origin}
+	if o, ok := a.miniYield(w.ID); ok { // 正收成小窗：现在停在屏幕角外，原位是收之前的，融合也开在那块屏上
+		d.Origin, where = o, mygo.Point{X: int(o.X + o.W/2), Y: int(o.Y + o.H/2)}
+		defer func() {
+			if a.fuse == nil || !a.fuse.has(w.ID) { // 没摆进来（放满了、屏幕放不下）：不能留在角外
+				a.fuseGiveBackAsync(h, []fuseDock{d})
+			}
+		}()
+	}
 	if i := slices.IndexFunc(a.fuseOwed, func(o fuseDock) bool { return o.ID == d.ID && o.PID == d.PID }); i >= 0 {
 		d.Origin = a.fuseOwed[i].Origin // 上次没放回原位的那个：它的原位还是当初记的，不是现在停着的地方
 		a.fuseOwed = slices.Delete(a.fuseOwed, i, i+1)
@@ -2308,12 +2333,15 @@ func (a *app) fuseClose(f *fusion) {
 	a.fuseReleasePanel(f)
 }
 
-// fuseSaveRestore：按现在的状态重写恢复清单——融合里的窗口 + 分出去还没放回原位的（a.fuseOwed）+ extra（马上要挪的）。
+// fuseSaveRestore：按现在的状态重写恢复清单——融合里的窗口 + 收成小窗的 + 分出去还没放回原位的（a.fuseOwed）+ extra（马上要挪的）。
 // 清单为空时删掉文件。每次挪别人的窗口之前、每次放回之后都调。
 func (a *app) fuseSaveRestore(extra ...fuseDock) error {
 	var docks []fuseDock
 	if f := a.fuse; f != nil {
 		docks, _ = fuseOwnDocks(f.slots)
+	}
+	if m := a.mini; m != nil && m.out {
+		docks = append(docks, m.dock)
 	}
 	docks = append(append(docks, a.fuseOwed...), extra...)
 	return saveFuseRestore(fuseRestorePath(), docks)

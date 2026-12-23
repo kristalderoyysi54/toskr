@@ -60,7 +60,7 @@ var (
 	newShade        = func(click func(x, y float64, button bool)) shadeView { return macos.NewShade(click) }
 	shadeIdleSec    = macos.InputIdleSeconds
 	shadeKeySec     = macos.KeyIdleSeconds
-	shadeWatched    = macos.ScreenWatched
+	shadeWatched    = screenWatched
 	shadeScreens    = macos.OnlineScreens
 	shadeThrough    = macos.OwnWindowIgnoresMouse
 	shadeScreenName = func(id uint32) string {
@@ -356,7 +356,7 @@ func (a *app) shadeSpots(stack []macos.StackWin) []shadeSpot {
 	sh, f := &a.shade, a.fuse
 	var out []shadeSpot
 	for i, w := range stack {
-		if w.Shelved || w.Layer < 0 || w.Layer > shadeTop || w.Frame.W < shadeMinW || w.Frame.H < shadeMinH {
+		if w.Shelved || w.Layer < 0 || w.Layer > shadeTop || w.Frame.W < shadeMinW || w.Frame.H < shadeMinH || a.miniHas(w.ID) { // 收成小窗的停在屏幕角外，小窗自己蒙
 			continue
 		}
 		t := shadeSpot{StackWin: w, at: i, bundle: sh.pids[w.PID]}

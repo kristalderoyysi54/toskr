@@ -286,6 +286,9 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 								a.onMain(func() { a.fuseArrangeFrom(f, s) }) // 这一帧画完再开总览
 							}
 							m.Separator()
+							if s.own == nil && m.Item(tr("收成小窗")).Chosen() {
+								a.sceneSoon(func() { a.miniOpenID(s.ID) })
+							}
 							if m.Item(tr("移除")).Chosen() {
 								detach = s
 							}

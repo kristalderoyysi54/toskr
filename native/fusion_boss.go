@@ -132,6 +132,7 @@ func (a *app) fuseBossGo(b *fuseBoss) {
 	b.opened = b.kept == nil && len(q.set.Members) > 0
 	n := a.fuseHideApps(fuseHideBoss, hide, a.fuseBossHid(b))
 	b.pins = append(b.pins, a.hideAllPins()...)
+	a.miniHold(miniForBoss)
 	diag.Push("秒切工作台: 切过去，工作组合=%v 没指定、留下融合=%v 沿用现在的融合=%v 隐藏应用 %d 个 钉图 %d 张", ns != nil, stay, b.kept != nil, n, len(b.pins))
 
 	if !b.opened {
@@ -263,6 +264,7 @@ func (a *app) fuseBossBack() {
 	live, sc := b.next(a, false), b.scene
 	a.restoreHiddenPins(b.pins)
 	b.pins = nil
+	a.miniUnhold(miniForBoss)
 	// 融合没换过，或者本来没开、我们也没替用户开（这期间用户自己开的归用户）：不用重摆
 	same := b.kept != nil && a.fuse == b.kept || !b.opened && !sc.fused()
 	if !same {

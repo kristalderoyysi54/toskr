@@ -77,8 +77,10 @@ func (a *app) screenshot() {
 	if hideSelf {
 		a.fuseShotHide() // 融合开着：外框和侧脊也藏
 	}
+	hidMini := false
 	if hideSelf {
 		s.hiddenPins = a.hideAllPins()
+		hidMini = a.miniHold(miniForShot)
 	}
 	if a.hud != nil {
 		a.hud.Hide()
@@ -86,8 +88,8 @@ func (a *app) screenshot() {
 	a.shot = s
 	displays := mygo.Screen.Displays()
 	go func() {
-		if hideSelf && (s.wasVisible || len(s.hiddenPins) > 0) {
-			time.Sleep(80 * time.Millisecond) // 等面板 / 钉图真正离屏，免得拍进冻结帧
+		if hideSelf && (s.wasVisible || len(s.hiddenPins) > 0 || hidMini) {
+			time.Sleep(80 * time.Millisecond) // 等面板 / 钉图 / 小窗真正离屏，免得拍进冻结帧
 		}
 		start := time.Now()
 		frames := make([]*image.RGBA, len(displays))
@@ -365,6 +367,7 @@ func (a *app) endShot(reopen bool) {
 		a.panel.Show()
 	}
 	a.restoreHiddenPins(s.hiddenPins)
+	a.miniUnhold(miniForShot)
 	if s.hint != "" {
 		a.showHUD("info", s.hint)
 	}

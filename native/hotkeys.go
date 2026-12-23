@@ -46,6 +46,7 @@ func init() {
 		hotkeySlot{id: fuseDigitsID, get: func(s store.Settings) string { return s.FuseSetDigits }, label: "融合：数字键直达组合"}, // 一项占九个键，注册和换绑单走 fusion_next_set.go
 		hotkeySlot{"fuseshade", shadeKeyOf, func(s *store.Settings, v string) { s.ShadeKey = &v }, (*app).shadeAllKey, "融合：全部蒙上 / 放开"},
 		hotkeySlot{"progress", func(s store.Settings) string { return s.ProgressKey }, func(s *store.Settings, v string) { s.ProgressKey = v }, (*app).progressKey, "回一句进度"},
+		hotkeySlot{"mini", miniKeyOf, setMiniKey, (*app).miniToggle, "收成小窗"},
 	)
 }
 
@@ -58,6 +59,7 @@ const (
 	hotkeySetDigits = 13 // 融合：数字键直达组合
 	hotkeyShade     = 14 // 融合：全部蒙上 / 放开
 	hotkeyProgress  = 15 // 回一句进度
+	hotkeyMini      = 16 // 收成小窗
 )
 
 // 融合布局里换应用的快捷键：默认 ⌃⌥] / ⌃⌥[。全局快捷键会先于前台应用拿到按键，所以只在融合开着时注册（fuseBindKeys），

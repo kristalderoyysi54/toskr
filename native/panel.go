@@ -648,6 +648,9 @@ func (a *app) panelMenu(c *ui.Context, k tokens) {
 			item("pin", tr("保持面板展开"), a.pinned, false, "", func() { a.pinned = !a.pinned; closeMenu() })
 		}
 		item("move", tr("位置与停靠"), false, false, ">", func() { a.placementOpen = true })
+		sep()
+		label(trAs("别的应用的窗口", "Other Apps"))
+		item("picture-in-picture-2", a.miniAction(), false, false, keyLabel(miniPref().Key), func() { closeMenu(); a.sceneSoon(a.miniToggle) })
 	})
 	if c.Shortcut(0, ui.KeyEscape) {
 		closeMenu()

@@ -172,7 +172,7 @@ func StartRegionStream(x, y, w, h float64) (*RegionStream, error) {
 }
 
 func startRegionStream(x, y, w, h float64) (*RegionStream, error) {
-	content, err := sckShareableContent()
+	content, err := sckShareableContent(true)
 	if err != nil {
 		return nil, err
 	}
@@ -310,8 +310,9 @@ func (s *RegionStream) release() {
 	*s = RegionStream{}
 }
 
-// sckShareableContent：屏上可共享内容（已 retain，调用方 release）。无屏幕录制权限时报错。
-func sckShareableContent() (objc.ID, error) {
+// sckShareableContent：可共享内容（已 retain，调用方 release）；onScreen 只列屏上的窗口，否则连别的桌面、最小化着的一起列。
+// 无屏幕录制权限时报错。
+func sckShareableContent(onScreen bool) (objc.ID, error) {
 	type result struct{ content, err objc.ID }
 	ch := make(chan result, 1)
 	block := objc.NewBlock(func(_ objc.Block, content, nsErr objc.ID) {
@@ -324,7 +325,7 @@ func sckShareableContent() (objc.ID, error) {
 		}
 	})
 	defer block.Release()
-	class("SCShareableContent").Send(sel("getShareableContentExcludingDesktopWindows:onScreenWindowsOnly:completionHandler:"), false, true, block)
+	class("SCShareableContent").Send(sel("getShareableContentExcludingDesktopWindows:onScreenWindowsOnly:completionHandler:"), false, onScreen, block)
 	select {
 	case r := <-ch:
 		if r.content == 0 {
@@ -336,8 +337,8 @@ func sckShareableContent() (objc.ID, error) {
 	}
 }
 
-// sckWaitErr 调用以 void (^)(NSError *) 为唯一参数的异步方法并等回调（最多 3s）。
-func sckWaitErr(target objc.ID, selector string) error {
+// sckWaitErr 调用最后一个参数是 void (^)(NSError *) 的异步方法并等回调（最多 3s）。
+func sckWaitErr(target objc.ID, selector string, args ...any) error {
 	ch := make(chan string, 1)
 	block := objc.NewBlock(func(_ objc.Block, nsErr objc.ID) {
 		msg := ""
@@ -350,7 +351,7 @@ func sckWaitErr(target objc.ID, selector string) error {
 		}
 	})
 	defer block.Release()
-	target.Send(sel(selector), block)
+	target.Send(sel(selector), append(args, block)...)
 	select {
 	case msg := <-ch:
 		if msg != "" {

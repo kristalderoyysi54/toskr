@@ -261,6 +261,9 @@ func (a *app) fuseChoosePreview(f *fusion, p *fusePreview, row fusePreviewRow) {
 		next.Origin = a.fuseOwed[i].Origin
 		a.fuseOwed = slices.Delete(a.fuseOwed, i, i+1)
 	}
+	if o, ok := a.miniYield(row.ID); ok { // 正收成小窗：原位是收之前的，不是角外
+		next.Origin = o
+	}
 	if _, ok := a.fusePlace(h, next, f.stage); !ok {
 		return
 	}

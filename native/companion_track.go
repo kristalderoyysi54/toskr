@@ -46,7 +46,7 @@ func (a *app) startCompanionTracker() {
 			}
 			front, _ := a.sys.Frontmost()
 			frame, ok := macos.FocusedWindowFrame(pid)
-			ok = ok && frame.W >= minTargetW && frame.H >= minTargetH
+			ok = ok && frame.W >= minTargetW && frame.H >= minTargetH && !miniParked(frame) // 收成小窗的停在屏幕角外，不跟过去
 			mygo.RunOnMain(func() { a.companionApply(pid, front, frame, ok) })
 		}
 	}()

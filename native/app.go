@@ -185,6 +185,9 @@ type app struct {
 	digitHeld                   []string           // 此刻注册着的「数字键直达组合」，第 i 个到第 i 份；空 = 没注册上（fusion_next_set.go）
 	shade                       shades             // 私密窗口自动蒙上（fusion_shade.go）
 	shelf                       sceneShelf         // 封存着的现场（fusion_snapshot.go）
+	mini                        *miniWin           // 小窗开着（mini.go）；nil = 没开
+	miniPopped                  miniPopped         // 上次从小窗弹出成真窗口的那扇
+	miniPick                    fusePicker         // 小窗菜单「换一个窗口」里的候选
 	work                        offworkState       // 下班提醒到了哪一步（fusion_offwork.go）
 	worklog                     workLog            // 今天的时间条（worklog.go）
 	daily                       *daily             // 日报草稿（daily.go）

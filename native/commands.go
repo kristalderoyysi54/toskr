@@ -142,6 +142,7 @@ func (a *app) sharedActions() []cmdItem {
 	if !st.ScreenshotOff {
 		add("screenshot", tr("区域截图"), "", a.screenshot)
 	}
+	add("mini", a.miniAction(), keyLabel(miniPref().Key), func() { a.sceneSoon(a.miniToggle) })
 	if st.ClipboardWatch {
 		if on, _, _ := a.collect.snapshot(); on {
 			add("collect-stop", tr("结束采集"), "", a.stopCollect)

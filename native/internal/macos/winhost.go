@@ -24,6 +24,8 @@ var (
 	ErrNoWindow = errors.New("窗口已不存在")
 	// ErrWindowBusy：窗口还在，但它的应用这次没有答复（卡住或正忙）；稍后再试可能成功。
 	ErrWindowBusy = errors.New("应用暂时没有响应")
+	// ErrNoFullScreen：这扇窗口不能进系统全屏。
+	ErrNoFullScreen = errors.New("窗口不支持系统全屏")
 )
 
 // Win 是别的应用的一个窗口。Title 只有辅助功能授权后才有。
@@ -559,6 +561,30 @@ func ExitWindowFullScreen(id uint32) (bool, error) {
 		return false, ErrWindowBusy
 	}
 	return true, nil
+}
+
+// EnterWindowFullScreen 让窗口进入系统全屏（独占一个桌面）；已经是全屏就不动。应用没有全屏这回事时返回 ErrNoFullScreen。
+func EnterWindowFullScreen(id uint32) error {
+	el, err := windowElement(id)
+	if err != nil {
+		return err
+	}
+	defer CFRelease(el)
+	if elBool(el, "AXFullScreen") {
+		return nil
+	}
+	key := cfString("AXFullScreen")
+	defer CFRelease(key)
+	axUIElementSetMessagingTimeout(el, axWriteTimeout)
+	defer axUIElementSetMessagingTimeout(el, axMessagingTimeout)
+	switch code := axSetAttr(el, key, kCFBooleanTrue); code {
+	case 0:
+		return nil
+	case axErrCannotComplete:
+		return fmt.Errorf("%w（进系统全屏）", ErrWindowBusy)
+	default:
+		return fmt.Errorf("%w（%d）", ErrNoFullScreen, code)
+	}
 }
 
 // RaiseWindow 把窗口排到最前，并把它的应用切成前台应用。最小化着的先还原、应用被隐藏的先显示（融合里点选「已隐藏」的成员）。

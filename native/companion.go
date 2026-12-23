@@ -52,7 +52,7 @@ func (a *app) panelBounds() mygo.Rectangle {
 	a.docked = false
 	// 跟随应用优先（同 Tauri show_panel：伴随候选先于自由位置）——此前自由位置先返回，选过「自由移动」后跟随应用永不生效
 	if a.target.PID != 0 && !st.CompanionOff && slices.Contains(st.Companion, a.target.BundleID) {
-		if f, ok := macos.FocusedWindowFrame(int32(a.target.PID)); ok && f.W >= minTargetW && f.H >= minTargetH {
+		if f, ok := macos.FocusedWindowFrame(int32(a.target.PID)); ok && f.W >= minTargetW && f.H >= minTargetH && !miniParked(f) {
 			a.docked = true
 			fd := mygo.Screen.DisplayNearestPoint(mygo.Point{X: int(f.X + f.W/2), Y: int(f.Y + f.H/2)})
 			return dockBeside(f, fd.WorkArea, w, st.SidebarEdge == "left", st.Gap())

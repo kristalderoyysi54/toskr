@@ -220,6 +220,7 @@ func start() (*app, error) {
 	st.OnConflict, st.OnError = a.storeConflict, a.storeError
 	mygo.App.OnQuit(func() {
 		a.fuseQuit()     // 融合开着：把别的应用的窗口放回原位
+		a.miniQuit()     // 小窗开着：同上
 		a.fuseHideQuit() // 替用户隐藏的应用显示回来
 		a.fuseBossQuit() // 替用户静的音还原
 		a.saveDraftState()

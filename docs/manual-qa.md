@@ -72,6 +72,7 @@
 54. 下班倒计时和收工卡：设置 › 窗口与外观 › 融合 › 下班 打开「下班倒计时」，把下班时间设成几分钟后。① 融合开着 → 侧脊多一格，圆环随时间走，悬停写还有多久 ② 到点 → 旁边弹出收工卡：今天各应用里跑完的 AI、还在跑的，点一行切到那个窗口 ③「封存，明早 … 叫我」→ 现场封存、桌面腾空；到第二天上班时间出气泡，点一下恢复；那时 Toskr 没开着的，下次启动后补 ④ 没开融合时到点 → 出气泡「该下班了」，点「看日报草稿」打开日报 ⑤ 正在共享屏幕、专注、截图、发送时到点 → 等忙完再出；超过 2 小时作废 ⑥ 周末和法定节假日不出现，调休上班的周末照常
 55. 日报草稿：⌘K「写日报」，或收工卡的「先看日报草稿」。① 几秒内列出「做完」「还在做」「明天」，灰字写着来自几段对话、几个任务；今天写的笔记只作为小标签列在下面，点一下才加进来 ② 改字、回车加一条、空条按退格删掉、点 ✕ 删掉，「复制日报」贴到别处 → 没有时间条和来源 ③ 没配 AI 时「用 AI 写成句子」写着去设置；配好后按钮上写着约多少字、发给哪个主机，点了才发，能停下、能改回清单 ④ 「时间条」开着用一阵 → 日报最上面出现各类用时，类别和实际相符（写代码、会议软件、聊天、浏览器里放视频），离开座位的时间空着；在设置里关掉 → 当场清空 ⑤ 关窗再打开，改过的还在；第二天打开是新的一份
 56. 回一句进度：设置 › 快捷键 给「回一句进度」录一组键，点进微信、飞书各一个聊天的输入框。① 按快捷键 → 小窗出现在聊天窗口中间偏上，输入框的光标还在闪；按 1～3 或点一句 → 那句出现在输入框里，**没有发出去**，气泡写「已粘贴，回车由你按」；约 1.5 秒后剪贴板还原 ② 发送方案设成「自动按回车」时重复 ① → 仍然不发出去 ③ 打开后直接打字、点别处、⌘Tab 换应用、按 Esc、半分钟不动 → 都自动收起；收起后数字键和 Esc 在别的应用里照常 ④ 任务名里带手机号时选那一句 → 提示含敏感内容、没有粘贴，小窗还在 ⑤ 配了 AI 时点「用 AI 换个说法」→ 换成两句，写的时候原来的照样能选 ⑥ 融合里、全屏 Space 上各试一次
+57. 小窗：用一个正在放视频的浏览器窗口，设置 › 快捷键 给「收成小窗」录一组键。① 按快捷键 → 窗口缩到右下角成为置顶小窗，画面照常在动，菜单栏亮录屏紫点，真窗口不在屏上，键盘到了下一个窗口；鼠标停上去才出按钮，移开只剩画面 ② 拖到任意位置松手 → 停在那里；拖到角落、边中点附近 → 中间写着吸到哪，松手吸过去；拖四边和四角 → 中间写宽高，形状不变；退出 Toskr 再打开、再收一次 → 位置、大小、在哪块屏幕都和上次一样（启动时不会自己打开小窗）③ 依次点「主窗口」、全屏、左半、右半、上半、下半、⋯ ›「弹出为独立窗口」→ 真窗口摆到对应的地方、在最前，小窗和紫点都没了；双击小窗、再按一次快捷键、⌘Tab 切到那个应用 → 都是回主窗口；点 − ＋ 时正在打字的窗口不丢键盘 ④ 点 ✕ → 窗口回原位、不抢前台，气泡上能撤销 ⑤ 收着时关掉那个窗口 → 小窗收起并提示；隐藏应用、最小化 → 写着「窗口已隐藏」，点程序坞叫它回来 → 回主窗口；在菜单栏停掉录屏 → 小窗收起、窗口放回；拔插显示器、锁屏再解锁 → 小窗还在，真窗口重新停好、不露在屏上 ⑥ 收着时 `kill -9` Toskr 再打开 → 窗口回原位 ⑦ 融合里右键左栏图标「收成小窗」→ 离开融合；再从「加入窗口」加回来 → 回到舞台，退出融合后在最初的位置 ⑧ 切到别的桌面、别的应用的全屏桌面再切回来，来回几次 → 小窗一直在、画面照常在动，真窗口始终不露面 ⑨ 私密名单里的应用收成小窗 → 画面蒙着、名字写「私密窗口」，停上去才揭开；按老板键 → 小窗消失、紫点灭，切回后都回来
 
 ## 发版后
 
@@ -173,6 +174,14 @@ AI、最近发送与统计
 - 钉图缩放、标注写回钉图、标注窗裁剪保存 — `TestPinWheelZoom` `TestLongEditorWritesBackToPin` `TestLongEditorDrawCropAndSave`
 - 图内翻译先走本机、缺语言包时的提示与改用 AI；本机翻译状态行 — `TestTranslateTextsLocalFirstThenFallback` `TestLocalTranslateStatusRow`
 - 区域截图总开关、截图时隐藏 Toskr、「截图」子页签 — `TestScreenshotEnableAndHideSelf` `TestCaptureScreenshotSubpage`
+
+小窗
+
+- 收起、停到屏幕角外、键盘交给下一扇；主窗口 / 全屏 / 半屏 / 弹出 / ✕ 与撤销 / 换一个窗口；应用有最小宽度、不肯挪、没答复；取不到画面时不动窗口 — `TestMiniShrinkAndRestore` `TestMiniPlacements` `TestMiniPopOut` `TestMiniAppKeepsMinWidth` `TestMiniDismissAndUndo` `TestMiniSwitchWindow` `TestMiniDoesNotOpen` `TestMiniAppWontPark` `TestMiniSwitchWhenAppBusy` `TestMiniFromFullScreen`
+- 位置、大小、在哪块屏幕：拖到任意位置、吸附、重启后恢复、屏幕没接着时的去处、偏好文件写坏 — `TestMiniRemembersPosition` `TestMiniRemembersSize` `TestMiniRemembersScreen` `TestMiniPrefsFile` `TestMiniDockSpots` `TestMiniOwnPosition` `TestMiniClear` `TestMiniParkCorner`
+- 真窗口关了、藏了、被挪走、换大小、切到它；停流后重取；和融合互相进出；崩溃、退出后放回；老板键与截图时藏起；私密应用蒙着；自己取画面不算有人在看屏幕 — `TestMiniWatchesWindow` `TestMiniFollowsSwitchToWindow` `TestMiniStreamStops` `TestMiniAndFusion` `TestMiniLastFusedWindow` `TestMiniYieldsToFullFusion` `TestMiniGivesWindowBack` `TestMiniHold` `TestMiniPrivateApp` `TestMiniIsNotAWatcher`
+- 切桌面、最小化的动画和锁屏时报的假位置不算数；系统自己挪的（隐藏后显示、解锁、程序坞变高）重新停过去，不和它一直争 — `TestMiniIgnoresAnimatedBounds` `TestMiniSystemMovesWindow` `TestMiniMovedWhileAsking` `TestMiniGivesUpParking` `TestMiniShows`
+- 悬停出按钮、每个按钮与菜单、窄小窗少放按钮、拖动与缩放、双击、各入口 — `TestMiniViewButtons` `TestMiniViewStep` `TestMiniViewNarrow` `TestMiniMenu` `TestMiniViewDrag` `TestMiniViewDoubleClick` `TestMiniViewCovers` `TestMiniEntrances`
 
 设置、权限与更新
 

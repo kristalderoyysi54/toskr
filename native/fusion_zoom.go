@@ -120,11 +120,13 @@ const (
 	fuseTileLeft = iota
 	fuseTileRight
 	fuseTileCenter
+	fuseTileTop // 上、下半边只给小窗用（mini.go）：外框压到半高放不下左栏
+	fuseTileBottom
 )
 
 var fuseTileNames = [...]string{"左半边", "右半边", "居中"}
 
-// fuseTileRect：左半边、右半边（奇数宽多的一点给右边）、居中（可用区域的 80%，封顶同默认外框）。
+// fuseTileRect：左半边、右半边（奇数宽多的一点给右边）、上半边、下半边、居中（可用区域的 80%，封顶同默认外框）。
 func fuseTileRect(work mygo.Rectangle, tile int) mygo.Rectangle {
 	half := work.Width / 2
 	switch tile {
@@ -132,6 +134,10 @@ func fuseTileRect(work mygo.Rectangle, tile int) mygo.Rectangle {
 		return mygo.Rectangle{X: work.X, Y: work.Y, Width: half, Height: work.Height}
 	case fuseTileRight:
 		return mygo.Rectangle{X: work.X + half, Y: work.Y, Width: work.Width - half, Height: work.Height}
+	case fuseTileTop:
+		return mygo.Rectangle{X: work.X, Y: work.Y, Width: work.Width, Height: work.Height / 2}
+	case fuseTileBottom:
+		return mygo.Rectangle{X: work.X, Y: work.Y + work.Height/2, Width: work.Width, Height: work.Height - work.Height/2}
 	}
 	w, h := max(min(work.Width*4/5, fuseMaxW), fuseFloorW), max(min(work.Height*4/5, fuseMaxH), fuseFloorH)
 	return mygo.Rectangle{X: work.X + (work.Width-w)/2, Y: work.Y + (work.Height-h)/2, Width: w, Height: h}

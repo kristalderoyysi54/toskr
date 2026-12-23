@@ -294,6 +294,48 @@ func KeyOnlyIfNeeded(nsWindow uintptr) {
 	withPool(func() { objc.ID(nsWindow).Send(sel("setBecomesKeyOnlyIfNeeded:"), true) })
 }
 
+// NeverKey：这扇浮窗永远不拿键盘，点它里面的按钮、拖它都不拿。KeyOnlyIfNeeded 管不住 mygo 自绘的窗口：它的绘制视图一律答「需要键盘」（实测）。做法同 InstallCrossCursor：给 canBecomeKeyWindow 包一层，
+// 打过记号的窗口答「不能」，别的照原来的答；记号随窗口一起销毁。不能给它单独换个类（object_setClass）：
+// 系统在窗口上挂着自己的观察者，换了类，销毁时会抛异常、整个应用崩掉（实测）。主线程调用。
+func NeverKey(nsWindow uintptr) {
+	if nsWindow == 0 {
+		return
+	}
+	load()
+	neverKeyOnce.Do(func() {
+		lib, err := purego.Dlopen("/usr/lib/libobjc.A.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+		if err != nil {
+			return
+		}
+		var method func(cls objc.Class, s objc.SEL) uintptr
+		var setImpl func(m uintptr, imp objc.IMP) uintptr
+		purego.RegisterLibFunc(&method, lib, "class_getInstanceMethod")
+		purego.RegisterLibFunc(&setImpl, lib, "method_setImplementation")
+		purego.RegisterLibFunc(&setAssociated, lib, "objc_setAssociatedObject")
+		purego.RegisterLibFunc(&getAssociated, lib, "objc_getAssociatedObject")
+		neverKeyWas = setImpl(method(objc.ID(nsWindow).Class(), sel("canBecomeKeyWindow")), objc.NewIMP(func(self objc.ID, cmd objc.SEL) bool {
+			if getAssociated(self, sel("toskrNeverKey")) != 0 {
+				return false
+			}
+			r, _, _ := purego.SyscallN(neverKeyWas, uintptr(self), uintptr(cmd))
+			return r&0xff != 0
+		}))
+	})
+	if neverKeyWas != 0 {
+		withPool(func() {
+			const retain = 1 // OBJC_ASSOCIATION_RETAIN_NONATOMIC
+			setAssociated(objc.ID(nsWindow), sel("toskrNeverKey"), class("NSNumber").Send(sel("numberWithBool:"), true), retain)
+		})
+	}
+}
+
+var (
+	neverKeyOnce  sync.Once
+	neverKeyWas   uintptr // 原来的 canBecomeKeyWindow
+	setAssociated func(obj objc.ID, key objc.SEL, value objc.ID, policy uintptr)
+	getAssociated func(obj objc.ID, key objc.SEL) objc.ID
+)
+
 // MakeSquare 把窗口改成无标题栏的直角窗，保留边缘缩放与最小化（Platinum 的设置窗 / 详情窗：
 // 标题栏、关闭 / 缩放 / 收起框都由视图自绘）。带标题栏的窗口在 macOS 上一定是圆角，会切掉自绘黑框的四角。
 // 关窗走 close（不经 performClose:），所以不需要 closable 位。主线程调用。

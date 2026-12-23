@@ -12,6 +12,7 @@ func init() {
 	// 设置 › 融合 ›「私密窗口」：鼠标移开、共享屏幕（lucide 经典写法）
 	lucide["mouse-pointer-2"] = `<path d="m4 4 7.07 17 2.51-7.39L21 11.07z"/>`
 	lucide["screen-share"] = `<path d="M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="m17 8 5-5"/><path d="M17 3h5v5"/>`
+	lucide["picture-in-picture-2"] = `<path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"/><rect width="10" height="7" x="12" y="13" rx="2"/>` // 面板菜单「收成小窗」（lucide 经典写法）
 	// 设置 › 融合 ›「下班」：上班、下班（lucide 经典写法）
 	lucide["briefcase"] = `<rect width="20" height="14" x="2" y="7" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>`
 	lucide["home"] = `<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>`

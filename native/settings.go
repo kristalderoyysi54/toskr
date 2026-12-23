@@ -408,6 +408,7 @@ func (a *app) settingsView(c *ui.Context) {
 				{title: tr("截图"), hidden: st.ScreenshotOff, control: func() { a.hotkeyField(c, k, hotkeySlots[1]) }},
 				{title: tr("新建笔记"), control: func() { a.hotkeyField(c, k, hotkeySlots[2]) }},
 				{title: tr("回一句进度"), hint: trAs("挑一句粘贴到聊天里，不按回车", "Pastes a one-line update. You press Return"), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyProgress]) }},
+				{title: tr("收成小窗"), hint: trAs("收起最前面的窗口，再按一次放回", "Shrinks the front window. Press again to restore it"), control: func() { a.hotkeyField(c, k, hotkeySlots[hotkeyMini]) }},
 				{title: tr("双击触发键"), hint: tr("在「捕获 › 划词捕获」里改"), control: func() {
 					if disclosure(c, k, "jump-trigger", fmt.Sprintf(tr("%s 连按两次"), modifierLabels[a.setModifier]), false) {
 						a.setJump = "划词捕获"
