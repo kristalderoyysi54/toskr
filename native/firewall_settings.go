@@ -15,8 +15,8 @@ import (
 // 自定义敏感字段（字段名后面的值按高风险检查）。高风险规则（私钥、令牌、密钥、密码字段）始终检测。
 
 type firewallUI struct {
-	catsOpen, fieldsOpen bool
-	input, issue         string
+	catsOpen, fieldsOpen, allowOpen bool
+	input, issue                    string
 }
 
 func (a *app) patchSettings(f func(*store.Settings)) {
@@ -80,6 +80,19 @@ func (a *app) firewallRows(c *ui.Context, k tokens, s settingsTokens, st store.S
 				a.firewallCategories(c, k, s, st, on)
 			}
 		}},
+		{title: trAs("不再提醒的值", "Values you allowed"), control: func() {
+			val := trAs("没有", "None")
+			if n := len(st.FirewallAllowed); n > 0 {
+				val = trn("%d 个", n)
+			}
+			if disclosure(c, k, "fw-allow", val, f.allowOpen) {
+				f.allowOpen = !f.allowOpen
+			}
+		}, below: func() {
+			if f.allowOpen {
+				a.firewallAllowed(c, k, st)
+			}
+		}},
 		{title: tr("自定义敏感字段"), control: func() {
 			if disclosure(c, k, "fw-fields", fieldVal, f.fieldsOpen) {
 				f.fieldsOpen = !f.fieldsOpen
@@ -123,8 +136,22 @@ func (a *app) firewallCategories(c *ui.Context, k tokens, s settingsTokens, st s
 						}
 					})
 				}
-				if len(cats[i:]) == 1 {
-					ui.Box(c).Grow(1).Basis(0).Padding(4, 10) // 同格子内边距，否则单格比上面两行宽
+				if len(cats[i:]) == 1 { // 最后一格是「IP 地址」，右边放它的子开关
+					cell := ui.Row(c).Grow(1).Basis(0).Gap(8).Padding(4, 10).Radius(rr(8)).AlignItems(ui.Center).Key("fw-lan")
+					use := on && !slices.Contains(st.FirewallDisabledWarn, "ipAddress")
+					if !use {
+						cell.Opacity(0.5)
+					}
+					cell.Children(func() {
+						label := trAs("内网地址也提醒", "Include LAN addresses")
+						text(c, label, 12, 17, 400, k.fg).SingleLine().Grow(1).Basis(0)
+						v := !st.FirewallSkipLAN
+						var hit bool
+						ui.Box(c).Margin(6, 0, 0, 0).Children(func() { hit = toggle(c, s, &v) })
+						if hit && use {
+							a.patchSettings(func(x *store.Settings) { x.FirewallSkipLAN = !v })
+						}
+					})
 				}
 			})
 		}

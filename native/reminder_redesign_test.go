@@ -256,10 +256,10 @@ func TestRDAllDayPrep(t *testing.T) {
 		t.Fatalf("应列出后天的全天日程 %v", tt.Texts())
 	}
 	far := macos.CalendarEvent{Title: "旅行", AllDay: true, StartMs: day.AddDate(0, 0, 6).UnixMilli()}
-	if p := prepTaskFor(far, rdNow); p.Text != "准备：旅行" || !p.DueAt.Equal(day.AddDate(0, 0, 3).Add(20*time.Hour)) {
+	if p := a.prepTaskFor(far, rdNow); p.Text != "准备：旅行" || !p.DueAt.Equal(day.AddDate(0, 0, 3).Add(20*time.Hour)) {
 		t.Fatalf("%+v", p)
 	}
-	if p := prepTaskFor(a.calEvents[1], rdNow); !p.DueAt.Equal(todayDefaultDue(rdNow)) {
+	if p := a.prepTaskFor(a.calEvents[1], rdNow); !p.DueAt.Equal(todayDefaultDue(rdNow, 20)) {
 		t.Fatalf("已过的提前日应落到今天默认时刻 %v", p.DueAt)
 	}
 }

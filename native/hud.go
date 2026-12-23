@@ -817,7 +817,7 @@ func (a *app) hudDueTo(ids []string, at time.Time) {
 	n := 0
 	for _, t := range a.store.Tasks() {
 		if t.Status != "done" && slices.Contains(ids, t.ID) {
-			t.DueAt, t.RemindedAt, t.EarlyReminded = at, time.Time{}, nil
+			t.Postpone(at)
 			_ = a.store.UpdateTask(t)
 			n++
 		}
@@ -843,13 +843,10 @@ func (a *app) hudDueAction(ids []string, action string, minutes int) {
 		return
 	}
 	if action == "complete" {
-		for _, t := range live {
-			a.setTaskStatus(t, "done")
-		}
-		if len(live) == 1 {
+		if len(live) > 1 {
+			a.bulkComplete(live)
+		} else if !a.completeTask(live[0]) {
 			a.showHUD("ok", tr("已完成"))
-		} else {
-			a.showHUD("ok", trn("已完成 %d 个任务", len(live)))
 		}
 		return
 	}

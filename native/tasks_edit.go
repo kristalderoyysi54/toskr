@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -25,7 +26,7 @@ func taskStatusLabel(s string) string {
 func (a *app) setTaskStatus(t store.Task, status string) {
 	switch {
 	case status == "done" && t.Status != "done":
-		a.store.CompleteTask(t.ID, true, a.now()) // 同 Tauri：生成下一期不弹气泡
+		a.completeTask(t)
 	case t.Status == "done" && status != "done":
 		a.store.CompleteTask(t.ID, false, a.now())
 		if status == "doing" {
@@ -37,6 +38,25 @@ func (a *app) setTaskStatus(t store.Task, status string) {
 	default:
 		t.Status = status
 		_ = a.store.UpdateTask(t)
+	}
+}
+
+// completeTask：重复任务完成后说明下一期是什么时候，撤销时一起删掉刚生成的那期。返回有没有下一期。
+func (a *app) completeTask(t store.Task) bool {
+	next, ok := a.store.CompleteTask(t.ID, true, a.now())
+	if ok {
+		a.showHUDUndo("ok", fmt.Sprintf(trAs("已完成，下一期 %s", "Done. Next: %s"), dueBadge(next.DueAt, a.now())), func() {
+			a.store.DeleteTask(next.ID)
+			_ = a.store.UpdateTask(t)
+		})
+	}
+	return ok
+}
+
+// skipOccurrence：右键「跳过这一期」，任务直接换到下一期。可撤销。
+func (a *app) skipOccurrence(t store.Task) {
+	if due, ok := a.store.SkipOccurrence(t.ID, a.now()); ok {
+		a.showHUDUndo("ok", fmt.Sprintf(trAs("已跳过，下一期 %s", "Skipped. Next: %s"), dueBadge(due, a.now())), func() { _ = a.store.UpdateTask(t) })
 	}
 }
 

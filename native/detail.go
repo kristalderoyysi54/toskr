@@ -1909,7 +1909,7 @@ func (a *app) sendDetailFragment(n store.Note, frag string) {
 		a.showHUD("warn", tr("没有发送目标：从发送钮右侧下拉「发送到…」选一个应用"))
 		return
 	}
-	a.send([]store.Note{{ID: n.ID, Section: n.Section, SourceApp: n.SourceApp, BundleID: n.BundleID, Text: frag}})
+	a.send([]store.Note{fragNote(n, frag, a.fragRange(n, frag))})
 	if !a.detail.pinned && !a.detailDocked() {
 		a.closeDetailWin()
 	}

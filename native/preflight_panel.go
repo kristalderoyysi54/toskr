@@ -12,6 +12,7 @@ import (
 
 	"github.com/toskr/native/internal/core"
 	"github.com/toskr/native/internal/diag"
+	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -49,7 +50,11 @@ type preflightState struct {
 	aliasOpen bool
 	tab       int  // 整面板预检的页签：0 概览 / 1 内容
 	optsOpen  bool // 展开模板 / 格式 / 发完后
-	allLines  bool // 「将要粘贴的内容」全部展开
+	cards     pfCards
+	fills     []pfFill       // 模板变量的值（preflight_fill.go）
+	fillFor   string         // fills 是按哪个模板建的
+	last      macos.FrontApp // 从「最近发送」重新准备的：上次发往哪个应用
+	allLines  bool           // 「将要粘贴的内容」全部展开
 	marks     []pfMark
 	marksFor  string
 	marksOK   bool
@@ -75,6 +80,21 @@ func (a *app) preflightDialog(c *ui.Context) {
 type pfAliasHit struct {
 	note int
 	hit  core.AliasHit
+}
+
+// pfAliasAround：命中处的原文和它前后几个字，「…是[张三]丰」这种误伤一眼能看出。
+func (a *app) pfAliasAround(h pfAliasHit) (before, hit, after string) {
+	t := a.pf.preAlias[h.note].Text
+	flat := strings.NewReplacer("\n", " ", "\t", " ").Replace
+	b, f := []rune(t[:h.hit.Start]), []rune(t[h.hit.End:])
+	const n = 6
+	if len(b) > n {
+		b = append([]rune("…"), b[len(b)-n:]...)
+	}
+	if len(f) > n {
+		f = append(slices.Clone(f[:n]), '…')
+	}
+	return flat(string(b)), preview(t[h.hit.Start:h.hit.End], 24), flat(string(f))
 }
 
 func aliasKey(note, start int) string { return fmt.Sprintf("%d:%d", note, start) }
@@ -107,27 +127,35 @@ func (a *app) pfReapply() {
 	if len(p.preAlias) != len(a.pending) {
 		return
 	}
-	olds := slices.Collect(maps.Keys(p.ph))
-	slices.SortFunc(olds, func(x, y string) int { return len(y) - len(x) }) // 长的先换，免得短值切进长值
 	notes := slices.Clone(a.pending)
 	for i, n := range p.preAlias {
-		if _, ok := noteSendText(n); !ok || n.Kind == "secret" {
-			continue
-		}
-		t := n.Text
-		if !st.AliasOff {
-			t = core.ApplyAliasesSkip(t, st.AliasEntities, func(start int) bool { return p.aliasSkip[aliasKey(i, start)] })
-		}
-		for _, o := range olds {
-			t = strings.ReplaceAll(t, o, p.ph[o])
-		}
-		notes[i].Text = t
+		notes[i].Text = a.pfRedo(i, n, st)
 	}
 	a.pending = notes
+	for i := range p.fills {
+		p.fills[i].value = a.pfRedoText(p.fills[i].raw)
+	}
 	if !p.edited {
 		p.final = a.pfAssembled()
 	}
 	a.pfScan()
+}
+
+// pfRedo：第 i 张从化名前的原文重算——词典替换，再套上本次做过的占位符替换。
+func (a *app) pfRedo(i int, n store.Note, st store.Settings) string {
+	p, t := &a.pf, n.Text
+	if _, ok := noteSendText(n); !ok || n.Kind == "secret" {
+		return t
+	}
+	if !st.AliasOff {
+		t = core.ApplyAliasesSkip(t, st.AliasEntities, func(start int) bool { return p.aliasSkip[aliasKey(i, start)] })
+	}
+	olds := slices.Collect(maps.Keys(p.ph))
+	slices.SortFunc(olds, func(x, y string) int { return len(y) - len(x) }) // 长的先换，免得短值切进长值
+	for _, o := range olds {
+		t = strings.ReplaceAll(t, o, p.ph[o])
+	}
+	return t
 }
 
 // pfRevertAlias 同 Tauri revertAliasFinding：这一处按原文发出（仅本次）。
@@ -186,7 +214,9 @@ func (a *app) pfAliasSection(c *ui.Context, k tokens) {
 						Children(func() {
 							text(c, tr(core.AliasCategoryLabel(h.hit.Entity.Category, custom)), 10, 14, 500, k.muted).SingleLine()
 						})
-					text(c, h.hit.Entity.OriginalText+" → "+h.hit.Entity.Placeholder, 10, 14, 400, k.muted).Font(fontMono).SingleLine().Grow(1).Basis(0)
+					before, hit, after := a.pfAliasAround(h)
+					ui.RichText(c, ui.Span{Text: before, Color: k.muted}, ui.Span{Text: "[" + hit + "]", Color: k.fg, Weight: 600}, ui.Span{Text: after + " → " + h.hit.Entity.Placeholder, Color: k.muted}).
+						Font(fontSans).FontSize(11).FixedLineHeight(15).Wrap().Grow(1).Basis(0)
 					tip := tr("还原为原文")
 					if p.edited {
 						tip = tr("正文已手工编辑，先「恢复自动组装」再还原")
@@ -219,6 +249,9 @@ func (a *app) pfText(note int) string {
 	if note == finalNote {
 		return a.pf.final
 	}
+	if note < finalNote {
+		return a.pf.fills[-2-note].value
+	}
 	return a.pending[note].Text
 }
 
@@ -229,7 +262,7 @@ func (a *app) pfAssembled() string {
 		return ""
 	}
 	r, _ := a.resolution()
-	return composePayload(texts, a.pendingTmpl, a.outputMode(r.Profile))
+	return composePayload(texts, a.pfTmpl(false), a.outputMode(r.Profile), a.store.Settings().JoinStyle)
 }
 
 // pfRebuild：模板 / 格式改了或「恢复自动组装」——丢弃手动编辑，按新条件重组并重新检测（同 Tauri rebuildPreflightDraft）。
@@ -245,6 +278,7 @@ func pfID(note int, f core.Finding) string {
 
 // pfScan 重新检测当前（可能已替换过的）副本；仍然存在的保留项继续保留，整体确认作废（同 Tauri revision 变化）。
 func (a *app) pfScan() {
+	a.pfFillSync()
 	p := &a.pf
 	rules := a.scanRules()
 	if a.pfRehearsal { // 演练：隐私检查强制开启、全部类别（同 Tauri secureRehearsalDraft）
@@ -262,6 +296,11 @@ func (a *app) pfScan() {
 		}
 		for _, f := range core.Scan(n.Text, rules) {
 			items = append(items, pfItem{i, f, pfID(i, f)})
+		}
+	}
+	for i := 0; i < len(p.fills) && !p.edited; i++ {
+		for _, f := range core.Scan(p.fills[i].value, rules) {
+			items = append(items, pfItem{fillNote(i), f, pfID(fillNote(i), f)})
 		}
 	}
 	kept := map[string]bool{}
@@ -292,6 +331,11 @@ func (a *app) pfReplace(sel func(pfItem) bool) {
 	for i, fs := range byNote {
 		if i == finalNote {
 			p.final = core.ReplaceWithPlaceholders(p.final, fs, p.ph)
+			continue
+		}
+		if i < finalNote {
+			f := &p.fills[-2-i]
+			f.value = core.ReplaceWithPlaceholders(f.value, fs, p.ph)
 			continue
 		}
 		notes[i].Text = core.ReplaceWithPlaceholders(notes[i].Text, fs, p.ph)
@@ -436,11 +480,14 @@ func (a *app) pfSend(e pfEval) {
 		a.showHUD("warn", tr("预检期间卡片被改过，未发送，请重新发送"))
 		return
 	}
-	notes, tmpl := a.pending, a.pendingTmpl
+	notes, tmpl := a.pending, a.pfTmpl(false)
 	a.lastRedactions += a.pf.replaced
 	var sent []string
 	for _, n := range a.pending {
 		sent = append(sent, n.Text)
+	}
+	for _, f := range a.pf.fills {
+		sent = append(sent, f.value)
 	}
 	if a.pf.edited {
 		sent, a.sendFinal = []string{a.pf.final}, a.pf.final
@@ -545,6 +592,7 @@ func (a *app) preflightBar(c *ui.Context) {
 				if sheet {
 					a.pfTargetStrip(c, k, r.Profile)
 				}
+				a.pfLastTarget(c, k)
 				if a.pfRehearsal { // 同 Tauri PreflightComposer safeRehearsal 标题与安全锁
 					text(c, tr("检查并粘贴"), 13, 18, 600, k.fg)
 					hint := tr("确认正文后，点下方「安全粘贴」。教程不会自动按回车。")
@@ -581,8 +629,14 @@ func (a *app) preflightBar(c *ui.Context) {
 				})
 			}
 			payload := func() {
+				if a.pfManyCards() {
+					a.pfCardList(c, k)
+				}
 				if len(texts) > 0 {
 					a.pfSendOptions(c, k, r.Profile, both.noEnter)
+					if a.pfHasFills() {
+						a.pfFillForm(c, k)
+					}
 					a.pfFinalText(c, k, false)
 				}
 			}
@@ -713,8 +767,17 @@ func (a *app) preflightBar(c *ui.Context) {
 								head()
 								body()
 							})
+							if a.pfManyCards() {
+								card("cards", func() { a.pfCardList(c, k) })
+							}
 							if len(texts) == 0 {
 								return
+							}
+							if a.pfHasFills() {
+								card("fill", func() {
+									text(c, trAs("模板要填的", "Template fields"), 11, 16, 600, k.fg)
+									a.pfFillForm(c, k)
+								})
 							}
 							card("preview", func() { // 将要粘贴的内容：只读预览，「编辑」切到内容页
 								if !p.edited {
@@ -722,7 +785,7 @@ func (a *app) preflightBar(c *ui.Context) {
 								}
 								ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 									text(c, tr("将要粘贴的内容"), 11, 16, 600, k.fg).Grow(1)
-									text(c, trn("%d 字符", utf8.RuneCountInString(p.final)), 10, 14, 400, k.muted).FontFeatures("tnum")
+									tipOf(c, text(c, pfSizeLabel(p.final), 10, 14, 400, k.muted).FontFeatures("tnum").SingleLine(), trAs("token 数是估算：中文每字算 1 个，其余每 4 个字符算 1 个", "The token count is an estimate"))
 									if linkButton(c, k, "pf-edit", tr("编辑")) {
 										p.tab = 1
 									}

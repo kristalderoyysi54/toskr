@@ -336,7 +336,7 @@ func (s *Store) MarkReminderSync(r ReminderReceipt) bool {
 			}
 			if d, ok := r.Plan.DueRemote[t.ID]; ok {
 				if at := d.Time(); !at.Equal(t.DueAt) {
-					t.DueAt, t.RemindedAt, t.EarlyReminded = at, time.Time{}, nil
+					t.DueAt, t.PlannedAt, t.RemindedAt, t.EarlyReminded = at, time.Time{}, time.Time{}, nil
 				}
 			}
 			if !t.AppleSyncOff {
@@ -416,7 +416,7 @@ func (s *Store) ApplyReminderTheirs(conflicts []ReminderConflict) {
 			case "notes":
 				t.Note = strings.TrimSpace(c.Theirs)
 			case "due":
-				t.DueAt, t.RemindedAt, t.EarlyReminded = DueFromKey(c.Theirs).Time(), time.Time{}, nil
+				t.DueAt, t.PlannedAt, t.RemindedAt, t.EarlyReminded = DueFromKey(c.Theirs).Time(), time.Time{}, time.Time{}, nil
 			}
 		}
 		return len(conflicts) > 0

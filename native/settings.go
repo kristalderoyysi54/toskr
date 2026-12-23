@@ -129,6 +129,7 @@ func (a *app) openSettingsState() {
 	a.setRetain = float64(st.ClipRetainDays)
 	a.setLang = max(0, slices.Index(langNames, st.Language))
 	a.setAIEnd, a.setAIModel, a.setAIKey = st.AIEndpoint, st.AIModel, ""
+	a.aiUI.custom = false
 	a.setCompan = strings.Join(st.Companion, "\n")
 	a.setPrivate = strings.Join(st.PrivateApps, "\n")
 	a.setSocial = strings.Join(st.SocialApps, "\n")
@@ -603,6 +604,16 @@ func (a *app) settingsView(c *ui.Context) {
 							cur := a.store.Settings()
 							cur.ReminderVia = []string{"hud", "system", "both"}[sel]
 							_ = a.store.SetSettings(cur)
+						}
+					}},
+					{title: trAs("今天任务的默认时间", "Default time for today's tasks"), hint: trAs("没写时间时用它，过了取下一个整点", "Used when you don't give a time. If it has passed, the next full hour is used"), control: func() {
+						labels := make([]string, len(store.TodayHours))
+						for i, h := range store.TodayHours {
+							labels[i] = clockText(time.Date(2026, 1, 1, h, 0, 0, 0, time.Local), "15:04")
+						}
+						sel := slices.Index(store.TodayHours, st.TodayDueHour())
+						if segmented(c, k, &sel, labels...) {
+							a.patchSettings(func(s *store.Settings) { s.TodayHour = store.TodayHours[sel] })
 						}
 					}},
 					{title: tr("账单默认提醒"), hint: tr("不影响已有账单"), hidden: !st.SubscriptionsEnabled, control: func() {

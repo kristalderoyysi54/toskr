@@ -142,7 +142,7 @@ func TestPreflightKeepPanelCheckbox(t *testing.T) {
 	a.checkSend(a.store.Notes())
 	tt.Frame()
 	tt.Frame()
-	tt.Advance(time.Second) // 对话框 / 弹层从触发处长开，播完再点
+	tt.Advance(time.Second)  // 对话框 / 弹层从触发处长开，播完再点
 	mustClick(t, tt, "发送选项") // 平时收成一行
 	tt.Frame()
 	tt.Advance(time.Second)

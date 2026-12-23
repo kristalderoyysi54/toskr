@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 )
 
@@ -126,7 +127,7 @@ func (s *Store) GCMedia() int {
 		return 0
 	}
 	used := map[string]bool{}
-	for _, f := range mediaRefs(s.notes, s.bills, s.messages) {
+	for _, f := range mediaRefs(slices.Concat(s.notes, s.trash), s.bills, s.messages) {
 		used[f] = true
 	}
 	s.mu.Unlock()

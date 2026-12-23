@@ -95,28 +95,54 @@ func (a *app) pfScanImages() {
 				im.status = "disabled"
 				continue
 			}
-			raw, err := a.store.LoadImage(file)
-			if err == nil {
-				im.img, err = decodeRGBA(raw)
+			a.pfScanImage(im, rules)
+		}
+	}
+}
+
+func (a *app) pfScanImage(im *pfImage, rules core.Rules) {
+	raw, err := a.store.LoadImage(im.file)
+	if err == nil {
+		im.img, err = decodeRGBA(raw)
+	}
+	if err != nil {
+		im.status, im.err = "failed", err.Error()
+		return
+	}
+	img, gen := im.img, im.gen
+	pfGo(func() {
+		lines, err := pfOCR(img)
+		a.onMain(func() {
+			if !slices.Contains(a.pf.images, im) || im.gen != gen {
+				return // 已取消或已重新检测
 			}
 			if err != nil {
 				im.status, im.err = "failed", err.Error()
-				continue
+				return
 			}
-			img, gen := im.img, im.gen
-			pfGo(func() {
-				lines, err := pfOCR(img)
-				a.onMain(func() {
-					if !slices.Contains(a.pf.images, im) || im.gen != gen {
-						return // 已取消或已重新检测
-					}
-					if err != nil {
-						im.status, im.err = "failed", err.Error()
-						return
-					}
-					im.regions, im.status = imageRegions(lines, img.Rect.Dx(), img.Rect.Dy(), rules), "ready"
-				})
-			})
+			im.regions, im.status = imageRegions(lines, img.Rect.Dx(), img.Rect.Dy(), rules), "ready"
+		})
+	})
+}
+
+// pfScanMissing：去掉或加回卡之后，补查名单里还没有的图片（同一张图只记在第一张卡名下），去掉时没查完的重查。
+func (a *app) pfScanMissing() {
+	p, rules := &a.pf, a.scanRules()
+	for i, n := range a.pending {
+		for _, file := range n.MediaFiles() {
+			j := slices.IndexFunc(p.images, func(im *pfImage) bool { return im.file == file })
+			if j < 0 {
+				p.images = append(p.images, &pfImage{note: i, file: file, status: "again", masked: map[string]bool{}, kept: map[string]bool{}})
+				j = len(p.images) - 1
+			}
+			if im := p.images[j]; im.status == "again" {
+				im.status, im.gen = "scanning", im.gen+1
+				if rules.Off {
+					im.status = "disabled"
+					continue
+				}
+				a.pfScanImage(im, rules)
+			}
 		}
 	}
 }

@@ -65,7 +65,7 @@ var panelShortcuts = []panelKey{ // 第一行的键由 shortcutList 填
 	{"⌥⌘← →", "笔记：打开上一组 / 下一组", "上一组 / 下一组", "Previous / next group", keysPage, onNotes},
 	{"⇧⌘⌫", "清理当前页已完成（笔记/任务）", "清理已完成", "Clear done", keysPage, onNotes | onTasks | onToday | onBills},
 	{"⌘⏎", "发送勾选；没勾选时发 ↑↓ 选中的那条", "发送", "Send", keysSend, onCards},
-	{"⌥⌘⏎", "笔记：发送列表里全部文字卡，从下到上", "发送列表里全部", "Send whole list", keysSend, onNotes},
+	{"⌥⌘⏎", "笔记：发送列表里全部文字卡，从上到下", "发送列表里全部", "Send whole list", keysSend, onNotes},
 	{"⌘1-9", "快发第 N 张卡，融合时切换左栏窗口", "发第 N 张卡", "Send card N", keysSend, onCards},
 	{"双击卡片", "直发该卡（详情窗开着时剪贴卡添加到它的光标处）", "直接发送", "Send right away", keysSend, onCards},
 	{"⇧⌘⏎", "剪贴：按内容推荐的模板发送", "用推荐模板发送", "Send with template", keysSend, onClip},

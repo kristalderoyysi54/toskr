@@ -318,9 +318,13 @@ var templateSlot = regexp.MustCompile(`(?i)\{(?:内容|占位|content)\}`)
 
 // ApplyPromptTemplate 同 Tauri applyPromptTemplate：模板含 {内容} / {占位} / {content} 时把内容注入各处，否则「模板 + 空行 + 内容」。
 func ApplyPromptTemplate(template, content string) string {
-	if templateSlot.MatchString(template) {
-		return templateSlot.ReplaceAllLiteralString(template, content)
+	if parts := templateSlot.Split(template, -1); len(parts) > 1 {
+		for i := range parts {
+			parts[i] = strings.ReplaceAll(parts[i], slotGuard, "{")
+		}
+		return strings.Join(parts, content)
 	}
+	template = strings.ReplaceAll(template, slotGuard, "{")
 	if content == "" {
 		return template
 	}

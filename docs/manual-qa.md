@@ -103,6 +103,15 @@
 85. 备份位置失效：把自动备份指到外置盘后推出 → 立即备份一次，设置 › 数据写明原因和上次成功的时间；选新位置后马上备份
 86. 教程和权限：没给辅助功能授权时开始教程 → 停在授权那步时顶部不再有第二条横幅；退出教程后横幅回来；输入监控那步点「重启 Toskr」能重启并接着走
 87. 数据打不开（只用另外的包标识和数据目录试，别拿自己的数据试）：① 数据文件截掉一半 → 「数据文件坏了」，用恢复点打开后笔记还在，`old-data-…` 里有坏文件 ② 钥匙串授权点「拒绝」→「没读到数据密钥」，点「重试」会再弹系统授权 ③ 删掉钥匙串里的数据密钥 →「这台电脑的密钥不在了」，用带密码的备份能恢复；「重新开始」先再问一次 ④ 选备份的系统窗口出现在最前面，能选中文件
+88. 换 AI 服务：配好一家后把地址换成另一家 → 密钥显示要重新填，原来的密钥没有发给新地址；换回去也要重填；本机地址不用密钥也能请求
+89. 重复任务：改时间、拖时间轴只动这一期，下一期仍按原来的日子；完成后气泡写明下一期，「跳过这次」能撤销；漏了几期再完成，下一期直接到今天以后
+90. 最近删除：删卡 → ☰ 整理 › 最近删除里能找到，恢复后回到原分组；彻底删除和清空都先问一次；7 天前的自动清掉
+91. 不再提醒：预检里点命中的词 →「以后不再提醒这个值」→ 下次发同一个值不再提示，换一个值照常提示；设置 › 隐私保护里能删掉
+92. 多张卡预检：上移、下移、去掉、加回来后，真正贴进目标应用的顺序和内容一致；三种拼法（编号、空行、分隔线）各发一次
+93. 模板变量：带 {剪贴板}、{输入:…}、{选项:…} 的模板发一次，填的值进了目标应用；剪贴板里是密码管理器的内容时不带上；导入别人导出的模板文件
+94. 化名多种叫法：词条加「其他叫法」后发送，几种叫法都换成同一个占位符；捕获回复后还原成「原文」那个叫法
+95. 重新准备：在详情里只发选中的一段并套模板，让它发送失败 → 切到另一个应用，最近发送里点「重新准备」→ 预检里还是那一段、那个模板，写明「上次发往 X，这次是 Y」；点「换回 X」后真的贴到 X
+96. 数据格式 39：用旧包打开升级后的数据会提示只读；**先退出旧包、备份一次再升级**
 
 ## 发版后
 
@@ -281,6 +290,18 @@ AI、最近发送与统计
 - 恢复点和现在的差别、恢复前确认 — `TestRecoveryPointDetail`
 - 教程停在授权那步时不出横幅 — `TestCoachOwnsPermissionPrompt` `TestRehearsalPauseSkip`
 - 数据打不开的三种出路，旧文件保留，中途失败退回原样 — `TestRescueDamagedFile` `TestRescueKeyRefused` `TestRescueKeyMissing` `TestRescueFromPoint` `TestRescueFromBackupNewKey` `TestRescueEmptyAndRollback`
+
+数据格式 39（12-23 清单第 9 批）
+- AI 密钥只发给填它时的那家，升级时记到当前地址名下 — `TestAIKeyStaysWithItsHost` `TestAIKeyHostUpgrade` `TestAISettings`
+- 剪贴视图、今天页默认时间、月历周视图记住选择 — `TestClipViewButtonFollowsScroll` `TestTodayDefaultHour` `TestTaskWeekView`
+- 重复任务只改这一期、跳过、下一期气泡 — `TestPostponeKeepsSeries` `TestNextSkipsPastOccurrences` `TestRecurringTaskBubbles`
+- 最近删除的保存、恢复、到期清理 — `TestTrash` `TestRecentlyDeleted`
+- 不再提醒的值、内网地址 — `TestAllowValueFromPreflight` `TestLocalAndLANAddresses`
+- 预检里调顺序、去掉卡片、拼法，队列从上到下发 — `TestPreflightCards` `TestSendQueueTopDown`
+- 模板变量、填空、插入和导入 — `TestTemplateFields` `TestTemplateInsertAndImport`
+- 化名多种叫法、不分大小写、预检带上下文 — `TestAliasNamesMatch` `TestAliasEditNames` `TestPreflightAliasContext`
+- 发送记录的来源、模板、格式，重新准备和换回目标 — `TestResendKeepsWhatWasSent` `TestDrawerSourceKinds`
+- 字段变了必须升版本号 — `TestSchemaFingerprint`
 - 由更新版本写入的横幅能检查更新 — `TestNewerBannerChecksUpdate`
 
 融合规则与应用状态

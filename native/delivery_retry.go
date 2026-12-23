@@ -119,6 +119,9 @@ func (a *app) retrySend(r *sendRetry) {
 	a.pending, a.pendingTmpl, a.sendMode = r.notes, r.tmpl, r.mode
 	if r.pf != nil {
 		a.pf = *r.pf
+		if a.pf.fillFor != "" { // r.tmpl 是变量填好之后的
+			a.pendingTmpl = a.pf.fillFor
+		}
 	} else {
 		a.pf = preflightState{preAlias: r.notes}
 		a.pfScanImages()

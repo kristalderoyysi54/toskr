@@ -168,13 +168,14 @@ func mergeOwnContent(st *Settings, in Settings) {
 	mergeByID(&st.AIActions, in.AIActions, func(x AIAction) string { return x.ID }, &n)
 	mergeByID(&st.FileRules, in.FileRules, func(x FileRule) string { return x.Bundle + "\x00" + x.Kind }, &n)
 	mergeByID(&st.MessageRules, in.MessageRules, func(x MessageRule) string { return x.ID }, &n)
+	mergeByID((*[]AllowedValue)(&st.FirewallAllowed), in.FirewallAllowed, func(x AllowedValue) string { return x.Hash }, &n)
 	mergeByID(&st.SecretKeys, in.SecretKeys, func(x SecretKey) string { return x.ID }, &n)
 	if st.SecretDefaultKeyID == "" {
 		st.SecretDefaultKeyID = in.SecretDefaultKeyID
 	}
 	for _, e := range in.AliasEntities { // 同一个占位符或同一段原文只能有一条，以本机的为准
 		if !slices.ContainsFunc(st.AliasEntities, func(x AliasEntity) bool {
-			return x.ID == e.ID || x.Placeholder == e.Placeholder || x.OriginalText == e.OriginalText
+			return x.ID == e.ID || x.Placeholder == e.Placeholder || slices.ContainsFunc(e.Names(), x.Has)
 		}) {
 			st.AliasEntities = append(st.AliasEntities, e)
 		}

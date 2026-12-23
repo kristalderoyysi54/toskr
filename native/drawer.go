@@ -44,27 +44,6 @@ func timeAgoShort(t, now time.Time) string {
 	return fmt.Sprintf(tr("%d 天前"), int(d.Hours()/24))
 }
 
-// deliverySummary：出站摘要（来源卡实时重建，首条正文首行）与可用性。
-func (a *app) deliverySummary(d store.Delivery) (string, []store.Note) {
-	var src []store.Note
-	for _, id := range d.SourceIDs {
-		if n, ok := a.store.Note(id); ok {
-			src = append(src, n)
-		}
-	}
-	switch {
-	case len(src) == 0 && len(d.SourceIDs) > 0:
-		return tr("原内容已删除"), nil
-	case len(src) == 0:
-		return tr("无正文内容"), nil
-	}
-	s := "“" + preview(src[0].Text, 60) + "”"
-	if len(src) < len(d.SourceIDs) {
-		s += " · " + tr("部分原内容已删除")
-	}
-	return s, src
-}
-
 // recentAnchorSeen：目标条展开区里「最近发送」那一行在 [上一帧, 本帧] 是否建了。抽屉打开的那一帧，
 // 上一帧有这一行就从它长出来（与 popAnchor 配对），没有（从命令面板、卡片菜单打开）就从下方升起。
 // recentFromRow 记下这次打开选的是哪种，开着期间配对身份一直挂着（中途撤掉会打断长出来的过程）。
@@ -104,8 +83,9 @@ func (a *app) recentDrawer(c *ui.Context, k tokens) {
 	}
 	var attention, waiting, settled, older []store.Delivery
 	q := strings.ToLower(strings.TrimSpace(a.drawerQuery))
+	find := a.sentLookup()
 	for _, d := range all {
-		if q != "" && !a.deliveryMatches(d, q) {
+		if q != "" && !find.matches(d, q) {
 			continue
 		}
 		_, has := reply(d)
@@ -187,7 +167,7 @@ func (a *app) recentDrawer(c *ui.Context, k tokens) {
 							}
 						})
 						for _, d := range sec.list {
-							a.deliveryRow(c, k, d, notes, now, reply)
+							a.deliveryRow(c, k, d, find.source(d), notes, now, reply)
 						}
 					}
 				})
@@ -196,9 +176,9 @@ func (a *app) recentDrawer(c *ui.Context, k tokens) {
 	})
 }
 
-func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []store.Note, now time.Time, reply func(store.Delivery) (store.Note, bool)) {
+func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, src sentSource, notes []store.Note, now time.Time, reply func(store.Delivery) (store.Note, bool)) {
 	res, hasReply := reply(d)
-	summary, src := a.deliverySummary(d)
+	canOpen := src.open != nil
 	ui.Column(c).Padding(10).Radius(12).Border(1, k.fg.Alpha(0.1)).Background(k.track.Alpha(0.5)).Key("dlv-" + d.ID).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			name := d.TargetName
@@ -222,13 +202,20 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 			})
 		})
 		sb := tipOf(c, ui.Box(c).Margin(4, 0, 0, 0).Padding(2, 4).Radius(rr(6)), tr("查看发送内容")).Role(ui.RoleButton).Label(tr("查看发送内容"))
-		sb.AnimatePose(ui.Pose{Scale: pressScale(len(src) > 0 && sb.Pressed(), 0.985)}, tweenControl)
-		if len(src) > 0 && sb.Hovered() {
+		sb.AnimatePose(ui.Pose{Scale: pressScale(canOpen && sb.Pressed(), 0.985)}, tweenControl)
+		if canOpen && sb.Hovered() {
 			sb.Background(k.hoverBg)
 		}
-		sb.Children(func() { text(c, summary, 12, 17, 400, k.fg.Alpha(0.9)).SingleLine() })
-		if sb.Clicked() && len(src) > 0 {
-			a.openBatchDetail(src, len(d.SourceIDs)) // 多张来源：只读合并预览（同 Tauri openNoteBatchDetail）
+		sb.Children(func() {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				text(c, src.summary, 12, 17, 400, k.fg.Alpha(0.9)).SingleLine().Shrink(1)
+				if src.edited {
+					text(c, trAs("原卡之后改过", "Card edited since"), 10, 14, 400, k.muted).SingleLine().Shrink(0)
+				}
+			})
+		})
+		if sb.Clicked() && canOpen {
+			src.open()
 		}
 		if hasReply {
 			ui.Row(c).Margin(6, 0, 0, 0).Padding(2, 0, 2, 8).Gap(8).BorderWidth(0, 0, 0, 2).BorderColor(k.ok.Alpha(0.4)).AlignItems(ui.Center).Children(func() {
@@ -275,14 +262,13 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 			if d.Status == "unconfirmed" && footAct(c, k, "ok-"+d.ID, "check", a.confirmLabel(d.SourceIDs)).Clicked() {
 				a.confirmDelivered(d.ID)
 			}
-			if (d.Status == "failed" || d.Status == "blocked" || d.Status == "unconfirmed") && len(src) > 0 {
-				if footAct(c, k, "re-"+d.ID, "refresh-cw", tr("重新准备")).Clicked() {
-					a.drawerOpen = false
-					a.outRetry = true // 统计里的「重试次数」（同 Tauri retry-prepared）
-					a.showHUD("info", tr("已重新准备，确认后再发送"))
-					a.forceCheck = true // 同 Tauri：重新准备一律进预检确认，不直接粘贴
-					a.send(src)
-					a.outRetry = false
+			if len(src.notes) > 0 {
+				if d.Status == "sent" {
+					if footAct(c, k, "re-"+d.ID, "send", trAs("再发一次", "Send again")).Clicked() {
+						a.resendDelivery(d, src, false)
+					}
+				} else if footAct(c, k, "re-"+d.ID, "refresh-cw", tr("重新准备")).Clicked() {
+					a.resendDelivery(d, src, true)
 				}
 			}
 			ui.Spacer(c)
@@ -314,7 +300,21 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 				case d.ImageCount > 0:
 					payload = trn("%d 张图片", d.ImageCount)
 				}
-				kv(tr("原内容"), trn("%d 张卡片", len(d.SourceIDs))+" · "+payload)
+				from := trn("%d 张卡片", len(d.SourceIDs))
+				if src.kind != "" {
+					from = sentKindLabel(src.kind)
+				}
+				kv(tr("原内容"), from+" · "+payload)
+				if d.Template != "" {
+					label := trAs("已删除", "Deleted")
+					if sn, ok := a.snippetByID(d.Template); ok {
+						label = snippetLabel(sn)
+					}
+					kv(trAs("提示词模板", "Prompt template"), label)
+				}
+				if i := slices.IndexFunc(outputModeOpts, func(o opt) bool { return o.v == d.Format }); i > 0 {
+					kv(tr("输出格式"), tr(outputModeOpts[i].label))
+				}
 				privacy := tr("发送前未替换敏感内容")
 				if d.Redactions > 0 {
 					privacy = trn("发送前隐藏了 %d 项敏感内容", d.Redactions)
@@ -328,17 +328,6 @@ func (a *app) deliveryRow(c *ui.Context, k tokens, d store.Delivery, notes []sto
 				}
 			})
 		}
-	})
-}
-
-// deliveryMatches：应用名或原卡现在的文字里有 q（记录本身不存正文）。
-func (a *app) deliveryMatches(d store.Delivery, q string) bool {
-	if strings.Contains(strings.ToLower(d.TargetName), q) {
-		return true
-	}
-	return slices.ContainsFunc(d.SourceIDs, func(id string) bool {
-		n, ok := a.store.Note(id)
-		return ok && strings.Contains(strings.ToLower(n.Title+"\n"+n.Text), q)
 	})
 }
 

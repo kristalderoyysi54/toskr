@@ -365,7 +365,9 @@ func TestProgressWrite(t *testing.T) {
 	}
 	on := true
 	aiKey = func() string { return "k" }
-	r.a.patchSettings(func(s *store.Settings) { s.AIEnabled, s.AIEndpoint, s.AIModel = &on, "https://api.example.com/v1", "m" })
+	r.a.patchSettings(func(s *store.Settings) {
+		s.AIEnabled, s.AIEndpoint, s.AIModel, s.AIKeyHost = &on, "https://api.example.com/v1", "m", "api.example.com"
+	})
 	r.open(t)
 	if !slices.ContainsFunc(r.tt.Texts(), func(s string) bool {
 		return strings.HasPrefix(s, "约 ") && strings.HasSuffix(s, " 字发给 api.example.com")
@@ -417,7 +419,9 @@ func TestProgressShots(t *testing.T) {
 	t.Cleanup(func() { aiKey = oldKey })
 	on := true
 	aiKey = func() string { return "k" }
-	r.a.patchSettings(func(s *store.Settings) { s.AIEnabled, s.AIEndpoint, s.AIModel = &on, "https://api.deepseek.com", "m" })
+	r.a.patchSettings(func(s *store.Settings) {
+		s.AIEnabled, s.AIEndpoint, s.AIModel, s.AIKeyHost = &on, "https://api.deepseek.com", "m", "api.deepseek.com"
+	})
 	r.a.progressKey()
 	r.a.progress.reading, r.a.progress.gen = true, r.a.progress.gen+1
 	shotLD(t, r.a, r.tt, "progress-reading")

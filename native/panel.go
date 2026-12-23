@@ -155,6 +155,7 @@ func (a *app) panelView(c *ui.Context) {
 	}
 	if a.hbar() {
 		a.barView(c, k, shell)
+		shell.Children(func() { a.trashPopover(c, k) })
 		if a.menuOpen {
 			a.panelMenu(c, k)
 		}
@@ -217,6 +218,7 @@ func (a *app) panelView(c *ui.Context) {
 		a.verifySheet(c, k)
 		a.recentDrawer(c, k)
 		a.shortcutHelp(c, k) // 长按 ⌥ 的快捷键速查层压在最上
+		a.trashPopover(c, k)
 		a.preflightDialog(c) // 发送预检：整面板对话框（同 Tauri PreflightComposer）
 		a.commandPalette(c, k)
 		a.updateDialog(c, k)
@@ -654,11 +656,16 @@ func (a *app) panelMenu(c *ui.Context, k tokens) {
 					item("folder", tr("全部折叠"), false, false, "", func() { closeMenu(); a.foldAllSections(true) })
 				}
 			}
-			if done > 0 {
+			if done > 0 || groups {
 				if density {
 					sep()
 				}
 				label(tr("整理"))
+			}
+			if groups {
+				item("trash-2", trAs("最近删除", "Recently Deleted"), false, false, "", func() { closeMenu(); a.trashOpen = true })
+			}
+			if done > 0 {
 				item("eraser", fmt.Sprintf(tr("清理已完成（%d）"), done), false, false, "⇧⌘⌫", func() {
 					closeMenu()
 					a.clearAllDone(c)
@@ -767,6 +774,8 @@ func (a *app) panelKeys(c *ui.Context) {
 			a.clipPick = ""
 		case a.remindPick != "": // 剪贴卡「提醒我」浮层
 			a.remindPick = ""
+		case a.trashOpen:
+			a.trashOpen = false
 		case a.tagPop.open || a.tagPop.edit != "":
 			a.tagPopBack()
 		case a.triageOn && a.tri.more: // 逐条整理里的分组搜索先退

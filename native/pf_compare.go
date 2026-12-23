@@ -150,7 +150,7 @@ func (a *app) pfOriginalText() string {
 		return ""
 	}
 	r, _ := a.resolution()
-	return composePayload(texts, a.pendingTmpl, a.outputMode(r.Profile))
+	return composePayload(texts, a.pfTmpl(true), a.outputMode(r.Profile), a.store.Settings().JoinStyle)
 }
 
 // pfRestorePH：把一个已替换成占位符的值还原为原文，并确认本次按原文发出（对比窗「还原为原文」）。
@@ -304,7 +304,8 @@ func (a *app) cmpRowActions(r cmpRow) []cmpAction {
 	for _, h := range a.pfAliasHits() {
 		if ph := h.hit.Entity.Placeholder; ph != "" && strings.Contains(ins.String(), ph) {
 			ent := h.hit.Entity
-			add(fmt.Sprintf(tr("还原「%s」为原文"), preview(ent.OriginalText, 24)), func() {
+			_, name, _ := a.pfAliasAround(h)
+			add(fmt.Sprintf(tr("还原「%s」为原文"), preview(name, 24)), func() {
 				for _, x := range a.pfAliasHits() {
 					if x.hit.Entity.Placeholder == ent.Placeholder {
 						if a.pf.aliasSkip == nil {

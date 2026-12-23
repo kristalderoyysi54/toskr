@@ -131,6 +131,7 @@ func (a *app) queueKeys(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyBackspace) {
 		if r, pos, ok := a.store.Delete(cur.ID); ok {
 			a.chosen.Remove(cur.ID)
+			a.store.Trash([]store.Note{r}, a.now())
 			a.showHUDStep("ok", trn("已删除 %d 条", 1), func() { _ = a.store.Restore(r, pos) })
 		}
 	}

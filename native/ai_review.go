@@ -137,8 +137,8 @@ func (a *app) startAIReview(n store.Note, act aiAction) {
 	if a.aiTaken() {
 		return
 	}
-	st := a.store.Settings()
-	cfg := ai.Config{Endpoint: st.AIEndpoint, Key: aiKey(), Model: st.AIModel, Off: !st.AIOn(), Purpose: tr(act.label), Subject: aiSubject(n.Title, n.Text)}
+	cfg := a.aiConfig(tr(act.label))
+	cfg.Subject = aiSubject(n.Title, n.Text)
 	switch {
 	case a.detail.id == n.ID && a.detail.edit: // 正在编辑这张卡：先保存草稿，按保存后的内容改写
 		if !a.commitDetailEdit(n) {
@@ -472,8 +472,8 @@ func (a *app) runAIOnSelection(n store.Note, lo, hi int, sel string, act aiActio
 	if strings.TrimSpace(sel) == "" || a.aiTaken() {
 		return
 	}
-	st := a.store.Settings()
-	cfg := ai.Config{Endpoint: st.AIEndpoint, Key: aiKey(), Model: st.AIModel, Off: !st.AIOn(), Purpose: tr(act.label), Subject: aiSubject("", sel)}
+	cfg := a.aiConfig(tr(act.label))
+	cfg.Subject = aiSubject("", sel)
 	ctx, cancel := context.WithCancel(context.Background())
 	a.aiBusy, a.aiCancel, a.aiSel = n.ID, cancel, true
 	a.showHUD("info", tr("AI 处理选中内容…"))

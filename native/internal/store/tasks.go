@@ -31,6 +31,8 @@ type Task struct {
 	RecurDay int `json:"recurDay,omitempty"`
 	// 每周重复的星期几（0 = 周日；空 = 按到期日那天，同 Tauri recurrence.weekdays）
 	RecurWeekdays []int `json:"recurWeekdays,omitempty"`
+	// 重复任务的这一期被推迟过：原定的时间，下一期从它推算（空 = 没推迟，就按 DueAt）
+	PlannedAt time.Time `json:"plannedAt,omitzero"`
 	// 提醒档（分钟，0 = 到期时；nil = 只在到期时，空切片 = 不提醒，同 Tauri reminderOffsets）与已发过的提前档
 	ReminderOffsets *[]int `json:"reminderOffsets,omitempty"`
 	EarlyReminded   []int  `json:"earlyReminded,omitempty"`
@@ -45,6 +47,26 @@ type Task struct {
 	// 来源（笔记 / 剪贴卡转来时记下；消息转来的走 Message.LinkedTaskID 反查）
 	SourceApp string `json:"sourceApp,omitempty"`
 	SourceURL string `json:"sourceUrl,omitempty"`
+}
+
+// Postpone 把到期挪到 at，只影响这一期：重复任务记下原定时间，之后的各期不跟着变。
+// 改整个系列（到期弹层里手动改日期、提醒事项那边改期）直接写 DueAt 并清掉 PlannedAt。
+func (t *Task) Postpone(at time.Time) {
+	switch {
+	case t.Recurrence == "" || at.IsZero():
+		t.PlannedAt = time.Time{}
+	case t.PlannedAt.IsZero():
+		t.PlannedAt = t.DueAt
+	}
+	t.DueAt, t.RemindedAt, t.EarlyReminded = at, time.Time{}, nil
+}
+
+// planned：这一期原定的时间。
+func (t Task) planned() time.Time {
+	if t.PlannedAt.IsZero() {
+		return t.DueAt
+	}
+	return t.PlannedAt
 }
 
 // TaskReminderOffsetOptions 同 Tauri TASK_REMINDER_OFFSET_OPTIONS（分钟）。
@@ -117,24 +139,14 @@ func (s *Store) CompleteTask(id string, done bool, now time.Time) (next Task, sp
 		t := &s.tasks[i]
 		if done {
 			t.Status, t.CompletedAt = "done", now
-			if due, ok := nextDue(*t, now); ok {
+			if due, left, ok := nextDue(*t, now); ok {
 				next = *t
 				next.ID, next.Status, next.CompletedAt, next.RemindedAt, next.CreatedAt = newID(), "todo", time.Time{}, time.Time{}, now
 				next.EarlyReminded = nil
 				next.AppleSyncedID, next.AppleSyncOff, next.AppleDone, next.AppleImportItemID = "", false, false, "" // 新一期是新提醒
 				next.AppleTitle, next.AppleNotes, next.AppleDue = nil, nil, nil
-				next.DueAt, next.RecurDay = due, 0
-				if day := recurDay(*t); day > due.Day() {
-					next.RecurDay = day
-				}
-				if t.RecurCount > 0 {
-					next.RecurCount = t.RecurCount - 1
-				}
-				next.Checklist = slices.Clone(t.Checklist) // 不能与本期共享底层数组
-				for k := range next.Checklist {
-					next.Checklist[k].Done = false
-				}
-				t.Recurrence, t.RecurBasis, t.RecurUntil, t.RecurCount, t.RecurDay = "", "", time.Time{}, 0, 0
+				next.toOccurrence(due, left, recurDay(*t))
+				t.Recurrence, t.RecurBasis, t.RecurUntil, t.RecurCount, t.RecurDay, t.PlannedAt = "", "", time.Time{}, 0, 0, time.Time{}
 				s.tasks = slices.Insert(s.tasks, i, next) // 同 Tauri withTaskStatus splice(index)：下一期占原位置，本期顺到其后
 				spawned = true
 			}
@@ -144,6 +156,44 @@ func (s *Store) CompleteTask(id string, done bool, now time.Time) (next Task, sp
 		return true
 	})
 	return
+}
+
+// toOccurrence：换到 due 那一期。left 是剩余期数，day 是每月 / 每年原定的日。
+func (t *Task) toOccurrence(due time.Time, left, day int) {
+	t.DueAt, t.PlannedAt, t.RecurCount, t.RecurDay = due, time.Time{}, left, 0
+	if day > due.Day() {
+		t.RecurDay = day
+	}
+	t.RemindedAt, t.EarlyReminded = time.Time{}, nil
+	t.Checklist = slices.Clone(t.Checklist) // 不能与上一期共享底层数组
+	for k := range t.Checklist {
+		t.Checklist[k].Done = false
+	}
+}
+
+// NextOccurrenceOf：现在跳过这一期会到哪一期；没有下一期时 ok 为 false。
+func NextOccurrenceOf(t Task, now time.Time) (time.Time, bool) {
+	due, _, ok := nextDue(t, now)
+	return due, ok
+}
+
+// SkipOccurrence 跳过这一期：不算完成，任务直接换到下一期。
+func (s *Store) SkipOccurrence(id string, now time.Time) (due time.Time, ok bool) {
+	_ = s.mutate(func() bool {
+		i := s.taskIndex(id)
+		if i < 0 || s.tasks[i].Status == "done" {
+			return false
+		}
+		t := &s.tasks[i]
+		var left int
+		if due, left, ok = nextDue(*t, now); !ok {
+			return false
+		}
+		t.toOccurrence(due, left, recurDay(*t))
+		t.Status = "todo"
+		return true
+	})
+	return due, ok
 }
 
 func (s *Store) DeleteTask(id string) (Task, int, bool) {
@@ -263,7 +313,7 @@ func recurDay(t Task) int {
 	if t.RecurBasis != "" || t.Recurrence != "monthly" && t.Recurrence != "yearly" {
 		return 0
 	}
-	return plannedDay(t.DueAt, t.RecurDay)
+	return plannedDay(t.planned(), t.RecurDay)
 }
 
 // plannedDay：due 停在月末、原定日 day 比它大，就是被小月钳过来的，返回 day；否则就是 due 那天（任务与账单共用）。
@@ -382,30 +432,39 @@ func (s *Store) MoveTask(id, section, beforeID string) error {
 	})
 }
 
-// nextDue：完成本期后下一期的到期时间。从完成时算起的保留原到期的时刻；超过结束日或剩余 1 期时不再生成。
-func nextDue(t Task, completed time.Time) (time.Time, bool) {
-	if t.Recurrence == "" || t.DueAt.IsZero() || t.RecurCount == 1 {
-		return time.Time{}, false
+// nextDue：完成（或跳过）本期后下一期的到期时间与剩余期数。从本期原定的时间推，已经过去的各期不再补、也算用掉的期数；
+// 从完成时算起的保留原定的时刻；超过结束日或期数用完时不再生成。
+func nextDue(t Task, completed time.Time) (due time.Time, left int, ok bool) {
+	if t.Recurrence == "" || t.DueAt.IsZero() {
+		return time.Time{}, 0, false
 	}
-	base := t.DueAt
+	base, day := t.planned(), recurDay(t)
 	if t.RecurBasis == "completion" {
-		base = time.Date(completed.Year(), completed.Month(), completed.Day(), t.DueAt.Hour(), t.DueAt.Minute(), 0, 0, t.DueAt.Location())
+		base = time.Date(completed.Year(), completed.Month(), completed.Day(), base.Hour(), base.Minute(), 0, 0, base.Location())
 	}
-	due := NextOccurrenceDays(base, t.Recurrence, t.RecurWeekdays)
-	if day := recurDay(t); day > 0 { // 回到原定日，不沿用上期被小月钳过的日
-		months := 1
-		if t.Recurrence == "yearly" {
-			months = 12
+	months := 1
+	if t.Recurrence == "yearly" {
+		months = 12
+	}
+	for left = t.RecurCount; left != 1; {
+		if left > 0 {
+			left--
 		}
-		due = addMonthsOnDay(base, months, day)
-	}
-	if !t.RecurUntil.IsZero() {
-		y, m, d := t.RecurUntil.Date()
-		if due.After(time.Date(y, m, d, 23, 59, 59, 0, due.Location())) {
-			return time.Time{}, false
+		if due = NextOccurrenceDays(base, t.Recurrence, t.RecurWeekdays); day > 0 { // 回到原定日，不沿用上期被小月钳过的日
+			due = addMonthsOnDay(base, months, day)
 		}
+		if !t.RecurUntil.IsZero() {
+			y, m, d := t.RecurUntil.Date()
+			if due.After(time.Date(y, m, d, 23, 59, 59, 0, due.Location())) {
+				return time.Time{}, 0, false
+			}
+		}
+		if due.After(completed) || !due.After(base) { // 后一半：不认得的规则推不动，不能一直转
+			return due, left, true
+		}
+		base = due
 	}
-	return due, true
+	return time.Time{}, 0, false
 }
 
 // SnoozeTasks 稍后提醒（同 Tauri snoozeTasks）：到期改到 now+minutes，清掉已提醒标记，返回新的到期时刻。
@@ -415,7 +474,8 @@ func (s *Store) SnoozeTasks(ids []string, minutes int, now time.Time) time.Time 
 		changed := false
 		for i := range s.tasks {
 			if slices.Contains(ids, s.tasks[i].ID) {
-				s.tasks[i].DueAt, s.tasks[i].RemindedAt, changed = at, time.Time{}, true
+				s.tasks[i].Postpone(at)
+				changed = true
 			}
 		}
 		return changed

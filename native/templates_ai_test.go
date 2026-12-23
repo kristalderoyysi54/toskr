@@ -60,7 +60,7 @@ func TestTemplateEditorPreviewAndAssistant(t *testing.T) {
 	}
 	st := a.store.Settings()
 	on := true
-	st.AIEnabled, st.AIModel = &on, "m"
+	st.AIEnabled, st.AIModel, st.AIKeyHost = &on, "m", store.AIHost(st.AIEndpoint)
 	_ = a.store.SetSettings(st)
 	a.setPage, a.setSub = setPagePaste, 2
 	a.startSnippetAdd()

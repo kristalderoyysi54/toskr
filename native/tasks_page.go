@@ -120,11 +120,16 @@ func agendaFor(tasks []store.Task, now time.Time) todayAgenda {
 	return a
 }
 
-// todayDefaultDue：20:00 前取 20:00，之后取下一个整点（不跨过今天）。
-func todayDefaultDue(now time.Time) time.Time {
-	eight := time.Date(now.Year(), now.Month(), now.Day(), 20, 0, 0, 0, now.Location())
-	if now.Before(eight) {
-		return eight
+// todayDue：今天的任务没写时间时几点到期（设置 › 到期提醒 可改）。
+func (a *app) todayDue(now time.Time) time.Time {
+	return todayDefaultDue(now, a.store.Settings().TodayDueHour())
+}
+
+// todayDefaultDue：hour 点前取 hour 点，之后取下一个整点（不跨过今天）。
+func todayDefaultDue(now time.Time, hour int) time.Time {
+	at := time.Date(now.Year(), now.Month(), now.Day(), hour, 0, 0, 0, now.Location())
+	if now.Before(at) {
+		return at
 	}
 	next := time.Date(now.Year(), now.Month(), now.Day(), now.Hour()+1, 0, 0, 0, now.Location())
 	last := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 0, 0, now.Location())
@@ -192,7 +197,7 @@ func (a *app) addTaskDraft() {
 		t = a.quickTask(a.taskDraft)
 	}
 	if a.taskSub == 0 && t.DueAt.IsZero() { // 今天速记：没认出时间就用今天默认时间（同 TodayQuickAdd）
-		t.DueAt = todayDefaultDue(a.now())
+		t.DueAt = a.todayDue(a.now())
 	}
 	added := a.store.AddTask(t)
 	a.taskFly, a.taskFlyAt = added.ID, a.now() // 速记框变形落成这条新任务（taskFlyMatch）
@@ -321,8 +326,8 @@ func (a *app) taskSubtabs(c *ui.Context, k tokens) {
 }
 
 // todayQuickHint：今天页输入框的提示。「回车保存」由底部键位提示说明，这里不重复——最窄的 Platinum 面板（320）放不下。
-func todayQuickHint(now time.Time) string {
-	return fmt.Sprintf(tr("添加今天的任务（%s到期）…"), clockShort(todayDefaultDue(now)))
+func (a *app) todayQuickHint(now time.Time) string {
+	return fmt.Sprintf(tr("添加今天的任务（%s到期）…"), clockShort(a.todayDue(now)))
 }
 
 func (a *app) taskQuickAdd(c *ui.Context, k tokens) {
@@ -333,7 +338,7 @@ func (a *app) taskQuickAdd(c *ui.Context, k tokens) {
 		box.Transition(ui.ElementTransition{Colors: true, Match: layoutID{"task-quick"}})
 	}
 	box.Children(func() {
-		ph := todayQuickHint(a.now())
+		ph := a.todayQuickHint(a.now())
 		if a.taskSub == 1 {
 			ph = tr("记下待办，回车保存…")
 			// 💡 闪念 / ✨ AI 两个开关互斥；亮起时实心填色（同 Tauri fill-violet-400 / fill-amber-400）
@@ -553,7 +558,7 @@ func (a *app) postponeAll(c *ui.Context, k tokens, tasks []store.Task) {
 			if m.Item(label).Chosen() {
 				before := slices.Clone(tasks)
 				for _, t := range tasks {
-					t.DueAt = o.at
+					t.Postpone(o.at)
 					_ = a.store.UpdateTask(t)
 				}
 				a.showHUDUndo("ok", trn("已顺延 %d 个任务到%s", len(before), label), func() {
@@ -567,7 +572,7 @@ func (a *app) postponeAll(c *ui.Context, k tokens, tasks []store.Task) {
 		if m.Item(tr("清除到期时间")).Chosen() { // 同 Tauri OverdueRescheduleMenu run(null)
 			before := slices.Clone(tasks)
 			for _, t := range tasks {
-				t.DueAt, t.RemindedAt = time.Time{}, time.Time{}
+				t.Postpone(time.Time{})
 				_ = a.store.UpdateTask(t)
 			}
 			a.showHUDUndo("ok", trn("已清除 %d 个任务的到期时间", len(before)), func() {
@@ -1086,6 +1091,9 @@ func (a *app) taskMenu(c *ui.Context, m *ui.Menu, t store.Task) {
 	}
 	if m.Item(dueLabel).Chosen() { // 同 Tauri onReminder：打开完整到期弹层
 		a.openDuePopover(t, a.now())
+	}
+	if next, ok := store.NextOccurrenceOf(t, a.now()); ok && t.Status != "done" && m.Item(trAs("跳过这一期", "Skip this one")+" · "+dueBadge(next, a.now())).Chosen() {
+		a.skipOccurrence(t)
 	}
 	if m.Item(tr("AI 拆解子任务")).Chosen() {
 		a.splitSubtasks(t)

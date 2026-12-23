@@ -94,7 +94,7 @@ func (a *app) taskBulkBar(c *ui.Context, k tokens) {
 			for _, o := range []struct {
 				label string
 				at    time.Time
-			}{{"今天", todayDefaultDue(now)}, {"明天 9:00", base.AddDate(0, 0, 1)}, {"下周一 9:00", nextMonday(base)}} {
+			}{{"今天", a.todayDue(now)}, {"明天 9:00", base.AddDate(0, 0, 1)}, {"下周一 9:00", nextMonday(base)}} {
 				if m.Item(tr(o.label)).Chosen() {
 					a.moveTasksTo(sel, o.at, trn("已把 %d 个任务改到%s", len(sel), tr(o.label)))
 					a.clearTaskChosen()

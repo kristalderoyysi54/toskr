@@ -36,6 +36,13 @@ type Rules struct {
 	Off          bool
 	DisabledWarn []string
 	CustomFields []string
+	SkipLAN      bool    // 内网地址不提醒
+	Allow        Allower // 用户说过不再提醒的值；只问提示级
+}
+
+// Allower 用接口而不是函数：重试前要整份比较规则有没有变。
+type Allower interface {
+	Allowed(category, value string) bool
 }
 
 // Preflight 用默认规则扫描（全部类别开启、无自定义字段）。
@@ -63,6 +70,9 @@ func Scan(text string, r Rules) []Finding {
 	var out []Finding
 	for _, c := range resolveOverlaps(cs) {
 		if slices.Contains(r.DisabledWarn, c.cat) {
+			continue
+		}
+		if r.SkipLAN && c.rule == "network.ipv4_private" || r.Allow != nil && slices.Contains(WarnCategories, c.cat) && r.Allow.Allowed(c.cat, text[c.start:c.end]) {
 			continue
 		}
 		kind := CategoryLabel[c.cat]

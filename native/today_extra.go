@@ -243,7 +243,7 @@ func (a *app) moveTasksTo(tasks []store.Task, at time.Time, msg string) {
 	before := slices.Clone(tasks)
 	for _, t := range tasks {
 		if cur, ok := a.taskByID(t.ID); ok {
-			cur.DueAt, cur.RemindedAt, cur.EarlyReminded = at, time.Time{}, nil
+			cur.Postpone(at)
 			_ = a.store.UpdateTask(cur)
 		}
 	}
@@ -274,17 +274,17 @@ func (a *app) upcomingAllDay(now time.Time) []macos.CalendarEvent {
 }
 
 // prepTaskFor：「准备：<日程>」，比日程早 prepDays 天的 20:00 到期；那天已过就排今天默认时刻。
-func prepTaskFor(e macos.CalendarEvent, now time.Time) store.Task {
+func (a *app) prepTaskFor(e macos.CalendarEvent, now time.Time) store.Task {
 	due := dayStart(time.UnixMilli(e.StartMs)).AddDate(0, 0, -prepDays).Add(eveningHour * time.Hour)
 	if !due.After(now) {
-		due = todayDefaultDue(now)
+		due = a.todayDue(now)
 	}
 	return store.Task{Text: tr("准备：") + eventTitle(e), DueAt: due}
 }
 
 func (a *app) addPrepTask(e macos.CalendarEvent) {
 	now := a.now()
-	t := a.store.AddTask(prepTaskFor(e, now))
+	t := a.store.AddTask(a.prepTaskFor(e, now))
 	a.showHUDUndo("added", fmt.Sprintf(tr("已建「%s」· %s"), clipRunes(t.Text, 12), dueBadge(t.DueAt, now)), func() { a.store.DeleteTask(t.ID) })
 }
 

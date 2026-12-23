@@ -78,10 +78,11 @@ func RescueFromBackup(dir string, key []byte, p *Preview, all bool, now time.Tim
 				sn := p.snap
 				s.notes, s.sections, s.tasks, s.taskSections = sn.Notes, sn.Sections, sn.Tasks, sn.TaskSections
 				s.bills, s.secrets, s.deliveries, s.outcomes = sn.Bills, sn.Secrets, sn.Deliveries, sn.Outcomes
-				s.messages, s.messagesGone, s.sendCounted = sn.Messages, sn.MessagesGone, sn.SendCounted
+				s.messages, s.messagesGone, s.sendCounted, s.trash = sn.Messages, sn.MessagesGone, sn.SendCounted, sn.Trash
 				s.settings = mergeSettings(sn.Settings)
 				mergeOwnContent(&s.settings, sn.Settings)
 				s.settings.WelcomeTourSeen = true
+				s.settings.AIKeyHost = "" // 备份可能来自别的电脑，这里的密钥是哪家的说不准：重新填一次
 			}
 			s.settings.TauriMigration = "done" // 不再自动接续旧版：会把很久以前的数据并进来
 			return true

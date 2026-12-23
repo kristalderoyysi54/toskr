@@ -395,7 +395,7 @@ func collect(text string) []candidate {
 	ip := tre("IPV4_RE")
 	for _, m := range ip.FindAllStringSubmatchIndex(text, -1) {
 		s, e, ok := group(ip, m, "secret")
-		if !ok || !boundary(text, s, e, true) || !parseIPv4(text[s:e]) {
+		if !ok || !boundary(text, s, e, true) || !parseIPv4(text[s:e]) || strings.HasPrefix(text[s:e], "127.") { // 127 开头只指本机，不算敏感
 			continue
 		}
 		rule := "network.ipv4_public"
@@ -463,7 +463,7 @@ func privateIPv4(s string) bool {
 	p := strings.Split(s, ".")
 	a, _ := strconv.Atoi(p[0])
 	b, _ := strconv.Atoi(p[1])
-	return a == 10 || a == 127 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 169 && b == 254)
+	return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 169 && b == 254)
 }
 
 // resolveOverlaps 同 Rust：高风险优先 → 更长优先 → 规则名 → 起点；重叠的后来者丢弃，结果按位置排序。

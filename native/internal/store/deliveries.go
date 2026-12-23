@@ -21,6 +21,16 @@ type Delivery struct {
 	ResultNoteID string    `json:"resultNoteId,omitempty"`
 	Profile      string    `json:"profile,omitempty"` // 发送方案名
 	Fanout       string    `json:"fanout,omitempty"`  // 多目标发送的组编号：同一组的回复可并排对比
+	DeliveryHow
+}
+
+// DeliveryHow：重新准备同样内容要用的条件，不含正文。更早的记录没有，按卡片处理。
+type DeliveryHow struct {
+	Kind     string `json:"kind,omitempty"`     // 空 = 卡片 | fragment | task | message | ocr | secret
+	From     int    `json:"from,omitempty"`     // 选中片段在原卡正文里的起止（字）；To = 0：当时就没对上
+	To       int    `json:"to,omitempty"`       //
+	Template string `json:"template,omitempty"` // 提示词模板编号
+	Format   string `json:"format,omitempty"`   // 本次另选的输出格式：plain | strip-markdown | code；空 = 跟着发送方案
 }
 
 // Provenance：回复笔记来自哪次发送（同 Tauri NoteProvenance，kind = deliveryResult）。

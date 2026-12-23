@@ -70,10 +70,10 @@ type app struct {
 
 	panel, hud, settingsWin, detailWin *mygo.Window
 	tray                               *mygo.Tray
-	shot                               *shotSession                // 进行中的截图
-	pins                               []*pinWin                   // 钉图小窗
-	pinsStowed                         []*pinWin                   // 用户收起的（shot_pinstow.go）
-	pinsGone                           []*gonePin                  // 刚关掉的，30 秒内可撤销
+	shot                               *shotSession // 进行中的截图
+	pins                               []*pinWin    // 钉图小窗
+	pinsStowed                         []*pinWin    // 用户收起的（shot_pinstow.go）
+	pinsGone                           []*gonePin   // 刚关掉的，30 秒内可撤销
 	pinsGoneGen                        int
 	longOpen                           int                         // 开着几扇标注窗
 	longGone                           *longEditor                 // 没出图就关掉的标注窗：气泡「撤销」原样重开，30 秒后放掉整图引用
@@ -130,8 +130,8 @@ type app struct {
 	trayStale                   bool
 	cardHits                    map[cardKey]cardHit
 	suggest                     searchSuggestion // 搜不到时的建议（search_suggest.go）
-	edgeTouch                   time.Duration // 收在屏缘时鼠标在屏缘停了多久
-	edgeStay                    bool          // 刚从屏缘唤回、鼠标还没进过面板也没离开屏缘
+	edgeTouch                   time.Duration    // 收在屏缘时鼠标在屏缘停了多久
+	edgeStay                    bool             // 刚从屏缘唤回、鼠标还没进过面板也没离开屏缘
 	edgeMachineUntil            time.Time
 	dockSeq, edgeAnimSeq        int // 剪贴页按来源分组时各组的折叠态（仅本次运行，同 Tauri useState）
 	pinned                      bool
@@ -207,9 +207,9 @@ type app struct {
 	dayFacts                    dayFacts           // 最近一次读到的今天的记录
 	progress                    progress           // 回一句进度（progress.go）
 	flock                       *focusLock         // 专注时藏着社交应用：从开始到全部放回期间非空（fusion_focus_lock.go）
-	fuseResume                  *fuseKeep // 退出前融合开着：启动后接着摆回（fusion_keep.go）
-	fuseBack                    *fuseKeep // 正在换组合：交给下一个选窗（fuseBatch.back）
-	exitHUD                     int       // 「已退出融合」是第几条气泡
+	fuseResume                  *fuseKeep          // 退出前融合开着：启动后接着摆回（fusion_keep.go）
+	fuseBack                    *fuseKeep          // 正在换组合：交给下一个选窗（fuseBatch.back）
+	exitHUD                     int                // 「已退出融合」是第几条气泡
 	fuseOwed                    []fuseDock         // 分出去、还没放回原位的窗口（恢复清单里也记着）
 	reloadBuf                   []store.Note       // reload 反复用的那块内存，别处不读
 	ahead                       clipAhead          // 剪贴列表滚动提前备的行（clip_ahead.go）
@@ -280,10 +280,10 @@ type app struct {
 	taskQuickOff map[string]bool // 速记本地解析：被点掉的片（due / rec / pri / sec），草稿清空即复位
 	// 卡片右键「重命名…」「新标签…」的就地输入
 	titleEditID, titleText, tagEditID, tagText string
-	placed                                     mygo.Rectangle  // 程序上次摆放面板的位置（与之相同的移动 / 缩放不当作用户操作记忆）
-	lastRedactions                             int             // 下一次投递前遮罩的敏感项数（记进发送记录）
-	out                                        outcomeDraft    // 使用概览：当前这次发送（发送前生成 ID，直到结果落定）
-	drawerOpen                                 bool            // 「最近发送」抽屉
+	placed                                     mygo.Rectangle // 程序上次摆放面板的位置（与之相同的移动 / 缩放不当作用户操作记忆）
+	lastRedactions                             int            // 下一次投递前遮罩的敏感项数（记进发送记录）
+	out                                        outcomeDraft   // 使用概览：当前这次发送（发送前生成 ID，直到结果落定）
+	drawerOpen                                 bool           // 「最近发送」抽屉
 	drawerQuery                                string
 	drawerMore                                 map[string]bool // 抽屉行「更多」展开态
 	// 发送方案：临时指定 / 规则覆盖只对 tempFor / ruleFor 记下的目标身份有效
@@ -299,8 +299,8 @@ type app struct {
 	pfStash                                    pfStash
 	sendPF                                     *preflightState // 从预检发出时的预检状态：没贴进去时重试要用
 	retry                                      *sendRetry      // 没贴进去、可以重试的那次
-	pfKeyAt                                    time.Time // 预检打开前一帧 / 上次按 ⌘⏎ 的时刻
-	editProfileID                              string // 设置里正在编辑的方案
+	pfKeyAt                                    time.Time       // 预检打开前一帧 / 上次按 ⌘⏎ 的时刻
+	editProfileID                              string          // 设置里正在编辑的方案
 	profName                                   string
 	enterAsk                                   []store.Note // 方案为「每次发送前确认」时挂起，等用户选回车与否
 	pendingTmpl, enterTmpl                     string       // 挂起中的发送所带的提示词模板
@@ -385,7 +385,7 @@ type app struct {
 	// 任务页头部开关：搜索与筛选、任务月历（会话态，同 Tauri）
 	taskFilterOn, taskCalOn            bool
 	taskFilter                         taskFilter
-	taskCalMonth                       int
+	taskCalMonth, taskCalWeek          int // 月历翻到第几页（0 = 本月 / 本周）
 	taskCalDay                         time.Time
 	taskCalDraft                       string
 	taskCalHideTasks, taskCalHideBills bool
@@ -549,6 +549,7 @@ type app struct {
 	triageSkip     map[string]bool           // 逐条整理里按空格跳过的条目
 	followGen      int                       // 面板 ↑↓ 带着详情换卡：只认最后一次
 	aiSel          bool                      // 正在跑的 AI 只改详情里选中的一段
+	trashOpen      bool                      // 「最近删除」浮层
 	tagPop         tagPop                    // 全部标签 / 标签改名的浮层
 	tri            inboxTriage               // 逐条整理走过的每一步、「更多分组」的搜索
 	triageShown    string                    // 逐条整理里点开看了正文的模糊卡
@@ -614,12 +615,12 @@ type app struct {
 	topFlipAt      time.Time // 顶部折叠条（展开区、横幅、回车确认条）上次增减的时刻（topFlipMark）
 	topWas         int
 	topBanners     int
-	aboutPrivacy   bool // 关于页「隐私与安全」展开
-	backup         backupState // 自动备份的情况（datadir.go）
+	aboutPrivacy   bool                 // 关于页「隐私与安全」展开
+	backup         backupState          // 自动备份的情况（datadir.go）
 	menuSorts      map[string]*menuSort // 设置「右键菜单」各区的拖动状态
 	menuCard       string               // 预览哪种卡片：note / clip
-	rec            recoveryView // 设置「恢复点」：各份的内容和差异（recovery_ui.go）
-	diagSee        string // 诊断页「看看会复制什么」展开的全文
+	rec            recoveryView         // 设置「恢复点」：各份的内容和差异（recovery_ui.go）
+	diagSee        string               // 诊断页「看看会复制什么」展开的全文
 	taskFlyAt      time.Time
 	kbFocus        bool // 当前焦点由键盘（方向键）移来：只有这时焦点行常显操作钮，鼠标点选的移走即隐藏
 }
@@ -634,6 +635,9 @@ func newApp(sys core.System, st *store.Store) *app {
 	}
 	if v := st0.BillView; v == "week" || v == "month" {
 		a.billView = v
+	}
+	if v := st0.ClipView; v == "source" || v == "image" {
+		a.clipView = v
 	}
 	a.ensureSecretFrom()
 	a.reload()
@@ -667,7 +671,7 @@ func (a *app) reload() {
 	clear(all[len(all):max(len(all), min(len(buf), cap(all)))]) // 删掉的那几条不留着
 	defer func() { a.reloadBuf = all }()
 	a.suggest.q = "\x00" // 内容变了：搜不到时的建议重算
-	a.trayStale = true // 菜单栏里列着逾期任务，做完一条就要拿掉（startEdgeSupervisor 下一拍刷新）
+	a.trayStale = true   // 菜单栏里列着逾期任务，做完一条就要拿掉（startEdgeSupervisor 下一拍刷新）
 	a.sweepLinks(all)
 	a.ocrSweep(all) // 新捕获的剪贴图片后台识别文字（A2）
 	a.counts = map[string]int{}
@@ -887,7 +891,7 @@ func (a *app) showPanel() {
 	a.trimGen++ // 取消排着的内存整理
 	// 融合时不挂保持展开：侧脊按眼前的事项保持（fuseHoldPanel）
 	a.holdOpen, a.holdNext = a.holdNext && a.fuse == nil, false
-	a.fuseSetOpen(true) // 融合时唤出 = 展开侧脊（没开融合时什么都不做）
+	a.fuseSetOpen(true)                 // 融合时唤出 = 展开侧脊（没开融合时什么都不做）
 	a.manualFor, a.pickOpen = "", false // 手动选的目标只管到这次
 	if f, ok := a.sys.Frontmost(); ok && f.PID != a.sys.SelfPID() {
 		a.target = f
@@ -1254,6 +1258,11 @@ func (a *app) deleteNotesUndo(ids []string, msg string) {
 	if len(removed) == 0 {
 		return
 	}
+	bin := make([]store.Note, len(removed))
+	for i, r := range removed {
+		bin[i] = r.n
+	}
+	a.store.Trash(bin, a.now())
 	if msg == "" {
 		msg = tr("已删除 · ") + preview(removed[0].n.Text, 14)
 		if a.withBlur(removed[0].n).Blur {
@@ -1335,6 +1344,7 @@ func (a *app) clearAllDone(c *ui.Context) {
 		}
 	}
 	if len(removed) > 0 {
+		a.store.Trash(removed, a.now())
 		a.showHUDStep("ok", trn("已清理 %d 条已完成", len(removed)), func() { _ = a.store.RestoreMany(removed) })
 	}
 	a.reload()
@@ -1343,6 +1353,7 @@ func (a *app) clearAllDone(c *ui.Context) {
 func (a *app) clearDone(sec string) {
 	removed := a.store.ClearDone(sec)
 	if len(removed) > 0 {
+		a.store.Trash(removed, a.now())
 		a.showHUDStep("ok", trn("已清理 %d 条已完成", len(removed)), func() { _ = a.store.RestoreMany(removed) })
 	}
 }
@@ -1432,7 +1443,7 @@ func (a *app) sendT(notes []store.Note, tmpl string) {
 // scanRules：设置里的隐私检查开关、关掉的提示类别与自定义敏感字段。
 func (a *app) scanRules() core.Rules {
 	st := a.store.Settings()
-	return core.Rules{Off: st.FirewallOff, DisabledWarn: st.FirewallDisabledWarn, CustomFields: st.FirewallCustomFields}
+	return core.Rules{Off: st.FirewallOff, DisabledWarn: st.FirewallDisabledWarn, CustomFields: st.FirewallCustomFields, SkipLAN: st.FirewallSkipLAN, Allow: st.FirewallAllowed}
 }
 
 // askEnter：方案为「每次发送前确认」时先在面板里问是否回车；保留了原文则一律不回车。
@@ -1491,7 +1502,7 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 	r, _ := a.resolution()
 	redactions := a.lastRedactions
 	a.lastRedactions = 0
-	mode := a.outputMode(r.Profile)
+	mode, picked := a.outputMode(r.Profile), a.sendMode
 	a.sendMode = ""
 	override := a.sendPNG
 	a.sendPNG = nil
@@ -1532,7 +1543,7 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 	}
 	payload := ""
 	if len(texts) > 0 {
-		payload = composePayload(texts, tmpl, mode)
+		payload = composePayload(texts, tmpl, mode, a.store.Settings().JoinStyle)
 		if final != "" { // 预检里手动编辑过：发送编辑后的最终文本（同 Tauri draft.finalText）
 			payload, texts = final, []string{final}
 		}
@@ -1552,6 +1563,7 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 		a.fanout.delivering = true
 	}
 	out := a.outcomeStarted()
+	out.how = a.sentHow(notes, picked, tmpl, pf)
 	onClip := func(result string) {
 		a.panelUpdate(func() { a.outcomeClipboard(out, result) })
 		if result == "restoreFailed" {
@@ -1638,7 +1650,7 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 // finishDeliver：投递结束后（主线程）记历史与「最近发送」、标记已发送、出 HUD。
 func (a *app) finishDeliver(target macos.FrontApp, ids, texts []string, steps []core.Step, redactions int, ph sendRedaction, profile string, check core.Check, err error) store.Delivery {
 	d := store.Delivery{TargetName: target.Name, TargetBundle: target.BundleID, Status: "sent", SourceIDs: ids,
-		TextChars: utf8.RuneCountInString(sendText(texts)), Profile: profile}
+		TextChars: utf8.RuneCountInString(sendText(texts)), Profile: profile, DeliveryHow: a.out.how}
 	for _, step := range steps {
 		if len(step.PNG) > 0 {
 			d.ImageCount++
@@ -1772,12 +1784,12 @@ func (a *app) outputModeItems(m *ui.Menu, notes func() []store.Note) {
 	}
 }
 
-// sendQueue 发送当前分组全部未完成项（按队列从下到上，即最早的在前）。
+// sendQueue 发送当前分组全部未完成项（同 ⌘⏎ 从上到下）。
 func (a *app) sendQueue() {
 	var pending []store.Note
-	for i := len(a.notes) - 1; i >= 0; i-- {
-		if a.notes[i].Kind != "image" {
-			pending = append(pending, a.notes[i])
+	for _, n := range a.notes {
+		if n.Kind != "image" {
+			pending = append(pending, n)
 		}
 	}
 	a.send(pending)
@@ -2035,8 +2047,8 @@ func deliverySteps(notes []store.Note, payload string, imgs [][]byte, plain bool
 }
 
 // composePayload：发送正文 = 多条编号列表 → 套提示词模板 → 按方案输出格式加工。
-func composePayload(texts []string, tmpl, mode string) string {
-	content := sendText(texts)
+func composePayload(texts []string, tmpl, mode, join string) string {
+	content := joinTexts(texts, join)
 	if tmpl != "" {
 		content = store.ApplyPromptTemplate(tmpl, content)
 	}

@@ -82,6 +82,7 @@ func runHandoff() (string, error) {
 	}
 	cur := t.Settings()
 	cur.TauriMigration = "done"
+	cur.AIKeyHost = "" // 正式版用的是另一条钥匙串记录，是哪家的说不准
 	if err := t.SetSettings(cur); err != nil {
 		return "", err
 	}

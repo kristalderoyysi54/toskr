@@ -222,7 +222,7 @@ func (a *app) ocrFanPicker(c *ui.Context, k tokens, pal shotPalette, o *shotOCR,
 	go_.Children(func() {
 		if pfButton(c, k, "ocr-fan-go", label, "", true, true) && len(picked) >= 2 && strings.TrimSpace(take) != "" {
 			o.fanOpen = false
-			a.startFanout([]store.Note{{Section: store.SectionClipboard, Text: take, SourceApp: at.front, BundleID: at.frontID}}, picked)
+			a.startFanout([]store.Note{{FromShot: true, Section: store.SectionClipboard, Text: take, SourceApp: at.front, BundleID: at.frontID}}, picked)
 		}
 	})
 	ui.Row(c).Justify(ui.Center).Children(func() {
@@ -234,7 +234,7 @@ func (a *app) ocrFanPicker(c *ui.Context, k tokens, pal shotPalette, o *shotOCR,
 
 // sendOCRText：识别出的文字直接发到当前目标（走同一条投递链路：预检、粘贴、回车策略）；不入库，标注窗不关。
 func (a *app) sendOCRText(text, front, frontID string) {
-	a.send([]store.Note{{Section: store.SectionClipboard, Text: text, SourceApp: front, BundleID: frontID}})
+	a.send([]store.Note{{FromShot: true, Section: store.SectionClipboard, Text: text, SourceApp: front, BundleID: frontID}})
 }
 
 func init() {

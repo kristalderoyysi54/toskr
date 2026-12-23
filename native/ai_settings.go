@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -39,6 +40,7 @@ type aiUI struct {
 	fetching, testing  bool
 	deleting           bool
 	keyKnown, keySaved bool   // 钥匙串里有没有密钥（queryAIKey）
+	custom             bool   // 点了「自定义」：地址还是某一家的，也按自定义显示
 	newLabel, newInstr string // 自定义动作的新增草稿
 }
 
@@ -46,10 +48,72 @@ var ( // 测试替换
 	aiListModels = ai.ListModels
 	aiTest       = ai.Test
 	aiDeleteKey  = removeAIKey
+	aiSaveKey    = saveAIKey
 )
 
 func (a *app) aiDraftConfig() ai.Config {
-	return ai.Config{Endpoint: strings.TrimSpace(a.setAIEnd), Key: aiKey(), Model: strings.TrimSpace(a.setAIModel)}
+	cfg := ai.Config{Endpoint: strings.TrimSpace(a.setAIEnd), Model: strings.TrimSpace(a.setAIModel)}
+	a.putAIKey(&cfg)
+	return cfg
+}
+
+// aiProvider：设置里选中的是哪一家。
+func (a *app) aiProvider() string {
+	if a.aiUI.custom {
+		return "custom"
+	}
+	return matchAIPreset(a.setAIEnd)
+}
+
+// pickAIProvider：地址和模型一起换成那一家的；离开的那家记住模型，手填的地址也记住。再点一次选中的不动。
+func (a *app) pickAIProvider(id string) {
+	from := a.aiProvider()
+	if id == from {
+		return
+	}
+	a.patchSettings(func(s *store.Settings) {
+		s.AIModels = maps.Clone(s.AIModels)
+		if s.AIModels == nil {
+			s.AIModels = map[string]string{}
+		}
+		s.AIModels[from] = strings.TrimSpace(a.setAIModel)
+		if from == "custom" && matchAIPreset(a.setAIEnd) == "custom" {
+			s.AICustomURL = strings.TrimSpace(a.setAIEnd)
+		}
+	})
+	st := a.store.Settings()
+	a.aiUI.custom, a.aiUI.models = id == "custom", nil
+	if id == "custom" {
+		if st.AICustomURL != "" { // 没填过就留着现在的地址，在它上面改
+			a.setAIEnd, a.setAIModel = st.AICustomURL, st.AIModels[id]
+		}
+		return
+	}
+	for _, p := range aiPresets {
+		if p.id == id {
+			a.setAIEnd, a.setAIModel = p.base, cmpOr(st.AIModels[id], p.model)
+		}
+	}
+}
+
+// keepAIKey：存进钥匙串，并记下它属于现在这个地址。先清掉旧归属：中途失败也不会把新密钥当成旧服务的。
+func (a *app) keepAIKey(key string) error {
+	host := store.AIHost(a.setAIEnd)
+	if host == "" {
+		return ai.ErrBadEndpoint
+	}
+	st := a.store.Settings()
+	prev := st.AIKeyHost
+	st.AIKeyHost = ""
+	if err := a.store.SetSettings(st); err != nil {
+		return err
+	}
+	err := aiSaveKey(key)
+	if err != nil {
+		host = prev
+	}
+	a.patchSettings(func(s *store.Settings) { s.AIKeyHost = host })
+	return err
 }
 
 // queryAIKey：钥匙串里有没有 AI 密钥。首次读约 20ms（正式版还要启动辅助程序），而设置窗每帧都构建所有页，
@@ -78,7 +142,14 @@ func (a *app) aiSettingsRows(c *ui.Context, k tokens, s settingsTokens, st store
 	case local: // 本机网关多数不验密钥：不填也能用
 		keyHint = tr("本机地址可不填；网关要求密钥时再保存")
 	}
-	preset := matchAIPreset(a.setAIEnd)
+	preset, host := a.aiProvider(), store.AIHost(a.setAIEnd)
+	foreign := configured && host != st.AIKeyHost
+	if foreign {
+		keyHint = fmt.Sprintf(trAs("现有密钥属于 %s，不会发给这里", "The saved key is for %s and won't be sent here"), st.AIKeyHost)
+		if st.AIKeyHost == "" {
+			keyHint = trAs("现有密钥没记是哪家的，不会发给这里", "The saved key's service is unknown, so it won't be sent here")
+		}
+	}
 	modelHint := ""
 	if n := len(a.aiUI.models); n > 0 {
 		modelHint = trn("已获取 %d 个模型", n)
@@ -105,11 +176,7 @@ func (a *app) aiSettingsRows(c *ui.Context, k tokens, s settingsTokens, st store
 					}
 					chip.Children(func() { text(c, tr(p.label), 11, 16, 500, fg) })
 					if chip.Clicked() {
-						a.setAIEnd = p.base
-						if strings.TrimSpace(a.setAIModel) == "" {
-							a.setAIModel = p.model
-						}
-						a.aiUI.models = nil
+						a.pickAIProvider(p.id)
 						*changed = true
 					}
 				}
@@ -126,6 +193,9 @@ func (a *app) aiSettingsRows(c *ui.Context, k tokens, s settingsTokens, st store
 				if configured {
 					ph = tr("输入新密钥以覆盖")
 				}
+				if foreign {
+					ph = fmt.Sprintf(trAs("输入 %s 的密钥", "Enter the %s key"), aiName(preset, host))
+				}
 				textField(c, k, s, &a.setAIKey, 180, ph, true)
 				label := "保存"
 				if configured {
@@ -138,7 +208,7 @@ func (a *app) aiSettingsRows(c *ui.Context, k tokens, s settingsTokens, st store
 					case key == "":
 						a.showHUD("info", tr("先在左边输入密钥"))
 					default:
-						if err := saveAIKey(key); err != nil {
+						if err := a.keepAIKey(key); err != nil {
 							a.showHUD("warn", tr("保存失败：")+errText(err))
 						} else {
 							a.setAIKey = ""
@@ -271,11 +341,25 @@ func (a *app) aiActionEditor(c *ui.Context, k tokens, s settingsTokens) {
 
 // requireAIKey：远程服务要先存密钥；本机地址没存也放行（ai.Config.Local）。
 func (a *app) requireAIKey(cfg ai.Config) bool {
-	if cfg.Key != "" || cfg.Local() {
+	switch {
+	case cfg.Key != "" || cfg.Local():
 		return true
+	case cfg.OtherKey:
+		a.showHUD("info", trAs("先填这个服务的密钥", "Enter this service's key first"))
+	default:
+		a.showHUD("info", tr("请先填写 AI 密钥"))
 	}
-	a.showHUD("info", tr("请先填写 AI 密钥"))
 	return false
+}
+
+// aiName：提供商的名字，自定义的用主机名。
+func aiName(preset, host string) string {
+	for _, p := range aiPresets {
+		if p.id == preset && p.base != "" {
+			return tr(p.label)
+		}
+	}
+	return cmpOr(host, tr("自定义"))
 }
 
 func (a *app) fetchAIModels() {

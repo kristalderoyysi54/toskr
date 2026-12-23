@@ -116,7 +116,17 @@ var aiJSON = func(cfg ai.Config, system, user string, v any) error {
 // aiConfig：purpose 是这次请求的用途，显示在敏感内容确认框里。
 func (a *app) aiConfig(purpose string) ai.Config {
 	st := a.store.Settings()
-	return ai.Config{Endpoint: st.AIEndpoint, Key: aiKey(), Model: st.AIModel, Off: !st.AIOn(), Purpose: purpose}
+	cfg := ai.Config{Endpoint: st.AIEndpoint, Model: st.AIModel, Off: !st.AIOn(), Purpose: purpose}
+	a.putAIKey(&cfg)
+	return cfg
+}
+
+// putAIKey：密钥只给它所属的主机，换了服务就留空（取密钥都要经过这里）。
+func (a *app) putAIKey(cfg *ai.Config) {
+	key := aiKey()
+	if cfg.OtherKey = key != "" && store.AIHost(cfg.Endpoint) != a.store.Settings().AIKeyHost; !cfg.OtherKey {
+		cfg.Key = key
+	}
 }
 
 func (a *app) aiFailed(err error) {

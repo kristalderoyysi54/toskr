@@ -12,13 +12,15 @@ import (
 )
 
 // 设置 → 粘贴与隐私 → 可逆化名（同 Tauri AliasEntitySettings）：总开关、捕获时自动还原、词典（类别 + 原文 → 固定占位符，
-// 编辑原文、删除需确认且编号不复用）、自定义类别、试一试替换效果。
+// 编辑叫法、删除需确认且编号不复用）、自定义类别、试一试替换效果。
 
 type aliasUI struct {
 	open                     bool // 添加表单展开
 	demoOpen                 bool // 「试一试替换效果」展开
 	category, input, issue   string
 	editID, editText         string
+	editOthers               string // 其他叫法，顿号分开
+	editIgnoreCase           bool
 	confirmDel               string
 	catCode, catLabel, catIs string
 	catOpen                  bool
@@ -107,7 +109,7 @@ func (a *app) aliasDictionary(c *ui.Context, k tokens, s settingsTokens, st stor
 				}
 				box.Children(func() {
 					in := ui.TextInputBase(c, &u.input).Grow(1).Font(fontSans).FontSize(12).FixedLineHeight(17).TextColor(k.fg).
-						PlaceholderColor(k.muted).Placeholder(tr("如：张三 / 商户 12345")).Label(tr("原文（精确匹配，区分大小写）"))
+						PlaceholderColor(k.muted).Placeholder(tr("如：张三 / 商户 12345")).Label(trAs("原文", "Original text"))
 					if in.Changed() {
 						u.issue = ""
 					}
@@ -127,11 +129,13 @@ func (a *app) aliasDictionary(c *ui.Context, k tokens, s settingsTokens, st stor
 				}
 			}
 		}
-		if u.issue != "" {
+		if u.issue != "" && u.editID == "" {
 			text(c, u.issue, 11, 16, 400, k.danger).Wrap()
 		} else if u.input != "" {
 			ph, _ := core.AllocateAliasPlaceholder(u.category, st.AliasNext)
 			text(c, fmt.Sprintf(tr("将分配占位符：%s"), ph), 11, 16, 400, k.muted)
+		} else if u.open {
+			text(c, aliasMatchNote(), 11, 16, 400, k.muted).Wrap()
 		}
 		if u.catOpen {
 			a.aliasCategoryForm(c, k, s, st, &act)
@@ -140,20 +144,23 @@ func (a *app) aliasDictionary(c *ui.Context, k tokens, s settingsTokens, st stor
 			text(c, tr("还没有词条"), 11, 16, 400, k.muted).Wrap()
 		}
 		for _, e := range st.AliasEntities {
+			if u.editID == e.ID {
+				a.aliasEditor(c, k, s, e, &act)
+				continue
+			}
 			ui.Row(c).Gap(8).Padding(2, 4, 2, 8).Radius(rr(6)).Background(k.track).AlignItems(ui.Center).Key("alias-" + e.ID).Label(tr("化名词典条目")).Children(func() {
 				text(c, e.Placeholder, 11, 16, 500, k.muted).Font(fontMono).SingleLine()
-				if u.editID == e.ID {
-					in := ui.TextInputBase(c, &u.editText).Grow(1).Basis(0).Font(fontSans).FontSize(12).TextColor(k.fg).Focus().Label(fmt.Sprintf(tr("编辑 %s 的原文"), e.Placeholder))
-					if in.Submitted() {
-						id, v := e.ID, u.editText
-						act = func() { a.editAliasEntity(id, v) }
-					}
-				} else {
-					text(c, e.OriginalText, 12, 17, 400, k.fg).Wrap().Grow(1).Basis(0)
-					text(c, tr(core.AliasCategoryLabel(e.Category, st.AliasCategories)), 10, 14, 400, k.muted).SingleLine()
-					if ghostIconButton(c, k, "alias-edit-"+e.ID, "pencil", tr("编辑原文"), 22, 13, false, true).Clicked() {
-						u.editID, u.editText, u.issue = e.ID, e.OriginalText, ""
-					}
+				spans := []ui.Span{{Text: e.OriginalText, Color: k.fg}}
+				if len(e.Others) > 0 {
+					spans = append(spans, ui.Span{Text: "  " + strings.Join(e.Others, trAs("、", "; ")), Color: k.muted})
+				}
+				if !e.IgnoreCase && core.HasLetter(e.Names()...) { // 以前建的英文词条
+					spans = append(spans, ui.Span{Text: "  " + trAs("区分大小写", "Case-sensitive"), Color: k.muted})
+				}
+				ui.RichText(c, spans...).Font(fontSans).FontSize(12).FixedLineHeight(17).Wrap().Grow(1).Basis(0)
+				text(c, tr(core.AliasCategoryLabel(e.Category, st.AliasCategories)), 10, 14, 400, k.muted).SingleLine()
+				if ghostIconButton(c, k, "alias-edit-"+e.ID, "pencil", trAs("编辑词条", "Edit entry"), 22, 13, false, true).Clicked() {
+					u.editID, u.editText, u.editOthers, u.editIgnoreCase, u.issue, u.confirmDel = e.ID, e.OriginalText, strings.Join(e.Others, trAs("、", "; ")), e.IgnoreCase || !core.HasLetter(e.Names()...), "", "" // 原来没有英文的，这次加上英文叫法时默认不分大小写
 				}
 				if u.confirmDel == e.ID {
 					if button(c, s, "删除条目") {
@@ -170,6 +177,53 @@ func (a *app) aliasDictionary(c *ui.Context, k tokens, s settingsTokens, st stor
 			if u.confirmDel == e.ID {
 				text(c, fmt.Sprintf(tr("删除后 %s 将无法再恢复为「%s」，编号也不会复用。确定删除？"), e.Placeholder, e.OriginalText), 11, 16, 400, k.amberText).Wrap()
 			}
+		}
+	})
+}
+
+// aliasMatchNote：输入框下面的一句匹配规则。
+func aliasMatchNote() string {
+	return trAs("按写法逐字匹配，英文不分大小写", "Matches the exact wording; letter case is ignored")
+}
+
+// aliasEditor：词条的编辑态——原文、其他叫法、英文不分大小写，回车或「保存」写回。
+func (a *app) aliasEditor(c *ui.Context, k tokens, s settingsTokens, e store.AliasEntity, act *func()) {
+	u := &a.aliasUI
+	ui.Column(c).Gap(8).Padding(8, 10).Radius(rr(8)).Background(k.track).Key("alias-ed-" + e.ID).Children(func() {
+		submit := false
+		field := func(name, label, hint string, v *string, focus bool) {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				text(c, name, 11, 16, 400, k.muted).SingleLine().Width(64).Shrink(0)
+				ui.Row(c).Grow(1).Basis(0).Height(30).Padding(0, 8).Radius(rr(8)).Background(s.input).Border(1, s.inputBorder).AlignItems(ui.Center).Children(func() {
+					in := ui.TextInputBase(c, v).Grow(1).Font(fontSans).FontSize(12).FixedLineHeight(17).TextColor(k.fg).PlaceholderColor(k.muted).Placeholder(hint).Label(label)
+					if focus {
+						in.Focus()
+					}
+					submit = in.Submitted() || submit
+				})
+			})
+		}
+		text(c, e.Placeholder, 11, 16, 500, k.muted).Font(fontMono).SingleLine()
+		field(trAs("原文", "Original"), fmt.Sprintf(tr("编辑 %s 的原文"), e.Placeholder), "", &u.editText, true)
+		field(trAs("其他叫法", "Also called"), trAs("其他叫法", "Also called"), trAs("用顿号分开，如：老张、三哥", "Separate with ; for example Al; Ally"), &u.editOthers, false)
+		if u.issue != "" {
+			text(c, u.issue, 11, 16, 400, k.danger).Wrap()
+		}
+		if core.HasLetter(u.editText, u.editOthers) {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				text(c, trAs("英文不分大小写", "Ignore letter case"), 11, 16, 400, k.fg).SingleLine().Grow(1).Basis(0)
+				toggle(c, s, &u.editIgnoreCase)
+			})
+		}
+		text(c, trAs("几种叫法换成同一个占位符，还原时写回「原文」。", "Every name becomes the same placeholder. Restoring writes back the original."), 11, 16, 400, k.muted).Wrap()
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			submit = button(c, s, "保存") || submit
+			if linkButton(c, k, "alias-ed-cancel", tr("取消")) {
+				*act = func() { u.editID, u.issue = "", "" }
+			}
+		})
+		if submit {
+			*act = func() { a.editAliasEntity(e.ID, u.editText, store.SplitAliasNames(u.editOthers), u.editIgnoreCase) }
 		}
 	})
 }
@@ -222,23 +276,29 @@ func (a *app) aliasCategoryForm(c *ui.Context, k tokens, s settingsTokens, st st
 	}
 }
 
-func (a *app) editAliasEntity(id, v string) {
+func (a *app) editAliasEntity(id, v string, others []string, ignoreCase bool) {
 	u := &a.aliasUI
 	st := a.store.Settings()
-	if issue := core.AliasOriginalIssue(v, st.AliasEntities, id); issue != "" {
-		u.issue = tr(issue)
-		return
+	others = slices.DeleteFunc(others, func(x string) bool { return x == v })
+	for _, name := range append([]string{v}, others...) {
+		if issue := core.AliasNameIssue(name, ignoreCase, st.AliasEntities, id); issue != "" {
+			u.issue = tr(issue)
+			if name != v {
+				u.issue = fmt.Sprintf(trAs("「%s」：%s", "“%s”: %s"), name, tr(issue))
+			}
+			return
+		}
 	}
 	a.patchSettings(func(x *store.Settings) {
 		x.AliasEntities = slices.Clone(x.AliasEntities)
 		for i := range x.AliasEntities {
 			if x.AliasEntities[i].ID == id {
-				x.AliasEntities[i].OriginalText = v
+				x.AliasEntities[i].OriginalText, x.AliasEntities[i].Others, x.AliasEntities[i].IgnoreCase = v, others, ignoreCase
 				x.AliasEntities[i].UpdatedAtMs = a.now().UnixMilli()
 			}
 		}
 	})
-	u.editID, u.editText, u.issue = "", "", ""
+	u.editID, u.editText, u.editOthers, u.issue = "", "", "", ""
 }
 
 func (a *app) deleteAliasEntity(id string) {

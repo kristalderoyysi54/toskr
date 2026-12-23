@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 // schemaFields：数据文件里所有会落盘的字段（类型.json 名），递归走遍 snapshot。
@@ -48,7 +49,7 @@ func schemaFields() []string {
 // 字段指纹：持久化结构体增删字段时这里会失败——把 SchemaVersion +1，再把下面的指纹换成报出来的新值。
 // 不改版本号的后果：旧版本应用读到带新字段的数据不会进只读，一保存就把新字段抹掉。
 func TestSchemaFingerprint(t *testing.T) {
-	const version, want = 38, "5d1d05ffdb47079b"
+	const version, want = 39, "d8d78966b24074b0"
 	sum := sha256.Sum256([]byte(strings.Join(schemaFields(), "\n")))
 	got := hex.EncodeToString(sum[:8])
 	if SchemaVersion != version || got != want {
@@ -94,6 +95,30 @@ func TestNewerSchemaIsReadOnly(t *testing.T) {
 	_ = s2.Flush()
 	if now, _ := os.ReadFile(path); !bytes.Equal(now, sealed) {
 		t.Fatal("只读期间文件不该被改写")
+	}
+}
+
+// 39 之前没记 AI 密钥是哪家的：升级时记到当前地址名下。恢复旧的恢复点不改归属（密钥在钥匙串里，没跟着回去）。
+func TestAIKeyHostUpgrade(t *testing.T) {
+	dir, key := t.TempDir(), bytes.Repeat([]byte{2}, 32)
+	st := DefaultSettings()
+	st.AIEndpoint = "https://API.DeepSeek.com/v1"
+	raw, _ := json.Marshal(snapshot{Version: 38, Settings: st})
+	sealed, _ := Seal(key, PurposeData, raw)
+	_ = os.WriteFile(filepath.Join(dir, DataFile), sealed, 0o600)
+	s, err := OpenDir(dir, key)
+	if err != nil || s.Settings().AIKeyHost != "api.deepseek.com" {
+		t.Fatal(s.Settings().AIKeyHost, err)
+	}
+	point, err := s.WriteRecoveryPoint("launch", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st = s.Settings()
+	st.AIKeyHost = "api.openai.com"
+	_ = s.SetSettings(st)
+	if err := s.RestoreRecoveryPoint(point); err != nil || s.Settings().AIKeyHost != "api.openai.com" {
+		t.Fatal(s.Settings().AIKeyHost, err)
 	}
 }
 

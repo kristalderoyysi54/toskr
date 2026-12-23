@@ -99,6 +99,7 @@ func TestTaskFilterAndCalendar(t *testing.T) {
 	if a.taskFilterOn || a.taskFilter.active() {
 		t.Fatal("关闭即清空")
 	}
+	a.patchSettings(func(s *store.Settings) { s.TaskCalView = "month" })
 	if err := tt.Click("显示任务日历"); err != nil {
 		t.Fatalf("日历开关不可点：%v", err)
 	}

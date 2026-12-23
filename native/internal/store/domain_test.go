@@ -185,7 +185,7 @@ func TestYearlyLeapDayRecurrence(t *testing.T) {
 	}
 	// 2100 年不是闰年仍取 2/28，2104 年回到 2/29
 	for _, c := range [][2]time.Time{{at(2099, 28), at(2100, 28)}, {at(2103, 28), at(2104, 29)}} {
-		if got, _ := nextDue(Task{Recurrence: "yearly", DueAt: c[0], RecurDay: 29}, c[0]); !got.Equal(c[1]) {
+		if got, _, _ := nextDue(Task{Recurrence: "yearly", DueAt: c[0], RecurDay: 29}, c[0]); !got.Equal(c[1]) {
 			t.Errorf("%v 之后应为 %v，得 %v", c[0], c[1], got)
 		}
 	}
@@ -202,7 +202,7 @@ func TestRecurDayFollowsManualReschedule(t *testing.T) {
 		{"改到另一个小月月末仍回到 31 日", at(4, 30, 9), at(5, 31, 9)},
 	}
 	for _, c := range cases {
-		if got, _ := nextDue(Task{Recurrence: "monthly", DueAt: c.due, RecurDay: 31}, c.due); !got.Equal(c.nxt) {
+		if got, _, _ := nextDue(Task{Recurrence: "monthly", DueAt: c.due, RecurDay: 31}, c.due); !got.Equal(c.nxt) {
 			t.Errorf("%s：应为 %v，得 %v", c.name, c.nxt, got)
 		}
 	}

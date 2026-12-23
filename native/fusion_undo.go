@@ -46,7 +46,7 @@ func (a *app) fuseDetachByUser(s *fuseSlot) {
 		return
 	}
 	k := a.fuseKeepNow() // 分掉最后一个时保存的那份会被清掉：先留一份
-	if s.own != nil { // 笔记窗：回成独立窗口；撤销 = 重新停进来（不走恢复组合、不对自己的进程发辅助功能请求）
+	if s.own != nil {    // 笔记窗：回成独立窗口；撤销 = 重新停进来（不走恢复组合、不对自己的进程发辅助功能请求）
 		a.fuseDetach(s, "用户分离", true)
 		when, o := fuseNow(), s.own
 		a.showHUDUndo("info", fmt.Sprintf(tr("已从融合移除 %s"), s.Title), func() {

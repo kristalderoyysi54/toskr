@@ -85,8 +85,8 @@ func (a *app) runAI(n store.Note, act aiAction) {
 		a.startAIReview(n, act)
 		return
 	}
-	st := a.store.Settings()
-	cfg := ai.Config{Endpoint: st.AIEndpoint, Key: aiKey(), Model: st.AIModel, Off: !st.AIOn(), Purpose: tr(act.label), Subject: aiSubject(n.Title, n.Text)}
+	cfg := a.aiConfig(tr(act.label))
+	cfg.Subject = aiSubject(n.Title, n.Text)
 	a.aiBusy, a.aiSel = n.ID, false
 	ctx, cancel := context.WithCancel(context.Background())
 	a.aiCancel = cancel

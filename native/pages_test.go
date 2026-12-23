@@ -373,7 +373,7 @@ func TestTaskBucketsAndDueBadge(t *testing.T) {
 			t.Errorf("dueBadge(%v) = %q，应为 %q", due, got, want)
 		}
 	}
-	if todayDefaultDue(now).Format("15:04") != "20:00" || todayDefaultDue(now.Add(time.Hour)).Format("15:04") != "21:00" {
+	if todayDefaultDue(now, 20).Format("15:04") != "20:00" || todayDefaultDue(now.Add(time.Hour), 20).Format("15:04") != "21:00" {
 		t.Fatal("今天默认到期")
 	}
 }

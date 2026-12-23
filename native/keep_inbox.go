@@ -383,7 +383,7 @@ func (a *app) inboxBulkMenu(m *ui.Menu) {
 
 var inboxDeleteAsk = func(n int) bool { // 测试替换
 	return confirmAsk(confirmSpec{icon: "trash-2", danger: true, title: trn("删除收件箱里的 %d 条？", n),
-		body: tr("已完成的条目不受影响。"), note: tr("删除后可在主面板的提示气泡中撤销一次。"), ok: tr("全部删除")})
+		body: tr("已完成的条目不受影响。"), note: trAs("删掉的在「最近删除」里留 7 天。", "Deleted notes stay in Recently Deleted for 7 days."), ok: tr("全部删除")})
 }
 
 // inboxDeleteAll：确认后删除收件箱里未完成的全部条目；气泡可整批撤销。
@@ -403,6 +403,7 @@ func (a *app) inboxDeleteAll() {
 					removed = append(removed, r)
 				}
 			}
+			a.store.Trash(removed, a.now())
 			a.reload()
 			a.showHUDStep("ok", fmt.Sprintf(tr("已清空收件箱 · 删除 %d 条"), len(removed)), func() {
 				_ = a.store.RestoreMany(removed)

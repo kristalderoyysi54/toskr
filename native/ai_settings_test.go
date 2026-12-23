@@ -35,19 +35,20 @@ func TestAISettings(t *testing.T) {
 	aiTest = func(_ context.Context, cfg ai.Config) error { return errors.New("AI 返回 401") }
 	aiDeleteKey = func() error { key = ""; return nil }
 
+	a.patchSettings(func(s *store.Settings) { s.AIKeyHost = "api.deepseek.com" })
 	a.openSettingsState()
 	set := ui.NewTester(a.settingsView, 1040, 4000)
 	a.setJump = "AI 智能"
 	set.Frame()
+	a.setAIEnd = "https://api.deepseek.com"
 	set.Frame()
 	for _, s := range []string{"AI 智能", "DeepSeek", "通义", "Base URL", "API Key", "已配置", "模型名", "连接测试"} {
 		if !set.HasText(s) {
 			t.Fatalf("缺 %q：%v", s, set.Texts())
 		}
 	}
-	if err := set.Click("DeepSeek"); err != nil {
-		t.Fatal(err)
-	}
+	mustClick(t, set, "OpenAI")
+	mustClick(t, set, "DeepSeek")
 	set.Frame()
 	if a.setAIEnd != "https://api.deepseek.com" {
 		t.Fatalf("预设应填入 Base URL：%q", a.setAIEnd)
@@ -70,6 +71,75 @@ func TestAISettings(t *testing.T) {
 	set.Frame()
 	if key != "" || a.hudText != tr("AI 密钥已删除") || !set.HasText("未配置") {
 		t.Fatalf("%q", a.hudText)
+	}
+}
+
+// 换了服务，原来那把密钥不外发：密钥行写明属于谁，测试连接和各 AI 入口都不发请求；填了新的才放行。
+// 模型按家记住，手填的地址切回「自定义」时还在。
+func TestAIKeyStaysWithItsHost(t *testing.T) {
+	a, _ := testApp(t)
+	oldKey, oldTest, oldSave := aiKey, aiTest, aiSaveKey
+	t.Cleanup(func() { aiKey, aiTest, aiSaveKey = oldKey, oldTest, oldSave })
+	key := "sk-old"
+	aiKey = func() string { return key }
+	aiSaveKey = func(k string) error { key = k; return nil }
+	var sent []ai.Config
+	aiTest = func(_ context.Context, cfg ai.Config) error { sent = append(sent, cfg); return nil }
+	on := true
+	a.patchSettings(func(s *store.Settings) {
+		s.AIEnabled, s.AIEndpoint, s.AIModel, s.AIKeyHost = &on, "https://api.deepseek.com", "deepseek-reasoner", "api.deepseek.com"
+	})
+	a.openSettingsState()
+	a.aiUI.keyKnown, a.aiUI.keySaved = true, true
+	set := ui.NewTester(a.settingsView, 1040, 4000)
+	a.setJump = "AI 智能"
+	set.Frame()
+	set.Frame()
+	pick := func(name, end, model string) {
+		t.Helper()
+		mustClick(t, set, name)
+		set.Frame()
+		if a.setAIEnd != end || a.setAIModel != model {
+			t.Fatalf("%s：%q %q", name, a.setAIEnd, a.setAIModel)
+		}
+	}
+	pick("OpenAI", "https://api.openai.com", "gpt-4o-mini")
+	flowShot(t, set, "ai-key-other")
+	if !set.HasText("现有密钥属于 api.deepseek.com，不会发给这里") {
+		t.Fatal(set.Texts())
+	}
+	mustClick(t, set, "测试连接")
+	if len(sent) != 0 || a.hudText != "先填这个服务的密钥" {
+		t.Fatal("旧密钥不该发给新服务", sent, a.hudText)
+	}
+	if cfg := a.aiConfig(""); cfg.Key != "" || !cfg.OtherKey {
+		t.Fatal("各入口也不该带上旧密钥", cfg)
+	}
+	if msg, _, row := a.aiMissing(); msg != "还没填这个服务的密钥" || row != "API Key" {
+		t.Fatal(msg, row)
+	}
+	a.setAIKey = "sk-new"
+	mustClick(t, set, "覆盖")
+	set.Frame()
+	mustClick(t, set, "测试连接")
+	waitUpd(a, func() bool { return !a.aiUI.testing })
+	if len(sent) != 1 || sent[0].Key != "sk-new" || a.store.Settings().AIKeyHost != "api.openai.com" {
+		t.Fatal(sent, a.store.Settings().AIKeyHost)
+	}
+
+	a.setAIModel = "gpt-x"
+	a.saveSettings()
+	pick("DeepSeek", "https://api.deepseek.com", "deepseek-reasoner")
+	pick("OpenAI", "https://api.openai.com", "gpt-x")
+	pick("自定义", "https://api.openai.com", "gpt-x") // 还没手填过：地址留着，在它上面改
+	a.setAIEnd, a.setAIModel = "https://gw.example.com/v1", "mine"
+	a.saveSettings()
+	pick("自定义", "https://gw.example.com/v1", "mine") // 再点一次不清空
+	pick("DeepSeek", "https://api.deepseek.com", "deepseek-reasoner")
+	pick("自定义", "https://gw.example.com/v1", "mine")
+	a.setAIEnd = "http://localhost:3425"
+	if cfg := a.aiDraftConfig(); cfg.Key != "" || !cfg.Local() {
+		t.Fatal("本机地址照发请求，但不带别家的密钥", cfg)
 	}
 }
 

@@ -38,7 +38,7 @@ type aliasHit struct {
 	e          store.AliasEntity
 }
 
-// scanAliases：精确子串匹配；正文里已是 [CODE_NN] 形态的片段不二次匹配；重叠时长者优先、再按位置。
+// scanAliases：逐个叫法找子串，词条打开「不分大小写」时英文字母不分大小写；正文里已是 [CODE_NN] 形态的片段不二次匹配；重叠时长者优先、再按位置。
 func scanAliases(text string, dict []store.AliasEntity) []aliasHit {
 	if text == "" || len(dict) == 0 {
 		return nil
@@ -57,20 +57,33 @@ func scanAliases(text string, dict []store.AliasEntity) []aliasHit {
 		ex = append(ex, [2]int{x[0], x[1]})
 	}
 	var hits []aliasHit
+	lower := ""
 	for _, e := range dict {
 		if e.OriginalText == "" || e.Placeholder == "" {
 			continue
 		}
-		for from := 0; from <= len(text)-len(e.OriginalText); {
-			i := strings.Index(text[from:], e.OriginalText)
-			if i < 0 {
-				break
+		for _, name := range e.Names() {
+			if name == "" {
+				continue
 			}
-			s := from + i
-			end := s + len(e.OriginalText)
-			from = end
-			if !overlaps(s, end, ex) {
-				hits = append(hits, aliasHit{s, end, e})
+			in := text
+			if e.IgnoreCase {
+				if lower == "" {
+					lower = store.ASCIILower(text)
+				}
+				in, name = lower, store.ASCIILower(name)
+			}
+			for from := 0; from <= len(in)-len(name); {
+				i := strings.Index(in[from:], name)
+				if i < 0 {
+					break
+				}
+				s := from + i
+				end := s + len(name)
+				from = end
+				if !overlaps(s, end, ex) {
+					hits = append(hits, aliasHit{s, end, e})
+				}
 			}
 		}
 	}
@@ -217,6 +230,11 @@ func SuggestAliasCategory(text string) string {
 
 // AliasOriginalIssue 同 Tauri aliasOriginalTextIssue；空串 = 可用。
 func AliasOriginalIssue(orig string, dict []store.AliasEntity, editingID string) string {
+	return AliasNameIssue(orig, false, dict, editingID)
+}
+
+// AliasNameIssue：查一种叫法能不能用；ignoreCase 是它所在词条的「不分大小写」，两边有一边打开就按不分大小写查重。
+func AliasNameIssue(orig string, ignoreCase bool, dict []store.AliasEntity, editingID string) string {
 	t := strings.TrimSpace(orig)
 	switch {
 	case t == "":
@@ -227,9 +245,17 @@ func AliasOriginalIssue(orig string, dict []store.AliasEntity, editingID string)
 		return "原文不能包含占位符形态的文字"
 	}
 	for _, e := range dict {
-		if e.ID != editingID && e.OriginalText == orig {
+		e.IgnoreCase = e.IgnoreCase || ignoreCase
+		if e.ID != editingID && e.Has(orig) {
 			return "该原文已存在于词典"
 		}
 	}
 	return ""
+}
+
+// HasLetter：有英文字母，「不分大小写」才有意义。
+func HasLetter(names ...string) bool {
+	return slices.ContainsFunc(names, func(s string) bool {
+		return store.ASCIILower(s) != s || strings.ContainsAny(s, "abcdefghijklmnopqrstuvwxyz")
+	})
 }

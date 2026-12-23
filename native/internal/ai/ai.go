@@ -18,6 +18,7 @@ import (
 type Config struct {
 	Endpoint string // Base URL，如 https://api.deepseek.com（带不带 /v1 都行）
 	Key      string
+	OtherKey bool // 存着密钥，但属于别的服务：Key 留空，不发给这个地址
 	Model    string
 	Off      bool   // 设置里关了「AI 智能」：所有 AI 入口都不发请求（连接测试除外）
 	Purpose  string // 用途（授权确认框里显示，如「润色」「图内翻译」）
@@ -35,6 +36,7 @@ var Authorize func(Request) error
 
 var (
 	ErrNoKey       = errors.New("还没填 AI 密钥（设置 › AI 智能）")
+	ErrOtherKey    = error(&netErr{errors.New("还没填这个服务的密钥（设置 › AI 智能）"), ErrNoKey})
 	ErrNoModel     = errors.New("还没选 AI 模型（设置 › AI 智能）")
 	ErrBadEndpoint = errors.New("AI 地址必须是 https（本机 http://localhost 除外）")
 	ErrDisabled    = errors.New("AI 还没打开（设置 › AI 智能）")
@@ -154,10 +156,13 @@ func loopback(host string) bool { return host == "localhost" || host == "127.0.0
 
 // keyErr：远程服务必须配密钥；本机网关多数不验密钥，没配也照发（用户 2026-12-12：配了本机网关仍被要求先存密钥）。
 func (c Config) keyErr() error {
-	if strings.TrimSpace(c.Key) == "" && !c.Local() {
-		return ErrNoKey
+	switch {
+	case strings.TrimSpace(c.Key) != "" || c.Local():
+		return nil
+	case c.OtherKey:
+		return ErrOtherKey
 	}
-	return nil
+	return ErrNoKey
 }
 
 // setAuth：有密钥才带 Authorization 头——空的「Bearer 」会被一些网关当成错误密钥拒掉。

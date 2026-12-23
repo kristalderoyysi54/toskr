@@ -98,6 +98,21 @@ func (a *app) startSnippetAdd() {
 	a.snipLabel, a.snipText, a.snipGroup = "", "", store.GeneralPromptGroup
 }
 
+// snipBox：模板内容的输入框；「插入…」选的变量插在光标处（选中的字换掉）。
+func (a *app) snipBox(c *ui.Context, k tokens, s settingsTokens) {
+	box := ui.Column(c).Padding(6, 8).Radius(rr(10)).Background(s.input).Border(1, s.inputBorder)
+	s.th.Well(box)
+	box.Children(func() {
+		ta := ui.TextAreaBase(c, &a.snipText).FillWidth().Lines(3, 10).Font(fontMono).FontSize(12).FixedLineHeight(17).TextColor(k.fg)
+		if tok := a.snip.insert; tok != "" {
+			a.snip.insert = ""
+			ta.Focus().ReplaceText(a.snip.sel[0], a.snip.sel[1], tok)
+		} else {
+			a.snip.sel[0], a.snip.sel[1] = ta.TextSelection()
+		}
+	})
+}
+
 func (a *app) editSnippets(fn func(ss []store.PromptSnippet) []store.PromptSnippet) {
 	st := a.store.Settings()
 	st.PromptSnippets = fn(slices.Clone(st.PromptSnippets))
@@ -145,7 +160,7 @@ func (a *app) templateSections(c *ui.Context, k tokens, s settingsTokens) []setS
 						fs.inputBorder = k.danger
 					}
 					ui.Column(c).Grow(1).Basis(0).Gap(4).Children(func() {
-						textBox(c, k, fs, &a.snipText, 3, 10)
+						a.snipBox(c, k, fs)
 						if missing {
 							text(c, trAs("先写内容", "Add the text first"), 11, 16, 400, k.danger)
 						}
@@ -160,7 +175,9 @@ func (a *app) templateSections(c *ui.Context, k tokens, s settingsTokens) []setS
 					if !strings.Contains(a.snipText, "{内容}") && button(c, s, "插入 {内容}") { // 同 Tauri insertContent（原生插在末尾）
 						a.snipText = strings.TrimRight(a.snipText, "\n") + "\n\n{内容}"
 					}
+					ui.PopoverMenuButton(c, trAs("插入…", "Insert…"), func(m *ui.Menu) { varMenu(m, func(tok string) { a.snip.insert = tok }) })
 				})
+				unknownVarNote(c, k, a.snipText)
 				a.snipPreview(c, k, s)
 				ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 					if len(groups) > 1 {
@@ -274,7 +291,12 @@ func (a *app) templateSections(c *ui.Context, k tokens, s settingsTokens) []setS
 			a.exportTemplates()
 		}
 	}}
-	own := setSection{title: tr("添加"), rows: []setRow{add, export}}
+	imp := setRow{title: trAs("导入模板", "Import templates"), hint: trAs("用「导出所有模板」存下的文件", "From a file saved by “Export all templates”"), control: func() {
+		if button(c, s, trAs("导入", "Import")) {
+			a.importTemplates()
+		}
+	}}
+	own := setSection{title: tr("添加"), rows: []setRow{add, imp, export}}
 	builtin := setSection{title: trAs("内置模板", "Built-in templates"), body: func() { a.builtinGrid(c, k, s, st) },
 		footer: trAs("点一下加进自己的列表，之后可以改", "Click to add one to your list; you can edit it later")}
 	switch {

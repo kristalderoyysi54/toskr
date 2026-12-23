@@ -198,7 +198,11 @@ func confirmView(c *ui.Context, cw *confirmWin) {
 		})
 	})
 	// 窗口高度跟随内容（mygo 的 FitContent 不管原生视图）：量上一帧，变了就改窗口并要一帧收敛
-	if h := int(math.Ceil(float64(root.Bounds().H))); h > 0 && h != cw.h {
+	h := int(math.Ceil(float64(root.Bounds().H)))
+	if h == 0 {
+		c.Invalidate() // 首帧还量不到：不主动要下一帧，窗口会停在初始高度，直到鼠标移动
+	}
+	if h > 0 && h != cw.h {
 		cw.h = h
 		if w := cw.win; w != nil {
 			wa := cw.wa

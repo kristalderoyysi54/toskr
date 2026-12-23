@@ -269,6 +269,7 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 			})
 		})
 		a.clipStickyBand(c, k)
+		a.clipStickyView(c, k)
 	})
 }
 
@@ -349,6 +350,53 @@ func (a *app) clipStickyBand(c *ui.Context, k tokens) {
 		}
 		return
 	}
+}
+
+// clipStickyView：第一段段头（挂着视图切换）滚出去后，右上角浮出一颗小钮，点开换视图；换完回到列表顶部。
+func (a *app) clipStickyView(c *ui.Context, k tokens) {
+	if a.hbar() || len(a.clipBandSpans) == 0 || a.clipScroll.Y <= a.clipBandSpans[0].y0+28 {
+		return
+	}
+	icon := map[string]string{"source": "app-window", "image": "image"}[a.clipView]
+	b := tipOf(c, ui.Box(c).Absolute().Top(6).Right(10).Size(22, 22).Radius(11).Center().Key("clip-sticky-view"), trAs("换视图", "Change view")).
+		Role(ui.RoleButton).Label(trAs("换视图", "Change view")).
+		Transition(ui.ElementTransition{Duration: 150 * time.Millisecond, Ease: easeStandard, Enter: &ui.Motion{Y: -4}, Exit: &ui.Motion{Y: -4}})
+	if !floatEdge(b, k) {
+		b.Background(k.card).Border(1, k.inputBorder).Shadow(0, 2, 6, -2, k.floatShadowA)
+	}
+	fg := k.muted
+	if b.Hovered() {
+		fg = k.fg
+	}
+	b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), 0.94)}, tweenControl)
+	b.Children(func() { licon(c, cmpOr(icon, "clock"), 12, fg) })
+	b.Menu(func(m *ui.Menu) {
+		for _, v := range clipViews {
+			if m.Item(clipViewLabel(v.id)).Radio(v.id == a.clipView).Chosen() && v.id != a.clipView {
+				a.pickClipView(v.id)
+				a.clipScroll.ScrollTo(0, 0, springSnappy)
+				c.Invalidate()
+			}
+		}
+	})
+}
+
+func clipViewLabel(id string) string {
+	switch id {
+	case "source":
+		return tr("按来源")
+	case "image":
+		return trAs("图片", "Images")
+	}
+	return tr("按时间")
+}
+
+// pickClipView：新视图从它所在的那一侧滑进来，内容在下两帧换（clipSwapStep）。
+func (a *app) pickClipView(id string) {
+	at := func(id string) int {
+		return slices.IndexFunc(clipViews, func(x struct{ id, label string }) bool { return x.id == id })
+	}
+	a.clipSwapDX, a.clipViewNext, a.clipNextArmed = 24*sign(at(id)-at(a.clipView)), id, false
 }
 
 // clipHeader 是分段头：10/14 标签 + 1px 细线；第一段右侧挂视图切换（按时间 / 按来源 / 图片）。
@@ -433,16 +481,11 @@ func (a *app) clipHeader(c *ui.Context, k tokens, label string, first bool, band
 						k.th.SegThumb(thumb)
 					}
 					fg := b.AnimateColor("fg", col, tweenControl)
-					label := tr(v.label)
-					if v.id == "image" {
-						label = trAs(v.label, "Images")
-					}
+					label := clipViewLabel(v.id)
 					overThumb(c, func() { text(c, label, 10, 14, w, fg) })
 				})
 				if b.Clicked() && !sel {
-					from := slices.IndexFunc(clipViews, func(x struct{ id, label string }) bool { return x.id == a.clipView })
-					to := slices.IndexFunc(clipViews, func(x struct{ id, label string }) bool { return x.id == v.id })
-					a.clipSwapDX, a.clipViewNext, a.clipNextArmed = 24*sign(to-from), v.id, false
+					a.pickClipView(v.id)
 					c.Invalidate()
 				}
 			}
@@ -965,6 +1008,9 @@ func (a *app) clipSwapStep(c *ui.Context) {
 			a.clipView, a.clipViewNext, a.clipNextArmed = a.clipViewNext, "", false
 			a.clipSwapAt = c.Now()
 			a.selected = 0
+			if v := strings.TrimPrefix(a.clipView, "time"); v != a.store.Settings().ClipView { // 重开后沿用
+				a.patchSettings(func(s *store.Settings) { s.ClipView = v })
+			}
 			a.reload()
 		}
 	}

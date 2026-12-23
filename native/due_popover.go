@@ -75,11 +75,11 @@ func (a *app) dueTrigger(c *ui.Context, k tokens, t store.Task, now time.Time, s
 	}
 }
 
-// openDuePopover：装载现值（无到期默认今天 20:00，同 Tauri）。
+// openDuePopover：装载现值（没有到期时间的先给今天的默认时间）。
 func (a *app) openDuePopover(t store.Task, now time.Time) {
 	a.dueOpenID = t.ID
 	if t.DueAt.IsZero() {
-		a.dueDraft = time.Date(now.Year(), now.Month(), now.Day(), 20, 0, 0, 0, now.Location())
+		a.dueDraft = a.todayDue(now)
 	} else {
 		a.dueDraft = t.DueAt
 	}
@@ -88,7 +88,7 @@ func (a *app) openDuePopover(t store.Task, now time.Time) {
 
 func (a *app) setTaskDue(t store.Task, at time.Time) {
 	if cur, ok := a.taskByID(t.ID); ok {
-		cur.DueAt = at
+		cur.DueAt, cur.PlannedAt = at, time.Time{} // 手动改日期 = 改整个系列
 		_ = a.store.UpdateTask(cur)
 	}
 	a.dueOpenID = ""
@@ -124,7 +124,7 @@ func (a *app) parseDue(raw string, t store.Task, now time.Time) (p quickParse, o
 	p = parseQuickTask(raw, now, nil)
 	if p.due.IsZero() && p.recurrence != "" {
 		if p.due = t.DueAt; !p.due.After(now) {
-			p.due = todayDefaultDue(now)
+			p.due = a.todayDue(now)
 		}
 	}
 	return p, p.due.After(now)
@@ -132,7 +132,7 @@ func (a *app) parseDue(raw string, t store.Task, now time.Time) (p quickParse, o
 
 func (a *app) setTaskWhen(t store.Task, p quickParse) {
 	a.mutateTask(t.ID, func(x *store.Task) {
-		x.DueAt = p.due
+		x.DueAt, x.PlannedAt = p.due, time.Time{}
 		if p.recurrence != "" {
 			x.Recurrence, x.RecurWeekdays, x.RecurDay = p.recurrence, p.weekdays, 0
 		}
@@ -307,11 +307,11 @@ func (a *app) recurrenceEditor(c *ui.Context, k tokens, t store.Task, now time.T
 			if optionChip(c, k, "rf-"+itoa(i), tr(recurLabels[i]), t.Recurrence == freq) {
 				a.mutateTask(t.ID, func(x *store.Task) {
 					if freq == "" {
-						x.Recurrence, x.RecurWeekdays, x.RecurBasis, x.RecurUntil, x.RecurCount, x.RecurDay = "", nil, "", time.Time{}, 0, 0
+						x.Recurrence, x.RecurWeekdays, x.RecurBasis, x.RecurUntil, x.RecurCount, x.RecurDay, x.PlannedAt = "", nil, "", time.Time{}, 0, 0, time.Time{}
 						return
 					}
 					if x.Recurrence != freq {
-						x.RecurDay = 0 // 换了频率，原定日从当前到期日重新算
+						x.RecurDay, x.PlannedAt = 0, time.Time{} // 换了频率，原定日从当前到期日重新算
 					}
 					x.Recurrence = freq
 					if freq != "weekly" {
@@ -348,7 +348,7 @@ func (a *app) recurrenceEditor(c *ui.Context, k tokens, t store.Task, now time.T
 					}
 					if len(next) > 0 { // 至少保留一天
 						slices.Sort(next)
-						a.mutateTask(t.ID, func(x *store.Task) { x.RecurWeekdays = next })
+						a.mutateTask(t.ID, func(x *store.Task) { x.RecurWeekdays, x.PlannedAt = next, time.Time{} })
 					}
 				}
 			}

@@ -126,7 +126,7 @@ func TestTriggerKeyWording(t *testing.T) {
 		t.Fatal(title)
 	}
 	for tag, want := range map[string]string{"pre-merge": "并入前", "pre-tauri-import": "从旧版导入前", "launch": "启动时"} {
-		if s := recoveryLabel("/x/pre-launch-1700000000000-" + tag + ".bak", time.Now()); !strings.HasSuffix(s, " · "+want) {
+		if s := recoveryLabel("/x/pre-launch-1700000000000-"+tag+".bak", time.Now()); !strings.HasSuffix(s, " · "+want) {
 			t.Fatal(s)
 		}
 	}

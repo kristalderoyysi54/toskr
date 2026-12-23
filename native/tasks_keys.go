@@ -135,7 +135,7 @@ func (a *app) taskQuickKeys(c *ui.Context, t store.Task) {
 		key   ui.Key
 		label string
 		at    time.Time
-	}{{ui.KeyT, "今天", todayDefaultDue(now)}, {ui.KeyM, "明天", base.AddDate(0, 0, 1)}, {ui.KeyW, "下周一", nextMonday(base)}} {
+	}{{ui.KeyT, "今天", a.todayDue(now)}, {ui.KeyM, "明天", base.AddDate(0, 0, 1)}, {ui.KeyW, "下周一", nextMonday(base)}} {
 		if c.Shortcut(0, o.key) {
 			a.moveTasksTo([]store.Task{t}, o.at, fmt.Sprintf(tr("已改到%s %s"), tr(o.label), clockText(o.at, "15:04")))
 		}

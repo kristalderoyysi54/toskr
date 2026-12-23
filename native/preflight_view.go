@@ -475,9 +475,15 @@ func (a *app) pfDictMenu(mm *ui.Menu, it pfItem, act *func()) {
 	if it.block() {
 		return
 	}
+	src := a.pfText(it.note)[it.f.Start:it.f.End]
+	if !a.pfRehearsal {
+		mm.Separator()
+		if mm.Item(trAs("以后不再提醒这个值", "Don't ask about this value again")).Chosen() {
+			*act = func() { a.pfAllow(it.f.Category, src) }
+		}
+	}
 	mm.Separator()
 	mm.Item(tr("加入词典")).Disabled(true)
-	src := a.pfText(it.note)[it.f.Start:it.f.End]
 	for _, cc := range slices.Concat(core.AliasPresetCategories, a.store.Settings().AliasCategories) {
 		if mm.Item(tr(cc.Label)).Chosen() {
 			code := cc.Code

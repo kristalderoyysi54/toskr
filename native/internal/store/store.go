@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,6 +60,9 @@ type Note struct {
 	SavedTo     string            `json:"savedTo,omitempty"`     // 剪贴卡「收下」后指向内容页里的那份副本（原卡留在剪贴页、不再按保留时长清理）
 	SourceURL   string            `json:"sourceUrl,omitempty"`   // 捕获时所在网页（浏览器复制带的来源地址 / 窗口文档地址）
 	SourceTitle string            `json:"sourceTitle,omitempty"` // 该网页的标题（窗口标题）；非浏览器应用为焦点窗口标题
+	DeletedAt   time.Time         `json:"deletedAt,omitzero"`    // 只有「最近删除」里的卡有（trash.go）
+	Frag        [2]int            `json:"-"`                     // 只发选中的一段时：它在原卡正文里的起止（字）；对不上原文是 {-1,-1}。只在发送副本上有
+	FromShot    bool              `json:"-"`                     // 截图识别出来直接发的文字，没有存成卡。只在发送副本上有
 	OCR         *ImageText        `json:"ocr,omitempty"`         // 图片自动识别的文字（只读、随 ImageFile：换了图即失效）；不进正文、不随发送 / 复制
 }
 
@@ -239,44 +243,50 @@ type Settings struct {
 	ClipSecretTTL       string            `json:"clipSecretTTL,omitempty"`       // 含密钥的剪贴：""= 10 分钟后删、"once" = 用一次后删、"normal" = 按普通保留期
 	ClipSecretFrom      time.Time         `json:"clipSecretFrom,omitzero"`       // 上面的短保留从这一刻起生效：之前复制的照普通保留期（升级 / 从「按保留时长」切回时记下）
 	// 外观细项（同 Tauri windowOpacity / panelOpacity / cardOpacity / hudDurationMs / companionGap；0 / nil = 默认）
-	WindowOpacity     float64      `json:"windowOpacity,omitempty"`          // 0.3–1，默认 1
-	PanelOpacity      float64      `json:"panelOpacity,omitempty"`           // 内容底色浓度 0.25–1，默认 0.62
-	CardOpacity       float64      `json:"cardOpacity,omitempty"`            // 0.3–1，默认 1
-	HUDDurationMs     int          `json:"hudDurationMs,omitempty"`          // 2000–10000，默认 3000
-	CompanionGap      *int         `json:"companionGap,omitempty"`           // 0–40，默认 8
-	CardTintOff       bool         `json:"cardTintOff,omitempty"`            // 卡片彩色通栏（Tauri cardTint，默认开）
-	ClipTemplate      string       `json:"clipCardTemplate,omitempty"`       // 已停用（用户 2026-12-01 去掉剪贴卡模板，剪贴页只有物件行）；字段留着免得持久化指纹变、SchemaVersion 升版
-	ContextMenu       []MenuItem   `json:"contextMenu,omitempty"`            // 卡片右键菜单的显隐与区内顺序（空 = 默认）
-	CalendarOn        bool         `json:"appleCalendarEnabled,omitempty"`   // 在「今天」显示苹果日历日程（只读）
-	CalendarHidden    []string     `json:"appleCalendarHiddenIds,omitempty"` // 不显示的日历
-	PageOrder         []string     `json:"pageOrder,omitempty"`              // 一级页签顺序（可拖动重排）
-	ScreenshotKey     string       `json:"screenshotKey"`
-	ScreenshotOff     bool         `json:"screenshotOff,omitempty"`      // 区域截图总开关（Tauri screenshotEnabled，默认开）
-	ShotHideSelf      bool         `json:"screenshotHideSelf,omitempty"` // 截图时隐藏 Toskr 自己的窗口（默认不隐藏）
-	AIActions         []AIAction   `json:"aiActions,omitempty"`          // 自定义 AI 动作（名称 + 一句指令），出现在卡片右键 / 详情窗「处理」里
-	AIEndpoint        string       `json:"aiEndpoint"`
-	AIModel           string       `json:"aiModel"`
-	AutoCheckUpdate   *bool        `json:"autoCheckUpdate,omitempty"`   // 自动检查更新（同 Tauri autoCheckUpdate，nil = 默认开）
-	AutoInstallUpdate bool         `json:"autoInstallUpdate,omitempty"` // 发现新版直接后台下载，重启后生效（同 Tauri，默认关）
-	AutoRestartUpdate bool         `json:"autoRestartUpdate,omitempty"` // 下载好的新版趁空闲自动重启换上（默认关；要和 AutoInstallUpdate 一起开）
-	UpdateEveryMin    int          `json:"updateEveryMin,omitempty"`    // 多少分钟检查一次更新（UpdateIntervals 之一，0 = 30）
-	UpdateButtonOff   bool         `json:"updateButtonOff,omitempty"`   // 有新版本时标题栏不显示「更新」按钮
-	AIEnabled         *bool        `json:"aiEnabled,omitempty"`         // 「AI 智能」总开关（同 Tauri aiEnabled）；nil = 旧数据，按开启
-	Companion         []string     `json:"companion"`                   // 伴随停靠的应用 bundle id
-	EdgeHide          bool         `json:"edgeHide"`
-	Currency          string       `json:"currency"`
-	BillRemind        []int        `json:"billDefaultReminderOffsets"`
-	PasteStepMs       int          `json:"pasteStepGapMs,omitempty"` // 0 = 自动，多图 600ms，其他 350ms
-	DueReminders      bool         `json:"dueReminders"`
-	ReminderVia       string       `json:"taskReminderChannel,omitempty"` // 任务提醒方式 hud | system | both（同 Tauri taskReminderChannel，空 = hud）
-	DuePresets        *[]DuePreset `json:"duePresets,omitempty"`          // 到期快捷档（同 Tauri duePresets）；nil = 默认七档，空 = 全删了
+	WindowOpacity     float64           `json:"windowOpacity,omitempty"`          // 0.3–1，默认 1
+	PanelOpacity      float64           `json:"panelOpacity,omitempty"`           // 内容底色浓度 0.25–1，默认 0.62
+	CardOpacity       float64           `json:"cardOpacity,omitempty"`            // 0.3–1，默认 1
+	HUDDurationMs     int               `json:"hudDurationMs,omitempty"`          // 2000–10000，默认 3000
+	CompanionGap      *int              `json:"companionGap,omitempty"`           // 0–40，默认 8
+	CardTintOff       bool              `json:"cardTintOff,omitempty"`            // 卡片彩色通栏（Tauri cardTint，默认开）
+	ClipTemplate      string            `json:"clipCardTemplate,omitempty"`       // 已停用（用户 2026-12-01 去掉剪贴卡模板，剪贴页只有物件行）；字段留着免得持久化指纹变、SchemaVersion 升版
+	ContextMenu       []MenuItem        `json:"contextMenu,omitempty"`            // 卡片右键菜单的显隐与区内顺序（空 = 默认）
+	CalendarOn        bool              `json:"appleCalendarEnabled,omitempty"`   // 在「今天」显示苹果日历日程（只读）
+	CalendarHidden    []string          `json:"appleCalendarHiddenIds,omitempty"` // 不显示的日历
+	PageOrder         []string          `json:"pageOrder,omitempty"`              // 一级页签顺序（可拖动重排）
+	ScreenshotKey     string            `json:"screenshotKey"`
+	ScreenshotOff     bool              `json:"screenshotOff,omitempty"`      // 区域截图总开关（Tauri screenshotEnabled，默认开）
+	ShotHideSelf      bool              `json:"screenshotHideSelf,omitempty"` // 截图时隐藏 Toskr 自己的窗口（默认不隐藏）
+	AIActions         []AIAction        `json:"aiActions,omitempty"`          // 自定义 AI 动作（名称 + 一句指令），出现在卡片右键 / 详情窗「处理」里
+	AIEndpoint        string            `json:"aiEndpoint"`
+	AIModel           string            `json:"aiModel"`
+	AIKeyHost         string            `json:"aiKeyHost,omitempty"`         // 钥匙串里那把 AI 密钥属于哪个主机（AIHost）；和当前地址不同就不发出去
+	AIModels          map[string]string `json:"aiModels,omitempty"`          // 提供商 → 上次用的模型
+	AICustomURL       string            `json:"aiCustomUrl,omitempty"`       // 上次手填的地址，切回「自定义」时还原
+	AutoCheckUpdate   *bool             `json:"autoCheckUpdate,omitempty"`   // 自动检查更新（同 Tauri autoCheckUpdate，nil = 默认开）
+	AutoInstallUpdate bool              `json:"autoInstallUpdate,omitempty"` // 发现新版直接后台下载，重启后生效（同 Tauri，默认关）
+	AutoRestartUpdate bool              `json:"autoRestartUpdate,omitempty"` // 下载好的新版趁空闲自动重启换上（默认关；要和 AutoInstallUpdate 一起开）
+	UpdateEveryMin    int               `json:"updateEveryMin,omitempty"`    // 多少分钟检查一次更新（UpdateIntervals 之一，0 = 30）
+	UpdateButtonOff   bool              `json:"updateButtonOff,omitempty"`   // 有新版本时标题栏不显示「更新」按钮
+	AIEnabled         *bool             `json:"aiEnabled,omitempty"`         // 「AI 智能」总开关（同 Tauri aiEnabled）；nil = 旧数据，按开启
+	Companion         []string          `json:"companion"`                   // 伴随停靠的应用 bundle id
+	EdgeHide          bool              `json:"edgeHide"`
+	Currency          string            `json:"currency"`
+	BillRemind        []int             `json:"billDefaultReminderOffsets"`
+	PasteStepMs       int               `json:"pasteStepGapMs,omitempty"` // 0 = 自动，多图 600ms，其他 350ms
+	DueReminders      bool              `json:"dueReminders"`
+	ReminderVia       string            `json:"taskReminderChannel,omitempty"` // 任务提醒方式 hud | system | both（同 Tauri taskReminderChannel，空 = hud）
+	DuePresets        *[]DuePreset      `json:"duePresets,omitempty"`          // 到期快捷档（同 Tauri duePresets）；nil = 默认七档，空 = 全删了
 
 	PasteStepByApp map[string]int `json:"pasteStepByApp,omitempty"` // Bundle ID → 毫秒，未设置跟随全局
 
 	// 与 Tauri 一致的可选功能域（默认关闭）：订阅进「提醒」页第三个子视图，秘文进「内容」页
 	SubscriptionsEnabled bool   `json:"subscriptionsEnabled"`
-	BillView             string `json:"billView,omitempty"` // 订阅页「周 / 月」视图记忆（同 Tauri localStorage）
-	TaskView             string `json:"taskView,omitempty"` // 任务页列表视图记忆："" = 按分组 | time | priority
+	TaskCalView          string `json:"taskCalView,omitempty"`  // 任务月历「周 / 月」："" = 周 | month
+	TodayHour            int    `json:"todayDueHour,omitempty"` // 今天的任务没写时间时几点到期（TodayHours 之一，0 = 20）
+	ClipView             string `json:"clipView,omitempty"`     // 剪贴页上次的视图："" = 按时间 | source | image
+	BillView             string `json:"billView,omitempty"`     // 订阅页「周 / 月」视图记忆（同 Tauri localStorage）
+	TaskView             string `json:"taskView,omitempty"`     // 任务页列表视图记忆："" = 按分组 | time | priority
 	SecretEnabled        bool   `json:"secretEnabled"`
 	// 面板菜单「位置与停靠」：CompanionOff 关闭跟随应用；FreeMove 不再自动贴屏幕右缘
 	SecretKeys         []SecretKey `json:"secretKeys,omitempty"`
@@ -339,9 +349,13 @@ type Settings struct {
 	RemindersError   string    `json:"appleRemindersLastError,omitempty"`
 	RemindersSyncAt  time.Time `json:"appleRemindersLastSyncAt,omitempty"`
 	// 发送前隐私检查（同 Tauri firewallEnabled / firewallDisabledWarnCategories / firewallCustomSensitiveFields；默认开）
-	FirewallOff          bool     `json:"firewallOff,omitempty"`
-	FirewallDisabledWarn []string `json:"firewallDisabledWarnCategories,omitempty"`
-	FirewallCustomFields []string `json:"firewallCustomSensitiveFields,omitempty"`
+	FirewallOff          bool              `json:"firewallOff,omitempty"`
+	FirewallDisabledWarn []string          `json:"firewallDisabledWarnCategories,omitempty"`
+	JoinStyle            string            `json:"joinStyle,omitempty"`       // 几张卡一起发的拼法："" 编号 | blank 空一行 | line 分隔线
+	TemplateFills        map[string]string `json:"templateFills,omitempty"`   // 模板里每个空上次填的值（空的名字 → 值）
+	FirewallSkipLAN      bool              `json:"firewallSkipLan,omitempty"` // 「IP 地址」里内网地址不提醒
+	FirewallAllowed      AllowList         `json:"firewallAllowed,omitempty"` // 不再提醒的值（allowed.go）
+	FirewallCustomFields []string          `json:"firewallCustomSensitiveFields,omitempty"`
 	// 可逆化名（同 Tauri aliasEntitiesEnabled / aliasEntities / aliasCustomCategories / aliasNextNumberByCategory / aliasAutoRestoreOnCapture；开关用「关闭」语义）
 	AliasOff           bool            `json:"aliasOff,omitempty"`
 	AliasEntities      []AliasEntity   `json:"aliasEntities,omitempty"`
@@ -413,7 +427,7 @@ func evaluationDefaults() Settings {
 // SchemaVersion：数据文件的格式版本。两种身份（迭代期 / 正式版）可能读写同一份数据，而反序列化会丢掉不认识的字段——
 // 旧版本一保存，新版本写的字段就没了。所以读到比自己新的版本一律只读（ErrNewer）。
 // 给持久化的结构体增删字段时把它 +1（schema_test.go 的字段指纹会在忘了改时失败）。
-const SchemaVersion = 38
+const SchemaVersion = 39
 
 type snapshot struct {
 	Version      int            `json:"version"`
@@ -428,6 +442,7 @@ type snapshot struct {
 	Outcomes     []OutcomeEvent `json:"outcomes,omitempty"`
 	Messages     []Message      `json:"messages,omitempty"`
 	MessagesGone []string       `json:"messagesGone,omitempty"` // 删过的消息标识：重放账本时不再收回
+	Trash        []Note         `json:"trash,omitempty"`        // 最近删除（trash.go）
 	SendCounted  bool           `json:"sendCounted,omitempty"`  // 笔记发送次数已按发送历史回填过（只做一次）
 }
 
@@ -441,6 +456,13 @@ func (sn *snapshot) UnmarshalJSON(b []byte) error {
 		for i := range sn.Bills {
 			sn.Bills[i].restoreDueDay()
 		}
+	}
+	if sn.Version < 39 { // 之前没记密钥是哪家的：当作属于正在用的地址
+		at := sn.Settings.AIEndpoint
+		if at == "" {
+			at = DefaultSettings().AIEndpoint
+		}
+		sn.Settings.AIKeyHost = AIHost(at)
 	}
 	return nil
 }
@@ -456,6 +478,7 @@ type Store struct {
 	dir          string
 	key          []byte
 	notes        []Note
+	trash        []Note // 最近删除（trash.go）
 	settings     Settings
 	sections     []Section
 	tasks        []Task
@@ -531,7 +554,7 @@ func OpenDir(dir string, key []byte) (*Store, error) {
 	s.notes, s.settings = snap.Notes, mergeSettings(snap.Settings)
 	s.sections, s.tasks, s.taskSections, s.bills, s.secrets = snap.Sections, snap.Tasks, snap.TaskSections, snap.Bills, snap.Secrets
 	s.deliveries, s.outcomes = snap.Deliveries, snap.Outcomes
-	s.messages, s.messagesGone, s.sendCounted = snap.Messages, snap.MessagesGone, snap.SendCounted
+	s.messages, s.messagesGone, s.sendCounted, s.trash = snap.Messages, snap.MessagesGone, snap.SendCounted, snap.Trash
 	s.disk = stampOf(filepath.Join(dir, DataFile))
 	s.newer = snap.Version > SchemaVersion
 	return s, nil
@@ -576,7 +599,7 @@ func (s *Store) ReloadFromDisk() error {
 	s.notes, s.settings = snap.Notes, mergeSettings(snap.Settings)
 	s.sections, s.tasks, s.taskSections, s.bills, s.secrets = snap.Sections, snap.Tasks, snap.TaskSections, snap.Bills, snap.Secrets
 	s.deliveries, s.outcomes = snap.Deliveries, snap.Outcomes
-	s.messages, s.messagesGone, s.sendCounted = snap.Messages, snap.MessagesGone, snap.SendCounted
+	s.messages, s.messagesGone, s.sendCounted, s.trash = snap.Messages, snap.MessagesGone, snap.SendCounted, snap.Trash
 	s.disk, s.conflict, s.dirty = stampOf(path), false, false
 	s.newer = snap.Version > SchemaVersion
 	s.mu.Unlock()
@@ -835,6 +858,7 @@ func (s *Store) Restore(n Note, pos int) error {
 		}
 		pos = min(max(pos, 0), len(s.notes))
 		s.notes = slices.Insert(s.notes, pos, n)
+		s.untrash()
 		return true
 	})
 }
@@ -1146,7 +1170,16 @@ func Fingerprint(notes []Note) string {
 func (s *Store) snapshotLocked() snapshot {
 	return snapshot{Version: SchemaVersion, Notes: s.notes, Settings: s.settings, Sections: s.sections,
 		Tasks: s.tasks, TaskSections: s.taskSections, Bills: s.bills, Secrets: s.secrets, Deliveries: s.deliveries, Outcomes: s.outcomes,
-		Messages: s.messages, MessagesGone: s.messagesGone, SendCounted: s.sendCounted}
+		Messages: s.messages, MessagesGone: s.messagesGone, SendCounted: s.sendCounted, Trash: s.trash}
+}
+
+// AIHost 是地址里的主机（带端口，小写）；认不出返回空。
+func AIHost(endpoint string) string {
+	u, err := url.Parse(strings.TrimSpace(endpoint))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(u.Host), ":443")
 }
 
 // mergeSettings 用默认值补齐旧版本数据里缺的字段（只补零值）。
@@ -1180,6 +1213,16 @@ func mergeSettings(st Settings) Settings {
 		st.ClipExcludedApps = slices.Clone(st.ExcludedApps)
 	}
 	return st
+}
+
+// TodayHours 是「今天任务的默认时间」可选的钟点。
+var TodayHours = []int{12, 18, 20, 21}
+
+func (st Settings) TodayDueHour() int {
+	if slices.Contains(TodayHours, st.TodayHour) {
+		return st.TodayHour
+	}
+	return 20
 }
 
 // 外观细项的生效值（未设 = Tauri 默认）。

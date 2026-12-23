@@ -208,7 +208,12 @@ func TestCoachOwnsPermissionPrompt(t *testing.T) {
 		a, tt := testApp(t, "已有笔记")
 		a.patchSettings(func(x *store.Settings) { x.ColorScheme = scheme })
 		a.permAX = false
-		banner := func() bool { tt.Frame(); tt.Advance(time.Second); tt.Frame(); return tt.HasText("需要「辅助功能」权限") }
+		banner := func() bool {
+			tt.Frame()
+			tt.Advance(time.Second)
+			tt.Frame()
+			return tt.HasText("需要「辅助功能」权限")
+		}
 		if !banner() {
 			t.Fatal(scheme, "没开教程时应有横幅")
 		}

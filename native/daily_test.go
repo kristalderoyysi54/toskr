@@ -356,7 +356,9 @@ func TestDailyWrite(t *testing.T) {
 	}
 	on := true
 	aiKey = func() string { return "k" }
-	a.patchSettings(func(s *store.Settings) { s.AIEnabled, s.AIEndpoint, s.AIModel = &on, "https://api.example.com/v1", "m" })
+	a.patchSettings(func(s *store.Settings) {
+		s.AIEnabled, s.AIEndpoint, s.AIModel, s.AIKeyHost = &on, "https://api.example.com/v1", "m", "api.example.com"
+	})
 	settled(tt, false)
 	if !strings.Contains(strings.Join(tt.Texts(), "|"), "会发给 api.example.com") {
 		t.Fatal("要写明发到哪", tt.Texts())
@@ -454,7 +456,9 @@ func TestDailyShots(t *testing.T) {
 	t.Cleanup(func() { aiKey = oldKey })
 	on := true
 	aiKey = func() string { return "k" }
-	a.patchSettings(func(s *store.Settings) { s.AIEnabled, s.AIEndpoint, s.AIModel = &on, "https://api.deepseek.com", "m" })
+	a.patchSettings(func(s *store.Settings) {
+		s.AIEnabled, s.AIEndpoint, s.AIModel, s.AIKeyHost = &on, "https://api.deepseek.com", "m", "api.deepseek.com"
+	})
 	settled(tt, false)
 	shotLD(t, a, tt, "daily")
 	r, _ := tt.Find("删掉：退款接口加上幂等")

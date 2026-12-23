@@ -90,15 +90,15 @@ func (a *app) triageApply(choice string) {
 		default:
 			switch choice {
 			case "today":
-				t.DueAt = todayDefaultDue(now)
+				t.Postpone(a.todayDue(now))
 			case "tomorrow":
-				t.DueAt = base.AddDate(0, 0, 1)
+				t.Postpone(base.AddDate(0, 0, 1))
 			case "week":
-				t.DueAt = nextMonday(base)
+				t.Postpone(nextMonday(base))
 			case "none":
-				t.DueAt = time.Time{}
+				t.Postpone(time.Time{})
 			}
-			t.RemindedAt, t.EarlyReminded, t.Spark = time.Time{}, nil, false // 灵感定了日子（或不设期限）就转为待办
+			t.Spark = false // 灵感定了日子（或不设期限）就转为待办
 			_ = a.store.UpdateTask(t)
 			st.undo = append(st.undo, func() { _ = a.store.UpdateTask(before) })
 		}

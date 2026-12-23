@@ -246,6 +246,7 @@ func (s *Store) ReplaceFromBackup(p *Preview, own bool) error {
 		s.notes, s.sections, s.tasks, s.taskSections = sn.Notes, sn.Sections, sn.Tasks, sn.TaskSections
 		s.bills, s.secrets, s.deliveries, s.outcomes = sn.Bills, sn.Secrets, sn.Deliveries, sn.Outcomes
 		s.messages, s.messagesGone, s.sendCounted = sn.Messages, sn.MessagesGone, sn.SendCounted
+		s.untrash()
 		if own {
 			mergeOwnContent(&s.settings, sn.Settings)
 		}

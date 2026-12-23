@@ -67,7 +67,7 @@ func TestPrivacyProtectionPage(t *testing.T) {
 			t.Fatalf("缺 %q：%v", s, set.Texts())
 		}
 	}
-	if set.HasText("原文（精确匹配，区分大小写）") {
+	if set.HasText("按写法逐字匹配，英文不分大小写") {
 		t.Fatal("添加表单默认收起")
 	}
 	if err := set.Click("+ 添加"); err != nil {

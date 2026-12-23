@@ -42,6 +42,7 @@ var cmdAlias = map[string]string{
 	"sub-bills":         "账单 扣款 还款 dingyue dy zhangdan zd bills subscriptions",
 	"join":              "会议 开会 入会 huiyi hy meeting join",
 	"add-section":       "加分组 分类 文件夹 xinjian fenzu fz folder group",
+	"trash":             "回收站 废纸篓 恢复 找回 误删 zuijin shanchu sc trash deleted",
 	"recent":            "历史 发过 jilu fasong history",
 	"settings":          "偏好 选项 shezhi sz preferences settings",
 	"screenshot":        "截屏 抓图 jietu jt screenshot capture",
@@ -160,7 +161,7 @@ func (a *app) commandItems(raw string) []cmdItem {
 		}})
 	}
 	st := a.store.Settings()
-	acts = append(a.joinCommands(), acts...) // 会快开了：排最前
+	acts = append(a.joinCommands(), acts...)                                                                   // 会快开了：排最前
 	goPage := func(page int) string { return fmt.Sprintf(trAs("切到%s页", "Go to %s"), tr(pageLabel(st, page))) } // 名字跟着页签
 	acts = append(acts,
 		cmdItem{id: "page-notes", group: "动作", label: goPage(pageNotes), shortcut: "⌘←→", run: func() { a.switchPage(pageNotes) }},
@@ -171,6 +172,10 @@ func (a *app) commandItems(raw string) []cmdItem {
 		cmdItem{id: "add-section", group: "动作", label: tr("新建分组"), run: func() {
 			a.switchPage(pageNotes)
 			a.noteSub, a.newSecOn, a.newSec = 0, true, ""
+		}},
+		cmdItem{id: "trash", group: "动作", label: trAs("最近删除", "Recently Deleted"), run: func() {
+			a.switchPage(pageNotes)
+			a.noteSub, a.trashOpen = 0, true
 		}},
 		cmdItem{id: "recent", group: "动作", label: tr("最近发送记录"), run: func() { a.drawerOpen = true }},
 		cmdItem{id: "settings", group: "动作", label: tr("打开设置"), shortcut: "⌘,", run: a.openSettings},

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -143,18 +144,27 @@ func (a *app) taskFilterBar(c *ui.Context, k tokens, count int) {
 }
 
 // taskCalendar：任务月历（同 Tauri TaskCalendar）：有到期任务的天显示未完成计数，订阅开启时显示账单扣款点；
-// 点选某天列出当天任务，并可为该天添加任务（今天 20:00、其余 9:00 到期）。
+// 点选某天列出当天任务，并可为该天添加任务（今天用默认时间、其余 9:00 到期）。
+// 默认只画一周一行，月历占高（用户 2026-12-23 选任17）；翻到别的周 / 月时选中日不变。
 func (a *app) taskCalendar(c *ui.Context, k tokens, now time.Time) {
 	s := stok(c)
 	if a.taskCalDay.IsZero() {
 		a.taskCalDay = dayStart(now)
 	}
 	today := dayStart(now)
+	month := a.store.Settings().TaskCalView == "month"
 	first := time.Date(now.Year(), now.Month()+time.Month(a.taskCalMonth), 1, 0, 0, 0, 0, now.Location())
 	end := first.AddDate(0, 1, 0)
 	lead := (int(first.Weekday()) + 6) % 7
 	rows := (lead + end.AddDate(0, 0, -1).Day() + 6) / 7
 	gridStart := first.AddDate(0, 0, -lead)
+	title, moved, prev, next := first, &a.taskCalMonth, tr("上个月"), tr("下个月")
+	if !month {
+		gridStart = monday(today).AddDate(0, 0, 7*a.taskCalWeek)
+		first, end, rows = gridStart, gridStart.AddDate(0, 0, 7), 1
+		title, moved = gridStart.AddDate(0, 0, 3), &a.taskCalWeek // 跨月的一周按周四算
+		prev, next = trAs("上一周", "Previous week"), trAs("下一周", "Next week")
+	}
 	billsOn := a.store.Settings().SubscriptionsEnabled
 	showBills := billsOn && !a.taskCalHideBills
 	byDay := map[time.Time][]store.Task{}
@@ -182,7 +192,7 @@ func (a *app) taskCalendar(c *ui.Context, k tokens, now time.Time) {
 	ui.Column(c).Gap(6).Children(func() {
 		ui.Column(c).Padding(8).Radius(12).Background(k.track).Children(func() {
 			ui.Row(c).Margin(0, 0, 4, 0).Gap(4).AlignItems(ui.Center).Children(func() {
-				text(c, monthYear(first), 11, 16, 600, k.fg).FontFeatures("tnum").Padding(0, 0, 0, 4).Grow(1)
+				text(c, monthYear(title), 11, 16, 600, k.fg).FontFeatures("tnum").SingleLine().Padding(0, 0, 0, 4).Grow(1).Basis(0)
 				if billsOn || a.store.Settings().CalendarOn { // 同 Tauri：订阅或苹果日历任一开着就给「任务」开关
 					if toggleChip(c, k, tr("任务"), !a.taskCalHideTasks) {
 						a.taskCalHideTasks = !a.taskCalHideTasks
@@ -193,21 +203,28 @@ func (a *app) taskCalendar(c *ui.Context, k tokens, now time.Time) {
 						a.taskCalHideBills = !a.taskCalHideBills
 					}
 				}
-				if a.taskCalMonth != 0 {
+				if *moved != 0 {
 					b := ui.Box(c).Padding(2, 6).Radius(rr(6)).Role(ui.RoleButton).Label(tr("今天"))
 					if b.Hovered() {
 						b.Background(k.hoverBg)
 					}
 					b.Children(func() { text(c, tr("今天"), 10, 14, 400, k.muted) })
 					if b.Clicked() {
-						a.taskCalMonth = 0
+						*moved = 0
 					}
 				}
-				if a.iconButton(c, k, "chevron-left", 18, 12, tr("上个月")) {
-					a.taskCalMonth--
+				view := "week"
+				if month {
+					view = "month"
 				}
-				if a.iconButton(c, k, "chevron-right", 18, 12, tr("下个月")) {
-					a.taskCalMonth++
+				if v, ok := miniSegmented(c, k, view, [][2]string{{"week", trAs("周", "Week")}, {"month", trAs("月", "Month")}}); ok {
+					a.setTaskCalView(v, today)
+				}
+				if a.iconButton(c, k, "chevron-left", 18, 12, prev) {
+					*moved--
+				}
+				if a.iconButton(c, k, "chevron-right", 18, 12, next) {
+					*moved++
 				}
 			})
 			ui.Row(c).Gap(4).Children(func() {
@@ -328,6 +345,20 @@ func (a *app) taskCalendar(c *ui.Context, k tokens, now time.Time) {
 	})
 }
 
+// setTaskCalView：换「周 / 月」，翻到选中那天所在的那一页。
+func (a *app) setTaskCalView(v string, today time.Time) {
+	if v == "week" {
+		v = ""
+	}
+	a.patchSettings(func(s *store.Settings) { s.TaskCalView = v })
+	d := a.taskCalDay
+	a.taskCalMonth = (d.Year()-today.Year())*12 + int(d.Month()) - int(today.Month())
+	a.taskCalWeek = int(math.Round(monday(d).Sub(monday(today)).Hours() / 24 / 7)) // 夏令时那周差一小时
+}
+
+// monday：那天所在一周的周一。
+func monday(day time.Time) time.Time { return day.AddDate(0, 0, -(int(day.Weekday())+6)%7) }
+
 // calPendingColors：月历日格待办胶囊——含已过期未完成的日子用危险色，其余中性灰（红色只表示逾期）。
 func calPendingColors(k tokens, late bool) (bg, fg ui.Color) {
 	if late {
@@ -341,12 +372,11 @@ func (a *app) addTaskForDay(today time.Time) bool {
 	if t.Text == "" {
 		return false
 	}
-	hour := 9
-	if a.taskCalDay.Equal(today) {
-		hour = 20 // 今天上午加任务用 9:00 会立刻变逾期红
-	}
 	d := a.taskCalDay
-	t.DueAt = time.Date(d.Year(), d.Month(), d.Day(), hour, 0, 0, 0, d.Location())
+	t.DueAt = time.Date(d.Year(), d.Month(), d.Day(), 9, 0, 0, 0, d.Location())
+	if d.Equal(today) {
+		t.DueAt = a.todayDue(a.now())
+	}
 	a.store.AddTask(t)
 	a.taskCalDraft = ""
 	a.showHUD("added", fmt.Sprintf(tr("已加到 %s"), monthDay(d)))

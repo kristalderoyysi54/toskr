@@ -13,10 +13,10 @@ func init() {
 		"复制并存入「剪贴」 ⏎ · 长按选分组": "Copy and save to Clips ⏎ · Hold for group", "截图快捷键": "Screenshot shortcut",
 		"已恢复，%d 扇窗已关闭": "Restored. %d {window was|windows were} closed.", "已接着原来的融合，%d 扇窗没找到": "Fusion is back. %d {window|windows} not found.",
 		"%d 扇窗等屏幕接上或切到那个桌面再放回": "%d {window goes|windows go} back once the display or desktop is available",
-		"%d 扇窗等屏幕接上再放回": "%d {window goes|windows go} back once the display is connected",
-		"%d 扇窗等切到那个桌面再放回": "%d {window goes|windows go} back once you switch to that desktop",
-		" · %d 条待发没发出": " · %d queued {message|messages} not sent",
-		"密码": "Passwords", "钥匙串访问": "Keychain Access",
+		"%d 扇窗等屏幕接上再放回":        "%d {window goes|windows go} back once the display is connected",
+		"%d 扇窗等切到那个桌面再放回":      "%d {window goes|windows go} back once you switch to that desktop",
+		" · %d 条待发没发出":         " · %d queued {message|messages} not sent",
+		"密码":                   "Passwords", "钥匙串访问": "Keychain Access",
 	} {
 		if _, ok := en[k]; !ok {
 			en[k] = v

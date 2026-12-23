@@ -293,7 +293,7 @@ func init() { // 设置 → 粘贴与隐私：粘贴规则主从布局 / 隐私�
 		"全局隐私检查已关闭，这项规则暂不生效；开启后使用所选策略。":     "Privacy check is off, so this has no effect until it is turned on.",
 		"普通提示项保留原文时，发送前需要确认。":               "Keeping the original of a flagged item asks for confirmation before sending.",
 		"普通提示项允许保留原文；高风险原文仍需二次确认。":          "Flagged items may keep their original; high-risk originals still need a second confirmation.",
-		"输出格式": "Output format", 
+		"输出格式": "Output format",
 		"收起面板": "Hide panel", "保持打开": "Keep open",
 		"自动按回车：内容会直接提交或执行，只适合明确可信的目标。": "Auto Return submits or runs the content right away; use it only for trusted targets.",
 		"改动即时生效": "Changes apply immediately", "恢复默认": "Restore default", "%s 已恢复默认规则": "%s now uses the default rule",

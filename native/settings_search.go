@@ -218,6 +218,8 @@ func (a *app) aiMissing() (msg, act, row string) {
 	switch {
 	case cfg.Off:
 		return aiNeed(ai.ErrDisabled)
+	case cfg.OtherKey && !cfg.Local():
+		return aiNeed(ai.ErrOtherKey)
 	case strings.TrimSpace(cfg.Key) == "" && !cfg.Local():
 		return aiNeed(ai.ErrNoKey)
 	case strings.TrimSpace(cfg.Model) == "":
@@ -230,6 +232,8 @@ func aiNeed(err error) (msg, act, row string) {
 	switch {
 	case errors.Is(err, ai.ErrDisabled):
 		return trAs("AI 还没打开", "AI is off"), trAs("打开 AI", "Turn on AI"), tr("AI 智能")
+	case errors.Is(err, ai.ErrOtherKey):
+		return trAs("还没填这个服务的密钥", "No key for this service yet"), trAs("填密钥", "Add key"), "API Key"
 	case errors.Is(err, ai.ErrNoKey):
 		return trAs("还没填 AI 密钥", "No AI key yet"), trAs("填密钥", "Add key"), "API Key"
 	case errors.Is(err, ai.ErrNoModel):

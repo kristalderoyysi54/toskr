@@ -586,8 +586,8 @@ func init() {
 	for zh, e := range map[string]string{
 		"消息": "Messages", "待处理": "To do", "等待回复": "Awaiting reply", "已处理": "Done", "恢复": "Restore",
 		"没有待处理消息": "No messages to handle", "没有等待回复的消息": "No messages awaiting reply", "还没有已处理消息": "No handled messages yet",
-		"没有匹配「%s」的消息": "No messages match “%s”", 
-		"@我": "@me", "特别关注": "Following", "组合规则": "Rule", "已选 %d": "%d selected", "删除所选消息": "Delete selected messages", "取消选择": "Clear selection",
+		"没有匹配「%s」的消息": "No messages match “%s”",
+		"@我":          "@me", "特别关注": "Following", "组合规则": "Rule", "已选 %d": "%d selected", "删除所选消息": "Delete selected messages", "取消选择": "Clear selection",
 		"已恢复 %d 条为待处理": "Restored %d to to-do", "已处理 %d 条消息": "Handled %d {message|messages}", "已删除 %d 条消息": "Deleted %d {message|messages}",
 		"清空已处理": "Clear handled", "已清空 %d 条已处理消息": "Cleared %d handled {message|messages}", "未知发送者": "Unknown sender", "非文本消息": "Non-text message",
 		"已转任务": "Linked to task", "展开全文 · %d 字": "Show all · %d {char|chars}", "收起全文": "Show less", "前文": "Earlier", "前文 · %d": "Earlier · %d",
@@ -601,7 +601,7 @@ func init() {
 		"消息监听（实验）": "Message watch (experimental)", "只读，不标已读、不发消息": "Read-only; never marks as read or sends messages",
 		"消息监听": "Message watch", "监听目标": "Watch target", "收哪些消息": "Which messages", "数据存储": "Storage",
 		"先选择要监听的 IM": "Pick the IM to watch first",
-		"正在接入…": "Connecting…", "等待粘贴脚本": "Waiting for the script",
+		"正在接入…":      "Connecting…", "等待粘贴脚本": "Waiting for the script",
 		"添加规则": "Add rule", "新规则": "New rule", "保存规则": "Save rule",
 	} {
 		if _, ok := en[zh]; !ok {

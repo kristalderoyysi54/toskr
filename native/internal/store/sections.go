@@ -164,6 +164,11 @@ func (s *Store) DeleteSection(id string) (undo func(), ok bool) {
 				n.Section, n.Blur = SectionInbox, n.Blur || sec.Blur
 			}
 		}
+		for k := range s.trash {
+			if n := &s.trash[k]; n.Section == id {
+				n.Blur = n.Blur || sec.Blur
+			}
+		}
 		ok = true
 		return true
 	})
@@ -263,6 +268,7 @@ func (s *Store) RestoreMany(notes []Note) error {
 			}
 		}
 		s.notes = slices.Concat(add, s.notes)
+		s.untrash()
 		return len(add) > 0
 	})
 }

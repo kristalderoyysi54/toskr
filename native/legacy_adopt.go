@@ -61,6 +61,9 @@ func adoptLegacyData(st *store.Store) (*store.TauriReport, error) {
 		return nil, err
 	}
 	done()
+	cur := st.Settings() // 地址和密钥都是旧版的那一套
+	cur.AIKeyHost = store.AIHost(cur.AIEndpoint)
+	_ = st.SetSettings(cur)
 	diag.Push("已接续旧版数据 %s：笔记 %d 分组 %d 任务 %d 账单 %d 秘文 %d 消息 %d 图片 %d（缺 %d）· %s",
 		dir, rep.Notes, rep.Sections, rep.Tasks, rep.Bills, rep.Secrets, rep.Messages, rep.Media, rep.MediaMissing, rep.Check.Summary())
 	for _, m := range rep.Check.Mismatch[:min(len(rep.Check.Mismatch), 20)] {

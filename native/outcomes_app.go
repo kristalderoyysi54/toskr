@@ -12,6 +12,7 @@ import (
 // 只记 ID、时间、方案、原因与数量，不碰正文。
 
 type outcomeDraft struct {
+	how         store.DeliveryHow // 记进发送记录，供「重新准备」
 	id, profile string
 	findings    int
 }

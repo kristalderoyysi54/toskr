@@ -551,7 +551,7 @@ func (a *app) scheduleTask(id string, at time.Time) {
 		return
 	}
 	prev := t
-	t.DueAt, t.RemindedAt, t.EarlyReminded = at, time.Time{}, nil
+	t.Postpone(at)
 	_ = a.store.UpdateTask(t)
 	a.showHUDUndo("ok", fmt.Sprintf(tr("已排到 %s"), clockText(at, "15:04")), func() { _ = a.store.UpdateTask(prev) })
 }
@@ -745,8 +745,8 @@ func (a *app) focusCapsule(c *ui.Context, k tokens) {
 			})
 		})
 		if reviewBtn(c, k, "focus-done", tr("完成")) {
-			a.setTaskStatus(t, "done")
-			if !a.endFocus(focusDone) {
+			next := a.completeTask(t) // 重复任务的气泡写着下一期，别盖掉
+			if !a.endFocus(focusDone) && !next {
 				a.showHUD("ok", fmt.Sprintf(tr("已完成 · %s"), f.title))
 			}
 		}

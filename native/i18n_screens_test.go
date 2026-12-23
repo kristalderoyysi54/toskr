@@ -146,7 +146,7 @@ func TestTutorialNarrowOneLine(t *testing.T) {
 			}, 100, 100).Frame()
 			for _, h12 := range []bool{false, true} {
 				clock12.Store(h12)
-				hint := todayQuickHint(time.Date(2026, 12, 10, 23, 10, 0, 0, time.Local)) // 最长的时刻：下午11:59
+				hint := a.todayQuickHint(time.Date(2026, 12, 10, 23, 10, 0, 0, time.Local)) // 最长的时刻：下午11:59
 				var want, got float32
 				v := ui.NewTester(func(c *ui.Context) {
 					a.panelView(c)

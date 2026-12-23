@@ -71,7 +71,9 @@ func cnNumber(s string) (int, bool) {
 
 const cnWeek = "日一二三四五六"
 
-func cnWeekday(s string) int { return strings.Index(cnWeek, strings.Replace(s, "天", "日", 1)) / len("一") }
+func cnWeekday(s string) int {
+	return strings.Index(cnWeek, strings.Replace(s, "天", "日", 1)) / len("一")
+}
 
 // quickWeekdays：「每周」后面连着写的几个星期几（至少两个），返回星期几与占用的字节数。
 // 「每周三五点开会」是周三五点：最后一个字后面跟着量词时不算进去。
@@ -377,7 +379,7 @@ func (a *app) quickTask(raw string) store.Task {
 	if !off["rec"] {
 		t.Recurrence, t.RecurWeekdays = p.recurrence, p.weekdays
 		if t.Recurrence != "" && t.DueAt.IsZero() { // 重复任务要有起点：今天默认时间
-			t.DueAt = todayDefaultDue(a.now())
+			t.DueAt = a.todayDue(a.now())
 		}
 	}
 	if !off["pri"] && p.priority != "" {

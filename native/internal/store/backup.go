@@ -77,6 +77,7 @@ func (s *Store) ExportBackup(path string) (Manifest, error) {
 	s.mu.Lock()
 	sn := s.snapshotLocked()
 	s.mu.Unlock()
+	sn.Trash = nil // 备份会带到别处：删掉的卡不进去
 	plain, err := json.Marshal(sn)
 	if err != nil {
 		return Manifest{}, err
@@ -248,6 +249,7 @@ func (s *Store) ImportBackup(p *Preview) (added int, err error) {
 		mergeByID(&s.secrets, p.snap.Secrets, func(x Secret) string { return x.ID }, &dummy)
 		mergeByID(&s.deliveries, p.snap.Deliveries, func(x Delivery) string { return x.ID }, &dummy)
 		mergeByID(&s.messages, p.snap.Messages, func(x Message) string { return x.ID }, &dummy)
+		s.untrash()
 		sortMessages(s.messages)
 		return true
 	})
@@ -326,7 +328,7 @@ func snapshotMedia(plain []byte) ([]string, error) {
 	if err := json.Unmarshal(plain, &sn); err != nil {
 		return nil, ErrCorrupt
 	}
-	return mediaRefs(sn.Notes, sn.Bills, sn.Messages), nil
+	return mediaRefs(slices.Concat(sn.Notes, sn.Trash), sn.Bills, sn.Messages), nil
 }
 
 // addRecoveryMedia 把各恢复点引用的图片并进 used；没有清单的（旧版写的）解开一次补上。
@@ -407,10 +409,12 @@ func (s *Store) RestoreRecoveryPoint(path string) error {
 		return err
 	}
 	if err := s.mutate(func() bool {
+		host := s.settings.AIKeyHost // 密钥在钥匙串里，不跟着恢复点回到过去
 		s.notes, s.settings = sn.Notes, mergeSettings(sn.Settings)
+		s.settings.AIKeyHost = host
 		s.sections, s.tasks, s.taskSections, s.bills, s.secrets = sn.Sections, sn.Tasks, sn.TaskSections, sn.Bills, sn.Secrets
 		s.deliveries, s.outcomes = sn.Deliveries, sn.Outcomes
-		s.messages, s.messagesGone, s.sendCounted = sn.Messages, sn.MessagesGone, sn.SendCounted
+		s.messages, s.messagesGone, s.sendCounted, s.trash = sn.Messages, sn.MessagesGone, sn.SendCounted, sn.Trash
 		return true
 	}); err != nil {
 		return err
@@ -427,7 +431,7 @@ type Health struct {
 func (s *Store) CheckHealth() Health {
 	s.mu.Lock()
 	notes := slices.Clone(s.notes)
-	refs := mediaRefs(s.notes, s.bills, s.messages)
+	refs := mediaRefs(slices.Concat(s.notes, s.trash), s.bills, s.messages)
 	secs := map[string]bool{}
 	for _, x := range s.sections {
 		secs[x.ID] = true

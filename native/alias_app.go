@@ -51,7 +51,7 @@ func (a *app) captureRestoreAliases(text string) string {
 // addAliasEntity：新增词典条目（取号只增不减）。返回错误提示（空 = 成功）。
 func (a *app) addAliasEntity(category, original string) string {
 	st := a.store.Settings()
-	if issue := core.AliasOriginalIssue(original, st.AliasEntities, ""); issue != "" {
+	if issue := core.AliasNameIssue(original, core.HasLetter(original), st.AliasEntities, ""); issue != "" {
 		return issue
 	}
 	if category == "" {
@@ -59,7 +59,7 @@ func (a *app) addAliasEntity(category, original string) string {
 	}
 	ph, next := core.AllocateAliasPlaceholder(category, st.AliasNext)
 	now := time.Now().UnixMilli()
-	st.AliasEntities = append(st.AliasEntities, store.AliasEntity{ID: fmt.Sprintf("alias-%d", time.Now().UnixNano()), Category: category, OriginalText: original, Placeholder: ph, CreatedAtMs: now, UpdatedAtMs: now})
+	st.AliasEntities = append(st.AliasEntities, store.AliasEntity{ID: fmt.Sprintf("alias-%d", time.Now().UnixNano()), Category: category, OriginalText: original, IgnoreCase: core.HasLetter(original), Placeholder: ph, CreatedAtMs: now, UpdatedAtMs: now})
 	st.AliasNext = next
 	_ = a.store.SetSettings(st)
 	return ""

@@ -91,13 +91,13 @@ func TestRecurrenceBasisUntilCount(t *testing.T) {
 		{"剩 1 期不再生成", Task{Recurrence: "daily", DueAt: due, RecurCount: 1}, time.Time{}, false},
 	}
 	for _, c := range cases {
-		if got, ok := nextDue(c.t, done); ok != c.ok || !got.Equal(c.want) {
+		if got, _, ok := nextDue(c.t, done); ok != c.ok || !got.Equal(c.want) {
 			t.Errorf("%s：得 %v %v，应为 %v %v", c.name, got, ok, c.want, c.ok)
 		}
 	}
 	s, _ := OpenDir(t.TempDir(), bytes.Repeat([]byte{5}, 32))
 	x := s.AddTask(Task{Text: "浇花", Recurrence: "daily", DueAt: due, RecurCount: 3})
-	next, spawned := s.CompleteTask(x.ID, true, done)
+	next, spawned := s.CompleteTask(x.ID, true, due.Add(time.Hour))
 	if !spawned || next.RecurCount != 2 || next.Recurrence != "daily" {
 		t.Fatalf("下一期剩余期数减 1 %+v", next)
 	}

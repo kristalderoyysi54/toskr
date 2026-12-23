@@ -339,7 +339,7 @@ func (a *app) shotTranslate(c *ui.Context, d *shotDisplay) {
 	cfg := ai.Config{Endpoint: st.AIEndpoint, Model: st.AIModel, Off: !st.AIOn(), Purpose: tr("图内翻译"), Subject: tr("截图选区")}
 	go func() {
 		job := &shotTranslateJob{pr: pr, sel: sel}
-		cfg.Key = aiKey()
+		a.putAIKey(&cfg)
 		all, err := ocrImage(img)
 		for _, l := range all {
 			if strings.TrimSpace(l.Text) != "" {
