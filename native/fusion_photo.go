@@ -39,10 +39,11 @@ var (
 	}
 	// fusePhotoLive：这个融合有没有真的外框窗口可画（无头测试里没有）。测试换掉它。
 	fusePhotoLive = func(f *fusion) bool { return f.win != nil }
+	// 取图最多等这么久，过了不用图。测试放宽它。
+	fusePhotoWait = 250 * time.Millisecond
 )
 
 const (
-	fusePhotoWait = 250 * time.Millisecond // 取图最多等这么久，过了不用图
 	fusePhotoHold = 260 * time.Millisecond // 并排摆好后图再挪这么久到位，之后淡掉露出真窗口
 	fusePhotoMax  = 3 * time.Second        // 并排迟迟没回话也撤掉，不一直盖着
 )

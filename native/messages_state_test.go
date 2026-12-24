@@ -252,7 +252,8 @@ func TestIMWayCards(t *testing.T) {
 	flowShot(t, set, "im-ways")
 	asked := make(chan confirmSpec, 2)
 	answer := false
-	imAsk = func(s confirmSpec) bool { asked <- s; return answer }
+	// 先读 answer：发出去之后用例就会改它
+	imAsk = func(s confirmSpec) bool { ok := answer; asked <- s; return ok }
 	start := func() { // 两张卡的按钮同名，点自动那张（在前）
 		t.Helper()
 		r, _ := set.Find("开始监听")
@@ -270,7 +271,7 @@ func TestIMWayCards(t *testing.T) {
 	answer = true
 	start()
 	<-asked
-	waitFor(t, func() bool { a.drainUpdates(); return *starts == 1 && !a.im.busy })
+	waitFor(t, func() bool { a.drainUpdates(); return !a.im.busy && *starts == 1 }) // 先看 busy：忙着时后台正在写 starts
 	set.Frame()
 	flowShot(t, set, "im-ways-on")
 	if err := set.Click("开始监听"); err != nil || a.im.mode != "cdp" {

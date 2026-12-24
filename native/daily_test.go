@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -337,7 +338,9 @@ func TestDailyWrite(t *testing.T) {
 	reply, fail := "## 做完\n- 退款接口加上幂等，212 项测试通过\n## 还在做\n- 回调超时已定位到连接池\n## 明天\n- 退款接口上灰度", error(nil)
 	hold := make(chan struct{})
 	close(hold)
+	var answered atomic.Int32
 	aiRewriteStream = func(ctx context.Context, cfg ai.Config, system, text string, _ func(string)) (string, error) {
+		defer answered.Add(1)
 		<-hold
 		sent = text
 		return reply, fail
@@ -405,6 +408,7 @@ func TestDailyWrite(t *testing.T) {
 	}
 	click("正在写成句子…")
 	close(hold)
+	waitFor(t, func() bool { return answered.Load() == 4 })
 	time.Sleep(20 * time.Millisecond)
 	settled(tt, false)
 	if got := rowsOf(d, dailyDone); !slices.Equal(got, before) || d.cancel != nil {

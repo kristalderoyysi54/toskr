@@ -2152,22 +2152,32 @@ func (a *app) unkeyForPaste() {
 		case <-time.After(300 * time.Millisecond):
 		}
 	}
-	var held string
-	fused, handed := false, false
+	type state struct {
+		held          string
+		fused, handed bool
+	}
+	got := make(chan state, 1)
 	main(func() {
-		held, _ = a.toskrKeyWindow()
-		fused = a.fuse != nil
-		if held != "" && fused {
+		var s state
+		s.held, _ = a.toskrKeyWindow()
+		s.fused = a.fuse != nil
+		if s.held != "" && s.fused {
 			a.yieldUntil = time.Now().Add(600 * time.Millisecond)
-			handed = handBackKey()
+			s.handed = handBackKey()
 		}
+		got <- s
 	})
+	var s state
+	select {
+	case s = <-got:
+	default: // 主线程忙、没等到：按键盘不在 Toskr 上处理，迟到的结果不看
+	}
 	switch {
-	case held == "":
+	case s.held == "":
 		diag.Push("发送: 粘贴前键盘不在 Toskr 上")
 		return
-	case !fused:
-		diag.Push("发送: 粘贴前键盘在 Toskr 的%s上（未融合，不处理）", held)
+	case !s.fused:
+		diag.Push("发送: 粘贴前键盘在 Toskr 的%s上（未融合，不处理）", s.held)
 		return
 	}
 	time.Sleep(150 * time.Millisecond)
@@ -2178,7 +2188,7 @@ func (a *app) unkeyForPaste() {
 			a.unkeyHide(w)
 		}
 		after, _ := a.toskrKeyWindow()
-		diag.Push("发送: 粘贴前键盘在 Toskr 的%s上，取消激活=%v，150ms 后在%s，藏一下后在%s", held, handed,
+		diag.Push("发送: 粘贴前键盘在 Toskr 的%s上，取消激活=%v，150ms 后在%s，藏一下后在%s", s.held, s.handed,
 			cmp.Or(still, "目标应用"), cmp.Or(after, "目标应用"))
 	})
 }

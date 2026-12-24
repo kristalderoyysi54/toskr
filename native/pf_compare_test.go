@@ -149,6 +149,7 @@ func TestCmpImageToggleAndSnapshot(t *testing.T) {
 	if !ct.HasText("发送记录对比") || !ct.HasText("快照只保存在内存，退出 Toskr 后清除") {
 		t.Fatalf("快照视图 %v", ct.Texts())
 	}
+	deliverSettled(t, a) // 发送还在后台走：等它收尾，别留给后面的用例
 }
 
 // 只看改动：未改动行全部折叠；N / P 在各处改动间跳转（循环），标题栏「i / N」。

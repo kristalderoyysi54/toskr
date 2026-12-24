@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"time"
 )
 
 // 无头测试没有窗口，后台协程「回主线程」的更新在这里排队，由测试协程在 waitFor 里执行——
@@ -22,6 +23,8 @@ func init() {
 	focusBadges = func() map[string]string { return nil } // 也不读这台机器的 Dock
 	hotkeyOn, hotkeyOff = func(string, func()) error { return nil }, func(string) {}
 	hotkeyTaken = func(string) bool { return false }
+	detailAutosave = time.Hour  // 默认 2 秒：用例早结束了，才在后面的用例里写那个已经删掉的库
+	fusePhotoWait = time.Minute // 机器忙时假取图也会超过 250ms，那张图就被丢掉
 	headlessMain = func(fn func()) {
 		if onTestGoroutine() {
 			fn()
