@@ -1,0 +1,82 @@
+只给 script/test-native.sh 用：测试时把 mygo 的无头窗口换成省力的版本，产品构建不经过它。
+1. 软件光栅化推迟到有人读图（Tester.Image）时才做，同一帧读多次只转换一次。
+2. 时钟停着时，画面和上一帧相同就不再重复画。原版在动画没播完时，每次 Frame 都把同一帧画满 20 遍。
+第 2 条和原版不完全等价：按帧数推进的屏外工作（剪贴列表提前排屏外的行）会少走几步，发版门禁因此用 -stock 跑原版。
+升级 mygo 后打不上时脚本会提示并改用原版，按上面两条重做即可。
+--- a/ui/headless.go
++++ b/ui/headless.go
+@@ -89,7 +89,11 @@
+ 	// event loop may draw a frame then.
+ 	reading func()
+ 	// last is the scene of the last frame, which tests inspect.
+-	last        *scene.Scene
++	last *scene.Scene
++	// stale：last 还没画成图；shot：画好的图；prev：上一帧的内容（settle）。
++	stale       bool
++	shot        *image.RGBA
++	prev        frameCopy
+ 	dragData    transfer.Data
+ 	dragLocal   any
+ 	dragOptions transfer.DragOptions
+@@ -125,8 +129,7 @@
+ 	return h.text
+ }
+ func (h *headless) present(s *scene.Scene) {
+-	h.last = s
+-	h.img.Render(s)
++	h.last, h.stale, h.shot = s, true, nil // 有人读图（image）时才画
+ }
+ func (h *headless) afterTimer(at time.Time) {
+ 	h.afterAt = at
+@@ -256,10 +259,37 @@
+ func (h *headless) tabIntoWebView(v NativeWebView, back bool)      { h.tabbedInto, h.tabbedBack = v, back }
+ func (h *headless) platformWebView(NativeWebView) platform.WebView { return nil }
+ func (h *headless) image() *image.RGBA {
+-	m := &h.img.Image
+-	return &image.RGBA{Pix: m.RGBA(), Stride: 4 * m.W, Rect: image.Rect(0, 0, m.W, m.H)}
++	if h.stale {
++		h.stale = false
++		h.img.Render(h.last)
++	}
++	if m := &h.img.Image; h.shot == nil {
++		h.shot = &image.RGBA{Pix: m.RGBA(), Stride: 4 * m.W, Rect: image.Rect(0, 0, m.W, m.H)}
++	}
++	return h.shot
+ }
+ 
++// frameCopy 是一帧的内容：画了什么、有哪些文字。
++type frameCopy struct {
++	w, h   int
++	clear  scene.Color
++	ops    []scene.Op
++	glyphs []scene.Glyph
++	labels []labelNode
++}
++
++func (f *frameCopy) keep(t *Tester) {
++	s := t.h.last
++	f.w, f.h, f.clear = s.Width, s.Height, s.Clear
++	f.ops, f.glyphs, f.labels = append(f.ops[:0], s.Ops...), append(f.glyphs[:0], s.Glyphs...), append(f.labels[:0], t.rt.labels...)
++}
++
++func (f *frameCopy) same(t *Tester) bool {
++	s := t.h.last
++	return f.w == s.Width && f.h == s.Height && f.clear == s.Clear &&
++		slices.Equal(f.labels, t.rt.labels) && slices.Equal(f.ops, s.Ops) && slices.Equal(f.glyphs, s.Glyphs)
++}
++
+ // Render draws a frame of view in a window of width×height DIPs at scale
+ // device pixels per DIP, without a window: for snapshots and tests.
+ func coreRender(view func(c *context), width, height int, scale float32) *image.RGBA {
+@@ -357,6 +387,11 @@
+ 		if !t.asked() {
+ 			return
+ 		}
++		// 动画没播完时每帧都会再要一帧，而时钟停着，画出来都一样：和上一帧相同就停，不画满 20 帧。
++		if i > 0 && len(t.h.later) == 0 && t.h.prev.same(t) {
++			return
++		}
++		t.h.prev.keep(t)
+ 	}
+ }
+ 

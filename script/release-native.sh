@@ -49,14 +49,15 @@ WANT_ARM=$(python3 -I -c 'import json;print(json.load(open("helpers/keychain-hel
 WANT_X86=$(python3 -I -c 'import json;print(json.load(open("helpers/keychain-helper/manifest.json"))["cdhash"]["x86_64"])')
 grep -q "cdhash: \"$WANT_ARM\", cdhashX86: \"$WANT_X86\"" native/identity.go || { echo "native/identity.go 锁定的辅助程序指纹与清单不一致"; exit 1; }
 
-# 门禁 2：测试
+# 门禁 2：go vet、产品代码编译、全部用例。-stock = 原版 mygo，不打测试提速补丁
 if [[ "${SKIP_TESTS:-0}" != 1 ]]; then
-  (cd native && go vet . && go test -count=1 ./...)
+  ./script/test-native.sh -stock
 fi
 
 # 1. 临时把 mygo.json 换成正式身份（结束时无论成败都还原；版本号不入库，以本次参数为准）
 cp native/mygo.json "$TMPDIR/mygo.json.$$"
-trap 'cp "$TMPDIR/mygo.json.$$" native/mygo.json; rm -f "$TMPDIR/mygo.json.$$"' EXIT
+MODDIR=$(mktemp -d)
+trap 'cp "$TMPDIR/mygo.json.$$" native/mygo.json; rm -rf "$TMPDIR/mygo.json.$$" "$MODDIR"; jobs -p | xargs kill 2>/dev/null || true' EXIT   # 中途退出时 Intel 那份可能还在后台打
 python3 -I - "$VERSION" <<'PY'
 import json, sys
 p = "native/mygo.json"
@@ -69,8 +70,24 @@ PY
 
 # 2. 打包（.app + dmg + 原生更新包与清单）：Apple Silicon 与 Intel 各一份。
 #    旧版只发过 Apple Silicon，所以旧版更新物料（latest.json）只需要 arm64；Intel 包给新装用户，之后走原生更新。
+#    做增量包要用前两版的更新包（每个约 15MB）：先从本机缓存取，签名和公开的更新清单对得上才用，否则照常下载。
+ARCHIVES="$HOME/Library/Caches/toskr-dev/archives"; mkdir -p "$ARCHIVES"
+for F in "$OUT"/darwin-*/toskr-*-darwin-*.tar.gz; do [[ -f "$F" ]] && cp "$F" "$ARCHIVES/"; done   # 上一版就是本机打的
+if (cd native && ../script/patched-mygo.sh ../script/mygo-release.patch "$MODDIR"); then
+  export MYGO_MODFILE="$MODDIR/go.mod" TOSKR_ARCHIVE_CACHE="$ARCHIVES"
+else
+  echo "⚠ script/mygo-release.patch 打不上现在的 mygo（升级了？），改用原版，旧版更新包重新下载"
+fi
 rm -rf "$OUT/darwin-arm64" "$OUT/darwin-amd64" "$OUT"/.staging-*   # .staging-*：上次打包中断留下的
-(cd native && ../script/mygo.sh build -platform darwin/arm64,darwin/amd64 -o build-release)
+#    两种架构各一个进程同时打：时间主要花在算增量包和压 DMG，都是本机计算。Intel 的输出先存着，免得两边混在一起
+(cd native && exec ../script/mygo.sh build -platform darwin/amd64 -o build-release) > "$MODDIR/amd64.log" 2>&1 &
+AMD_PID=$! ARM_OK=1 AMD_OK=1
+(cd native && ../script/mygo.sh build -platform darwin/arm64 -o build-release) || ARM_OK=0
+wait "$AMD_PID" || AMD_OK=0
+cat "$MODDIR/amd64.log"
+[[ "$ARM_OK$AMD_OK" == 11 ]] || { echo "✗ 打包失败（arm64=${ARM_OK}，amd64=${AMD_OK}；1 为成功）"; exit 1; }
+rm -f "$OUT/SHA256SUMS"   # 两个进程各写各的、互相覆盖，只剩一半；没有别处用它
+(cd "$ARCHIVES" && ls -t | tail -n +9 | xargs rm -f)   # 只留最近 4 版、两种架构
 [[ -d "$APP" && -d "$OUT/darwin-amd64/Toskr.app" ]] || { echo "缺少 $APP 或 Intel 包"; exit 1; }
 
 # 门禁 3：包身份、签名、辅助程序指纹（两种架构逐个过）

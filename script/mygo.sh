@@ -11,4 +11,5 @@ if [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; the
     export GH_TOKEN="$token"
   fi
 fi
-PATH="$SHIM:$PATH" exec go tool mygo "$@"
+# MYGO_MODFILE：release-native.sh 用打了补丁的打包工具时设
+PATH="$SHIM:$PATH" exec go tool ${MYGO_MODFILE:+-modfile="$MYGO_MODFILE"} mygo "$@"

@@ -1,0 +1,34 @@
+只给 script/release-native.sh 用：打包工具做增量包时，先从本机缓存（TOSKR_ARCHIVE_CACHE）取旧版更新包，不每次重新下载。
+缓存里的包按更新清单里的签名核对，对不上就照常下载；下载过的存回缓存。只改打包工具，应用里编进去的仍是原版 mygo。
+升级 mygo 后打不上时脚本会提示并改用原版（照常下载），在 fetchSigned 里重做即可。
+--- a/cmd/mygo/updates.go
++++ b/cmd/mygo/updates.go
+@@ -532,12 +532,28 @@
+ // its size and signature. A download that stalls or loses its connection
+ // is tried again; get retries its request itself.
+ func fetchSigned(get archiveGetter, u string, size int64, signature string, pub ed25519.PublicKey, path string) error {
++	var cached string
++	if dir := os.Getenv("TOSKR_ARCHIVE_CACHE"); dir != "" {
++		cached = filepath.Join(dir, filepath.Base(u))
++		if b, err := os.ReadFile(cached); err == nil {
++			if sum := sha256.Sum256(b); update.Verify(pub, sum[:], signature) == nil {
++				logf("Using the archive in %s", cached)
++				return os.WriteFile(path, b, 0o644)
++			}
++			logf("The archive in %s is not the published one", cached)
++		}
++	}
+ 	for attempt := 1; ; attempt++ {
+ 		sum, retry, err := fetchOnce(get, u, size, path)
+ 		switch {
+ 		case err == nil && update.Verify(pub, sum, signature) != nil:
+ 			return fmt.Errorf("%s is not signed with the key of updates.publicKey", u)
+ 		case err == nil || !retry || attempt == fetchAttempts:
++			if err == nil && cached != "" {
++				if err := copyFile(path, cached, 0o644); err != nil {
++					warnf("Not keeping %s: %v", cached, err)
++				}
++			}
+ 			return err
+ 		}
+ 		delay := time.Duration(attempt) * time.Second

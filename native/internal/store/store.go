@@ -1140,6 +1140,9 @@ func (s *Store) notify() {
 	}
 }
 
+// FileSync 把写好的临时文件刷到磁盘。
+var FileSync = (*os.File).Sync // 测试替换
+
 func atomicWrite(path string, data []byte) error {
 	tmp := path + ".tmp-" + newID()
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
@@ -1147,7 +1150,7 @@ func atomicWrite(path string, data []byte) error {
 		return err
 	}
 	if _, err = f.Write(data); err == nil {
-		err = f.Sync()
+		err = FileSync(f)
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr

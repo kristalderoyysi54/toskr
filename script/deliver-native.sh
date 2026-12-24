@@ -17,8 +17,22 @@ LOG="$HOME/Library/Application Support/com.toskr.native/toskr-diag.log"
 STAMP=$(mktemp)
 trap 'rm -f "$STAMP"' EXIT
 
+# 只要 .app：用一份临时工程配置打包，去掉更新私钥（不做更新包和增量包，也就不联网查历史版本），不打 DMG。
+# 源码、资源、签名参数和平时一样，打出来的 .app 也一样。要 DMG / 更新包就跑完整的 `../script/mygo.sh build`
+ITER=build/iter
+rm -rf "$ITER"; mkdir -p "$ITER"
+cp -cR resources "$ITER/resources"
+python3 -I - "$PWD" "$ITER/mygo.json" <<'PY'
+import json, sys
+root, out = sys.argv[1:]
+d = json.load(open(root + "/mygo.json"))
+d["main"], d["out"] = "github.com/toskr/native", root + "/build"
+d["macos"]["entitlements"] = root + "/" + d["macos"]["entitlements"]
+del d["updates"]["privateKey"]
+json.dump(d, open(out, "w"), ensure_ascii=False, indent=2)
+PY
 # 构建失败直接退出（set -e），不会走到重启：正在跑的旧实例保持不动
-../script/mygo.sh build
+../script/mygo.sh build -skip-dmg "$ITER"
 [[ "$BIN" -nt "$STAMP" ]] \
   || { echo "✗ 二进制没有更新（$(stat -f '%Sm' "$BIN")），未重启"; exit 1; }
 echo "→ 已构建 v${VERSION}（二进制 $(stat -f '%Sm' "$BIN")）"
@@ -37,16 +51,17 @@ echo "→ 已校验签名"
 
 # open 不会重启已在运行的应用：先杀旧进程并等它退出
 pkill -x "Toskr Native" || true
-for _ in {1..20}; do pgrep -x "Toskr Native" >/dev/null || break; sleep 0.25; done
-sleep 1
-# 刚退出时 LaunchServices 偶发 -600：稍等重试
-for _ in 1 2 3; do open "$APP" && break; sleep 2; done
+for _ in {1..100}; do pgrep -x "Toskr Native" >/dev/null || break; sleep 0.05; done
 
+# 刚退出时 LaunchServices 可能还没放手：open 报 -600，或者返回成功却没有新进程。几秒没见到启动日志就再开一次
 PID=""
-for _ in {1..40}; do
-  PID=$(pgrep -x "Toskr Native" | head -n 1 || true)
-  [[ -n "$PID" ]] && grep -aqF "启动 v$VERSION pid=$PID" "$LOG" 2>/dev/null && break
-  sleep 0.25
+for _ in 1 2 3 4 5; do
+  open "$APP" || { sleep 0.3; continue; }
+  for _ in {1..40}; do
+    PID=$(pgrep -x "Toskr Native" | head -n 1 || true)
+    [[ -n "$PID" ]] && grep -aqF "启动 v$VERSION pid=$PID" "$LOG" 2>/dev/null && break 2
+    sleep 0.05
+  done
 done
 [[ -n "$PID" ]] || { echo "✗ 没有拉起 Toskr Native，手动打开 ${APP}"; exit 1; }
 EXE=$(ps -o comm= -p "$PID")
@@ -56,10 +71,10 @@ grep -aqF "启动 v$VERSION pid=$PID" "$LOG" \
   || { echo "✗ 诊断日志没有「启动 v${VERSION} pid=${PID}」"; exit 1; }
 # 「启动」一行写在读密钥之前：必须等到数据载入才算真的打开了
 LOADED=""
-for _ in {1..40}; do
+for _ in {1..100}; do
   LOADED=$(awk -v m="启动 v$VERSION pid=$PID" 'index($0, m) {on=1} on && /数据水合完成/ {print "1"; exit}' "$LOG")
   [[ -n "$LOADED" ]] && break
-  sleep 0.25
+  sleep 0.1
 done
 [[ -n "$LOADED" ]] \
   || { echo "✗ 启动后 10 秒内没有载入数据（诊断日志缺「数据水合完成」），看屏幕上有没有报错或钥匙串授权弹窗"; exit 1; }
