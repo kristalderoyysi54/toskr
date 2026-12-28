@@ -555,7 +555,7 @@ func (a *app) fuseSplitTargets(c *ui.Context, k tokens, f *fusion, d *fuseRailDr
 					// 缩略图在指针下面：这里只留落位框
 					pic.Border(1.5, line.Alpha(.55)).BorderStyle(ui.BorderDashed)
 				} else {
-					pic.Clip().Background(k.card).Shadow(0, 6, 20, -5, k.floatShadowB).Border(1, k.floatBorder).Children(func() {
+					shade(pic.Clip().Background(k.card).Border(1, k.floatBorder), k, shadeLift).Children(func() {
 						ui.Image(c, thumb).Fill().Fit(ui.Contain)
 					})
 					d.peer = pic.Bounds()
@@ -566,7 +566,7 @@ func (a *app) fuseSplitTargets(c *ui.Context, k tokens, f *fusion, d *fuseRailDr
 			if width < 166 {
 				pad = 6
 			}
-			ui.Row(c).Width(min(204, width-24)).Height(66).Padding(0, pad).Gap(10).AlignItems(ui.Center).Background(k.card).Radius(rr(14)).Border(1, k.floatBorder).Shadow(0, 5, 18, -4, k.floatShadowB).Children(func() {
+			shade(ui.Row(c).Width(min(204, width-24)).Height(66).Padding(0, pad).Gap(10).AlignItems(ui.Center).Background(k.card).Radius(rr(14)).Border(1, k.floatBorder), k, shadeLift).Children(func() {
 				if width >= 166 {
 					if img, glyph := a.slotFace(s); img != nil {
 						ui.Image(c, img).Size(32, 32).Shrink(0)
@@ -607,8 +607,8 @@ func (a *app) fuseDragFollow(c *ui.Context, k tokens, f *fusion, d *fuseRailDrag
 	}
 	r := ui.Rect{X: pt.X - d.grab.X*sc, Y: pt.Y - d.grab.Y*sc, W: w * sc, H: h * sc}
 	d.float = r
-	lift := ui.Box(c).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(rr(10)).Clip().Background(k.card).
-		Border(1, k.floatBorder).Shadow(0, 16, 36, -8, k.floatShadowB).IgnoreInput(true).AccessHidden(true).Key("split-follow")
+	lift := shade(ui.Box(c).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(rr(10)).Clip().Background(k.card).
+		Border(1, k.floatBorder), k, shadeLift).IgnoreInput(true).AccessHidden(true).Key("split-follow")
 	if !reduceMotion(c) {
 		// 拿起时从卡片大小缩到跟手大小；位置每帧跟着指针，不做补间
 		lift.Transition(ui.ElementTransition{Duration: 160 * time.Millisecond, Shadows: true, Enter: &ui.Motion{Scale: 1 / sc, Opacity: .9}})

@@ -383,8 +383,8 @@ func (a *app) fuseSplitStandIn(c *ui.Context, k tokens, f *fusion) bool {
 		}
 	}
 	p.swayX, p.swayAt = x, now
-	lift := ui.Box(c).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(rr(12)).Clip().Background(k.card).
-		Border(1, k.floatBorder).Shadow(0, 22, 48, -10, k.floatShadowB).IgnoreInput(true).AccessHidden(true).Key("standin-drag").
+	lift := shade(ui.Box(c).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(rr(12)).Clip().Background(k.card).
+		Border(1, k.floatBorder), k, shadeLift).IgnoreInput(true).AccessHidden(true).Key("standin-drag").
 		TransformOrigin(min(max(p.grab.X/float32(fr.W), 0), 1), min(max(p.grab.Y/float32(fr.H), 0), 1)).Rotate(p.sway)
 	lift.Transition(ui.ElementTransition{Duration: 180 * time.Millisecond, Shadows: true, Enter: &ui.Motion{Scale: 1 / sc, Opacity: .92}})
 	if p.out {

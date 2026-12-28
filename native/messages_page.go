@@ -411,11 +411,14 @@ func (a *app) messageCard(c *ui.Context, k tokens, m store.Message, view []store
 					licon(c, "sparkles", 12, k.muted)
 					text(c, tr("AI 草稿"), 10, 14, 500, k.muted)
 				})
-				text(c, m.AIDraft, 12, 19.5, 400, k.fg).Wrap().Selectable()
+				key := "draft:" + m.ID
+				sweepText(c, text(c, m.AIDraft, 12, 19.5, 400, k.fg).Wrap().Selectable(), key)
 				ui.Row(c).Gap(8).Children(func() {
-					if a.textLink(c, k, "mdc-"+m.ID, tr("复制")) {
-						mygo.Clipboard.WriteText(m.AIDraft)
-						a.showHUD("ok", tr("草稿已复制"))
+					if a.textLink(c, k, "mdc-"+m.ID, copyLabel(c, key, tr("复制"))) {
+						copyBy(c, key, func() {
+							mygo.Clipboard.WriteText(m.AIDraft)
+							a.saidCopied(tr("草稿已复制"))
+						})
 					}
 					if a.textLink(c, k, "mdn-"+m.ID, tr("存为笔记")) {
 						_, _, _ = a.store.Add(store.Note{Section: store.SectionInbox, Text: m.AIDraft, SourceApp: m.SourceApp, BundleID: m.SourceBundle})

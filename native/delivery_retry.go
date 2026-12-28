@@ -38,6 +38,7 @@ type sendRetry struct {
 	window  uint32
 	profile store.TargetProfile
 	rules   core.Rules
+	outbox  *fuseOutbox // 从待发里发的，被「AI 在等确认」拦下（send_hold.go）
 }
 
 // retryable：还没有任何一段粘贴出去、也没按过回车的失败。
@@ -110,7 +111,7 @@ func (a *app) retrySend(r *sendRetry) {
 		diag.Push("发送: 重试 → %s", r.target.BundleID)
 		a.outcomeDraftCreated(r.finds)
 		a.sendMode, a.sendPNG, a.sendPH, a.sendFinal, a.sendKeep, a.lastRedactions, a.sendPF = r.mode, r.png, r.ph, r.final, r.keep, r.redact, r.pf
-		a.draftTarget = draftTarget{}
+		a.draftTarget = draftTarget{outbox: r.outbox}
 		a.deliver(r.notes, r.enter, r.tmpl)
 		return
 	}
@@ -130,6 +131,7 @@ func (a *app) retrySend(r *sendRetry) {
 	a.pfScan()
 	a.pfSnapshotSources(r.notes)
 	a.freezeDraftTarget()
+	a.draftTarget.outbox = r.outbox
 	a.revealPanelForConfirm("重试前核对")
 	if changed {
 		a.showHUD("info", trAs("原卡改过了，这里还是上次要发的内容", "The card has changed. This is what you were sending"))

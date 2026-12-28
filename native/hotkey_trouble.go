@@ -51,7 +51,7 @@ func (a *app) retryKeys() {
 		return
 	}
 	st := a.store.Settings()
-	for _, s := range hotkeySlots {
+	for _, s := range slotsOf(st) {
 		acc := s.get(st)
 		if !a.keyDead(s, acc) || slices.ContainsFunc(s.keys(acc), func(key string) bool {
 			return !slices.Contains(a.digitHeld, key) && hotkeyTaken(key) // 数字键里注册上了的几个是自己占着
@@ -69,7 +69,7 @@ func (a *app) retryKeys() {
 		default:
 			_ = a.bindHotkey(s, acc)
 		}
-		diag.Push("%s快捷键 %s 重试，注册上=%v", s.label, acc, !a.keyDead(s, acc))
+		diag.Push("%s快捷键 %s 重试，注册上=%v", s.logName(), acc, !a.keyDead(s, acc))
 	}
 }
 
@@ -88,7 +88,7 @@ func (a *app) checkSysKeys() {
 func (a *app) markSysKeys(user map[int]symEntry) {
 	st := a.store.Settings()
 	a.keySys = map[string]string{}
-	for _, s := range hotkeySlots {
+	for _, s := range slotsOf(st) {
 		acc := s.get(st)
 		for _, key := range s.keys(acc) {
 			if code, flags, ok := accelKeycode(key); ok {

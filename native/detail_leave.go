@@ -17,6 +17,7 @@ type editDraft struct {
 	text, title string
 	blocks      []store.ContentBlock
 	timer       *time.Timer
+	kept        bool // 进编辑前的样子已经存成一版（keepOrigin）
 }
 
 var detailAutosave = 2 * time.Second // 停手多久静默保存（测试里调短）
@@ -27,6 +28,7 @@ func (a *app) leaveDetail() {
 		a.cancelAI()
 	}
 	a.finishDetailEdit()
+	a.markRead()
 	if a.detail.imgNote {
 		a.saveImageNote()
 	}
@@ -51,10 +53,14 @@ func (a *app) finishDetailEdit() {
 	} else {
 		a.saveDetail()
 	}
-	d.edit, d.editPreview, d.origin, d.seen = false, false, nil, editDraft{}
+	a.holdPlace()
+	d.edit, d.origin, d.seen = false, nil, editDraft{}
 	after, ok := a.store.Note(d.id)
 	if !ok || sameEdited(after, before) {
 		return
+	}
+	if !blankNote(before) {
+		a.keepVersion(d.id, before, store.WhyEdit)
 	}
 	a.showHUDUndo("ok", fmt.Sprintf(trAs("已保存「%s」", "Saved “%s”"), preview(shownTitle(a.withBlur(after)), 16)), func() { a.restoreEdited(before) })
 }
@@ -104,6 +110,7 @@ func (a *app) autosaveDetail() {
 				defer a.parkKeyPane()
 			}
 			a.saveDetail()
+			a.keepOrigin()
 		})
 	})
 }
@@ -193,7 +200,7 @@ func (a *app) followDetail() {
 			for _, p := range a.panes {
 				d := p.st
 				if d.pinned || a.fuseOwnSlot(p) != nil || d.id == "" || d.edit || d.pick || d.gallery || d.altEdit || d.imgNote || d.tagOn || d.virt != nil ||
-					d.findOn && !d.findAuto || d.review != nil || d.compare != "" || d.fanOpen || p.win != nil && !p.win.IsVisible() {
+					d.findOn && !d.findAuto || d.review != nil || d.compare != "" || d.past != nil || d.fanOpen || p.win != nil && !p.win.IsVisible() {
 					continue
 				}
 				a.usePane(p)

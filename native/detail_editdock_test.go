@@ -8,27 +8,27 @@ import (
 	"github.com/toskr/native/internal/store"
 )
 
-// 同 Tauri 编辑态坞：原文/渲染 · 处理 · 粘贴图片 · 保存 ⌘⏎；「处理」改草稿（选区优先），无变化出 info。
+// 编辑态坞：原文/排版 · 处理 · 粘贴图片 · 保存 ⌘⏎；「处理」改草稿（选区优先），无变化出 info。
 func TestDetailEditDock(t *testing.T) {
 	a, _ := testApp(t, "hello world")
 	n := a.store.Notes()[0]
 	dt := detailTester(t, a, n)
 	a.enterDetailEdit(n)
 	dt.Frame()
-	for _, s := range []string{"渲染", "处理", "保存 ⌘⏎"} {
+	for _, s := range []string{"原文", "处理", "保存 ⌘⏎"} {
 		if !dt.HasText(s) {
 			t.Fatalf("编辑态坞缺「%s」%v", s, dt.Texts())
 		}
 	}
-	dt.Click("渲染")
-	dt.Frame()
-	if !a.detail.editPreview || !dt.HasText("原文") {
-		t.Fatalf("点「渲染」应预览草稿 %v", dt.Texts())
-	}
 	dt.Click("原文")
 	dt.Frame()
-	if a.detail.editPreview {
-		t.Fatal("再点「原文」应回到编辑器")
+	if !a.detail.editRaw || !dt.HasText("排版") {
+		t.Fatalf("点「原文」应露出记号 %v", dt.Texts())
+	}
+	dt.Click("排版")
+	dt.Frame()
+	if a.detail.editRaw {
+		t.Fatal("再点「排版」应回到排版")
 	}
 
 	upper := textOps[2].apply

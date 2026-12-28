@@ -11,8 +11,8 @@ func floatIconButton(c *ui.Context, k tokens, key, icon, tip string, danger, on 
 	if b, ok := k.th.FloatIconButton(c, k, key, icon, tip, danger, on); ok {
 		return b
 	}
-	b := tipOf(c, ui.Box(c).Size(22, 22).Radius(rr(8)).Center().Key(key), tip).Role(ui.RoleButton).Label(tip).
-		Shadow(0, 1, 2, 0, k.floatShadowA).Shadow(0, 6, 16, -4, k.floatShadowB).InsetShadow(0, 1, 0, 0, k.floatInset)
+	b := tipOf(c, ui.Box(c).Size(22, 22).Radius(rr(8)).Center().Key(key), tip).Role(ui.RoleButton).Label(tip)
+	shade(b, k, shadeLift).InsetShadow(0, 1, 0, 0, k.floatInset)
 	hov := b.Hovered()
 	bg, border, col := k.floatBtn, k.floatBorder, k.muted
 	if on {

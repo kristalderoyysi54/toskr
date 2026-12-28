@@ -18,6 +18,28 @@ import (
 
 // templateMenu 往菜单里加「用模板发送」子菜单；notes 在选中时取要发送的卡。
 func (a *app) templateMenu(m *ui.Menu, label string, notes func() []store.Note) {
+	m.Submenu(label, func(sm *ui.Menu) {
+		ns := notes()
+		intent := ""
+		if len(ns) == 1 {
+			intent = a.clipIntent(ns[0])
+		}
+		pick := func(sn store.PromptSnippet) {
+			if heldMods != nil && heldMods()&macos.FlagOption != 0 { // 按住 ⌥ 点：先检查再发送（同 Tauri isMenuAltHeld → forcePreflight）
+				a.forceCheck = true
+			}
+			a.rememberIntent(intent, sn.ID) // 在这类内容上选了别的：下次推荐它（C2）
+			a.sendWithTemplate(ns, sn)
+			a.forceCheck = false
+		}
+		if a.templateItems(sm, a.intentMenuHead(sm, ns, pick), pick) {
+			sm.Item(tr("按住 ⌥ 点击：先检查再发送")).Disabled(true)
+		}
+	})
+}
+
+// templateItems 列出全部模板和管理入口（一个都没有时只给「添加模板…」，返回 false）；listed 是已经列在最上面的推荐。
+func (a *app) templateItems(sm *ui.Menu, listed string, pick func(store.PromptSnippet)) bool {
 	st := a.store.Settings()
 	r, _ := a.resolution()
 	common, rest := store.SnippetsForGroup(st.PromptSnippets, r.Group.ID)
@@ -42,53 +64,37 @@ func (a *app) templateMenu(m *ui.Menu, label string, notes func() []store.Note) 
 	}) bool {
 		return len(s.items) == 0
 	})
-	m.Submenu(label, func(sm *ui.Menu) {
-		ns := notes()
-		intent := ""
-		if len(ns) == 1 {
-			intent = a.clipIntent(ns[0])
-		}
-		pick := func(sn store.PromptSnippet) {
-			if heldMods != nil && heldMods()&macos.FlagOption != 0 { // 按住 ⌥ 点：先检查再发送（同 Tauri isMenuAltHeld → forcePreflight）
-				a.forceCheck = true
-			}
-			a.rememberIntent(intent, sn.ID) // 在这类内容上选了别的：下次推荐它（C2）
-			a.sendWithTemplate(ns, sn)
-			a.forceCheck = false
-		}
-		recID := a.intentMenuHead(sm, ns, pick)
-		if len(sections) == 0 {
-			if sm.Item(tr("添加模板…")).Chosen() {
-				a.openSettingsAt(setPagePaste, 2)
-				a.startSnippetAdd()
-			}
-			return
-		}
-		shown := 0
-		for _, sec := range sections {
-			items := slices.DeleteFunc(slices.Clone(sec.items), func(s store.PromptSnippet) bool { return s.ID == recID }) // 已在最上面的推荐里
-			if len(items) == 0 {
-				continue
-			}
-			if shown > 0 {
-				sm.Separator()
-			}
-			shown++
-			if len(sections) > 1 { // 只有一组时不出标题
-				sm.Item(sec.label).Disabled(true)
-			}
-			for _, sn := range items {
-				if sm.Item(snippetLabel(sn)).Chosen() {
-					pick(sn)
-				}
-			}
-		}
-		sm.Separator()
-		if sm.Item(tr("管理模板…")).Chosen() {
+	if len(sections) == 0 {
+		if sm.Item(tr("添加模板…")).Chosen() {
 			a.openSettingsAt(setPagePaste, 2)
+			a.startSnippetAdd()
 		}
-		sm.Item(tr("按住 ⌥ 点击：先检查再发送")).Disabled(true)
-	})
+		return false
+	}
+	shown := 0
+	for _, sec := range sections {
+		items := slices.DeleteFunc(slices.Clone(sec.items), func(s store.PromptSnippet) bool { return s.ID == listed })
+		if len(items) == 0 {
+			continue
+		}
+		if shown > 0 {
+			sm.Separator()
+		}
+		shown++
+		if len(sections) > 1 { // 只有一组时不出标题
+			sm.Item(sec.label).Disabled(true)
+		}
+		for _, sn := range items {
+			if sm.Item(snippetLabel(sn)).Chosen() {
+				pick(sn)
+			}
+		}
+	}
+	sm.Separator()
+	if sm.Item(tr("管理模板…")).Chosen() {
+		a.openSettingsAt(setPagePaste, 2)
+	}
+	return true
 }
 
 func (a *app) startSnippetAdd() {
@@ -115,8 +121,17 @@ func (a *app) snipBox(c *ui.Context, k tokens, s settingsTokens) {
 
 func (a *app) editSnippets(fn func(ss []store.PromptSnippet) []store.PromptSnippet) {
 	st := a.store.Settings()
-	st.PromptSnippets = fn(slices.Clone(st.PromptSnippets))
+	old := st.PromptSnippets
+	st.PromptSnippets = fn(slices.Clone(old))
 	_ = a.store.SetSettings(st)
+	a.snipKeysSync(old)
+}
+
+func (a *app) startSnippetEdit(sn store.PromptSnippet) {
+	a.snipCancelAI()
+	a.snip = snipUI{}
+	a.snipEditID, a.snipAdd = sn.ID, false
+	a.snipLabel, a.snipText, a.snipGroup = sn.Label, sn.Text, sn.GroupID
 }
 
 // templateSections：设置「提示词模板」页。
@@ -214,8 +229,12 @@ func (a *app) templateSections(c *ui.Context, k tokens, s settingsTokens) []setS
 		if len(groups) > 1 {
 			hint += " · " + groupName(sn.GroupID)
 		}
+		slot := snipSlot(sn)
 		r := setRow{title: snippetLabel(sn), hint: hint, control: func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				if sn.Hotkey != "" && a.snipEditID != sn.ID {
+					keycaps(c, k, slot.show(sn.Hotkey), capSmall)
+				}
 				star := tr("设为常用")
 				if sn.IsCommon {
 					star = tr("取消常用")
@@ -231,10 +250,7 @@ func (a *app) templateSections(c *ui.Context, k tokens, s settingsTokens) []setS
 					})
 				}
 				if button(c, s, "编辑") {
-					a.snipCancelAI()
-					a.snip = snipUI{}
-					a.snipEditID, a.snipAdd = sn.ID, false
-					a.snipLabel, a.snipText, a.snipGroup = sn.Label, sn.Text, sn.GroupID
+					a.startSnippetEdit(sn)
 				}
 				if a.iconButton(c, k, "trash-2", 24, 14, tr("删除模板")) {
 					prev := a.store.Settings().PromptSnippets
@@ -242,15 +258,19 @@ func (a *app) templateSections(c *ui.Context, k tokens, s settingsTokens) []setS
 						return slices.DeleteFunc(ss, func(x store.PromptSnippet) bool { return x.ID == sn.ID })
 					})
 					a.showHUDUndo("ok", fmt.Sprintf(tr("已删除模板「%s」"), snippetLabel(sn)), func() {
-						cur := a.store.Settings()
-						cur.PromptSnippets = prev
-						_ = a.store.SetSettings(cur)
+						a.editSnippets(func([]store.PromptSnippet) []store.PromptSnippet { return prev })
 					})
 				}
 			})
 		}}
+		if sn.Hotkey != "" {
+			r.keys = []string{slot.show(sn.Hotkey)}
+			if why := a.keyTrouble(slot); why != "" {
+				r.hint, r.alert = why, true
+			}
+		}
 		if a.snipEditID == sn.ID {
-			r.below = form("snip-edit-"+sn.ID, func() {
+			edit := form("snip-edit-"+sn.ID, func() {
 				a.editSnippets(func(ss []store.PromptSnippet) []store.PromptSnippet {
 					for i := range ss {
 						if ss[i].ID == sn.ID {
@@ -260,6 +280,10 @@ func (a *app) templateSections(c *ui.Context, k tokens, s settingsTokens) []setS
 					return ss
 				})
 			})
+			r.below = func() {
+				ui.Column(c).Gap(8).Padding(8, 0, 0, 0).Key("snip-key-" + sn.ID).Children(func() { a.snipKeyRows(c, k, sn) })
+				edit()
+			}
 		}
 		return r
 	}
@@ -284,6 +308,7 @@ func (a *app) templateSections(c *ui.Context, k tokens, s settingsTokens) []setS
 			sn := store.PromptSnippet{ID: fmt.Sprintf("snippet-%x", time.Now().UnixNano()), Label: strings.TrimSpace(a.snipLabel), Text: a.snipText, GroupID: a.snipGroup}
 			a.editSnippets(func(ss []store.PromptSnippet) []store.PromptSnippet { return append(ss, sn) })
 			a.showHUD("ok", fmt.Sprintf(tr("已添加模板「%s」"), sn.Label))
+			a.hudOfferAction(trAs("录快捷键", "Record shortcut"), "keyboard", func() { a.openSnippet(sn, true) })
 		})
 	}
 	export := setRow{title: tr("导出所有模板"), hint: tr("不含其他设置和密钥"), control: func() {

@@ -255,8 +255,8 @@ func (a *app) fuseWordsCard(c *ui.Context, k tokens, f *fusion, p *fusePreview) 
 	} else {
 		note = joinDot(w.took, w.dir, note)
 	}
-	card := ui.Column(c).Absolute().Left(fuseRailW+5).Width(float32(f.wordsWidth())).Padding(12, 14).Gap(9).
-		Background(k.card).Radius(rr(13)).Border(1, k.floatBorder).Shadow(0, 8, 24, -4, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).
+	card := shade(ui.Column(c).Absolute().Left(fuseRailW+5).Width(float32(f.wordsWidth())).Padding(12, 14).Gap(9).
+		Background(k.card).Radius(rr(13)).Border(1, k.floatBorder), k, shadePop).
 		Key("fuse-words-" + itoa(int(s.ID))).Label(s.App + " · " + tr(fuseStateNames[st])).Transition(fuseFadeTr(c, ui.Motion{Opacity: 0, X: -8}))
 	if p.y > f.frame.Height/2 {
 		card.Bottom(float32(f.frame.Height - p.y - 30))
@@ -305,6 +305,8 @@ func fuseStatePill(c *ui.Context, k tokens, st fuseState) {
 		dot = fuseNewsColor(k.card, fuseInkOn(k.card))
 	case fuseDone:
 		dot = fuseDoneColor(k.card, fuseInkOn(k.card))
+	case fuseFail:
+		dot = fuseFailColor(k.card, fuseInkOn(k.card))
 	}
 	ui.Row(c).Height(18).Padding(0, 7).Gap(5).Radius(9).Background(k.track).AlignItems(ui.Center).Shrink(0).Children(func() {
 		ui.Box(c).Size(6, 6).Radius(3).Background(dot)

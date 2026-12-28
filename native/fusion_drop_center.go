@@ -301,8 +301,7 @@ func (a *app) fuseDropCard(c *ui.Context, k tokens, w float32, title string, acc
 	}
 	card := ui.Row(c)
 	// 两种提示各只布局一次。底板从上一帧的外形缩到新尺寸，图标与文字不横向拉伸。
-	plate := ui.Box(c).Attach(ui.AnchorCenter, ui.AnchorCenter).Size(width, 68).ZIndex(-1).Background(bg).Radius(rr(16)).Border(1, k.floatBorder).
-		Shadow(0, 8, 22, -5, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA)
+	plate := shade(ui.Box(c).Attach(ui.AnchorCenter, ui.AnchorCenter).Size(width, 68).ZIndex(-1).Background(bg).Radius(rr(16)).Border(1, k.floatBorder), k, shadeLift)
 	if !reduceMotion(c) {
 		plate.Scale(plate.AnimateTo("extent", width, tw(180, easeMInOut))/width, 1)
 	}

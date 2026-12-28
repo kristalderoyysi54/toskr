@@ -11,7 +11,7 @@ import (
 
 // 详情窗阅读辅助（原生版新增，Tauri 无）：⌘F 文内查找（琥珀标记同面板搜索，⏎ / ⇧⏎ 前后跳）、
 // 有两个以上标题时右缘的大纲（悬停展开为标题列表，点击跳转）、顶部 1.5pt 的阅读进度线。
-// 只在阅读态起作用；编辑态由编辑器自己的光标与选区负责。
+// 只在阅读态起作用；编辑时的查找和替换见 detail_replace.go，共用查找栏。
 
 // mdCtx：一次阅读态渲染里，Markdown 各文字块共享的查找 / 大纲上下文（renderMarkdown 经 mdActive 读取）。
 type mdCtx struct {
@@ -20,6 +20,8 @@ type mdCtx struct {
 	n      int // 本帧已数到的命中数
 	curR   ui.Rect
 	curOK  bool
+	before string // 当前命中所在的那一段里，它前面的字
+	side   func() // 当前命中在横着滚的代码块里：把它滚进来
 	heads  []mdHead
 	scroll float32 // 本帧滚动量与滚动视口上沿：把窗口坐标换回内容坐标
 	top    float32
@@ -27,6 +29,9 @@ type mdCtx struct {
 	src     string
 	srcFrom int
 	segs    map[uint64]mdSeg
+	// 勾选框：点了交给 tick（nil = 只读）；overTick = 指针在某个勾选框上
+	tick     func(at int)
+	overTick bool
 }
 
 type mdHead struct {
@@ -81,6 +86,7 @@ func mdText(c *ui.Context, k tokens, s string, size, lh float32, weight int, mon
 // curAt：记下当前命中的位置。命中在一大段中间时，按它前面的字折了几行往下算，滚到那一行，不是段首。
 func (m *mdCtx) curAt(c *ui.Context, el ui.Element, before ui.Span, lh float32) {
 	r := el.Bounds()
+	m.before = before.Text
 	if r.W > 0 {
 		before.Text += "国"
 		_, h := c.MeasureText(r.W, before)
@@ -127,7 +133,10 @@ func (a *app) findFromSearch(n store.Note) {
 }
 
 func (a *app) closeDetailFind() {
-	a.detail.findOn, a.detail.findQuery, a.detail.findCur, a.detail.findTotal = false, "", 0, 0
+	if a.detail.findEdit {
+		a.closeDraftFind()
+	}
+	a.detail.findOn, a.detail.findEdit, a.detail.findQuery, a.detail.findCur, a.detail.findTotal = false, false, "", 0, 0
 }
 
 // stepDetailFind：跳到下 / 上一个命中（循环）。
@@ -167,6 +176,9 @@ func (a *app) endDetailMD(c *ui.Context, m *mdCtx, view ui.Rect) {
 		a.detail.findJump = false
 		y := m.curR.Y - view.Y + a.detail.scroll.Y
 		a.detail.scroll.ScrollTo(0, max(0, y-view.H/3), springSnappy)
+		if m.side != nil {
+			m.side()
+		}
 	}
 }
 
@@ -176,7 +188,11 @@ func (a *app) detailFindBar(c *ui.Context, k tokens) {
 		return
 	}
 	d := a.detail
-	bar := floatSurface(ui.Row(c).Absolute().Top(44+a.detailTagsExtra(k)).Right(14).Width(248).Height(30).Padding(0, 4, 0, 8).Gap(4).Radius(9).AlignItems(ui.Center), k).
+	top := 44 + a.detailTagsExtra(k)
+	if d.findEdit {
+		defer a.replaceRow(c, k, top+36)
+	}
+	bar := floatSurface(ui.Row(c).Absolute().Top(top).Right(14).Width(248).Height(30).Padding(0, 4, 0, 8).Gap(4).Radius(9).AlignItems(ui.Center), k).
 		Key("detail-find").Label(tr("文内查找"))
 	bar.Children(func() {
 		licon(c, "search", 13, k.muted)
@@ -205,7 +221,10 @@ func (a *app) detailFindBar(c *ui.Context, k tokens) {
 			d.findFocus = false
 		}
 		if d.findQuery != prev {
-			d.findCur, d.findJump = 0, true
+			if d.findCur, d.findJump = 0, true; d.findEdit {
+				a.hitFromCaret()
+				c.Invalidate()
+			}
 		}
 		count := ""
 		switch {
@@ -231,7 +250,7 @@ func (a *app) detailFindBar(c *ui.Context, k tokens) {
 // detailOutline：两个以上标题时，右缘一列短横（长度随标题级别）；悬停展开为标题列表，点击滚到该标题。
 func (a *app) detailOutline(c *ui.Context, k tokens) {
 	heads := a.detail.heads
-	if len(heads) < 2 {
+	if len(heads) < 2 || a.detail.hold.on {
 		return
 	}
 	extra := a.detailTagsExtra(k) // 标签行折了行：大纲与落点一起下移

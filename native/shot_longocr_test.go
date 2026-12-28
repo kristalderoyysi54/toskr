@@ -69,8 +69,8 @@ func TestLongEditorOCR(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if le.closed || len(sys.writes) != 1 || sys.writes[0] != "视频会员" || !strings.Contains(a.hudText, "4") {
-		t.Fatalf("复制不关窗：closed=%v writes=%v hud=%q", le.closed, sys.writes, a.hudText)
+	if le.closed || len(sys.writes) != 1 || sys.writes[0] != "视频会员" || !tt.HasText("已复制") {
+		t.Fatalf("复制不关窗，按钮说已复制：closed=%v writes=%v %v", le.closed, sys.writes, tt.Texts())
 	}
 	if err := tt.Click("存入「剪贴」"); err != nil {
 		t.Fatal(err)

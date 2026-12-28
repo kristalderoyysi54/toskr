@@ -16,7 +16,7 @@ func (a *app) copyNote(n store.Note) {
 		return
 	}
 	core.WriteOwn(a.sys, []macos.Item{{macos.TypeString: []byte(n.Text)}}) // 同 clipDo：不让监听再收一次
-	a.showHUD("ok", tr("已复制"))
+	a.saidCopied(tr("已复制"))
 }
 
 // copyNoteMedia 同 Tauri copyNoteContent 的图片分支：图文卡写纯文本 + HTML（图片内嵌），单图卡写原生 PNG。
@@ -34,7 +34,7 @@ func (a *app) copyNoteMedia(n store.Note) bool {
 			return true
 		}
 		a.sys.Write([]macos.Item{{macos.TypeString: []byte(plain), macos.TypeHTML: []byte(doc)}}, true)
-		a.showHUD("ok", trn("已复制原始图文（%d 张图，未脱敏）", cnt))
+		a.saidCopied(trn("已复制原始图文（%d 张图，未脱敏）", cnt))
 		return true
 	}
 	raw, err := a.store.LoadImage(imgs[0])
@@ -43,7 +43,7 @@ func (a *app) copyNoteMedia(n store.Note) bool {
 		return true
 	}
 	a.sys.Write([]macos.Item{{macos.TypePNG: raw}}, true)
-	a.showHUD("ok", tr("已复制图片"))
+	a.saidCopied(tr("已复制图片"))
 	return true
 }
 

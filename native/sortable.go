@@ -147,7 +147,8 @@ func slotMark(c *ui.Context) {
 		Background(p.Alpha(0.08)).PassThrough().Key("slotmark")
 }
 
-// liftHead：拿起时的区头样式（拖动副本照着画：卡片底 + elevation-2 浮起阴影）。
+// liftHead：拿起时的区头样式（拖动副本照着画：卡片底 + 浮起的投影）。
 func liftHead(c *ui.Context, e ui.Element) {
-	e.Background(tok(c).card).Shadow(0, 6, 16, -4, gray(0, 0.18))
+	k := tok(c)
+	shade(e.Background(k.card), k, shadeLift)
 }

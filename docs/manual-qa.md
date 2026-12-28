@@ -49,7 +49,7 @@
 31. 区域提醒：在融合窗口里框选一块区域，匹配条件写一段会出现的文字，动作选「粘贴笔记」到一次性 TextEdit 文档，先试跑再启用；让区域出现匹配文字 → 只执行一次、不重复粘贴；配了 Bark 时手机收到通知，试跑不发 Bark。「AI 生成」用一句话生成整条规则，预览后要手动启用才生效
 32. 台前调度开着（控制中心 → 台前调度）：融合 2～3 个窗口 → 点左侧条里融合外的应用 → 融合里的窗口被收到左侧，外框不跳、不变大小，右栏标「在台前调度」，日志有「收进台前调度左侧」；把刚点开的窗口按标题栏拖到外框中央 → 出「拖入融合」，停稳后「松开加入」；从台前调度左侧条直接拖一个缩略图到外框中央 → 同样出提示并加入，原位是窗口原来的大小；融合里被收到左侧的成员，把它的缩略图拖到中央 → 切到它，之后它和当前窗口能左右横排（进入融合约 1.5 秒后，不在当前组的成员由 Toskr 替你把缩略图拖到中央编进来，光标慢慢滑过去再回原处，舞台中间偏上出提示框「正在加入当前组 · 请勿移动鼠标」，写着正在加哪个应用和进度，加完收起；全部加入成功不弹气泡，有没加入的才出气泡；从总览点一个收在左侧的窗口进入也照样编；设置 › 窗口与外观 › 融合 › 台前调度 关掉「进入融合时自动编组」后进入不再拖；没编进来的成员左栏角标是主色、提示「不在当前组」，从左栏拖它到舞台或右键「加入当前组」→ 同样替你拖，之后再拖一次即横排；整个融合都在左侧时拖，融合先换回前面、气泡说再拖一次）；横排时拖着其中一个窗口、光标出了外框再松手 → 回到单窗，留在外框里的那个在前（只露出窗口边、光标还在框里不算）；拖着它越过两扇的分隔线 → 舞台上两块落点滑到对侧（「松开换到右侧 / 换到左侧」），松手两扇互换、各自宽度不变；融合 ▾ 菜单开着时侧脊不收回；设置里「融合介绍」点「重看」→ 介绍出来，前面是融合外的应用时融合先换回前面再出介绍，出不来时气泡说明原因；介绍「拖动」那一步多一行台前调度提示；点回融合里的应用 → 窗口回到舞台原位、大小不变；退出融合 → 各窗口回到进入前的大小，没有被压成最小尺寸
 33. 融合外框最大化：分别用 ① 双击外框任一边或角 ② 双击左栏图标下方、侧脊按钮下方的留白（双击时鼠标轻微抖动也要生效） ③ 指针停在左栏最上面的视图按钮上 → 右边小卡下排「最大化」④ 设置 › 快捷键 › 融合 › 最大化 / 还原里录的组合键 → 外框铺满所在屏幕（留出菜单栏和程序坞），小卡里变成「还原」，再做一次回到原来的位置和大小，日志有「融合: 双击留白最大化」「融合: 快捷键还原」这类行；按住 ⌥ 点当前成员的绿灯把它最大化，或按住标题栏把它拖到屏幕顶部 → 外框铺满，再双击留白回到最大化 / 拖动之前的位置和大小（不是默认居中，也不是松手时的位置）；最大化着退出融合，再从上次融合打开，外框仍铺满，双击留白回到最大化之前的大小；小卡下排 左半边 / 右半边 / 居中（屏幕的 80%）各点一次，小卡收起、外框到位，再停上去当前那格是选中态，横排时也一样；点完不点窗口直接打字，字进当前应用；视图按钮的图标不变，直接点仍是开关总览；铺右半边时最小宽度大的应用（如部分 IDE）外框右缘贴屏幕右缘不伸出；最大化 / 还原 / 铺到屏幕时外框先在约 0.2 秒内长到目标（洞里盖着底色），窗口随后落进去，应用不肯改大小时外框退回原样
-34. 融合开着时从面板打开笔记 → 停进舞台成为横排的一扇（日志「融合: 横排」）；拖左上角 ⠿ 到右栏 → 出「松开暂存到右栏」，松手笔记藏起、右栏多一格（点暂存按钮收回时笔记的图立即飞向右栏那一格，那一格等图落地才弹出）；点那一格放回舞台；切到横排外的窗口 → 左栏横排那一格变成叠放图标仍在（日志「收成一页」），点它按原比例恢复（日志「恢复一页横排」）；右键它「拆开横排」后各扇回到各自一格
+34. 融合开着时从面板打开笔记 → 停进舞台成为横排的一扇（日志「融合: 横排」）；笔记和外框同色、连成一块，不往旁边窗口上落阴影，拖出去变回独立窗口后阴影还在；标题栏一直在，标题靠左、暂存和 ✕ 在最右；来回点旁边的应用和笔记十几次 → 笔记左缘和中间的缝始终没有黑影、不闪（日志「笔记窗 … 高一层」只有一行，不随点击增加），再打开一个别的应用窗口压到笔记上 → 压得住（日志「回普通层（有别的窗口压在上面）」），进调度中心笔记仍列得出来；旁边换成深色终端 → 笔记变成同一个深色、浅字；开两条笔记 → 正在用的那条标题是深色，另一条变浅；连开十条笔记 → 都停进来，没有弹成独立窗口（日志没有「笔记没停进来」）；拖左上角 ⠿ 到右栏 → 出「松开暂存到右栏」，松手笔记藏起、右栏多一格（点暂存按钮收回时笔记的图立即飞向右栏那一格，那一格等图落地才弹出）；点那一格放回舞台；切到横排外的窗口 → 左栏横排那一格变成叠放图标仍在（日志「收成一页」），点它按原比例恢复（日志「恢复一页横排」）；右键它「拆开横排」后各扇回到各自一格
 35. 在融合总览勾选 3 扇 → 拖底部预览调序、拉分隔线调宽，取消时实际窗口不动。确认后从左栏把第 4 扇拖到中间窗格中央 → 预告被替换的应用，松开后原窗口回左栏。新窗不接受原宽度时恢复原布局。拖到缝隙则优先插入。
 36. 右键横排分隔线 →「单独看」→ 左栏悬停叠放图标能看到原比例，点按恢复。另建一页，存成一份组合并设为默认，退出再进入 → 两页均保留，缺少一扇时其他页仍可用。总览按住 ⌘，同页共用左栏序号，重复按键轮换。
 37. 给同一应用的两扇空白文档分别右键「放入待发」→ 工具中调序、移除、核对。切到目标的第一步不发送。取消预检后保留待发。修改或删除源卡、关闭目标再开同名窗口，均不能直接发送。更新卡片或重选目标后再经预检，仅清除成功的一组。
@@ -88,7 +88,7 @@
 70. 发送目标与补救：① 手动点目标条选一个应用，再切到别的应用、唤出面板 → 目标回到自动识别；在选好之后、面板收起之前切前台 → 目标不变 ② 发到一个卡住没反应的应用 → 失败提示带「重试」，应用恢复后点它能发到，5 分钟内有效 ③ 「同时发到…」三家，关掉其中一家 → 气泡写哪家没发到，点「补发 1 家」只发那一家 ④ 预检里有命中时按 ⌘⏎ → 全部替换后直接发出；刚弹出就按（误连按）不发
 71. 到期与任务：① 一条、两条任务到期各一次 → 按钮在一排里，每一颗的下沿都点得到，点气泡下方空处点到的是后面的窗口；悬停「今晚」写出 20:00 ② 两条时点「逐条处理」→ 面板打开并直接逐条处理 ③ 任务行里点「→ Claude」→ 切到那个应用的窗口 ④ 到期弹层打字「周五 10:30」回车 → 设好；按 Esc 只关弹层，面板还在；中文输入法选字时回车不误设
 72. 会议与账单：① 日历里建一条带会议链接的日程（链接写在备注里），开始前 10 分钟 → 今天页卡片、时间块、⌘K 都有「加入会议」，点了用默认浏览器打开 ② 目录里的订阅标记取消 → 气泡「去官网」打开对的网站；iCloud 点「管理订阅」→ 到 App Store 的订阅管理 ③ 消费分析「导出 CSV」→ 用 Numbers 和 Excel 打开中文不乱码
-73. 截图取色与出图：① 在内建广色域屏上截一块纯色，放大镜的色值与「数码测色计」（选 sRGB）相差不超过 2；诊断日志有没有「色彩配置…已换算到 sRGB」都记下来 ② 存下来的图和原画面并排看，颜色一致
+73. 截图取色与出图：① 在内建广色域屏上截一块纯色，放大镜的色值与「数码测色计」（选 sRGB）相差不超过 2 ② 存下来的图和原画面并排看，颜色一致 ③ 诊断日志「取帧 N 屏」在 200ms 上下，没有「应用内取帧失败」④ 从托盘菜单和命令面板各开一次，冻结画面里没有正在淡出的菜单；气泡还在时按截图键，画面里没有气泡 ⑤ 遮罩出来后先不按下，在每块屏上快速来回移动鼠标 → 十字线、悬停窗口的选框、放大镜跟手不顿；再拖一次选区，诊断日志「圈选前 …」里「超过 25ms」接近 0
 74. 截图发送：① 遮罩里按 ⌘⏎ → 截图结束，图贴进当前目标，「剪贴」里也有一条 ② 编辑窗（窗口置顶）点发送 → 目标应用收到图，编辑窗没有挡住粘贴 ③ 钉图右键「发到 …」→ 发完钉图还在原处 ④ 用 ⌘⏎ 写完一段标注文字时连按两下 → 不会发出去
 75. 长截屏与钉图：① 长截屏放着不动 2 分钟 → 自动结束并说明原因；一直滚到上限 → 预览里先提醒，结束后说明后面的没截到 ② 菜单栏「收起全部钉图」→ 再截一次图、再秒切一次工作台，收起的都不会冒出来；「显示全部钉图」回到原位 ③ 双击关掉一张钉图 → 气泡点「撤销」，回到原来的位置、大小和透明度
 76. 图内翻译与编辑窗：① 截一块全是中文的画面点翻译 → 变成英文；日文画面在没配 AI 时写「本机只能翻中英文」 ② 按住翻译按钮 → 图上临时显示原文，松开回到译文 ③ 编辑窗里触控板捏合放大、按住空格拖动 → 画面跟手，指针下的内容不漂
@@ -111,7 +111,7 @@
 93. 模板变量：带 {剪贴板}、{输入:…}、{选项:…} 的模板发一次，填的值进了目标应用；剪贴板里是密码管理器的内容时不带上；导入别人导出的模板文件
 94. 化名多种叫法：词条加「其他叫法」后发送，几种叫法都换成同一个占位符；捕获回复后还原成「原文」那个叫法
 95. 重新准备：在详情里只发选中的一段并套模板，让它发送失败 → 切到另一个应用，最近发送里点「重新准备」→ 预检里还是那一段、那个模板，写明「上次发往 X，这次是 Y」；点「换回 X」后真的贴到 X
-96. 数据格式 40：用旧包打开升级后的数据会提示只读；**先退出旧包、备份一次再升级**
+96. 数据格式 42：用旧包打开升级后的数据会提示只读；**先退出旧包、备份一次再升级**
 97. 同一应用的几扇窗口合成一格：融合里放两扇访达（或 Chrome）窗口和另一个应用。① 左栏访达只有一格，左下角小牌写「2」，按住 ⌘ 时换成编号 ② 停在图标上 → 列出两扇，点哪扇切到哪扇；把其中一扇最小化再看，仍在列表里 ③ 从别的应用点这一格 → 回到最近用过的那扇；连按它的 ⌘ 数字 → 在两扇之间轮换 ④ 右键 → 最上面是两扇的名字，「收成小窗」「移除」里可以只选一扇 ⑤ 正在用访达时把这一格拖到舞台 → 两扇访达横排 ⑥ 拖出外框 → 提示「移除 2 扇」，松手两扇都回原位，点「撤销」一次全部回来 ⑦ 右键 › 窗口分类 改整格的分类；两扇分类不同时各占一格 ⑧ 其中一扇的 Claude 等你确认时，从别的窗口点这一格（或按它的 ⌘ 数字）→ 直接到那扇，不去最近用过的那扇 ⑨ 三扇时停在图标上，从列表里拖一行出来 → 小图跟着指针、列表收起，左右两半都能放，松手后就是那扇去横排；拖到左栏松手、按 Esc 都不动 ⑩ 指针停在列表里已融合的一行 → 右侧出「收成小窗」「从融合移除」，点了只动那一扇，点行的其他地方仍是切过去；融合外的行没有这两个按钮 ⑪ 同一应用还有一扇在融合外时，从列表把它拖到舞台 → 加入并横排；点「撤销」回到原位、退出融合；摆不下时提示并放回原位，不留在融合里 ⑫ 没有等你确认的、有一扇刚做完还没看时，从别的窗口点这一格 → 到做完的那扇
 
 98. 横排那一格的右键菜单：左右并排两个应用 → 右键左栏叠放图标 →「收成小窗 X」逐扇给，点一项那扇收成小窗、横排散掉、另一扇留在融合里；切到别的窗口让横排收成一页后再试一次，一样；页里有笔记时没有「收成小窗 笔记」，仍有「移除」；「设为私密窗口 X」逐个应用给，设过的写「取消私密窗口 X」，「窗口分类」整格一起换。
@@ -119,6 +119,48 @@
 100. 小窗回到融合：① 融合里收走单独一扇 → 小窗按钮写「回融合」；点它、双击画面、按快捷键、⌘Tab 切到那个应用，各试一次 → 都回到左栏原来那一格、在舞台上、拿到键盘 ② 左右横排、比例拖成约 6:4，收走一扇再回来 → 左右位置和比例照旧；三扇横排收走中间一扇再回来也一样 ③ 收走后把另一扇移出融合、或拿去和别的窗口横排，再点「回融合」→ 只回自己那一格，别的横排不散 ④ 点 ✕ → 气泡写「窗口回到融合」，正在打字的窗口不丢键盘、当前窗口不变；另一扇就是当前窗口时当场拼回横排 ⑤ 小窗右键：「放到融合外」、半屏、全屏、「弹出为独立窗口」→ 都离开融合 ⑥ 收着时退出融合 → 按钮变回「主窗口」，回到进融合前的位置 ⑦ 把外框拖小、挪开一点，融合里只留一扇再收走 → 融合关掉，小窗仍写「回融合」；点它 → 融合在原来的位置、原来的大小重新打开，没有色块从别处飞来；再收走一次点 ✕ → 只回进融合前的位置，融合不打开；收着时另开一份融合 → 按钮变回「主窗口」
 101. 横排格的悬停列表：左右横排两个应用，指针停在左栏叠放图标上约 0.3 秒 → 列出两扇，按左右顺序，右上角写比例；点一行换到那一扇、横排不散；切到别的窗口让横排收成一页，再点一行 → 整页恢复、那一扇在用；右键分隔线「单独看」后表头写「返回横排」；停在行上点「收成小窗」「从融合移除」只动那一扇；菜单栏不常亮紫点
 102. 快速设为 / 取消私密：① 按住 ⌥ 点左栏图标 → 气泡「已设为私密…」，不切过去、不隐藏正在用的应用；再 ⌥ 点一次 → 「已取消私密…」；点气泡上的「撤销」→ 回到上一步 ② 悬停列表里停在一行上 → 最左边的眼睛按钮，横排格和多窗口合成的格点了列表不关、图标在「眼睛划掉 / 眼睛」之间换（只有一扇在融合里的应用设为私密后列表会收起，单个私密窗口本来就不出列表） ③ 左栏右键最上面几项里有「设为 / 取消私密窗口」，横排格逐个应用列出 ④ 面板里 ⌘K 输「私密」→ 「设为 / 取消私密窗口 〈前面的应用〉」 ⑤ 小窗上：鼠标移上去，✕ 左边的眼睛按钮（右键菜单里同一项）→ 设了画面不马上盖，鼠标走开 3 秒后盖住；再停上去揭开，点一次取消 → 走开也不盖；点按钮时正在打字的窗口不丢键盘
+103. 切桌面时的融合：开着融合，在它那块屏上用触控板左右切桌面，来回五次，其中一次滑到一半停一两秒再放手 → 切回来外框和窗口都在原处、外框没淡出；诊断日志里可能有「在切桌面，先不跟」，不该有横向几百点的「外框被系统…整体跟过去」。再拔掉、接回外接屏一次 → 融合照常跟着系统挪
+104. 没响应的应用补回融合：融合里放三扇窗，把其中一个应用暂停（终端 `kill -STOP <pid>`），退出 Toskr、2 分钟内再打开 → 其余两扇约 3 秒后摆好，气泡第二行写「1 扇窗还没响应，响应后自动放回」；`kill -CONT <pid>` 后几秒内它回到左栏原来那一格，当前窗口不变、键盘不被抢走；退出融合 → 三扇都回到原来的位置
+105. 从侧脊卡片发送不闪：开着融合，点侧脊「剪贴」，选一条发送 → 卡片淡出、侧脊一直在，整列不闪；钉住卡片连发三条，列表也不闪；再从展开的完整面板发一条，面板平滑收回。三次内容都进了目标输入框。诊断日志里每次发送有「面板交还键盘，面板不藏」，不该有「改为藏一下再显示」（Toskr 的设置或详情窗在前台时除外）
+106. 融合两侧栏的右键菜单：① 左栏图标下方、侧脊格子下方的空白处右键 → 刷新颜色、窗口总览、焦点模式、最大化外框、加入窗口…、封存当前现场、融合设置…、退出融合，各点一次都有反应；右键不拖动外框 ② 应用换了主题后点「刷新颜色」→ 外框变成新颜色，气泡「颜色已刷新」 ③ 侧脊各格右键：剪贴有暂停记录，笔记有新建笔记，现场有封存和切换，最后一项都是「刷新颜色」 ④ 菜单开着时指针停在「Toskr」格上，面板不自己展开；关掉菜单后直接打字，字进停靠的应用
+107. 气泡关不掉：面板开着时弹一条气泡（删一张卡），气泡还在就按 Esc 收起面板，马上在浏览器里按 ⌘W → 关掉的是浏览器标签；再捕获一段文字，气泡照常出现。点一下气泡上的按钮后直接打字，字进前台应用
+108. 拖文字到左栏图标：融合里放两个应用（比如浏览器和 Claude） ① 在当前窗口选中几行文字，按住拖到左栏另一个应用的图标上，停一下 → 图标描边，旁边写「松开填进 X」；松开 → 文字进了它的输入框、换行还在、没有发出去，舞台不换窗口，键盘还在原来的窗口（直接打字能接上），图标左上角有一支笔；点气泡上的「去看看」或切过去，笔消失 ② 拖到一半离开左栏、在舞台里松开 → 文字落在舞台里的应用，舞台照常能点 ③ 拖到当前窗口自己的图标 → 提示「这就是当前窗口」；从访达拖文件 → 提示只能拖文字 ④ 按下就移动（没拖起来），停在图标上松手 → 提示「先按住选中的文字半秒，再拖」；在 Alma 里先按住再拖 → 提示「Alma 的文字拖不出来，选中后双击 ⇧ 收进来再发」。每次进融合，同一个应用同一句只说一次
+109. 应用自己收起的窗口：微信退出登录、停在登录窗口时按「收成小窗」，再登录 → 小窗先写「窗口已隐藏」，约 2 秒后自动收掉，气泡「微信 收起了这扇窗口，小窗已关闭」，不留黑窗；诊断日志有「真窗口不在屏上了…应用自己收起=true」。再把一个浏览器窗口收成小窗，切到别的桌面停 5 秒 → 小窗还在
+110. 临时窗口关掉后换回：融合里有 Alma，在 Alma 里点开一张图片，停在左栏 Alma 图标上，从列表里点图片窗口「换入此位置」，再关掉图片窗口 → 约半秒后 Alma 主窗口回到原来那一格，图标不消失；关图前先切到别的应用，再关 → 当前窗口不变
+111. 微信重新登录后仍在融合里：① 融合里有微信，退出登录再登录 → 主窗口自己回到左栏原来那一格、在舞台上，外框不停在登录窗口的大小；登录窗口加进融合、没加进融合各试一次 ② 移出微信，点气泡「撤销」→ 回到原来那一格，不提示「这个应用暂时没有响应」 ③ 退出融合 → 主窗口回到它自己原来的位置；停在登录窗口时退出，气泡第二行不写「1 扇窗等切到那个桌面再放回」。诊断日志有「收起了窗口 X，这一格改跟 Y」或「重新登录了，新窗口 Y 放回原来那一格」。台前调度开着时不会自动换，要手动把主窗口加入融合
+112. 点图标替你打开应用：融合里有微信，关掉微信主窗口（应用还开着、左栏图标还在）→ 点左栏图标、按 ⌘数字、在总览里点，各试一次 → 微信像点程序坞图标一样打开，主窗口回到左栏原来那一格、在舞台上、拿到键盘。超过 1 秒才出来的，气泡先写「正在打开 微信…」；停在登录窗口时点 → 登录窗口到最前面，不出气泡。用快捷键依次切换路过它时不替你打开。诊断日志有「的窗口 X 收着，请应用重新打开」
+113. 横排里的应用回来后拼回去：① 微信和 Claude 左右横排、比例拖成约 6:4，微信退出登录 → Claude 铺满；再登录 → 微信停稳后回到原来那一侧，比例照旧；微信在左、在右各一次 ② 登录时人在别的应用里 → 不抢前台，回到融合后才拼 ③ 把横排里的一扇最小化、⌘H、挪到别的桌面再放回来 → 仍是单独一扇，不拼 ④ 横排里的应用退出再打开 → 同样拼回去。诊断日志有「的窗口 X 回来了，拼回原来的横排」。台前调度开着时 ① 不会自动拼
+114. 依次切换不卡在收着的那一格：融合里有三个应用，其中微信关掉主窗口（应用还开着、左栏图标还在）→ 连按「下一个应用」「上一个应用」快捷键（默认 ⌃⌥]、⌃⌥[）→ 在另外两个之间来回，路过微信时直接跳过，不出气泡；微信的独立聊天窗口露着时会停在微信那一格、显示聊天窗口；点左栏图标打开微信后又能切到它；⌘H 隐藏、最小化的照旧叫回来。另外几个都看不到时只提示「其他窗口现在都看不到，点左栏图标可以叫回」。台前调度开着时再试一次
+115. 反复开关的窗口不再每次都问：融合里有 Alma，连着点开 4 张图片、每张看完就关（间隔 2 秒以上）→ 前 3 次出气泡「Alma 开了新窗口」，第 4 次起不出；别的应用开新窗口照问；中途点过一次「加入融合」就重新数；退出融合再进入后重新问。不再问以后要加入，点左栏的 ＋ 选窗，或把标题栏拖进来。诊断日志有「问过 3 次都没点加入，不再问」
+116. 连着收几条再处理：连续捕获四条，把其中一条的正文改一下 → ① 指针停到气泡上 → 往下展开最近三条，标题和右上角「全部撤销」不挪位置，移开收回一行 ② 某条点「归到分组」选一个 → 那条写去向、气泡还在；再点它的「撤销」先回收件箱，再点才删掉 ③ 点「全部撤销」→ 没列出来的也撤，改过的留着并写明 ④ 重新收三条，按三次 ⌘Z → 一条一条撤掉 ⑤ 开着融合、气泡在侧脊旁边时再试一次 ①
+117. 拼音搜索：英文输入法下按 ⌘F，打某条笔记标题的首字母（两个以上）或全拼 → 找得到，对应的字有底色，文字命中的排在前面；⌘K 里打分组名的首字母能找到分组
+118. 多选清单：笔记页不按列表顺序勾三张 → 卡片上标 1、2、3；点「已选 3」展开清单，拖动换顺序、去掉一张 → 序号跟着变；⌘⏎ 发送 → 目标应用里的先后和清单一致；把勾着的几张拖到别的应用，先后也一样；Esc 先收清单，再按一次清除勾选；横栏开着时清单浮在卡串上面
+119. 命令行投递：设置 › 更多功能 › AI 智能 ›「让 AI 把结果放进收件箱」点「复制这段话」，粘给终端里的 Claude Code，让它放一段结果 → ① 卡片进收件箱，气泡「已收进 · Claude Code」，不抢键盘，点「撤销」能撤 ② 退出 Toskr 再放一次 → 命令写「等 Toskr 来收」，打开 Toskr 后收进收件箱 ③ 在沙盒里运行的 AI（如 Codex）写不进去时，写明要允许哪个文件夹 ④ 加 `--dry-run` 只说会放什么。诊断日志有「投递: 收进 N 条」
+120. 存进笔记库：右键一张带图的笔记 → 转换与导出 › 存进笔记库 → 第一次先选文件夹（选 Obsidian 库里的）→ 气泡写去处和文件名，点「打开」在 Obsidian 里打开那一篇，图显示得出来；再存一次 → 文件名加「 2」，原来的没动；文件夹在「文稿」里时系统问一次授权，允许后能写，拒绝时写明原因；一起存几张含模糊的、带密钥的 → 先问一次
+121. 点链接打开：终端运行 `open "toskr-native://task/<编号>"`（正式版是 `toskr://`）→ 面板出来、定位到那条任务，内容不变；编号不存在 → 「这条任务已经不在了」；退出应用后再运行 → 打开后定位；两个版本都装着时各开各的。再看一眼「提醒事项」里同步过去的那条显不显示这个地址、点不点得开
+122. 以前的版本：一张笔记改两次 → 详情窗标题栏多一枚钟表钮，点开是上一版，改过的段落有底色；↑↓ 换版，Esc 回来，写到一半的草稿还在，再按 ⌘Z 看能不能撤到更早；⌘⏎ 恢复，气泡上的「撤销」能撤；详情窗停在融合里时再走一遍；导出备份、恢复到另一个数据目录 → 以前的版本还在
+123. 长卡回到上次读到的地方：三屏以上的笔记滚到中间，关窗再打开 → 停在原来那里，右下角有「从头看」，点它回到开头；触控板慢慢滚不会被拉回去；从搜索点开 → 跳到命中的那句；停进融合的一栏（变窄）再打开 → 还在那一段附近；退出应用再打开 → 从头开始。诊断日志有「详情: 回到上次读到的」
+124. 投影和键帽提示：浅色、深色各看一遍气泡、右键菜单、对话框、拖动中的卡片、融合里拖动的窗口 → 影子没有黑边，也没在窗口边上被切断；指针停在标题栏和详情窗的按钮上 → 提示结尾的快捷键画成键帽；换成 Platinum → 提示里仍写括号
+125. AI 出错停下：设置 › 窗口与外观 › 融合 › 应用状态，Claude Code 显示「更新」时先点一次；融合里让 Claude Code 跑一轮，中途断网 → 它报错停下后左栏是红色三角叹号，不是绿勾，停上去写「出错停下」，弹一次「X 出错停下了」；点开看过就消。总览、焦点侧栏、收工卡里同样标红
+126. 授权指引条：在没授权过的机器或测试账号上，设置 › 权限点「授权」→ 系统设置窗口下面出现一条「打开「Toskr」右边的开关」，拖动系统设置窗口时跟着走，切到别的应用时藏起来、切回来再出现；列表里没有 Toskr 时，把条上的图标拖进列表；打开开关 → 变成「已经打开」后自己收起；点 ✕、退出系统设置也收起。辅助功能、输入监控、屏幕录制各一次，每一项都试拖图标。诊断日志有「授权指引:」
+127. 气泡能拨走、能复制原因：弹一条气泡，触控板两指往右扫，再用鼠标按住往右拖 → 都能收起，拨到一半松手回原位；点一下照旧是点开。目标应用没开时发送 → 失败气泡有「复制原因」，点它变成勾，粘贴出来是完整报错；这段内容不进「剪贴」
+128. AI 停下来等你：融合里开着 Claude Code，人在别的窗口 ① 它停下等确认 → 弹一次「X 在等你确认」，点「去看看」切过去 ② 做完 → 弹「X 做完了」，5 秒后自己收 ③ 人就在那扇窗口上 → 不弹 ④ 切到别的桌面 → 也弹 ⑤ 开隐身模式 → 不弹，只有左栏角标变
+129. 等确认时先不发、待发一次一条：① Claude Code 停在「要不要执行」时从面板按 ⌘⏎ → 不发，气泡「X 在等你确认，先没发」，「放进待发」进待发列表，「仍然发送」才发 ② 在它那边批准以后再按 ⌘⏎ → 正常发 ③ 待发里放三条 → 主按钮「发第 1 条」，预检后只发一条，剩两条；「合并成一条发」一起发。诊断日志有「在等确认，先没发」
+130. AI 在跑时不睡眠：融合里让 AI 跑起来 → 终端 `pmset -g assertions` 里有一行 Toskr Native 的 PreventUserIdleSystemSleep（理由是中文，`pmset` 显示成空），屏幕照常熄灭；停下等确认或做完后这一条消失；设置 › 窗口与外观 › 融合关掉「AI 在跑时电脑不睡眠」后不再出现
+131. 模板快捷键：提示词库编辑一个模板，录一个快捷键、「发到」选 Claude → 在浏览器里选中一段字按它 → 预检出来，模板已经套好、目标是 Claude，确认后发出，剪贴板里原来的内容还在；Claude 没开 → 提示打开后再按；什么都没选中 → 「没读到选中的文字」；快捷键和别的动作撞了会写明
+132. 点窗口只截它自己：① 让一扇窗口被另一扇挡住一半，按截图键，点被挡住的那扇 → 出图是完整的一扇，圆角外透明；屏幕顶上不该常亮紫点 ② 它自己开着菜单、有选中的文字时截 → 都还在 ③ 半透明的终端截一次，看透明处对不对 ④ 拖框照旧按屏幕原样截。诊断日志有「截图: 只截这扇窗口」和毫秒数
+133. 点一行字就打码：截图后选打码工具 → 每行文字有虚线框，点一下盖住、再点取消，⌘Z 一次退一步；从空白处拖框照旧。编辑长截屏、编辑钉图里各试一次
+134. 截图记下网页：分别在 Chrome、Safari 里打开一篇文章，截其中一块存入 → 剪贴那一行写网页标题和站点，点它打开原网页；截的是盖在浏览器上面的别的窗口 → 不写。诊断日志有「截图: 前台网页 读到=」
+135. 截图气泡：截图存入 → 气泡左边是这张图，点开看大图；点「撤销」→ 这张卡没了，⌘V 粘出来的是截图之前复制的内容；期间又复制过别的 → 剪贴板不动
+136. 再截同一块：截一块网页，改一下内容，再按截图键 → 虚线标出上次的范围，按 R 直接选中、大小一样；上次点的是整扇窗口的，把窗口挪开后按 R 仍截它自己；拖框照旧
+137. 钉图点穿：钉一张图盖在编辑器上，右键「点穿」→ 图变淡，点击、滚动落到下面的编辑器；从气泡、菜单栏菜单、⌘K 各「取消点穿」一次 → 能拖、能右键，透明度回到原来的
+138. 列表刚挪动时点不错：剪贴页开着，指针停在第二条上，在别的应用里复制一段新内容，同一刻点下去 → 不选中、不发送；停半秒再点就正常。诊断日志有「这一行刚滑到指针下面，没算这一下点击」
+139. ⌘Q 按两次：面板、设置窗口、详情窗各按一次 ⌘Q → 只出「再按一次 ⌘Q 退出」，应用还在；按住不放不退；气泡还在时再按一次才退；菜单栏里的「退出」一次就退；装更新后自动重启照常
+140. 划词条在松手处：详情窗里往下拖选三行 → 工具条在松手那一行下面，往上拖选在上面；第一次按 Esc 只收工具条、选中的字还在，再按才关窗。代码块右上角「复制代码」只复制代码
+141. 边写边排版：打开一张带标题、列表、待办、表格、代码块的长笔记，按 E → 记号都藏着，表格画成表 ① 光标点进粗体 → 两边的星号露出来，挪开又藏起；点「原文」全部露出，再点「排版」，光标和 ⌘Z 都还在 ② 用中文输入法在句子中间、列表项末尾、粗体里各写一句 → 候选框跟着光标，上屏后位置不乱；组字时按回车只上屏，不续列表 ③ 右键菜单和「编辑」菜单里的撤销、重做、剪切、复制、粘贴、全选都有反应；⌘⌃空格插入表情正常
+142. 读到哪编辑就停在哪：长笔记滚到中间按 E → 最上面那一段留在原处、中间不闪，光标就在这一段，直接打字不滚走；⌘⏎ 保存后还在原处。触控板滚动还没停下时按 E、双击正文里的词进编辑，各试一次；代码卡、图文卡各试一次
+143. 还原网页格式：分别在 Safari、Chrome 里选一段带标题、列表、表格、链接的文章，双击触发键收下 → 详情窗「处理」›「还原网页格式」→ 结构都在，气泡能撤销。ChatGPT、Claude、飞书、Notion、Google 文档各试一次（这几家只按它们的写法测过，没试过真实页面）
+144. 整理终端输出：把终端拉窄，选中 Claude Code 的一段回答（有列表、有代码）收下 →「处理」›「整理终端输出」→ 被折断的行接回来，代码和命令不动；`ls -l`、日志这类一行一条的不该被接在一起
 
 ## 发版后
 
@@ -247,6 +289,7 @@ AI、最近发送与统计
 - 收起、停到屏幕角外、键盘交给下一扇；主窗口 / 全屏 / 半屏 / 弹出 / ✕ 与撤销 / 换一个窗口；应用有最小宽度、不肯挪、没答复；取不到画面时不动窗口 — `TestMiniShrinkAndRestore` `TestMiniPlacements` `TestMiniPopOut` `TestMiniAppKeepsMinWidth` `TestMiniDismissAndUndo` `TestMiniSwitchWindow` `TestMiniDoesNotOpen` `TestMiniAppWontPark` `TestMiniSwitchWhenAppBusy` `TestMiniFromFullScreen`
 - 位置、大小、在哪块屏幕：拖到任意位置、吸附、重启后恢复、屏幕没接着时的去处、偏好文件写坏 — `TestMiniRemembersPosition` `TestMiniRemembersSize` `TestMiniRemembersScreen` `TestMiniPrefsFile` `TestMiniDockSpots` `TestMiniOwnPosition` `TestMiniClear` `TestMiniParkCorner`
 - 真窗口关了、藏了、被挪走、换大小、切到它（上面压着系统的取画面小控件时也算）；停流后重取；和融合互相进出；崩溃、退出后放回；老板键与截图时藏起；私密应用蒙着；自己取画面不算有人在看屏幕 — `TestMiniWatchesWindow` `TestMiniFollowsSwitchToWindow` `TestMiniUnderCaptureBadge` `TestMiniStreamStops` `TestMiniAndFusion` `TestMiniLastFusedWindow` `TestMiniYieldsToFullFusion` `TestMiniGivesWindowBack` `TestMiniHold` `TestMiniPrivateApp` `TestMiniIsNotAWatcher`
+- 应用自己把真窗口收起来（微信登录后的登录窗口）：先写明，约 2 秒后收掉；一闪而过的不收；从融合里来的那一格回融合、等窗口回来 — `TestMiniAppFoldsWindow` `TestMiniAppFoldsFusedWindow`
 - 切桌面、最小化的动画和锁屏时报的假位置不算数；系统自己挪的（隐藏后显示、解锁、程序坞变高）重新停过去，不和它一直争 — `TestMiniIgnoresAnimatedBounds` `TestMiniSystemMovesWindow` `TestMiniMovedWhileAsking` `TestMiniGivesUpParking` `TestMiniShows`
 - 悬停出按钮、每个按钮与菜单、窄小窗少放按钮、拖动与缩放、双击、各入口 — `TestMiniViewButtons` `TestMiniViewStep` `TestMiniViewNarrow` `TestMiniMenu` `TestMiniViewDrag` `TestMiniViewDoubleClick` `TestMiniViewCovers` `TestMiniEntrances`
 
@@ -329,9 +372,64 @@ AI、最近发送与统计
 - 贴边 / 失焦规则（快捷键唤出保护、保持展开不入坞、拖动中失焦不收）与伴随停靠位计算 — `TestShortcutHoldBlocksEdgeHide` `TestPinnedFreeMoveNoEdgeHide` `TestBlurDuringDragDefersHide` `TestCompanionFollowsFrame` `TestCompanionSwitch`
 - 横排那一格的右键菜单：当前并排和收起的页都能逐扇收成小窗、笔记除外、同名的带标题、整页换分类、私密按应用记；弹出菜单从两屏相接的边让开的距离（系统摆放本身要手测） — `TestFusePageMini` `TestFusePageMenu` `TestMenuSeamShift`
 - 小窗回到融合：单扇、两扇、三扇按原位置和比例回去；同伴走了或去了别的横排、融合放满、应用没答复；✕ 和换一个窗口不换当前窗口、能撤销；按钮和菜单文案 — `TestMiniBackToFusion` `TestMiniBackToFusionBusy` `TestMiniBackToSplit` `TestMiniBackToThree` `TestMiniBackAlone` `TestMiniDismissToFusion` `TestMiniSwitchFromSplit` `TestMiniNoSeatLeft` `TestFusePageListMini`
+- 切桌面途中外框和窗口都不动，停住不回来才跟；外框还在动时不跟 — `TestFuseDesktopSlide` `TestFuseFrameNudgedMoving`
+- 恢复融合时没响应的窗口：很快答复的一次摆齐；晚答复的补回原来那格、不抢当前窗口；一直不答复、关掉、移出组合的不补 — `TestFuseSlowBrief` `TestFuseSlowComesBack` `TestFuseSlowGivesUp` `TestFuseSlowSameApp`
+- 窗口正被单独录着时，⌘数字、发送定向、现场、文字识别不认错窗口 — `TestFuseCaptureBadge` `TestFusionOCRWindowAndCrop`
 - 收走最后一扇后「回融合」重新打开：外框、分类、组合名、暂时不在的成员照旧；应用没答复能再试；✕ 不打开；另开过一份不顶掉 — `TestMiniLastFusedWindow`
+- 从侧脊卡片、完整面板发送时面板不藏，交还不成才藏一下；两侧栏右键菜单的清单、刷新颜色、暂停记录、换完整面板，菜单开着时不悬停展开、关掉后交还键盘 — `TestFuseSendKeepsPanel` `TestFuseYieldKeyFallback` `TestFuseSideMenuBlank` `TestFuseSideMenuCells` `TestFuseSideMenuIcons` `TestFuseSideMenuOffwork` `TestFuseSideMenuHold`
 - 横排格的悬停列表：左右顺序与比例、点一行切换 / 恢复整页、逐扇收成小窗和移除、单独看、笔记、私密 — `TestFusePageList` `TestFusePageListMini` `TestFusePageListKinds`
+- 拖文字到左栏图标：填进哪扇、不回车、不换窗口、键盘还回、隐私检查、排除的应用、没有光标、读不到前台，外框接住和放行的时机 — `TestFuseRailFill` `TestFuseRailFillRejects` `TestFuseRailFillReturn` `TestFuseRailFillTarget` `TestFuseCatchTick` `TestFuseRailFillHint`；没拖起来时的提示和日志 — `TestFuseStuckTip` `TestFuseRailFillTrace`
+- 从列表换进来的窗口关掉后，被顶替的那扇回到原来那格；原窗口用不了时照常移除 — `TestFusePreviewSwapBack`
+- 应用自己收起一扇、换出另一扇（微信登录、会议应用）：那一格改跟换出来的那扇，它关了再退回；认不准的不跟；为小窗口缩过的外框撑回来；重新登录后新建的主窗口直接回原来那格；点图标、移出后撤销、退出后撤销、从小窗和预览换入都接得上 — `TestFuseHeirLogin` `TestFuseHeirMerge` `TestFuseHeirLateFold` `TestFuseHeirKeepsResized` `TestFuseHeirRefuses` `TestFuseHeirRelogin` `TestFuseHeirByClick` `TestFuseHeirGoesBack` `TestFuseHeirAfterPreview` `TestFuseHeirBlindTab` `TestFuseHeirUndoDetach` `TestFuseHeirUndoClosed` `TestFuseHeirExitUndo` `TestFuseHeirFromMini`
+- 点了窗口都收着的那一格，请应用重新打开：同一扇、另一扇、没到最前面、过几秒才出来、一次露出两扇；只有登录窗口、拿出来的是另一格的不说打不开；一直没有才说；等的时候去了别处不抢；同一应用开着两份的退回原来的做法；哪些入口才打开 — `TestFuseCallOpens` `TestFuseCallIntoSplit` `TestFuseCallQuiet` `TestFuseCallFails` `TestFuseCallMovesOn` `TestFuseCallAfterShot` `TestFuseCallTwice` `TestFuseCallRefused` `TestFuseCallEntries`
+- 横排里的应用把窗口收起、关掉又拿出来：按原来的左右位置和比例拼回，两扇、三扇、收成一页的、重启的；用户自己藏起来的、同伴走了的不拼；用户在别处或正打字时先等；大小摆不下的只试一次，没答复的隔一会儿再试 — `TestFuseSeatBack` `TestFuseSeatThree` `TestFuseSeatRefuses` `TestFuseSeatShelved` `TestFuseSeatWaits` `TestFuseSeatFromPage` `TestFuseSeatLoginInSlot` `TestFuseSeatBusy` `TestFuseSeatMeeting`
+- 依次切换跳过窗口都收着的那一格，连按能走完一圈；分不清是不是收着的、只露着登录窗口或铺满整屏的、另一扇已在融合里的一样跳过；独立聊天窗口露着时改跟它；都看不到时只提示 — `TestFuseStepPastFolded` `TestFuseStepSkipsAway`
+- 成员应用开新窗口时问要不要加入；同一应用连着 3 次没点，这次融合里不再问；点过重新数，各应用分开数，一下开几扇算一次，换一次融合重新问，「放回融合」不受影响 — `TestFuseNewWindowOffer` `TestFuseNewWindowHush`
 - 快速设为 / 取消私密：右键、⌥ 点图标、悬停列表按钮、小窗按钮和菜单、⌘K，提示与撤销，总开关关着时不出 — `TestShadeMark` `TestShadeQuick` `TestFusePageListKinds` `TestMiniViewPrivate`
+
+借鉴 Quiet（12-25，静1–静12）
+
+- 连着收几条都能撤：一条一条 ⌘Z，改过的、合并走的跳过；气泡停上去列最近三条，逐条归组和撤销、全部撤销，连点的第二下不算，隐身不弹 — `TestUndoEveryCapture` `TestUndoCaptureKeepsEdited` `TestUndoCaptureAroundOthers` `TestBurstListsEachOnHover` `TestBurstSingleUnchanged` `TestBurstFileAndUndoOne` `TestBurstUndoAll` `TestBurstIgnoresSecondTap` `TestBurstRowDetails` `TestBurstStealth`
+- 拼音搜索：全拼、首字母、混着打、多音字；标题、来源、标签、分组名认，正文不认，文字命中在前 — `TestSpellAt` `TestSearchByPinyin` `TestSpellMarks` `TestPinyinSearchCards` `TestPinyinSearchNames`
+- 多选清单：按点选先后，拖动、去掉、清除后还原；⌘A 和 ⇧ 连选按列表顺序；换组、插队、合并各按哪种先后；只列前 50 张 — `TestChosenListOrder` `TestChosenListControls` `TestChosenRunKeepsListOrder` `TestChosenMoveKeepsListOrder` `TestChosenListMergeOrder` `TestChosenListManyAndBar`
+- 命令行投递：文件只有本人能读、写之前先查、收走就删、一批一次撤；限大小和条数，来路不对的不收；只读、正在截图时先等；隐身不弹 — `TestAddWrites` `TestAddRefuses` `TestAddWaitsForToskr` `TestDropTaken` `TestDropBatch` `TestDropRefuses` `TestDropWaitsWhenReadOnly` `TestDropQuietly` `TestDropSettingsRow`
+- 存进笔记库：一张卡一个 .md、图放旁边、同名加序号；有一张图取不出就整批不写；第一次选文件夹，模糊的、带密钥的先问 — `TestSaveToVault` `TestSaveToVaultImages` `TestSaveToVaultAllOrNothing` `TestVaultName` `TestVaultFirstTime` `TestVaultBatch` `TestVaultAsksFirst`
+- 点链接打开：只认任务和笔记、只打开不写入；认不出的不动；不在了说一声；等着确认发送时不受影响；安装包声明的名字和代码一致 — `TestLinkOpensTaskAndNote` `TestLinkIgnoresWhatItDoesNotKnow` `TestLinkSaysWhenGone` `TestLinkLeavesPendingSendAlone` `TestLinkSchemeMatchesPackage` `TestReminderLinksPerIdentity`
+- 以前的版本：什么时候存、每张 10 份留 30 天、加密；翻看、恢复、清除都能撤；彻底删除时一起删，备份、换目录、换密钥、并入都带着；文件坏了重新记，读不到时不盖掉 — `TestHistoryKeepsVersions` `TestHistorySettles` `TestHistoryLimits` `TestHistoryOnlyNotes` `TestHistoryRestore` `TestHistoryMerge` `TestHistoryGoesWithCard` `TestHistoryHoldsImages` `TestHistoryTravels` `TestHistoryBadFile` `TestPastBrowse` `TestPastRestore` `TestPastWhileEditing` `TestPastKeptWhen` `TestPastClear` `TestPastMixedCard` `TestPastShapes` `TestLineDiff`
+- 长卡回到上次读到的地方：关窗、换卡、窗口宽窄不同都对得上；从搜索打开、正文改过、读到底、直接编辑的不回；慢慢滚不被拉回 — `TestDetailComesBack` `TestDetailComesBackRules` `TestDetailComesBackAfterPassing` `TestDetailComesBackOtherWidth` `TestDetailComesBackAfterShrink` `TestDetailComesBackSlowScroll`
+- 投影只用五档，气泡窗口里气泡以外的地方是透明的；提示结尾的快捷键画键帽，不全是键的原样写，Platinum 写括号 — `TestShadowsUseTiers` `TestRawShadowsRules` `TestHUDWindowStaysClear` `TestTipKeysSplit` `TestTipKeycaps` `TestTipKeysPlatinum`
+
+借鉴 alma（12-25，鉴1–鉴31）
+
+- 出错停下是单独一种状态：排在等确认之后、做完之前，看过就消、重进不再标，旧接入提示更新 — `TestAgentFail` `TestFuseFailSeenKept` `TestFuseFailOrder` `TestAgentFailNeedsUpdate`
+- 夹着代码块的说明仍是文字，存过的旧笔记改回来；界面卡住时记日志；竖拍的照片转成 PNG 不倒 — `TestDetectMixed` `TestMixedNotesReadAsText` `TestMixedNoteAddedAsText` `TestDetailMixedCodeNote` `TestStallWatchReports` `TestToPNGUpright` `TestUprightOrientations` `TestJPEGOrientationBroken`
+- ⌘K：换个说法也搜得到、命中的字有底色、写明回车会做什么、开关直接拨 — `TestCommandOtherWords` `TestCommandMarks` `TestCommandSnippets` `TestCommandSendCard` `TestCommandSwitches` `TestCommandSwitchesMatchSettings`
+- 授权指引条：走到哪一步、哪几项才出、放在哪、怎么飞过去 — `TestGuideSteps` `TestGuideOnlyWhenNeeded` `TestGuidePlace` `TestGuideFlight` `TestGuideView`
+- 详情窗：代码块单独复制、选中、查找；划词条在松手处、第一次 Esc 只收它、套模板发选中；编辑态闲着不重画 — `TestDetailCodeBlockCopy` `TestDetailCodeBlockSelection` `TestDetailCodeBlockFind` `TestFenceLang` `TestSelBarWhereReleased` `TestSelBarEscFirst` `TestSelBarTemplateSend` `TestDetailEditIdleBuilds`
+- 点按钮复制后按钮变勾、不弹气泡，菜单和快捷键复制照旧弹；失败气泡能复制原因，往右拨走 — `TestCopyButtonTurnsToCheck` `TestCopyWithoutButtonStillSays` `TestCopyDockKeepsWidth` `TestHUDCopyReason` `TestHUDSwipe` `TestHUDClickStillWorks`
+- AI 停下时弹一次：等确认、做完、出错；几个一起合成一条，人在那扇窗口、隐身、重启后回看的不弹 — `TestPingAsk` `TestPingAskSeveral` `TestPingDone` `TestPingQuiet` `TestPingReplay` `TestPingOtherSpace` `TestPingBusyHUD`
+- 等确认时先不发、同一次只拦一回、改过的正文不丢；待发一次一条，带着模板和格式 — `TestHoldForAsk` `TestHoldForAskNot` `TestHoldKeepsEdited` `TestOutboxOneByOne` `TestOutboxKeepsTemplate`
+- 有 AI 在跑才拦睡眠，等确认、停下、久无动静都放开 — `TestFuseAwake`
+- 模板快捷键：录、换、删、撤销、撞键，读选中的字直接进预检，融合和面板里用勾选的卡 — `TestSnippetHotkeyLifecycle` `TestSnippetHotkeyRegister` `TestSnippetHotkeyAsk` `TestSnippetHotkeyFusedAndPanel` `TestSnippetHotkeyChosen` `TestSnippetHotkeySettings`
+- 截图：点窗口只截它自己、取不到就按屏幕原样；点一行字打码；记网页出处；气泡撤销；按 R 再截；命令 8 秒没回应就放弃 — `TestShotSoloWindow` `TestShotSoloChanges` `TestShotSoloFallback` `TestShotSoloAgain` `TestShotSoloCovers` `TestShotClickLine` `TestShotClickLineEdges` `TestLongClickLine` `TestShotKeepsPage` `TestShotPageLate` `TestShotPageSkipped` `TestShotRowPage` `TestShotUndo` `TestShotUndoKeeps` `TestShotClipSecret` `TestShotAgain` `TestShotAgainHintClear` `TestShotCommandStuck`
+- 钉图点穿与取消，透明度还原 — `TestPinThru`
+- 列表被新内容推动后半秒内不接受点击，自己删除、展开的不拦 — `TestPushedRowIgnoresClick` `TestPushedRowTopAndButtons` `TestOwnDeleteKeepsClicks` `TestSentCardLeavesShieldsBelow`
+- ⌘Q 第一次只提示，按住不放不算 — `TestQuitTwice` `TestQuitMenu`
+- 存盘占着锁时读设置不等，改过设置后每条路都读到新的；一次取全部进程建父子表 — `TestSettingsReadWhileSaving` `TestSettingsReadIsCurrent` `TestProcTable`
+
+借鉴 Quiet 编辑（12-26，编1–编15）
+
+- 边写边排版：藏起的记号和阅读页认的一致，光标碰到才露；切「原文」光标和撤销都在；代码卡、网址卡不排版；勾选框、表格能点；输入法组字、拖选、滚轮照常 — `TestLiveMarksMatchReading` `TestLiveReveal` `TestLiveToggleKeepsCaretAndUndo` `TestLiveSkipsCodeAndLinks` `TestLiveTick` `TestLiveMouse` `TestLiveCodeBlock` `TestLiveTable` `TestLiveKeysNextToTable` `TestLiveLineStart` `TestLiveWheel` `TestLiveCompose` `TestLiveDropSettles`
+- 编辑框和草稿对得上：复制粘贴、拖选、点正文下方空白接着写、`\r\n` 的原文不改 — `TestDiffSpan` `TestDraftClipboard` `TestDraftMouseSelect` `TestDraftClickBelowText` `TestDraftCRLFUntouched`
+- 乱编一通不崩、不丢字，全部撤销回到开头，存下的就是看见的；代码卡、网址卡里每个方向键、翻页键都按得；没有缩进可退时按 ⇧Tab，键盘还在编辑框里 — `TestDraftRandomEdits` `TestDraftPlainCardKeys` `TestDraftBacktabStays`
+- ⌘Z 一次只退一步：工具条、整篇处理、AI 改写、插入卡片都算一步；阅读时加粗也能撤 — `TestDraftUndoOneStep` `TestReadingBoldThenUndo`
+- 图文卡每段文字用同一个编辑框，几段一起改的一次撤销，没露过面的一段高度也准 — `TestMixedEditSameEditor` `TestMixedUndoOneStep` `TestMixedTyping` `TestMixedFind` `TestMixedHeightsUnseen`
+- 读到哪编辑就停在哪：来回几次不漂，光标在看得见的地方，没动过光标时加进来的卡片仍接在末尾 — `TestEditKeepsPlace` `TestEditKeepsPlaceOtherCards` `TestEditKeepsPlaceOnDoubleClick` `TestInsertAfterKeepingPlace` `TestEditFromTop`
+- 回车续列表、空项退出、Tab 和 ⇧Tab 调层级 — `TestDraftListEnter` `TestDraftListTab`
+- 编辑时 ⌘F 查找，替换一处 / 全部 — `TestDraftFindReplace` `TestDraftFindFromCaret`
+- 粗体、斜体、行内代码、删除线再按一次去掉；窗口窄时工具条不出界；选中文字粘贴网址变链接 — `TestToggleInline` `TestToggleInlineRoundTrip` `TestDetailBoldTogglesOff` `TestSelBarCodeAndStrike` `TestSelBarFitsWindow` `TestPasteURLOnSelection`
+- 阅读时点勾选框只改那一个字、能撤销，只读预览不响应；按 E 或双击空白进编辑 — `TestDetailTickTask` `TestDetailTickTaskPlaces` `TestDetailTickReadOnly` `TestDetailEKeyEdits` `TestDetailDoubleClickBlankEdits` `TestDetailEditTipShowsKey`
+- 整理终端输出、还原网页格式：什么时候给、整理成什么样、哪些不动 — `TestTidyTerminalMenu` `TestTidyTerminalWhileEditing` `TestTidyTerminalLeavesCodeCard` `TestTidyTerminalRoundTrip` `TestTidyTerminalPartial` `TestTidyTerminalCases` `TestTidyTerminalLeavesOthers` `TestWebFormatMenu` `TestWebFormatRestoresAliases` `TestWebFormatKeepsImages` `TestWebMarkdown` `TestWebMarkdownChecksPlain` `TestWebMarkdownImages`
 
 ## 签名与授权备注
 

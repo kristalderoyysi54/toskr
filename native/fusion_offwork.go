@@ -178,10 +178,10 @@ type offworkAI struct {
 	since time.Time // 从什么时候开始的；零 = 不知道
 }
 
-// unfinished：等你确认的在前，然后是在跑的、久无动静的。
+// unfinished：等你确认的在前，然后是在跑的、出错停下还没看的、久无动静的。
 func (f *fusion) unfinished() (out []offworkAI) {
 	for _, s := range f.slots {
-		if st := f.stateOf(s); st == fuseAsk || st == fuseRun || st == fuseStale {
+		if st := f.stateOf(s); st == fuseAsk || st == fuseRun || st == fuseFail || st == fuseStale {
 			out = append(out, offworkAI{s, st, f.agents.since(s, st)})
 		}
 	}
@@ -337,8 +337,8 @@ func (a *app) fuseOffworkView(c *ui.Context, k tokens, f *fusion) {
 			return
 		}
 		r, left := m.rect, f.unfinished()
-		ui.Column(c).Absolute().Left(float32(r.X)).Top(float32(r.Y)).Size(float32(r.Width), float32(r.Height)).Padding(offworkPad).Gap(offworkGap).
-			Background(k.card).Radius(rr(13)).Border(1, k.floatBorder).Shadow(0, 8, 24, -4, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).
+		shade(ui.Column(c).Absolute().Left(float32(r.X)).Top(float32(r.Y)).Size(float32(r.Width), float32(r.Height)).Padding(offworkPad).Gap(offworkGap).
+			Background(k.card).Radius(rr(13)).Border(1, k.floatBorder), k, shadePop).
 			Key("offwork").Transition(fuseFadeTr(c, ui.Motion{Opacity: 0, X: 6})).Children(func() {
 			ui.Row(c).Height(offworkHead).Gap(8).Shrink(0).AlignItems(ui.Start).Children(func() {
 				ui.Column(c).Grow(1).Basis(0).Gap(2).Children(func() {
@@ -415,6 +415,8 @@ func (a *app) offworkRow(c *ui.Context, k tokens, x offworkAI) bool {
 		switch x.state {
 		case fuseAsk:
 			dot = fuseNewsColor(k.card, fuseInkOn(k.card))
+		case fuseFail:
+			dot = fuseFailColor(k.card, fuseInkOn(k.card))
 		case fuseStale:
 			dot = k.muted
 		}

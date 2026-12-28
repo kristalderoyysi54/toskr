@@ -11,7 +11,7 @@ func TestMergeClipsAsNewKeepsOriginals(t *testing.T) {
 	a, _, _ := s.Add(Note{Section: SectionClipboard, Text: "先复制"})
 	b, _, _ := s.Add(Note{Section: SectionClipboard, Text: "后复制"})
 	// 列表新卡在上：ids 按列表顺序（b 在 a 上面）
-	combo, ok := s.MergeClipsAsNew([]string{b.ID, a.ID}, "\n\n")
+	combo, ok := s.MergeClipsAsNew([]string{b.ID, a.ID}, "\n\n", false)
 	if !ok || combo.Text != "先复制\n\n后复制" {
 		t.Fatalf("应按捕获先后拼接 %q", combo.Text)
 	}
@@ -23,7 +23,7 @@ func TestMergeClipsAsNewKeepsOriginals(t *testing.T) {
 	if !MergeDomainsMixed([]Note{a, n}) || MergeDomainsMixed([]Note{a, b}) {
 		t.Fatal("混选判定")
 	}
-	if _, ok := s.MergeClipsAsNew([]string{a.ID, n.ID}, "\n\n"); ok {
+	if _, ok := s.MergeClipsAsNew([]string{a.ID, n.ID}, "\n\n", false); ok {
 		t.Fatal("混选不应合并")
 	}
 }
@@ -35,7 +35,7 @@ func TestMergeNotesWithImages(t *testing.T) {
 	txt, _, _ := s.Add(Note{Section: SectionInbox, Text: "说明文字", Tags: []string{"工作"}})
 	combo, _, _ := s.Add(Note{Section: SectionInbox, Text: "附图", ImageFile: "b.png", Attachments: []string{"c.png"}, Tags: []string{"工作", "图"}})
 	// 列表自上而下：combo、txt、img（ids 顺序故意打乱）
-	m, orig, ok := s.Merge([]string{img.ID, combo.ID, txt.ID}, "\n\n")
+	m, orig, ok := s.Merge([]string{img.ID, combo.ID, txt.ID}, "\n\n", false)
 	if !ok {
 		t.Fatal("合并失败")
 	}
@@ -73,7 +73,7 @@ func TestMergeImagesOnly(t *testing.T) {
 	s, _ := OpenDir(t.TempDir(), nil)
 	a, _, _ := s.Add(Note{Section: SectionClipboard, Kind: "image", Text: "图片 10×10", ImageFile: "a.png"})
 	b, _, _ := s.Add(Note{Section: SectionClipboard, Kind: "image", Text: "截图 20×20", ImageFile: "b.png"})
-	c, ok := s.MergeClipsAsNew([]string{b.ID, a.ID}, "\n\n")
+	c, ok := s.MergeClipsAsNew([]string{b.ID, a.ID}, "\n\n", false)
 	if !ok || c.Kind != "image" || c.Text != "图片 2 张" || c.ImageFile != "a.png" || len(c.Attachments) != 1 || c.Attachments[0] != "b.png" {
 		t.Fatalf("纯图片组合卡 %+v", c)
 	}

@@ -98,7 +98,8 @@ type app struct {
 	clipPinAll                  bool            // 置顶段展开了全部（平时只露 clipPinShow 条）
 	clipSrcCollapsed            map[string]bool // 折叠的分段：键为「视图 + 分段名」（clipCollapseKey）
 	clipBandSpans               []clipBandSpan  // 本帧各分段在列表内容里的上下界（分段胶囊吸顶用）
-	chosenOrder                 []string        // 剪贴页多选的点选顺序（C2）
+	chosenOrder                 []string        // 多选的先后（点选顺序，清单里能再排）
+	picked                      chosenList      // 批量条上方的清单（chosen_list.go）
 	noRank                      bool            // 正在画批量条里的缩小物件：不画顺序号
 	clipRowKey                  string          // 正在画的剪贴行所在的段（滑动浅底的键）与它在段里的纵坐标
 	clipRowY                    float32
@@ -206,6 +207,9 @@ type app struct {
 	dailyWin                    *mygo.Window       // 日报窗
 	dayFacts                    dayFacts           // 最近一次读到的今天的记录
 	progress                    progress           // 回一句进度（progress.go）
+	guide                       permGuide          // 系统设置下面的授权指引（perm_guide.go）
+	push                        rowPush            // 列表刚被别的事推动过（row_push.go）
+	quitBy                      time.Time          // 这之前再按一次 ⌘Q 就退出（quit_twice.go）
 	flock                       *focusLock         // 专注时藏着社交应用：从开始到全部放回期间非空（fusion_focus_lock.go）
 	fuseResume                  *fuseKeep          // 退出前融合开着：启动后接着摆回（fusion_keep.go）
 	fuseBack                    *fuseKeep          // 正在换组合：交给下一个选窗（fuseBatch.back）
@@ -232,6 +236,7 @@ type app struct {
 	sendPH                      sendRedaction      // 本次发送的「原文 → 占位符」与次数（预检替换时设置）
 	tourOpen                    bool               // 首启导览盖在面板上（onboarding.go）
 	lesson                      *lessonSession     // 进行中的进阶课（只在内存，同 Tauri lessonStore）
+	keyLent                     bool               // 键盘正借给融合里的另一扇（fusion_rail_fill.go）：前台那一下变化不算用户切了应用
 	lastFront                   macos.FrontApp     // 最近一次处于前台的外部应用（edge_hide.go observeFront）
 	pfRehearsal                 bool               // 当前预检是安全发送演练：强制脱敏、不回车、保留面板
 
@@ -470,23 +475,31 @@ type app struct {
 
 	// HUD
 	hudText, hudKind string
-	retainAskGen     int // 全局保留时长缩短的待确认代次（settings_confirm.go）
-	hudStreak        int // 连续捕获计数：气泡仍在场时再捕获累加（同 Tauri hud.streak）
+	retainAskGen     int         // 全局保留时长缩短的待确认代次（settings_confirm.go）
+	hudStreak        int         // 连续捕获计数：气泡仍在场时再捕获累加（同 Tauri hud.streak）
+	hudBurst         []hudCaught // 连着收进来的这几条（hud_burst.go）
+	hudBurstAt       time.Time   // 上次换内容的时刻：连点的第二下不算
 	hudGen           int
+	hudUntil         time.Time  // 同一条气泡换过字：至少留到这时（hudRetext）
 	hudUndo          func()     // 可撤销气泡的撤销动作
 	hudStep          int        // 这个动作在 undoLog 里的编号
 	undoLog          []undoStep // ⌘Z 能撤的最近几步（hud_queue.go）
 	undoSeq          int
 	billPend         []store.BillReminder // 还没处理的账单提醒（bill_remind.go）
 	hudBills         []string             // 账单提醒气泡里的账单
+	hudWhy           string               // 失败气泡：完整的原因，「复制原因」用
+	hudSwipe         hudSwipe             // 正往右拨（hud_swipe.go）
 	hudAct2          func()               // 第二颗操作钮
 	hudAct2Label     string
 	duePend          []dueItem        // 还没处理的到期任务：气泡被别的顶掉后，等它收起再出来
+	drops            dropState        // 命令行放进来的（cli_inbox.go）
 	hudHover         bool             // 光标在气泡上（关闭穿透、显出撤销）
 	hudDock          mygo.Rectangle   // 上次定位时的融合右栏，屏幕坐标
 	hudSide          bool             // 气泡贴在融合右栏左侧
 	hudSub           string           // 标题下的一行小字（「上次发送 3 天前」）；added / duplicate 用正文预览，不用它
 	hudTarget        string           // 点气泡查看时定位的卡片（捕获类）
+	shotLast         *shotLast        // 上次出图的范围（shot_again.go）
+	hudPic           string           // 截图气泡：左边的缩略图（图片文件名，hud_shot.go）
 	hudSrc, hudTag   string           // 捕获气泡：来源应用 bundle（状态圆右下角叠小图标）与内容类型小标（图文 ×3 / 链接 / sql…）
 	hudDue           []string         // 任务到期气泡的任务
 	hudBoxH          int              // 气泡这一帧实际画到多高（窗口坐标）
@@ -498,6 +511,7 @@ type app struct {
 	hudAct           func()           // 气泡第二行的通用操作钮（hud_action.go）
 	hudActLabel      string           // 操作钮文字；空 = 没有
 	hudActIcon       string           // 操作钮图标
+	hudActInline     bool             // 操作钮放在标题行右侧，不另起一行
 	detailAway       bool             // 详情窗开着时用户点去了别的应用（Toskr 没有键盘窗口）：面板里发剪贴卡改回外发，详情窗重新获焦后清除
 
 	logHits   map[string]logHit         // 报错卡判定缓存（按原文）
@@ -610,6 +624,7 @@ type app struct {
 	menuHover      hoverHold
 	tabThumbs      map[string]*thumbRun        // 各组页签选中胶囊的移动（stretchThumb）
 	rowRects       map[string]ui.Rect          // 列表行在面板窗口里的位置（详情窗从这里长出来，detail_grow.go）
+	readAt         map[string]readMark         // 各张长卡上次读到哪（detail_resume.go），只在内存里
 	detailGrow     *winTween                   // 正从卡片长开的详情窗（detail_grow.go）
 	detailShrink   map[*mygo.Window]*shrinkRun // 正缩回卡片的详情窗
 	pfSheetAt      time.Time                   // 竖栏预检对话框这次出现的时刻（内容延后淡入）
@@ -768,49 +783,23 @@ func (a *app) current() (store.Note, bool) {
 	return a.notes[a.selected], true
 }
 
-// chosenNotes 返回勾选的全部笔记（按列表顺序，同 Tauri orderedCheckedNotes），收起的分组、已完成的、被搜索滤掉的也算——
-// 条上写几张就作用几张（没显示的张数写在批量条上，见 chosenHidden）。没勾选就是空，
+// chosenNotes 返回勾选的全部笔记，按点选的先后（清单里拖动排过就按排好的），收起的分组、已完成的、被搜索滤掉的也算——
+// 条上写几张就作用几张（没显示的张数写在批量条上，见 chosenHidden）。换组、插队这类挪位置的操作按列表顺序，用 chosenInList。没勾选就是空，
 // 不退回键盘焦点卡（⌘⏎ / ⌘C 没勾选时用 keyNotes）。右键菜单期间 menuTarget 把作用对象收窄到被右键的那张卡。
 func (a *app) chosenNotes() []store.Note {
 	if a.menuTarget != nil {
 		return []store.Note{*a.menuTarget}
 	}
+	a.syncChosenOrder()
 	var out []store.Note
-	if a.page == pageClip { // 剪贴页按点选顺序（用户 2026-11-30 选 C2）
-		a.syncChosenOrder()
-		for _, id := range a.chosenOrder {
-			if n, ok := a.store.Note(id); ok && n.Section == store.SectionClipboard {
-				out = append(out, n)
-			}
-		}
-		return out
-	}
-	for _, n := range a.notes {
-		if a.chosen.Has(n.ID) {
+	for _, id := range a.chosenOrder {
+		if i, ok := a.noteIdx[id]; ok && i < len(a.notes) { // 列表里现成的，不逐条去库里找
+			out = append(out, a.notes[i])
+		} else if n, ok := a.store.Note(id); ok && (a.page != pageClip || n.Section == store.SectionClipboard) {
 			out = append(out, n)
 		}
 	}
-	if len(out) == a.chosen.Len() {
-		return out
-	}
-	out = nil // 有没显示的：按不搜索、全展开时的顺序重排一遍
-	q, f := a.query, a.noteFilter
-	a.query, a.noteFilter = "", ""
-	groups := a.groups()
-	a.query, a.noteFilter = q, f
-	var inbox []store.Note
-	for _, g := range groups {
-		for _, n := range slices.Concat(g.open, g.done) {
-			switch {
-			case !a.chosen.Has(n.ID):
-			case g.sec.ID == store.SectionInbox && a.drawerMode(): // 收件箱在底部抽屉里，排最后
-				inbox = append(inbox, n)
-			default:
-				out = append(out, n)
-			}
-		}
-	}
-	return append(out, inbox...)
+	return out
 }
 
 // chosenHidden：chosen 里此刻没显示的几张（收起的分组、收着的「已完成」、被搜索或视图滤掉的）。
@@ -1100,6 +1089,7 @@ func (a *app) onTrigger() {
 		if imgFile != "" {
 			n.Kind, n.ImageFile, n.ImageW, n.ImageH = "image", imgFile, got.W, got.H
 		}
+		a.rowsPush()
 		note, dup, err := a.store.Add(n)
 		var similar store.Note
 		hasSimilar := false
@@ -1130,10 +1120,7 @@ func (a *app) onTrigger() {
 			} else if ds := store.DeliveryCandidates(note, a.store.Deliveries()); len(ds) == 1 { // 唯一候选只提示，不自动关联（同 Tauri）
 				msg += " · " + fmt.Sprintf(tr("可能是发往 %s 的回复，右键可关联"), ds[0].TargetName)
 			}
-			a.showHUDUndo("added", msg, func() { // 撤销捕获：删掉刚收进的笔记
-				a.store.Delete(note.ID)
-				a.reload()
-			})
+			a.showAddedNote(note, msg)
 			a.hudTarget = note.ID
 			a.hudSrc, a.hudTag = front.BundleID, captureTag(note)
 			if hasSimilar {
@@ -1295,7 +1282,7 @@ func (a *app) mergeChosen(c *ui.Context) {
 		return
 	}
 	if notes[0].Section == store.SectionClipboard { // 剪贴域：组合成新卡置顶，原卡保留
-		combo, ok := a.store.MergeClipsAsNew(ids, "\n\n")
+		combo, ok := a.store.MergeClipsAsNew(ids, "\n\n", a.picked.sorted)
 		if !ok {
 			return
 		}
@@ -1303,10 +1290,11 @@ func (a *app) mergeChosen(c *ui.Context) {
 		a.showHUDUndo("ok", trn("已合并 %d 条", len(ids)), func() { a.store.Delete(combo.ID) })
 		return
 	}
-	merged, originals, ok := a.store.Merge(ids, "\n\n")
+	merged, originals, ok := a.store.Merge(ids, "\n\n", a.picked.sorted)
 	if !ok {
 		return
 	}
+	a.keepVersion(merged.ID, originals[0], store.WhyMerge)
 	a.chosen.Clear()
 	a.showHUDUndo("ok", trn("已合并 %d 条", len(originals)), func() { _ = a.store.Unmerge(merged, originals) })
 }
@@ -1553,6 +1541,9 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 	steps := deliverySteps(notes, payload, imgs, tmpl == "" && final == "" && mode == "plain")
 	again := &sendRetry{notes: notes, sigs: a.noteSigs(notes), enter: enter, tmpl: tmpl, mode: mode, png: override, ph: ph, final: final, keep: keepOv,
 		redact: redactions, finds: a.out.findings, pf: pf, target: target, started: a.targetStarted, window: a.deliveryWindow(), profile: r.Profile, rules: a.scanRules()}
+	if !rehearsal && a.holdForAsk(again, picked, queued) {
+		return
+	}
 	hid := !a.pinned && !keep && !rehearsal
 	solo := a.fanout == nil // 多目标发送失败由 finishFanout 汇总，不在中途唤回面板
 	if hid {
@@ -1627,12 +1618,13 @@ func (a *app) deliver(notes []store.Note, enter bool, tmpl string) {
 				}
 			}
 			a.settleBand(err != nil, d.Status == "sent" && !d.Unconfirmed, enter && err == nil, undo)
+			if d.Unconfirmed && queued != nil && a.hudAct != nil { // 用户核对过说贴上了，也从待发里去掉
+				said := a.hudAct
+				a.hudAct = func() { said(); a.outboxSent(queued) }
+			}
 			if d.Status == "sent" {
-				if queued != nil && !d.Unconfirmed && !rehearsal && a.fuse != nil {
-					t := &a.fuse.tools
-					if q := t.outboxFor(queued.slot); q != nil && slices.Equal(q.refs, queued.refs) {
-						t.dropOutbox(q)
-					}
+				if !d.Unconfirmed && !rehearsal {
+					a.outboxSent(queued)
 				}
 				a.afterDelivered(ids, rehearsal)
 				if !rehearsal {
@@ -1679,6 +1671,7 @@ func (a *app) finishDeliver(target macos.FrontApp, ids, texts []string, steps []
 	a.pfStash = pfStash{}
 	a.rememberRedactionMap(d.ID, ph) // 未确认的也记：核对后标完成，之后的回复还要能恢复占位符
 	if d.Status == "sent" {
+		a.rowsPush()
 		_ = a.store.MarkSent(ids, time.Now())
 	}
 	switch {
@@ -1912,6 +1905,7 @@ func (a *app) addClip(ev core.ClipEvent) (store.Note, error) {
 	default:
 		diag.Push("剪贴板: 收文本 %d 字符 来自 %s", len([]rune(ev.Text)), ev.Source.Name)
 	}
+	a.rowsPush()
 	added, dup, err := a.store.Add(n)
 	now := a.now()
 	if err == nil && dup { // 重复复制：刷新时间与来源，排到历史最新（同 Tauri）
@@ -2121,9 +2115,7 @@ func (a *app) rangeSelect(id string) bool {
 	if a.anchorID == "" || a.anchorID == id || !ok1 || !ok2 {
 		return false
 	}
-	for i := min(from, to); i <= max(from, to); i++ {
-		a.chosen.Add(a.notes[i].ID)
-	}
+	a.chooseRun(a.notes[min(from, to) : max(from, to)+1])
 	a.selected, a.focusList, a.kbFocus = to, true, false
 	return true
 }

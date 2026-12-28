@@ -131,7 +131,7 @@ func TestSecretMask(t *testing.T) {
 	}
 }
 
-// C2：剪贴页多选按点选顺序发送；取消的从顺序里去掉；其余页仍按列表顺序。
+// C2：剪贴页多选按点选顺序发送；取消的从顺序里去掉。笔记页同样按点选顺序（TestChosenListOrder）。
 func TestChosenOrder(t *testing.T) {
 	a, tt, notes := objFixture(t, 380)
 	ids := []string{notes["link"].ID, notes["slip"].ID, notes["text"].ID}
@@ -325,7 +325,7 @@ func TestClipGlide(t *testing.T) {
 // 合并卡：记下由几条合成，右边画合并物件，元数据写「合并 N 条」；行底最左边是来源应用图标（与笔记列表同为 18pt）。
 func TestMergedClipObject(t *testing.T) {
 	a, tt, notes := objFixture(t, 380)
-	combo, ok := a.store.MergeClipsAsNew([]string{notes["slip"].ID, notes["text"].ID, notes["image"].ID}, "\n\n")
+	combo, ok := a.store.MergeClipsAsNew([]string{notes["slip"].ID, notes["text"].ID, notes["image"].ID}, "\n\n", false)
 	if !ok || combo.MergedFrom != 3 || !hasObject(combo) {
 		t.Fatalf("合并卡：%+v %v", combo.MergedFrom, ok)
 	}

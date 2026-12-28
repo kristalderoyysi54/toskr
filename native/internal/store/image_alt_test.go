@@ -44,7 +44,7 @@ func TestImageAltLifecycle(t *testing.T) {
 
 	p1, _, _ := s.Add(Note{Section: SectionInbox, Kind: "image", Text: "图片 1×1", ImageFile: "p.png", CreatedAt: time.Now()})
 	_, _, _ = s.SetImageAlt(p1.ID, "p.png", "第一张")
-	merged, _, ok := s.Merge([]string{m.ID, p1.ID}, "\n\n")
+	merged, _, ok := s.Merge([]string{m.ID, p1.ID}, "\n\n", false)
 	if !ok || merged.AltOf("p.png") != "第一张" || merged.AltOf("m.png") != "架构图" {
 		t.Fatalf("合并带上说明 %+v %+v", merged.ImageAlts, merged.Blocks)
 	}

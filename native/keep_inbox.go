@@ -29,19 +29,21 @@ func (a *app) allFileTargets() []store.Section {
 	return out
 }
 
-// filterSections：名字里含 q（不分大小写）的分组；q 为空原样返回。
+// filterSections：名字里含 q（不分大小写）的分组，按拼音对得上的接在后面；q 为空原样返回。
 func filterSections(all []store.Section, q string) []store.Section {
 	q = strings.ToLower(strings.TrimSpace(q))
 	if q == "" {
 		return all
 	}
-	var out []store.Section
+	var out, spelt []store.Section
 	for _, s := range all {
-		if strings.Contains(strings.ToLower(sectionName(s)), q) {
+		if name := sectionName(s); strings.Contains(strings.ToLower(name), q) {
 			out = append(out, s)
+		} else if store.Spells(name, q) {
+			spelt = append(spelt, s)
 		}
 	}
-	return out
+	return append(out, spelt...)
 }
 
 // fileKeyHint：数字键提示（1 个分组写「1」，多个写「1–N」）。
@@ -242,7 +244,7 @@ func (a *app) remindClip(n store.Note, at time.Time) {
 	})
 }
 
-// fileInbox：把收件箱里的内容归到 section（建议分组 / 逐条整理 / 按建议归好），可撤销。
+// fileInbox：把收件箱里的内容归到 section（建议分组 / 逐条整理 / 按建议归好），可撤销。quiet 时不出气泡。
 func (a *app) fileInbox(ids []string, section func(store.Note) string, quiet bool) int {
 	type move struct{ id, from, to string }
 	var done []move
@@ -264,19 +266,25 @@ func (a *app) fileInbox(ids []string, section func(store.Note) string, quiet boo
 		}
 	}
 	a.reload()
-	if len(done) == 0 || quiet {
-		return len(done)
+	if len(done) == 0 {
+		return 0
 	}
 	msg := fmt.Sprintf(tr("已归到「%s」"), a.sectionLabel(done[0].to))
 	if len(done) > 1 {
 		msg = fmt.Sprintf(tr("已按建议归好 %d 条"), len(done))
 	}
-	a.showHUDStep("ok", msg+learned, func() {
+	undo := func() {
 		for _, m := range slices.Backward(done) {
 			_ = a.store.MoveTo(m.id, m.from)
 		}
 		a.reload()
-	})
+	}
+	if quiet { // 在气泡里逐条归组：不换掉那个气泡，只记一步
+		a.pushUndo("ok", msg+learned, undo)
+		a.undoLog[len(a.undoLog)-1].queue = true
+		return len(done)
+	}
+	a.showHUDStep("ok", msg+learned, undo)
 	return len(done)
 }
 

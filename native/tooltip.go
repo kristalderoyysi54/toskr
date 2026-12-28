@@ -1,6 +1,8 @@
 package main
 
 import (
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -12,11 +14,58 @@ import (
 var buildCtx *ui.Context
 
 // tipOf 给元素挂提示气泡，代替直接调 Element.Tooltip：主题不接管时用库的外观。
+// 结尾写着快捷键的（「搜索（⌘F）」），键画成键帽；能改的键由调用处照当前设置拼进去。换行后面的是第二行小字（Markdown 的写法）。
 func tipOf(c *ui.Context, e ui.Element, s string) ui.Element {
 	if theme().Tooltip(c, e, s) {
 		return e
 	}
-	return e.Tooltip(s)
+	first, more, _ := strings.Cut(s, "\n")
+	words, keys, ok := tipKeys(first)
+	if !ok {
+		return e.Tooltip(s)
+	}
+	th := c.Theme()
+	fill, ink := th.Inverse, th.InverseText // 和库的提示同色：窗口配色反过来
+	if fill == ui.Transparent {
+		fill = th.Text
+	}
+	if ink == ui.Transparent {
+		ink = th.Background
+	}
+	ui.TooltipBase(c, e.Description(s), func(tip ui.Element) {
+		tip.MaxWidth(320).Padding(4, 5, 4, 8).Radius(5).Background(fill).TextColor(ink).FontSize(th.FontSize-1).
+			Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2)) // token-exception: 和库画的提示（不带键的那些）同一档影子
+		tip.AttachTo(e, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0)
+		tip.Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				if words != "" {
+					ui.Text(c, words).Shrink(1)
+				}
+				keycaps(c, tokens{fg: ink, muted: ink.Alpha(0.7)}, keys, capSmall)
+			})
+			if more != "" {
+				ui.Text(c, more).Font(fontMono).FontSize(th.FontSize-2).TextColor(ink.Alpha(0.7)).Margin(0, 3, 0, 0)
+			}
+		})
+	})
+	return e
+}
+
+// tipKeyRe：提示的结尾是不是快捷键——括号里的「⌘F」「Esc」「⌘[ / ⌘]」，或者隔着空格、「·」的「⌘⏎」（这种必须带修饰键，
+// 不然「说明 Esc」也会被当成键）。单个字母、数字不算键：窗口标题常以「（1）」结尾。
+var tipKeyRe = func() *regexp.Regexp {
+	const mod = `[⌃⌥⇧⌘]+(?:F\d{1,2}|Space|空格|Tab|Esc|[^\s⌃⌥⇧⌘（）()])`
+	const key = `(?:` + mod + `|Esc|⏎|⌫|Tab|空格|Space|[↑↓←→]{1,2}|F\d{1,2})`
+	return regexp.MustCompile(`^(.*?)(?: ?[（(](` + key + `(?: ?/ ?` + key + `)*)[）)]|(?:^| · | )(` + mod + `))$`)
+}()
+
+// tipKeys 把提示拆成文字和结尾的快捷键。
+func tipKeys(s string) (words, keys string, ok bool) {
+	m := tipKeyRe.FindStringSubmatch(s)
+	if m == nil {
+		return "", "", false
+	}
+	return m[1], m[2] + m[3], true
 }
 
 // rr：圆角档位。Tauri 的圆角都从 --radius 派生（sm 0.6 / md 0.8 / lg 1 / xl 1.4 / 2xl 1.8 …），默认 --radius 是 10px；

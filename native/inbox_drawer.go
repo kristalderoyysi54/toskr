@@ -210,6 +210,7 @@ func (a *app) inboxDrawerView(c *ui.Context, k tokens) {
 					})
 				}
 				body := ui.Column(c).Padding(secPad).Key("inbox-drawer-rows")
+				a.push.origin = body.LayoutBounds()
 				body.Children(func() {
 					a.rowGlide(c, k, g.sec.ID, ui.Color{}, false)
 					rowY := float32(secPad)

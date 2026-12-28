@@ -52,6 +52,9 @@ func init() {
 		"已过了可以撤销的时间": "Too late to undo",
 		// 状态（fusion_status.go）
 		"久无动静": "No recent activity",
+		"出错停下": "Stopped on error",
+		// 没贴成的原因（send_hold.go）
+		"AI 在等确认": "The AI was waiting for you",
 		"%s 没注册上，可能被别的应用占用": "%s couldn't be registered; another app may be using it",
 	} {
 		if _, ok := en[k]; !ok {

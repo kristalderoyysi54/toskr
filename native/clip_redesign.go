@@ -75,9 +75,9 @@ func clipSourceOf(sys any, front macos.FrontApp, pasteURL string) (u, title stri
 	return u, clipRunes(t, 120)
 }
 
-// clipSourceLabel：行上元数据里的出处（不可点）：网页写站点，其余写窗口标题。
+// clipSourceLabel：行上元数据里的出处（不可点）：网页写站点，其余写窗口标题。图片的网页写在第二行（imagePageLine）。
 func clipSourceLabel(n store.Note) string {
-	if n.Kind == "link" {
+	if n.Kind == "link" || n.Kind == "image" && n.SourceURL != "" {
 		return ""
 	}
 	if n.SourceURL != "" {

@@ -66,7 +66,7 @@ func TestShotSectionButton(t *testing.T) {
 	if a.shot != nil || len(got) != 1 || got[0].Kind != "image" || got[0].SourceApp != "Safari" || len(a.store.Section(store.SectionClipboard)) != 0 {
 		t.Fatalf("应存入指定分组 shot=%v 分组=%+v 剪贴=%d", a.shot != nil, got, len(a.store.Section(store.SectionClipboard)))
 	}
-	if a.hudText != "截图已复制，存入「设计稿」" {
+	if a.hudText != "已复制，存入「设计稿」" {
 		t.Fatalf("提示 %q", a.hudText)
 	}
 }

@@ -52,6 +52,9 @@ func recordedKeys(st store.Settings) []string {
 			used = append(used, *v)
 		}
 	}
+	for _, sn := range st.PromptSnippets {
+		used = append(used, sn.Hotkey)
+	}
 	return used
 }
 

@@ -153,6 +153,9 @@ func (a *app) fuseFocusCard(c *ui.Context, k tokens, f *fusion, s *fuseSlot, w, 
 	case fuseDone:
 		pillFg = fuseDoneColor(ground, ink)
 		pillBg = pillFg.Alpha(.16)
+	case fuseFail:
+		pillFg = fuseFailColor(ground, ink)
+		pillBg = pillFg.Alpha(.16)
 	}
 	card := ui.Column(c).Width(w).Gap(5).Key("focus-card-" + itoa(int(s.ID)))
 	label := name + " · " + status

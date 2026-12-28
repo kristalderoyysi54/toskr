@@ -263,6 +263,57 @@ func TestPinStowAndUndoClose(t *testing.T) {
 	}
 }
 
+// 点穿：钉图变淡、点击落到下面；它自己收不到右键了，菜单栏和 ⌘K 里要有取消，取消后回到原来的透明度。
+func TestPinThru(t *testing.T) {
+	a, _ := testApp(t)
+	old := pinOpen
+	t.Cleanup(func() { pinOpen = old })
+	pinOpen = func(_ *app, p *pinWin, r mygo.Rectangle) {
+		p.frame = &fakePinFrame{r: r}
+		p.look()
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 200, 100))
+	a.pinShot(img, 300, 200, 100, 50, "")
+	a.pinShot(img, 10, 20, 100, 50, "")
+	p := a.pins[0]
+	win := func(p *pinWin) *fakePinFrame { return p.frame.(*fakePinFrame) }
+	p.alpha = 80
+	has := func(label string) bool {
+		return slices.ContainsFunc(a.sharedActions(), func(x cmdItem) bool { return x.label == label })
+	}
+	key := a.trayKey()
+	tt := ui.NewTester(func(c *ui.Context) { a.pinView(c, p) }, 100, 50)
+	tt.Frame()
+	tt.RightClickAt(50, 25)
+	if err := tt.ChooseMenuItem("点穿"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if f := win(p); !f.thru || f.opacity != .45 || win(a.pins[1]).thru {
+		t.Fatalf("只点穿这一张 %+v", f)
+	}
+	if !has("取消点穿（1）") || a.trayKey() == key || a.hudActLabel != "取消点穿" {
+		t.Fatalf("取消的入口 %q", a.hudActLabel)
+	}
+
+	a.pinDismiss(p) // 关掉再撤销：还是点穿的
+	a.hudUndo()
+	p = a.pins[1]
+	if f := win(p); !f.thru || f.opacity != .45 || p.alpha != 80 {
+		t.Fatalf("撤销关闭要原样放回 %+v", f)
+	}
+	a.pinSolid()
+	if f := win(p); f.thru || f.opacity != .8 || has("取消点穿（1）") {
+		t.Fatalf("取消后回到原来的透明度 %+v", f)
+	}
+
+	p.alpha = 40 // 本来就更淡的，不会变浓
+	a.pinThru(p)
+	if f := win(p); f.opacity != .4 {
+		t.Fatalf("点穿不该变浓 %v", f.opacity)
+	}
+}
+
 // 整块都是界面语言时换方向翻；本机翻不了的语种交给 AI，用不了就说清楚。
 func TestTranslateDirections(t *testing.T) {
 	old := translateLocal

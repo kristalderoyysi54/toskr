@@ -105,6 +105,7 @@ func (a *app) runAI(n store.Note, act aiAction) {
 				a.aiFailed(err)
 				return
 			}
+			a.rowsPush()
 			_, _, _ = a.store.Add(store.Note{Section: n.Section, Text: out + tail, SourceApp: "AI · " + tr(act.label)})
 			a.selected = 0
 			msg := trn("%s完成", tr(act.label))

@@ -232,7 +232,7 @@ func (a *app) tabStrip(c *ui.Context, k tokens) {
 				b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), 0.97)}, tweenControl)
 				b.Children(func() {
 					if sel { // 选中胶囊：换页时从旧页签伸过来（stretchThumb）
-						thumb := a.stretchThumb(c, "page-tab", i, b, 1).Radius(rr(8)).Background(k.pill).Shadow(0, 1, 2, 0, k.pillShadow)
+						thumb := shade(a.stretchThumb(c, "page-tab", i, b, 1).Radius(rr(8)).Background(k.pill), k, shadePick)
 						if !k.dark {
 							thumb.InsetShadow(0, 1, 0, 0, k.pillHighlight)
 						}
@@ -280,7 +280,7 @@ func (a *app) groupsOf(notes []store.Note) []noteGroup {
 	}
 	named := a.namedSections()
 	var rest []store.Note // 名字命中的分组里，内容没命中的那些
-	hits := store.Search(all, a.query)
+	hits, exact := store.SearchRanked(all, a.query, time.Now())
 	if len(named) > 0 {
 		hit := make(map[string]bool, len(hits))
 		for i := range hits {
@@ -319,7 +319,8 @@ func (a *app) groupsOf(notes []store.Note) []noteGroup {
 			continue
 		}
 		g := noteGroup{sec: s}
-		fill(&g, hits) // 内容命中的在前
+		fill(&g, hits[:exact]) // 内容命中的在前，只按拼音对得上的接在后面，再是整组列出来的
+		fill(&g, hits[exact:])
 		fill(&g, rest)
 		if a.query != "" && len(g.open)+len(g.done) == 0 {
 			continue // 同 Tauri：搜索时隐藏没有命中的分组
@@ -418,6 +419,7 @@ func (a *app) notesList(c *ui.Context, k tokens) {
 		a.stick = stickCtx{view: sc.Bounds(), builtY: a.stick.nextY, nextY: a.noteScroll.Y, top: map[string]float32{}}
 		sc.Children(func() {
 			list := ui.Column(c).Padding(4, pad, 8, 10).Gap(8)
+			a.push.origin = list.LayoutBounds()
 			sortListBegin[secDrag](&a.secSort, list, &a.secJump, &a.secSeen, func(from, to string) { // 松手：落进让出的空位（同 dnd-kit arrayMove）
 				_ = a.store.ReorderSection(from, to)
 				a.reload()
@@ -600,10 +602,7 @@ func (a *app) clipboardToFirstCard() {
 		a.hudDuplicate(n)
 		return
 	}
-	a.showHUDUndo("added", a.addedText(n), func() {
-		a.store.Delete(n.ID)
-		a.reload()
-	})
+	a.showAddedNote(n, a.addedText(n))
 }
 
 // emptySection：空分组——一行「此分组为空」（同 Tauri EmptyState inline）。拖入仍由分组块接收；
@@ -1211,8 +1210,11 @@ func (a *app) noteCard(c *ui.Context, k tokens, n store.Note) {
 		if compact {
 			a.compactCard(c, k, n, hovered || focused, a.compactHover(c, box, n))
 			a.cardOverlays(c, k, n, false, true)
-			a.quickBadge(c, k, idx, 12)
+			if a.pickNo(n.ID) == 0 { // 多选时这一格是序号：按着 ⌘ 点选正要看它
+				a.quickBadge(c, k, idx, 12)
+			}
 			a.cardGrip(c, k, n, 9)
+			a.rowShield(c, box, n.ID)
 			return
 		}
 		active := hovered || focused
@@ -1241,6 +1243,7 @@ func (a *app) noteCard(c *ui.Context, k tokens, n store.Note) {
 		a.cardOverlays(c, k, n, false, false) // 舒适行：投递状态带带文字胶囊（发送中… / 回执 + 撤销）
 		a.quickBadge(c, k, idx, firstMid-8)
 		a.cardGrip(c, k, n, firstMid-11)
+		a.rowShield(c, box, n.ID)
 	})
 	clk, dbl, mods := cardPressed(box, n.ID) // 已完成行的正文仍是拖出源，点在正文上也算点卡片
 	if clk && !(mods&ui.Shift != 0 && a.rangeSelect(n.ID)) {
@@ -1339,7 +1342,7 @@ func (a *app) cardDoubleClick(n store.Note, idx int, clip bool) {
 	stash := a.multiStash
 	a.multiStash = nil
 	if len(stash) >= 2 && time.Since(a.multiStashAt) < 600*time.Millisecond && slices.Contains(stash, n.ID) {
-		// 第一击快照与批量发送用同一顺序。剪贴页按点选顺序，笔记页按列表顺序。
+		// 第一击快照与批量发送用同一顺序（点选的先后，清单里排过就按排好的）
 		group := make([]store.Note, 0, len(stash))
 		for _, id := range stash {
 			n, ok := a.store.Note(id)
@@ -1368,7 +1371,7 @@ func elevated(e ui.Element, k tokens, on bool) {
 	if k.th.Elevation(e, pick) { // 主题自己的抬升画法
 		return
 	}
-	e.Shadow(0, 1, 2, 0, pick("e2a", k.floatShadowA)).Shadow(0, 6, 16, -4, pick("e2b", k.floatShadowB)).InsetShadow(0, 1, 0, 0, pick("e2i", k.floatInset))
+	shadeVia(e, k, shadeLift, pick).InsetShadow(0, 1, 0, 0, pick("e2i", k.floatInset))
 }
 
 // cardOverlays 画卡面之上的选中柔光（.list-selection-glow）与捕获闪烁（flash-highlight：琥珀 30% → 透明，1800ms ease-out）。
@@ -1431,18 +1434,19 @@ func compactText(n store.Note) (title, line string) {
 func (a *app) compactCard(c *ui.Context, k tokens, n store.Note, hovered, active bool) {
 	// 行首：平时是来源 / 类型小图标，悬停可拖时换成拖动把手（用户 2026-12-04 G3：一列把手连成竖纹比内容还显眼）。
 	// 只是画法，拖动源是整行（不另设命中区）
-	grip := hovered && !n.Done && a.page == pageNotes && a.query == ""
+	grip := hovered && !n.Done && a.page == pageNotes && a.query == "" && a.pickNo(n.ID) == 0 // 多选时这一格是序号
 	ui.Box(c).Size(18, 18).Margin(0, 0, 0, 4).Center().Shrink(0).PassThrough().Children(func() {
 		if grip {
 			licon(c, "grip-vertical", 14, k.muted.Alpha(0.7))
 			return
 		}
-		a.listLeadAt(c, k, n, listIcon) // 来源图标与其他列表同尺寸（用户 2026-12-01 统一）
+		a.rankOrIcon(c, k, n, listIcon) // 来源图标与其他列表同尺寸（用户 2026-12-01 统一）
 	})
 	ui.Row(c).Grow(1).Basis(0).Padding(0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
 		title, line := compactText(n)
-		if a.searching() && !n.Blur && !hasHit(title, a.query) && !hasHit(runesPrefix(line, 24), a.query) { // 一行放不下命中处
-			line = cmpOr(searchSnippet(n.Text, a.query, 6, 60), line)
+		q := a.marksFor(n)
+		if a.searching() && !n.Blur && !hasHit(title, q) && !hasHit(runesPrefix(line, 24), q) { // 一行放不下命中处
+			line = cmpOr(searchSnippet(n.Text, q, 6, 60), line)
 		}
 		log := a.isLog(n)
 		files := n.MediaFiles()
@@ -1468,18 +1472,18 @@ func (a *app) compactCard(c *ui.Context, k tokens, n store.Note, hovered, active
 			case n.Blur:
 				return doneText(text(c, title, lsz(r, 11), lsz(r, 16), 500, k.muted), k, n)
 			case title != "": // 同 Tauri CompactRow：命名过的卡「标题 — 摘要」，摘要淡色
-				spans := hitSpans(k, splitHighlight(title, a.query), k.fg)
+				spans := hitSpans(k, splitHighlight(title, q), k.fg)
 				for i := range spans {
 					spans[i].Weight = 500
 				}
 				if line != "" {
-					spans = append(append(spans, ui.Span{Text: " — ", Color: k.muted}), hitSpans(k, splitHighlight(line, a.query), k.muted)...)
+					spans = append(append(spans, ui.Span{Text: " — ", Color: k.muted}), hitSpans(k, splitHighlight(line, q), k.muted)...)
 				}
 				return doneText(ui.RichText(c, spans...).Font(fontSans).FontSize(lsz(r, 11)).FixedLineHeight(lsz(r, 16)), k, n)
 			case isCode(n) || log:
-				return doneText(highlightText(c, k, line, a.query, lsz(r, 10.5), lsz(r, 15), k.fg).Font(fontMono), k, n)
+				return doneText(highlightText(c, k, line, q, lsz(r, 10.5), lsz(r, 15), k.fg).Font(fontMono), k, n)
 			}
-			return doneText(highlightText(c, k, line, a.query, lsz(r, 11), lsz(r, 16), k.fg), k, n)
+			return doneText(highlightText(c, k, line, q, lsz(r, 11), lsz(r, 16), k.fg), k, n)
 		})
 		if !hovered { // 尾部元数据，悬停让位给操作钮
 			a.inboxSugChip(c, k, n) // 收件箱：建议分组
@@ -1554,13 +1558,17 @@ func (a *app) noteActions(c *ui.Context, k tokens, n store.Note, mk func(key, ic
 			if act.icon == "eye-off" && n.Blur {
 				act.icon, act.tip = "eye", "取消模糊"
 			}
-			b := mk("na-"+act.icon, act.icon, tr(act.tip), act.icon == "trash-2")
+			glyph, tip := act.icon, tr(act.tip)
+			if act.icon == "copy" {
+				glyph, tip = copyIcon(c, copyKey(n.ID), glyph), copyLabel(c, copyKey(n.ID), tip)
+			}
+			b := mk("na-"+act.icon, glyph, tip, act.icon == "trash-2")
 			if b.Clicked() {
 				switch act.icon {
 				case "send": // 同 Tauri sendSelfOrChecked：在多选里就发整组
 					a.sendFromList(a.clipMoveTargets(n))
 				case "copy":
-					a.copyNote(n)
+					copyBy(c, copyKey(n.ID), func() { a.copyNote(n) })
 				case "venetian-mask":
 					a.restoreCardAliases(n)
 				case "blend":
@@ -1589,7 +1597,7 @@ func (a *app) codeText(c *ui.Context, k tokens, n store.Note, l cardLayout) {
 		if l.found {
 			body = l.body
 		}
-		doneText(highlightText(c, k, body, a.query, lsz(l.r, 11), l.lineH, k.fg).Font(fontMono).Wrap().MaxLines(l.lines), k, n)
+		doneText(highlightText(c, k, body, a.marksFor(n), lsz(l.r, 11), l.lineH, k.fg).Font(fontMono).Wrap().MaxLines(l.lines), k, n)
 		return
 	}
 	doneText(ui.RichText(c, codeSpans(k, n.Text, n.CodeLang, 600)...).Font(fontMono).FontSize(lsz(l.r, 11)).FixedLineHeight(l.lineH).Wrap().MaxLines(l.lines), k, n)
@@ -1606,20 +1614,23 @@ func codeSpans(k tokens, src, lang string, limit int) []ui.Span {
 	toks := codehl.Highlight(src, lang)
 	spans := make([]ui.Span, len(toks))
 	for i, t := range toks {
-		col := k.fg
-		switch t.Kind {
-		case codehl.Keyword:
-			col = k.codeKeyword
-		case codehl.String:
-			col = k.codeString
-		case codehl.Number:
-			col = k.codeNumber
-		case codehl.Comment:
-			col = k.muted
-		}
-		spans[i] = ui.Span{Text: t.Text, Color: col}
+		spans[i] = ui.Span{Text: t.Text, Color: k.codeColor(t.Kind)}
 	}
 	return spans
+}
+
+func (k tokens) codeColor(kind codehl.Kind) ui.Color {
+	switch kind {
+	case codehl.Keyword:
+		return k.codeKeyword
+	case codehl.String:
+		return k.codeString
+	case codehl.Number:
+		return k.codeNumber
+	case codehl.Comment:
+		return k.muted
+	}
+	return k.fg
 }
 
 func (a *app) hintsRow(c *ui.Context, k tokens) {
@@ -1816,14 +1827,20 @@ func (a *app) chosenHiddenNote(c *ui.Context, k tokens, chosen []store.Note) {
 }
 
 // selectionBar 是勾选 ≥1 条时出现在面板最下方的批量操作条（Tauri SelectionBar，停靠形态）：
-// 已选 N · 合并 · 删除 · 清除选择 · 发送 ⌘⏎ 分体钮。
+// 已选 N（点开是清单，chosen_list.go）· 清除选择 · 合并 · 删除 · 发送 ⌘⏎ 分体钮。
 func (a *app) selectionBar(c *ui.Context, k tokens) {
 	n := a.chosen.Len()
+	if n < 2 { // 清单只在选了两张以上时有
+		a.picked.open, a.picked.sorted = false, false
+	}
 	if n == 0 || a.page == pageTasks || (a.page == pageNotes && a.noteSub != subNotes) {
 		return
 	}
 	if len(a.pending) > 0 && !a.hbar() { // 预检对话框盖住整个面板：底下的批量条不画（也免得同名的「发送」钮被误点）
 		return
+	}
+	if a.picked.open {
+		a.chosenListView(c, k)
 	}
 	s := stok(c)
 	bar, themed := k.th.SelectionBar(c)
@@ -1837,28 +1854,44 @@ func (a *app) selectionBar(c *ui.Context, k tokens) {
 		bar.Key("selection-bar").ZIndex(1).Transition(ui.ElementTransition{Duration: 160 * time.Millisecond, Ease: easeStandard, Enter: &ui.Motion{Y: 8}, Exit: &ui.Motion{Y: 8}})
 	}
 	bar.Children(func() {
-		if a.page == pageClip && a.clipLayout() == clipObject {
+		chosen := a.chosenNotes()
+		if a.page == pageClip && a.clipLayout() == clipObject && len(a.chosenHidden(chosen)) == 0 { // 要写「没显示」时让给它，一行放不下两样
 			a.chosenStack(c, k)
 		}
-		clr := tipOf(c, ui.Row(c).Height(22).Padding(0, 7, 0, 9).Gap(4).Radius(11).AlignItems(ui.Center).Shrink(0), tr("清除选择")).
-			Key("sel-clear").Role(ui.RoleButton).Label(tr("清除选择")) // 数字和清除在最左，离删除远一点
-		fg := k.fg
-		if !k.th.Opaque() {
-			bg := k.track
-			if clr.Hovered() {
-				bg = k.pressed
+		// 数字和清除在最左，离删除远一点。一张时整颗是清除；两张起数字是展开清单，× 单独一块
+		pill := func(key, tip string, padL float32, build func()) bool {
+			b := tipOf(c, ui.Row(c).Height(22).Padding(0, 7, 0, padL).Gap(4).Radius(11).AlignItems(ui.Center).Shrink(0), tip).
+				Key(key).Role(ui.RoleButton).Label(tip)
+			if !k.th.Opaque() {
+				bg := k.track
+				if b.Hovered() || key == "sel-list" && a.picked.open {
+					bg = k.pressed
+				}
+				fadeColor(b, "bg", bg, tweenControl)
 			}
-			fadeColor(clr, "bg", bg, tweenControl)
+			k.th.LensButton(b)
+			b.Children(build)
+			return b.Clicked()
 		}
-		k.th.LensButton(clr)
-		clr.Children(func() {
-			text(c, fmt.Sprintf(tr("已选 %d"), n), 11, 16, 500, fg).FontFeatures("tnum").SingleLine()
-			licon(c, "x", 12, k.muted)
-		})
-		if clr.Clicked() {
-			a.chosen.Clear()
+		count := func() {
+			text(c, fmt.Sprintf(tr("已选 %d"), n), 11, 16, 500, k.fg).FontFeatures("tnum").SingleLine()
 		}
-		chosen := a.chosenNotes()
+		if n < 2 {
+			if pill("sel-clear", tr("清除选择"), 9, func() { count(); licon(c, "x", 12, k.muted) }) {
+				a.chosen.Clear()
+			}
+		} else {
+			if pill("sel-list", tr("看清单、排顺序"), 9, func() {
+				count()
+				v := licon(c, "chevron-down", 11, k.muted)
+				v.Rotate(v.AnimateTo("r", map[bool]float32{true: 180}[a.picked.open], tweenControl))
+			}) {
+				a.picked.open = !a.picked.open
+			}
+			if ghostIconButton(c, k, "sel-clear", "x", tr("清除选择"), 22, 12, false, true).Clicked() {
+				a.chosen.Clear()
+			}
+		}
 		a.chosenHiddenNote(c, k, chosen)
 		ui.Spacer(c)
 		act := func(icon, tip string, enabled bool) bool {
@@ -1902,15 +1935,12 @@ func (a *app) selectionBar(c *ui.Context, k tokens) {
 			if pushed { // 主题的默认动作推钮
 				fg, weight = pfg, pw
 			} else {
-				bg, sh := s.btn, s.btnShadow
+				bg := s.btn
 				if send.Hovered() {
 					bg = s.btnHover
 				}
-				if send.Pressed() {
-					sh = ui.Transparent
-				}
 				ctl := tw(100, easeStandard)
-				fadeColor(send, "bg", bg, ctl).Shadow(0, 1, 2, 0, send.AnimateColor("sh", sh, ctl))
+				shadePress(fadeColor(send, "bg", bg, ctl), k, ctl)
 				send.AnimatePose(ui.Pose{Y: pressY(send.Pressed())}, ctl)
 			}
 			label := tr("发送")
@@ -1964,6 +1994,9 @@ func (a *app) selectionBar(c *ui.Context, k tokens) {
 				if m.Item(tr("检查后发送…")).Chosen() {
 					a.checkSend(a.chosenNotes())
 				}
+				if a.page == pageNotes && m.Item(tr("存进笔记库")).Chosen() {
+					a.saveToVault(a.chosenNotes())
+				}
 				if a.page == pageNotes && m.Item(tr("导出笔记包…")).Chosen() {
 					a.exportNotes(a.chosenNotes())
 				}
@@ -1978,7 +2011,7 @@ func (a *app) selectionBar(c *ui.Context, k tokens) {
 	})
 }
 
-// copyChosenAsList：勾选项按列表顺序复制为编号列表（Tauri copyNotesAsList；单条复制原文）。
+// copyChosenAsList：勾选项按点选的先后复制为编号列表（Tauri copyNotesAsList；单条复制原文）。
 func (a *app) copyChosenAsList() { a.copyAsList(a.chosenNotes()) }
 
 func (a *app) copyAsList(notes []store.Note) {
@@ -2140,7 +2173,7 @@ func (a *app) sectionHeadName(c *ui.Context, k tokens, s store.Section) {
 		if a.namedSections()[s.ID] {
 			col = k.fg // 灰字压在琥珀底上看不清
 		}
-		highlightText(c, k, sectionName(s), a.query, 11, 16, col).FontWeight(600).LetterSpacing(0.88).SingleLine()
+		highlightText(c, k, sectionName(s), store.WithSpelled(a.query, sectionName(s)), 11, 16, col).FontWeight(600).LetterSpacing(0.88).SingleLine()
 	})
 	switch {
 	case name.DoubleClicked():

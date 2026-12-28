@@ -23,6 +23,7 @@ type fuseHost interface {
 	HasDisplay(macos.Rect) bool
 	Trusted() bool
 	Absence(id uint32) macos.Absence
+	Folded(id uint32) bool                // 应用自己把窗口收起来了：编号还在，切哪个桌面都等不到它。没选中的标签页也算。要等应用答复，不在界面线程调
 	ShownTab(id uint32) (macos.Win, bool) // id 是一扇窗口里没选中的标签页时，正露着的那一页（fusion_tabs.go）
 	PreviewWindows(pid int32) []macos.Win
 	Running(bundle string) []int32
@@ -35,6 +36,7 @@ type fuseHost interface {
 	SetFrame(id uint32, r macos.Rect) (macos.Rect, error)
 	Move(id uint32, x, y float64) // 只挪位置、不读回：其余窗口跟着当前窗口走时用。要等应用答复，不在界面线程调
 	Raise(id uint32) error
+	Reopen(pid int32) error // 像点程序坞图标一样请应用重新打开：切到前台，窗口都收着的应用自己拿出一扇。会等，不在界面线程调
 	ExitFullScreen(id uint32) (bool, error)
 	Stack() []macos.StackWin             // 屏上所有窗口自顶向下：只问窗口服务器，可以每拍都调
 	Bounds(id uint32) (macos.Rect, bool) // 一个窗口现在在哪：只问窗口服务器，窗口拖动时一帧问一次
@@ -55,6 +57,7 @@ func (sysFuseHost) RestartWindows(pid int32, since time.Time) []macos.Win {
 }
 
 func (sysFuseHost) Absence(id uint32) macos.Absence      { return macos.WindowAbsence(id) }
+func (sysFuseHost) Folded(id uint32) bool                { return macos.WindowFolded(id) }
 func (sysFuseHost) ShownTab(id uint32) (macos.Win, bool) { return macos.ShownTab(id) }
 func (sysFuseHost) PreviewWindows(pid int32) []macos.Win { return macos.PreviewWindows(pid) }
 func (sysFuseHost) Running(bundle string) []int32        { return macos.RunningPIDs(bundle) }
@@ -83,6 +86,7 @@ func (sysFuseHost) ExitFullScreen(id uint32) (bool, error) {
 }
 func (sysFuseHost) Move(id uint32, x, y float64)  { macos.MoveWindow(id, x, y) }
 func (sysFuseHost) Raise(id uint32) error         { return macos.RaiseWindow(id) }
+func (sysFuseHost) Reopen(pid int32) error        { return macos.ReopenApp(pid) }
 func (sysFuseHost) Owner(id uint32) (int32, bool) { return macos.WindowOwner(id) }
 func (sysFuseHost) OnScreen(id uint32) bool       { return macos.WindowOnScreen(id) }
 func (sysFuseHost) Forget(id uint32)              { macos.ForgetWindow(id) }
@@ -93,6 +97,7 @@ func (sysFuseHost) Tint(id uint32, fr macos.Rect) (fuseTints, bool) {
 // fuseDock 是停靠在融合框里的一个窗口。
 type fuseDock struct {
 	waitDesktop bool       // 仅本次运行，重启时按当前屏幕重新判断
+	folded      bool       // 没放回是因为应用把它收起来了，不是在别的桌面
 	late        bool       // 等到屏幕、桌面回来才放的：放回后说一声
 	seen        macos.Rect // 等到之后头一眼看到的位置：切桌面的动画途中位置一路在变，停稳了才算数
 	ID          uint32     `json:"id"`
@@ -127,7 +132,10 @@ func fuseAtOriginOrGone(h fuseHost, d fuseDock) bool {
 	return ok && fuseNear(bounds, d.Origin)
 }
 
-var errFuseWaitDesktop = errors.New("等待原屏幕和窗口可见")
+var (
+	errFuseWaitDesktop = errors.New("等待原屏幕和窗口可见")
+	errFuseFolded      = fmt.Errorf("应用把窗口收起来了，%w", errFuseWaitDesktop)
+)
 
 // fuseOrigin：窗口 id 进融合前的位置，窗口服务器看到它在 r。台前调度收在左侧的窗口 r 是缩略图，
 // 记它的话退出时会把窗口压成应用允许的最小尺寸、拉到屏幕左缘（用户 2026-12-15）——改问辅助功能（应用自己的窗口大小）；
@@ -172,6 +180,9 @@ func fuseGiveBack(h fuseHost, d fuseDock, tries int) error {
 		}
 		// 已确认隐藏的窗口仍能归位；其他桌面上的窗口等切回后再操作。
 		if !h.HasDisplay(d.Origin) || !h.OnScreen(d.ID) && h.Absence(d.ID) != macos.HiddenWindow {
+			if h.Folded(d.ID) {
+				return errFuseFolded
+			}
 			return errFuseWaitDesktop
 		}
 		var got macos.Rect
@@ -290,7 +301,7 @@ func fuseRecoverPending(h fuseHost, path string, logf func(string)) (restored, t
 			continue
 		}
 		if err := fuseGiveBack(h, d, fuseGiveBackTries); err != nil {
-			d.waitDesktop = err == errFuseWaitDesktop
+			d.waitDesktop, d.folded = errors.Is(err, errFuseWaitDesktop), err == errFuseFolded
 			if d.waitDesktop {
 				if d.Left.W == 0 {
 					d.leftAt(h)

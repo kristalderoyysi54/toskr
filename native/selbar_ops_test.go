@@ -2,10 +2,13 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/toskr/native/internal/macos"
+	"github.com/toskr/native/internal/store"
 )
 
 // 同 Tauri sendDisabledReason：没有目标时「发送选中」置灰、提示原因、点了不发送；有目标恢复。
@@ -127,7 +130,7 @@ func TestSelBarCountStableWidth(t *testing.T) {
 		offs = append(offs, b.X-l.X)
 	}
 	for _, o := range offs[1:] {
-		if o != offs[0] {
+		if abs32(o-offs[0]) > 0.01 { // 相减有舍入误差
 			t.Fatalf("字数位数变化不应挪动后面的按钮 %v", offs)
 		}
 	}
@@ -159,5 +162,47 @@ func TestSelBarWaitsForMouseUp(t *testing.T) {
 	dt.Frame()
 	if !dt.HasText("复制选中片段") {
 		t.Fatal("按在工具条上不应收起")
+	}
+}
+
+// 「发送选中」右边的小箭头：列出现有模板，选一个就带着它和选中的这一段进预检；没有目标时点不开。
+func TestSelBarTemplateSend(t *testing.T) {
+	a, _ := testApp(t, "前面一句 rollback the release 后面一句")
+	sys := &recSys{}
+	a.sys = sys
+	a.patchSettings(func(s *store.Settings) {
+		s.PromptSnippets = []store.PromptSnippet{{ID: "tr", Label: "翻译成英文", Text: "翻译成英文：{内容}"}, {ID: "ex", Label: "解释这段报错", Text: "解释：{内容}"}}
+	})
+	n := a.store.Notes()[0]
+	dt := detailTester(t, a, n)
+	mustClick(t, dt, "选词")
+	mustClick(t, dt, "rollback")
+	for range 3 {
+		dt.Frame()
+	}
+	mustClick(t, dt, "套模板发送选中")
+	if dt.HasText("翻译成英文") {
+		t.Fatal("没有目标时不该展开")
+	}
+	a.target = macos.FrontApp{PID: 42, Name: "Cursor", BundleID: "com.todesktop.cursor"}
+	dt.Frame()
+	mustClick(t, dt, "套模板发送选中")
+	dt.Frame()
+	if !dt.HasText("翻译成英文") || !dt.HasText("管理模板…") {
+		t.Fatalf("应列出模板 %v", dt.Texts())
+	}
+	if dir := os.Getenv("TOSKR_SHOT_DIR"); dir != "" {
+		for _, dark := range []bool{false, true} {
+			settled(dt, dark)
+			save(t, filepath.Join(dir, map[bool]string{false: "tmpl-light.png", true: "tmpl-dark.png"}[dark]), dt.Image())
+		}
+	}
+	mustClick(t, dt, "翻译成英文")
+	dt.Frame()
+	if len(a.pending) != 1 || a.pending[0].Text != "rollback" || a.pendingTmpl != "翻译成英文：{内容}" || len(sys.sent()) != 0 {
+		t.Fatalf("应带着模板进预检：%+v 模板 %q 已发 %v", a.pending, a.pendingTmpl, sys.sent())
+	}
+	if got := a.store.Settings().RecentSnippets; len(got) == 0 || got[0] != "tr" {
+		t.Fatalf("记进最近使用：%v", got)
 	}
 }

@@ -17,13 +17,16 @@ type fuseOutbox struct {
 }
 
 type fuseOutRef struct {
-	id  string
-	sum [32]byte
+	id         string
+	sum        [32]byte
+	tmpl, mode string // 发送时转进来的：当时选的模板、输出格式
 }
 
 func outRef(n store.Note) fuseOutRef {
-	return fuseOutRef{n.ID, sha256.Sum256([]byte(n.Kind + "\x00" + sendSig(n)))}
+	return fuseOutRef{id: n.ID, sum: outSum(n)}
 }
+
+func outSum(n store.Note) [32]byte { return sha256.Sum256([]byte(n.Kind + "\x00" + sendSig(n))) }
 
 func (a *app) outNote(id string) (store.Note, bool) {
 	n, ok := a.store.Note(id)
@@ -49,7 +52,9 @@ func (q *fuseOutbox) add(ref fuseOutRef) {
 	}
 }
 
-func (a *app) fuseQueueFor(s *fuseSlot, notes []store.Note) {
+func (a *app) fuseQueueFor(s *fuseSlot, notes []store.Note) { a.fuseQueueAs(s, notes, "", "") }
+
+func (a *app) fuseQueueAs(s *fuseSlot, notes []store.Note, tmpl, mode string) {
 	f := a.fuse
 	if f == nil || !slices.Contains(f.slots, s) || s.own != nil || len(notes) == 0 {
 		return
@@ -61,8 +66,8 @@ func (a *app) fuseQueueFor(s *fuseSlot, notes []store.Note) {
 	}
 	before := len(q.refs)
 	for _, n := range notes {
-		if cur, ok := a.outNote(n.ID); ok && outRef(cur) == outRef(n) {
-			q.add(outRef(n))
+		if cur, ok := a.outNote(n.ID); ok && outSum(cur) == outSum(n) {
+			q.add(fuseOutRef{n.ID, outSum(n), tmpl, mode})
 		}
 	}
 	if len(q.refs) == before {
@@ -89,14 +94,14 @@ func (t *fuseTools) retargetOutbox(q *fuseOutbox, s *fuseSlot) {
 	}
 }
 
-// 确认条打开期间仍可能换窗、删卡或修改内容。提交前再次核对当初的同一组引用。
+// 确认条打开期间仍可能换窗、删卡或修改内容。提交前再次核对当初的同一组引用：q 是待发里排在最前面的几条。
 func (a *app) outboxNotes(q *fuseOutbox) []store.Note {
 	f, s := a.fuse, q.slot
 	if f == nil || s == nil || s != f.cur || s.away || !slices.Contains(f.slots, s) {
 		return nil
 	}
 	current := f.tools.outboxFor(s)
-	if current == nil || !slices.Equal(current.refs, q.refs) {
+	if n := len(q.refs); current == nil || n > len(current.refs) || !slices.Equal(current.refs[:n], q.refs) {
 		return nil
 	}
 	if pid, ok := f.host.Owner(s.ID); !ok || pid != s.PID {
@@ -105,7 +110,7 @@ func (a *app) outboxNotes(q *fuseOutbox) []store.Note {
 	var notes []store.Note
 	for _, ref := range q.refs {
 		n, ok := a.outNote(ref.id)
-		if !ok || ref != outRef(n) {
+		if !ok || ref.sum != outSum(n) {
 			return nil
 		}
 		notes = append(notes, n)
@@ -113,7 +118,23 @@ func (a *app) outboxNotes(q *fuseOutbox) []store.Note {
 	return notes
 }
 
-func (a *app) reviewOutbox(q *fuseOutbox) {
+// outboxSent：发出去的那几条从待发里去掉，其余留着。
+func (a *app) outboxSent(sent *fuseOutbox) {
+	if a.fuse == nil || sent == nil {
+		return
+	}
+	t := &a.fuse.tools
+	if q := t.outboxFor(sent.slot); q != nil {
+		q.refs = slices.DeleteFunc(q.refs, func(r fuseOutRef) bool { return slices.Contains(sent.refs, r) })
+		if len(q.refs) == 0 {
+			t.dropOutbox(q)
+		}
+		a.fuseToolsRepaint()
+	}
+}
+
+// reviewOutbox：把 q 里最前面的 count 条拿去预检。不止一条时合成一段发。
+func (a *app) reviewOutbox(q *fuseOutbox, count int) {
 	f, s := a.fuse, q.slot
 	if f == nil || s == nil || s.away || !slices.Contains(f.slots, s) || f.shot || f.resize != nil || f.railSort.active != "" || a.fuseDropBusy() || a.fanout != nil {
 		a.showHUD("info", trAs("暂时无法核对待发，请稍后再试", "Cannot review this queue right now"))
@@ -123,16 +144,19 @@ func (a *app) reviewOutbox(q *fuseOutbox) {
 		a.fuseSwitch(s)
 		return // 收起的横排可能异步展开。必须在目标窗口重新点一次核对。
 	}
-	notes := a.outboxNotes(q)
+	part := &fuseOutbox{slot: s, refs: slices.Clone(q.refs[:min(count, len(q.refs))])}
+	notes := a.outboxNotes(part)
 	if len(notes) == 0 || !a.adoptTarget(macos.AppInfo{PID: s.PID, BundleID: s.Bundle, Name: s.App}) || a.deliveryWindow() != s.ID {
 		a.showHUD("warn", trAs("窗口或卡片已变化，请重新核对", "Window or card changed. Review again."))
 		return
 	}
-	a.forceCheck = true
-	a.send(notes)
+	a.forceCheck, a.sendMode = true, part.refs[0].mode
+	a.sendT(notes, part.refs[0].tmpl)
 	a.forceCheck = false
 	if len(a.pending) > 0 {
-		a.draftTarget.outbox = &fuseOutbox{slot: s, refs: slices.Clone(q.refs)}
+		a.draftTarget.outbox = part
+	} else {
+		a.sendMode = ""
 	}
 }
 
@@ -176,10 +200,11 @@ func (a *app) fuseOutboxView(c *ui.Context, k tokens, q *fuseOutbox, num int) {
 		ready := true
 		for i, ref := range slices.Clone(q.refs) {
 			n, ok := a.outNote(ref.id)
-			changed := ok && outRef(n) != ref
+			changed := ok && outSum(n) != ref.sum
 			ready = ready && ok && !changed
 			remove := false
-			ui.Row(c).Key(key + ref.id).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+			row := ui.Row(c).Key(key + ref.id).FillWidth().Height(24).AlignItems(ui.Center).Gap(4)
+			row.Children(func() {
 				text(c, itoa(i+1), 11, 16, 500, k.muted)
 				name, ink := trAs("卡片已移除或隐藏", "Removed or hidden"), k.amberText
 				if ok {
@@ -194,15 +219,27 @@ func (a *app) fuseOutboxView(c *ui.Context, k tokens, q *fuseOutbox, num int) {
 				}
 				text(c, name, 12, 17, 450, ink).Grow(1).Basis(0).SingleLine()
 				if changed && fuseRuleLink(c, k, key+"-update-"+ref.id, trAs("采用新版", "Use latest")) {
-					q.refs[i] = outRef(n)
+					q.refs[i].sum = outSum(n)
 				}
-				if i > 0 && a.iconButton(c, k, "chevron-up", 22, 14, trAs("上移", "Move up")) {
-					q.refs[i], q.refs[i-1] = q.refs[i-1], q.refs[i]
+				// 平时写轮到谁，指针移上来换成调整顺序的按钮；两样叠在一处，名字的宽度不变
+				over, show := row.Hovered(), float32(0)
+				if over {
+					show = 1
 				}
-				if i+1 < len(q.refs) && a.iconButton(c, k, "chevron-down", 22, 14, trAs("下移", "Move down")) {
-					q.refs[i], q.refs[i+1] = q.refs[i+1], q.refs[i]
-				}
-				remove = a.iconButton(c, k, "x", 22, 14, trAs("移出待发", "Remove from queue"))
+				ui.Box(c).Shrink(0).Children(func() {
+					ui.Row(c).MinWidth(outChipW).Justify(ui.End).Gap(4).Opacity(show).Children(func() {
+						if i > 0 && a.iconButton(c, k, "chevron-up", 22, 14, trAs("上移", "Move up")) {
+							q.refs[i], q.refs[i-1] = q.refs[i-1], q.refs[i]
+						}
+						if i+1 < len(q.refs) && a.iconButton(c, k, "chevron-down", 22, 14, trAs("下移", "Move down")) {
+							q.refs[i], q.refs[i+1] = q.refs[i+1], q.refs[i]
+						}
+						remove = a.iconButton(c, k, "x", 22, 14, trAs("移出待发", "Remove from queue"))
+					})
+					if !over {
+						outTurn(c, k, i == 0)
+					}
+				})
 			})
 			if remove {
 				q.refs = slices.Delete(q.refs, i, i+1)
@@ -222,12 +259,37 @@ func (a *app) fuseOutboxView(c *ui.Context, k tokens, q *fuseOutbox, num int) {
 			fuseTip(c, k, trAs("更新或移除有变化的卡片后再核对。", "Update or remove changed cards to continue."))
 		case s != f.cur:
 			if fuseAreaLink(c, k, key+"-switch", "arrow-up-right", trAs("切到目标窗口核对", "Switch to review")) {
-				a.reviewOutbox(q)
+				a.reviewOutbox(q, 1)
+			}
+		case len(q.refs) == 1:
+			if fuseConfirm(c, k, trAs("检查后发送给 ", "Review before sending to ")+s.App) {
+				a.reviewOutbox(q, 1)
 			}
 		default:
-			if fuseConfirm(c, k, trAs("检查后发送给 ", "Review before sending to ")+s.App) {
-				a.reviewOutbox(q)
+			if fuseConfirm(c, k, trAs("发第 1 条", "Send the first one")) {
+				a.reviewOutbox(q, 1)
 			}
+			first := q.refs[0]
+			if slices.ContainsFunc(q.refs, func(r fuseOutRef) bool { return r.tmpl != first.tmpl || r.mode != first.mode }) {
+				return // 模板或格式不一样，合不到一起
+			}
+			ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
+				if fuseRuleLink(c, k, key+"-all", trAs("合并成一条发", "Send all as one message")) {
+					a.reviewOutbox(q, len(q.refs))
+				}
+			})
 		}
 	})
+}
+
+const outChipW = 62
+
+// outTurn：这一条轮到了没有。一次发一条，后面的等这一轮做完再发。
+func outTurn(c *ui.Context, k tokens, next bool) {
+	label, fg, bg := trAs("等这轮做完", "After this turn"), k.muted, k.track
+	if next {
+		label, fg, bg = trAs("下一条", "Next"), fuseBlue(k), fuseBlue(k).Alpha(.12)
+	}
+	ui.Row(c).Absolute().Right(0).Top(2).Height(18).Padding(0, 6).Radius(rr(5)).AlignItems(ui.Center).Background(bg).PassThrough().
+		Children(func() { text(c, label, 10, 14, 500, fg).SingleLine() })
 }

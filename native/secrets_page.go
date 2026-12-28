@@ -266,7 +266,7 @@ func (a *app) secretCard(c *ui.Context, k tokens, st store.Settings, sec store.S
 			if revealed {
 				ui.Row(c).Gap(8).AlignItems(ui.Start).Opacity(plainOp).Blur(plainBlur).Children(func() {
 					licon(c, "lock-open", 14, k.muted).Margin(2, 0, 0, 0)
-					text(c, plain, 12, 17, 400, k.fg).Wrap().Selectable().Grow(1).Basis(0)
+					sweepText(c, text(c, plain, 12, 17, 400, k.fg).Wrap().Selectable().Grow(1).Basis(0), "plain:"+sec.ID)
 				})
 				return
 			}
@@ -321,9 +321,11 @@ func (a *app) secretCard(c *ui.Context, k tokens, st store.Settings, sec store.S
 				if a.iconButton(c, k, "eye-off", 20, 12, tr("重新遮罩")) {
 					a.remask(sec.ID)
 				}
-				if a.iconButton(c, k, "copy", 20, 12, tr("复制明文")) {
-					a.copyPrivate(plain)
-					a.showHUD("ok", tr("已复制明文"))
+				if key := "plain:" + sec.ID; a.iconButton(c, k, copyIcon(c, key, "copy"), 20, 12, copyLabel(c, key, tr("复制明文"))) {
+					copyBy(c, key, func() {
+						a.copyPrivate(plain)
+						a.saidCopied(tr("已复制明文"))
+					})
 				}
 			}
 			if a.iconButton(c, k, "trash-2", 20, 12, tr("删除")) {
@@ -456,7 +458,7 @@ func actionButton(c *ui.Context, k tokens, s settingsTokens, icon, label string,
 	b := ui.Row(c).Height(28).Padding(0, 10).Gap(6).Radius(rr(10)).AlignItems(ui.Center).Key("ab-" + label)
 	fg := k.fg
 	if primary {
-		b.Background(s.btn).Border(1, s.btnBorder).Shadow(0, 1, 2, 0, s.btnShadow)
+		shade(b.Background(s.btn).Border(1, s.btnBorder), k, shadeRest)
 		fg = s.btnFg
 	} else {
 		b.Border(1, ui.Transparent)

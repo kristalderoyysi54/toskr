@@ -46,7 +46,7 @@ func (a *app) fuseCanPreview(f *fusion) bool {
 // fuseRailHoverFree：左栏悬停能弹东西（窗口预览、视图分段条）的公共闸门。
 func (a *app) fuseRailHoverFree(f *fusion) bool {
 	return f.tools.picking == nil && f.overview == nil && !f.shot && !f.parked && !f.moving() && f.resize == nil && f.railSort.active == "" &&
-		!f.showNumbers && !f.cover && a.fdrag.id == 0 && !a.fuseDropBusy()
+		!f.showNumbers && !f.cover && a.fdrag.id == 0 && f.fill.over == "" && !a.fuseDropBusy()
 }
 
 // 正常时舞台内只让并排分隔线和预览浮层接收鼠标，总览打开时整窗接收。
@@ -319,7 +319,7 @@ func (a *app) fuseChoosePreview(f *fusion, p *fusePreview, row fusePreviewRow) {
 		return
 	}
 	next := row.slot()
-	next.group = old.group
+	next.group, next.swapped = old.group, old.fuseDock
 	a.fuseClaim(h, next, r)
 	if _, ok := a.fusePlace(h, next, f.stage); !ok {
 		return
@@ -336,6 +336,34 @@ func (a *app) fuseChoosePreview(f *fusion, p *fusePreview, row fusePreviewRow) {
 		return
 	}
 	a.fuseGiveBackAsync(h, []fuseDock{old.fuseDock})
+}
+
+// fuseSwapBack：换进来的 s 关掉了，被它顶替的那扇还在屏上就回到这一格——图片查看这类临时窗口关掉后，应用不该离开融合
+// （用户 2026-12-25）。不置前：窗口是自己没的，不替用户换前台。true = 换回了，或者现在不能挪、下一拍再看。
+func (a *app) fuseSwapBack(s *fuseSlot) bool {
+	f, d := a.fuse, s.swapped
+	if d.ID == 0 || f.has(d.ID) {
+		return false
+	}
+	h := f.host
+	pid, ok := h.Owner(d.ID)
+	r, found := h.Bounds(d.ID)
+	if !ok || pid != d.PID || !found || !h.OnScreen(d.ID) || fuseFullDisplay(r) {
+		return false
+	}
+	if a.fuseGiving || f.placing || f.resize != nil || f.tow.on { // 后台可能正把它放回原位，或者舞台在动
+		return true
+	}
+	back := &fuseSlot{fuseDock: fuseDock{ID: d.ID, PID: d.PID, App: d.App, Bundle: d.Bundle, Title: d.Title}, group: s.group}
+	a.fuseClaim(h, back, r)
+	a.fuseRoomBack(s)
+	if _, ok := a.fusePlace(h, back, f.stage); !ok {
+		return false
+	}
+	f.slots = slices.Insert(f.slots, slices.Index(f.slots, s)+1, back)
+	f.agents.release(s.ID)
+	a.fuseDetach(s, "换回窗口 "+itoa(int(d.ID)), false)
+	return true
 }
 
 // 返回的函数（松手后去横排）等这一帧画完再做。
@@ -368,8 +396,8 @@ func (a *app) fusePreviewView(c *ui.Context, k tokens, f *fusion) (drop func()) 
 			d = nil
 		}
 		dragging := false
-		list := ui.Column(c).Absolute().Left(float32(r.X)).Top(float32(r.Y)).Size(float32(r.Width), float32(r.Height)).
-			Background(k.card).Radius(rr(13)).Padding(6).Border(1, k.floatBorder).Shadow(0, 8, 24, -4, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).
+		list := shade(ui.Column(c).Absolute().Left(float32(r.X)).Top(float32(r.Y)).Size(float32(r.Width), float32(r.Height)).
+			Background(k.card).Radius(rr(13)).Padding(6).Border(1, k.floatBorder), k, shadePop).
 			Key("fuse-preview-" + itoa(int(p.slot.ID))).Transition(fuseFadeTr(c, ui.Motion{Opacity: 0, X: -8}))
 		if d != nil && d.out { // 拖出去了：让出舞台。元素留着，拖动才不断
 			list.Opacity(0)

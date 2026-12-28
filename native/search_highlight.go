@@ -87,6 +87,14 @@ func highlightText(c *ui.Context, k tokens, s, q string, size, lh float32, col u
 	return ui.RichText(c, hitSpans(k, segs, col)...).Font(fontSans).FontSize(size).FixedLineHeight(lh)
 }
 
+// marksFor：在这张卡上标色、取摘要用的搜索词。按拼音对上的，补上对应的那几个字：搜 zb，标题里的「周报」照样标出来。
+func (a *app) marksFor(n store.Note) string {
+	if a.query == "" {
+		return ""
+	}
+	return store.WithSpelled(a.query, append([]string{store.SpellName(&n)}, n.Tags...)...)
+}
+
 func hitSpans(k tokens, segs []hlSeg, col ui.Color) []ui.Span {
 	mark := k.amberBar.Alpha(0.6) // token-exception: 同 Tauri bg-amber-300/60 搜索 mark
 	if k.dark {

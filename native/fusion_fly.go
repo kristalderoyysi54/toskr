@@ -135,8 +135,7 @@ func (a *app) fuseFlyView(c *ui.Context, k tokens, f *fusion) {
 		ui.Box(c).Absolute().Left(fl.stage.X).Top(fl.stage.Y).Size(fl.stage.W, fl.stage.H).Radius(fuseHoleRadius).
 			Background(fill).Opacity(pa).IgnoreInput(true).AccessHidden(true).Key("fuse-fly-plate")
 	}
-	card := ui.Box(c).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(radius).Opacity(alpha).
-		Shadow(0, 14, 32, -10, k.floatShadowB).IgnoreInput(true).AccessHidden(true).Key("fuse-fly")
+	card := shade(ui.Box(c).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(radius).Opacity(alpha), k, shadeLift).IgnoreInput(true).AccessHidden(true).Key("fuse-fly")
 	card.Draw(func(p *ui.Painter, rc ui.Rect) {
 		p.Clip(rc, radius, func() {
 			if bmp == nil {

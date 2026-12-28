@@ -422,7 +422,7 @@ func fetchImage(src string, limit int, origin string, deadline time.Time) ([]byt
 	return b, nil
 }
 
-// toPNG 先读尺寸把关（边长 / 像素数），再解码重编码为 PNG。
+// toPNG 先读尺寸把关（边长 / 像素数），再解码、按拍摄方向转正，重编码为 PNG。
 func toPNG(raw []byte) ([]byte, int, int, error) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxImageEdge || cfg.Height > maxImageEdge || cfg.Width*cfg.Height > maxImagePixels {
@@ -432,9 +432,11 @@ func toPNG(raw []byte) ([]byte, int, int, error) {
 	if err != nil {
 		return nil, 0, 0, errImage
 	}
+	img = upright(img, jpegOrientation(raw))
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
 		return nil, 0, 0, err
 	}
-	return buf.Bytes(), cfg.Width, cfg.Height, nil
+	size := img.Bounds().Size()
+	return buf.Bytes(), size.X, size.Y, nil
 }

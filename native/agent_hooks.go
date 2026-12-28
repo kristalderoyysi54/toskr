@@ -43,7 +43,7 @@ var agentKinds = []agentKind{
 			// 都在后台跑、先后不保证，「运行中」落在「等确认」后面的话轨道上就错了；在跑这件事「提交提示词」「工具用完」已经报了
 			{"SessionStart", "idle"}, {"UserPromptSubmit", "run"}, {"PreToolUse", "ask"}, {"PostToolUse", "run"}, {"PostToolUseFailure", "run"},
 			{"PermissionRequest", "ask"}, {"Elicitation", "ask"}, {"ElicitationResult", "run"},
-			{"Stop", "done"}, {"StopFailure", "done"}, {"Interrupt", "idle"}, {"SessionEnd", "end"},
+			{"Stop", "done"}, {"StopFailure", "fail"}, {"Interrupt", "idle"}, {"SessionEnd", "end"},
 		},
 		matcher: map[string]string{"PreToolUse": "AskUserQuestion|ExitPlanMode", "PostToolUse": "*", "PostToolUseFailure": "*", "PermissionRequest": "*", "Elicitation": "*", "ElicitationResult": "*"},
 		async:   true},
@@ -319,6 +319,9 @@ func (k *agentKind) state() int {
 	}
 	return agentOn
 }
+
+// hooked：接入着，旧版也算（少几种事件，别的照常报）。
+func (k *agentKind) hooked() bool { return k.state() >= agentStale }
 
 // agentStrings：配置里所有字符串值，按 JSON 解码后比——别的工具重写配置时换了转义（如 Swift 把 / 写成 \/）也认得出。
 func agentStrings(data []byte) map[string]bool {

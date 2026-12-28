@@ -118,6 +118,7 @@ func (a *app) fuseDragHost() fuseHost {
 // fuseDragTick：监督循环一拍（界面线程）。
 func (a *app) fuseDragTick() {
 	a.fuseFullTick()
+	a.fuseCatchTick()
 	d := &a.fdrag
 	if fuseGrouping.Load() { // 按下的是替用户拖缩略图的那一下
 		return

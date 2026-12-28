@@ -543,3 +543,36 @@ func TestDetailRedesignShots(t *testing.T) {
 		curScheme = "default"
 	}
 }
+
+// 编辑态停着不动：「编辑中」的小点照样呼吸，但只重画它自己，不重建整扇窗。
+func TestDetailEditIdleBuilds(t *testing.T) {
+	a, _ := testApp(t, "一段正文")
+	n := a.store.Notes()[0]
+	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
+	builds := 0
+	dt := ui.NewTester(func(c *ui.Context) { builds++; a.detailView(c) }, 560, 540)
+	dt.Frame()
+	a.enterDetailEdit(n)
+	dt.Frame()
+	dt.Advance(3 * time.Second) // 进场动画和静默保存都过去
+	dt.Frame()
+	dotAt := func() ui.Color {
+		r, ok := dt.Find("编辑中")
+		if !ok {
+			t.Fatal(dt.Texts())
+		}
+		return pxAt(dt, 560, int(r.X)-9, int(r.Y+r.H/2))
+	}
+	seen := map[ui.Color]bool{}
+	builds = 0
+	for range 8 {
+		dt.Advance(250 * time.Millisecond)
+		seen[dotAt()] = true
+	}
+	if builds > 5 { // 输入光标每 530 毫秒闪一次，界面库为它重建，约 4 次
+		t.Errorf("静止 2 秒重建了 %d 次", builds)
+	}
+	if len(seen) < 3 {
+		t.Errorf("小点应一直在呼吸：%v", seen)
+	}
+}

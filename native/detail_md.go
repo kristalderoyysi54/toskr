@@ -7,6 +7,8 @@ import (
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/toskr/native/internal/codehl"
 )
 
 // 详情窗阅读态的 Markdown：标题、多级列表、任务框、引用、表格、分隔线、代码块；行内有粗体、斜体、删除线、代码和可点的链接。
@@ -86,6 +88,8 @@ func mdJoin(ls []mdLine) mdLine {
 type mdStyle struct {
 	bold, italic, strike, code bool
 	link                       string
+	tok                        codehl.Kind // 代码块里的着色类别
+	mark                       bool        // 代码块里这一行改过
 }
 
 // mdWrap：一处行内标记在原文里的范围：[os, cs) 开头的符号、[cs, ce) 内容、[ce, oe) 结尾的符号。
@@ -330,20 +334,20 @@ func bareURL(r []rune, i, end int) int {
 // ---- 画一段 ----
 
 type mdPaint struct {
+	a      *app
 	k      tokens
 	fs, lh float32
 	link   ui.Color
+	mark   []bool // 看以前的版本时：原文里哪些字在改过的行上（detail_past.go）
+	jump   *bool  // 待把第一处改动滚进来
 }
 
-func (p mdPaint) line(c *ui.Context, l mdLine, size, lh float32, weight int, mono bool) ui.Element {
-	in := &mdInline{r: l.r, at: l.at, style: make([]mdStyle, len(l.r))}
-	if !mono {
-		in = parseInline(l)
-	}
-	k, font := p.k, fontSans
-	if mono {
-		font = fontMono
-	}
+func (p mdPaint) line(c *ui.Context, l mdLine, size, lh float32, weight int) ui.Element {
+	return p.draw(c, parseInline(l), size, lh, weight, fontSans)
+}
+
+func (p mdPaint) draw(c *ui.Context, in *mdInline, size, lh float32, weight int, font string) ui.Element {
+	k := p.k
 	s := string(in.r)
 	hits, hasCur := mdHits(s)
 	el := ui.RichText(c)
@@ -378,19 +382,22 @@ func (p mdPaint) line(c *ui.Context, l mdLine, size, lh float32, weight int, mon
 		if hasCur {
 			m.curAt(c, el, ui.Span{Text: string(in.r[:slices.Index(hits, 2)]), Size: size, Font: font, Weight: weight}, lh)
 		}
-		m.segs[el.ID()] = mdSeg{in.at, in.wraps}
+		m.segs[el.ID()] = mdSeg{at: in.at, wraps: in.wraps, box: el.LayoutBounds()}
 	}
 	return el
 }
 
 func (p mdPaint) span(s string, st mdStyle, hit int, size float32) ui.Span {
 	k := p.k
-	out := ui.Span{Text: s, Color: k.fg, Italic: st.italic, Strikethrough: st.strike}
+	out := ui.Span{Text: s, Color: k.codeColor(st.tok), Italic: st.italic, Strikethrough: st.strike}
 	if st.bold {
 		out.Weight = 600
 	}
 	if st.code {
 		out.Font, out.Size, out.Background, out.Radius = fontMono, size*0.92, k.fg.Alpha(0.07), 3
+	}
+	if st.mark {
+		out.Background = pastTint(k).Over(k.track.Over(k.window)) // 实色：半透明的话，相邻两段叠着的地方会深一道
 	}
 	if st.link != "" {
 		out.Color, out.Underline, out.DecorationColor = p.link, true, p.link.Alpha(0.35)
@@ -451,6 +458,8 @@ var (
 	boxRe = regexp.MustCompile(`^\[([ xX])\][ \t]+`)
 	colRe = regexp.MustCompile(`^:?-+:?$`)
 )
+
+var mdHeadSize = [6]float32{1.54, 1.31, 1.15, 1.08, 1, 1} // 各级标题是正文字号的几倍
 
 func isRule(s string) bool {
 	s = strings.TrimSpace(s)
@@ -530,15 +539,29 @@ func tableCells(l mdLine) []mdLine {
 	return out
 }
 
-func renderMarkdown(c *ui.Context, k tokens, src string, fs float32) {
-	base := 0
-	if m := mdActive; m != nil && m.src != "" { // 图文卡一块一块地画：先找这一块在原文里从哪里开始
-		if i := strings.Index(m.src[m.srcFrom:], src); i >= 0 {
-			i += m.srcFrom
-			base, m.srcFrom = len([]rune(m.src[:i])), i+len(src)
-		}
+// base：这一块从原文第几个字开始。图文卡一块一块地画，从上一块后面接着找。
+func (m *mdCtx) base(src string) int {
+	if m == nil || m.src == "" {
+		return 0
 	}
-	mdPaint{k: k, fs: fs, lh: fs * 1.625, link: stok(c).primary}.blocks(c, mdLines(src, base), 0)
+	i := strings.Index(m.src[m.srcFrom:], src)
+	if i < 0 {
+		return 0
+	}
+	i += m.srcFrom
+	m.srcFrom = i + len(src)
+	return len([]rune(m.src[:i]))
+}
+
+// plain：记下一整块照原样显示的文字（代码卡、「原文」）。
+func (m *mdCtx) plain(el ui.Element, src string) {
+	if m != nil {
+		m.segs[el.ID()] = mdSeg{src: src, base: m.base(src), box: el.LayoutBounds()}
+	}
+}
+
+func (a *app) renderMarkdown(c *ui.Context, k tokens, src string, fs float32) {
+	mdPaint{a: a, k: k, fs: fs, lh: fs * 1.625, link: a.onGround(k, stok(c).primary)}.blocks(c, mdLines(src, mdActive.base(src)), 0)
 }
 
 func (p mdPaint) blocks(c *ui.Context, ls []mdLine, depth int) {
@@ -557,11 +580,7 @@ func (p mdPaint) blocks(c *ui.Context, ls []mdLine, depth int) {
 			for j < len(ls) && !isFence(ls[j].String()) {
 				j++
 			}
-			code := mdJoin(ls[i+1 : min(j, len(ls))])
-			ui.Column(c).Padding(8, 10).Radius(rr(8)).Background(k.track).Key("code" + itoa(i)).Children(func() {
-				size := fs * 12 / 13
-				p.line(c, code, size, size*1.5, 400, true).Wrap()
-			})
+			p.codeBlock(c, ls[i], mdJoin(ls[i+1:min(j, len(ls))]))
 			i = j + 1
 		case isRule(s):
 			ui.Box(c).FillWidth().Height(1).Margin(6, 0).Background(k.fg.Alpha(0.12)).Key("hr" + itoa(i))
@@ -569,9 +588,9 @@ func (p mdPaint) blocks(c *ui.Context, ls []mdLine, depth int) {
 		case hRe.MatchString(s):
 			m := hRe.FindStringSubmatchIndex(s)
 			level := m[3] - m[2]
-			size := fs * []float32{1.54, 1.31, 1.15, 1.08, 1, 1}[level-1]
+			size := fs * mdHeadSize[level-1]
 			body := ls[i].from(len([]rune(s[:m[4]])))
-			mdHeading(p.line(c, body, size, size*1.4, 600, false).Wrap(), string(parseInline(body).r), level)
+			mdHeading(p.tint(p.line(c, body, size, size*1.4, 600).Wrap(), body), string(parseInline(body).r), level)
 			i++
 		case isQuote(s):
 			var in []mdLine
@@ -593,7 +612,7 @@ func (p mdPaint) blocks(c *ui.Context, ls []mdLine, depth int) {
 				if depth < 6 {
 					q.blocks(c, in, depth+1)
 				} else {
-					q.line(c, mdJoin(in), fs, lh, 400, false).Wrap()
+					q.line(c, mdJoin(in), fs, lh, 400).Wrap()
 				}
 			})
 			i = j
@@ -616,7 +635,7 @@ func (p mdPaint) blocks(c *ui.Context, ls []mdLine, depth int) {
 			for j < len(ls) && !starts(j) {
 				j++
 			}
-			p.line(c, mdJoin(ls[i:j]), fs, lh, 400, false).Wrap()
+			p.tint(p.line(c, mdJoin(ls[i:j]), fs, lh, 400).Wrap(), ls[i:j]...)
 			i = j
 		}
 	}
@@ -631,21 +650,14 @@ func (p mdPaint) list(c *ui.Context, ls []mdLine, key int) {
 			s := ls[i].String()
 			m := liRe.FindStringSubmatchIndex(s)
 			ind := ls[i].indent()
-			for len(levels) > 0 && ind <= levels[len(levels)-1] {
-				if ind == levels[len(levels)-1] || len(levels) == 1 {
-					break
-				}
-				levels = levels[:len(levels)-1]
-			}
-			if len(levels) == 0 || ind >= levels[len(levels)-1]+2 {
-				levels = append(levels, ind)
-			}
+			levels = nestLevel(levels, ind)
 			depth := len(levels) - 1
 			mark := s[m[2]:m[3]]
 			markAt := ls[i].at[len([]rune(s[:m[2]]))]
 			body := ls[i].from(len([]rune(s[:m[4]])))
-			box := boxRe.FindStringSubmatch(body.String())
+			box, boxAt := boxRe.FindStringSubmatch(body.String()), 0
 			if box != nil {
+				boxAt = body.at[1]
 				body = body.from(len([]rune(box[0])))
 			}
 			j := i + 1
@@ -657,17 +669,15 @@ func (p mdPaint) list(c *ui.Context, ls []mdLine, key int) {
 				}
 				parts = append(parts, ls[j].from(n))
 			}
-			ui.Row(c).AlignItems(ui.Start).Padding(0, 0, 0, float32(depth)*fs*1.4).Key("li" + itoa(i)).Children(func() {
+			li := ui.Row(c).AlignItems(ui.Start).Key("li" + itoa(i))
+			pad := float32(depth) * fs * 1.4
+			if p.changed(ls[i:j]...) {
+				p.tinted(li)
+				pad += 5
+			}
+			li.PaddingLeft(pad).Children(func() {
 				if box != nil {
-					done := box[1] != " "
-					ui.Row(c).Width(18.2 * fs / 13).Height(lh).Shrink(0).AlignItems(ui.Center).Children(func() {
-						b := ui.Box(c).Size(fs, fs).Radius(rr(3.5)).Center().Role(ui.RoleImage).Label(map[bool]string{true: tr("已完成"), false: trAs("未完成", "Not done")}[done])
-						if done {
-							b.Background(k.fg.Alpha(0.75)).Children(func() { licon(c, "check", fs*0.75, k.window) })
-						} else {
-							b.Border(1.2, k.fg.Alpha(0.35))
-						}
-					})
+					p.taskBox(c, box[1] != " ", boxAt, string(parseInline(body).r))
 				} else {
 					show := mark
 					if len(mark) == 1 {
@@ -682,9 +692,49 @@ func (p mdPaint) list(c *ui.Context, ls []mdLine, key int) {
 						a.segs[el.ID()] = mdSeg{at: at}
 					}
 				}
-				p.line(c, mdJoin(parts), fs, lh, 400, false).Wrap().Grow(1).Basis(0)
+				p.line(c, mdJoin(parts), fs, lh, 400).Wrap().Grow(1).Basis(0)
 			})
 			i = j
+		}
+	})
+}
+
+// nestLevel：levels 是上面各级列表项的缩进，再来一项缩进 ind 的，返回算上它以后的各级；比上一级多 2 格才算深一级。
+func nestLevel(levels []int, ind int) []int {
+	for len(levels) > 1 && ind < levels[len(levels)-1] {
+		levels = levels[:len(levels)-1]
+	}
+	if len(levels) == 0 || ind >= levels[len(levels)-1]+2 {
+		levels = append(levels, ind)
+	}
+	return levels
+}
+
+// taskBox：待办前面的勾选框。at 是方括号里那个字在原文里的位置；能改的地方整格都能点（同一行高），方框本身只有一个字大。
+func (p mdPaint) taskBox(c *ui.Context, done bool, at int, label string) {
+	k, fs := p.k, p.fs
+	cell := ui.Row(c).Width(18.2 * fs / 13).Height(p.lh).Shrink(0).AlignItems(ui.Center).Key("box")
+	line, fill := k.fg.Alpha(0.35), k.fg.Alpha(0.75)
+	m := mdActive
+	if m == nil || m.tick == nil {
+		cell.Role(ui.RoleImage).Label(map[bool]string{true: tr("已完成"), false: trAs("未完成", "Not done")}[done])
+	} else {
+		cell.Role(ui.RoleCheckBox).Checked(done).Label(label).Cursor(ui.CursorPointer)
+		if cell.Hovered() {
+			m.overTick = true
+			line, fill = k.fg.Alpha(0.7), k.fg
+		}
+		cell.AnimatePose(ui.Pose{Scale: pressScale(cell.Pressed(), 0.9)}, tweenControl)
+		if cell.Clicked() {
+			m.tick(at)
+		}
+	}
+	cell.Children(func() {
+		b := ui.Box(c).Size(fs, fs).Radius(rr(3.5)).Center()
+		if done {
+			b.Background(fill).Children(func() { licon(c, "check", fs*0.75, k.window) })
+		} else {
+			b.Border(1.2, line)
 		}
 	})
 }
@@ -705,7 +755,11 @@ func (p mdPaint) table(c *ui.Context, ls []mdLine, key int) {
 			w[i] = max(w[i], min(tw, 220)+20) // 左右各 8 的留白 + 格线 + 取整
 		}
 	}
-	ui.ScrollHorizontal(c).Scrollbars(false).Key("table" + itoa(key)).Children(func() {
+	box := ui.ScrollHorizontal(c).Scrollbars(false).Key("table" + itoa(key))
+	if m, last := mdActive, ls[len(ls)-1]; m != nil {
+		m.segs[box.ID()] = mdSeg{at: []int{ls[0].at[0], last.at[len(last.at)-1]}, box: box.LayoutBounds(), table: true}
+	}
+	box.Children(func() {
 		ui.Column(c).MinWidth(0).Border(1, k.fg.Alpha(0.12)).Radius(rr(8)).Clip().Shrink(0).Role(ui.RoleTable).Children(func() {
 			for y, r := range rows {
 				row := ui.Row(c).AlignItems(ui.Stretch).Role(ui.RoleRow).Key("tr" + itoa(y))
@@ -715,6 +769,10 @@ func (p mdPaint) table(c *ui.Context, ls []mdLine, key int) {
 					row.Background(k.fg.Alpha(0.05))
 				} else {
 					row.BorderWidth(1, 0, 0, 0).BorderColor(k.fg.Alpha(0.1))
+				}
+				if at := y + min(y, 1); p.changed(ls[at]) { // 第 1 行是分隔线，不在 rows 里
+					row.Background(pastTint(k))
+					p.reveal(row)
 				}
 				row.Children(func() {
 					for x := range w {
@@ -726,7 +784,12 @@ func (p mdPaint) table(c *ui.Context, ls []mdLine, key int) {
 							continue
 						}
 						cell.Children(func() {
-							el := p.line(c, r[x], size, lh, weight, false).Wrap()
+							el := p.line(c, r[x], size, lh, weight).Wrap()
+							if m := mdActive; m != nil { // 位置按整张表算
+								s := m.segs[el.ID()]
+								s.box = ui.Rect{}
+								m.segs[el.ID()] = s
+							}
 							left, right := strings.HasPrefix(sep[x].String(), ":"), strings.HasSuffix(sep[x].String(), ":")
 							if right && left {
 								el.TextAlign(ui.Center)
@@ -747,6 +810,12 @@ func (p mdPaint) table(c *ui.Context, ls []mdLine, key int) {
 type mdSeg struct {
 	at    []int
 	wraps []mdWrap
+
+	// 进出编辑时对位置用（detail_place.go）
+	box   ui.Rect // 上一帧在窗口里的位置；没有的不参与
+	src   string  // 照原样显示的一整块：它的字，从原文第 base 个字开始
+	base  int
+	table bool // 整张表
 }
 
 // mapMDSelection：阅读态各段的选区 → 原文 rune 区间。有记录的段按记录换算；没有的（代码卡、原文视图）按原样在原文里找。

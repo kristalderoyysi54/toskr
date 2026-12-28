@@ -423,7 +423,7 @@ func (a *app) fuseCardView(c *ui.Context, k tokens, f *fusion) {
 	} else { // 换页时滑到另一格旁边
 		top, h = card.AnimateTo("top", top, springSnappy), card.AnimateTo("h", h, springSnappy)
 	}
-	card.Top(top).Height(h).Shadow(0, 8, 24, -4, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).
+	shade(card.Top(top).Height(h), k, shadePop).
 		TransformOrigin(1, min(max((float32(f.card.mid)/z-top)/h, 0), 1))
 	if reduceMotion(c) {
 		card.Transition(ui.ElementTransition{Duration: -1})

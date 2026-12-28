@@ -19,13 +19,27 @@ var (
 	reJSONKey  = regexp.MustCompile(`["']\s*:`)
 	reTag      = regexp.MustCompile(`</?[a-zA-Z][\w-]*[^>]*>`)
 	reCJK      = regexp.MustCompile(`[\x{4e00}-\x{9fff}]`)
+	reFence    = regexp.MustCompile("(?m)^[ \t]*```")
 )
+
+// Mixed：说明文字里夹着 ``` 代码块。整条就是一个代码块（收没收尾都算）的不是。
+func Mixed(text string) bool {
+	t := strings.TrimSpace(text)
+	at := reFence.FindAllStringIndex(t, 3)
+	switch len(at) {
+	case 0:
+		return false
+	case 2:
+		return at[0][0] > 0 || strings.TrimSpace(t[at[1][1]:]) != ""
+	}
+	return at[0][0] > 0 || len(at) > 2
+}
 
 // Detect 同 Tauri detectCode：命中足够结构特征才算代码；返回语言名，认不出具体语言为 "plaintext"，不是代码返回 ""。
 func Detect(text string) string {
 	t := strings.TrimSpace(text)
 	n := utf8.RuneCountInString(t)
-	if n < 12 {
+	if n < 12 || Mixed(t) {
 		return ""
 	}
 	if float64(len(reCJK.FindAllStringIndex(t, -1)))/float64(n) > 0.25 {
@@ -78,6 +92,25 @@ func guess(t string) string {
 		}
 	}
 	return "plaintext"
+}
+
+// named：代码块上常见的写法 → 这里认得的语言。
+var named = map[string]string{
+	"sh": "bash", "shell": "bash", "zsh": "bash", "console": "bash", "shellsession": "bash", "golang": "go", "rs": "rust", "py": "python", "python3": "python",
+	"js": "javascript", "jsx": "javascript", "mjs": "javascript", "ts": "typescript", "tsx": "typescript", "yml": "yaml", "jsonc": "json", "json5": "json",
+	"html": "xml", "svg": "xml", "vue": "xml", "scss": "css", "less": "css", "mysql": "sql", "postgresql": "sql", "postgres": "sql", "sqlite": "sql",
+	// 没有关键字表的：写法像 C，只分字符串、数字、注释
+	"c": "c", "h": "c", "cpp": "c", "c++": "c", "cc": "c", "objc": "c", "cs": "c", "csharp": "c", "swift": "c", "kotlin": "c", "kt": "c", "dart": "c", "php": "c", "scala": "c",
+	"groovy": "c", "proto": "c", "protobuf": "c", "zig": "c",
+}
+
+// Named：``` 后面写的语言名对应哪种语言；不认得（text、diff、mermaid…）返回 ""，不着色。
+func Named(name string) string {
+	name = strings.ToLower(name)
+	if _, ok := keywords[name]; ok || name == "xml" {
+		return name
+	}
+	return named[name]
 }
 
 // Label 同 Tauri langLabel：卡片通栏的语言名。

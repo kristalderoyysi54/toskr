@@ -30,6 +30,7 @@ func (f *fusion) dividerRect() mygo.Rectangle { return f.dividerRects()[0] }
 func (a *app) fuseDividerView(c *ui.Context, f *fusion) {
 	p := f.split
 	for i, r := range f.dividerRects() {
+		a.fuseSeamView(c, f, i, r)
 		if s := a.fuseDividerAt(c, f, i, r); s != nil {
 			fuseAsync(func() { a.onMain(func() { a.fuseSolo(f, p, s) }) })
 			return

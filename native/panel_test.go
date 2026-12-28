@@ -40,6 +40,7 @@ func testApp(t *testing.T, texts ...string) (*app, *ui.Tester) {
 	t.Cleanup(func() { rowDragNative = true })
 	inboxDrawer = false // 既有用例按「收件箱排在列表里」写；抽屉用例自己打开
 	t.Cleanup(func() { inboxDrawer = true })
+	t.Cleanup(func() { lastCopy.key = "" }) // 「刚复制过」全应用只记一处：不清掉，下一条用例里同名的按钮一上来就是「已复制」
 	// 后台识别文字同步跑、不调真实 Vision：测试里 OnChange 直连 reload（正式版经 panel.Update 回主线程），
 	// 放在 goroutine 里写 SetOCR 会让 reload 与正在画的帧并发读写 noteIdx（偶发 concurrent map read and map write）
 	oldOCR, oldOCRAsync := ocrLinesFn, ocrAsync

@@ -105,10 +105,7 @@ func toMacReminder(w store.DesiredReminder) macos.Reminder {
 }
 
 func fromMacReminder(it macos.Reminder) store.RemoteReminder {
-	r := store.RemoteReminder{ItemID: it.ItemID, Title: it.Title, Notes: it.Notes, Priority: it.Priority, Completed: it.Completed, Alarms: it.Alarms}
-	if id, ok := strings.CutPrefix(it.URL, store.ReminderURLPrefix); ok {
-		r.TaskID = id
-	}
+	r := store.RemoteReminder{ItemID: it.ItemID, TaskID: linkedTask(it.URL), Title: it.Title, Notes: it.Notes, Priority: it.Priority, Completed: it.Completed, Alarms: it.Alarms}
 	if it.HasDue {
 		r.Due = &store.DueParts{Y: it.Y, M: it.M, D: it.D, H: it.H, Mi: it.Mi}
 	}
@@ -123,13 +120,13 @@ func remindersOps(p store.ReminderPlan, desired []store.DesiredReminder) []macos
 	}
 	var ops []macos.ReminderOp
 	for _, id := range p.Create {
-		ops = append(ops, macos.ReminderOp{Kind: "create", URL: store.ReminderURLPrefix + id, Want: toMacReminder(byTask[id])})
+		ops = append(ops, macos.ReminderOp{Kind: "create", URL: taskLink(id), Want: toMacReminder(byTask[id])})
 	}
 	for _, u := range p.Update {
 		ops = append(ops, macos.ReminderOp{Kind: "update", ItemID: u[0], Want: toMacReminder(byTask[u[1]])})
 	}
 	for _, u := range p.Adopt {
-		ops = append(ops, macos.ReminderOp{Kind: "adopt", ItemID: u[0], URL: store.ReminderURLPrefix + u[1], Want: toMacReminder(byTask[u[1]])})
+		ops = append(ops, macos.ReminderOp{Kind: "adopt", ItemID: u[0], URL: taskLink(u[1]), Want: toMacReminder(byTask[u[1]])})
 	}
 	for _, id := range p.Delete {
 		ops = append(ops, macos.ReminderOp{Kind: "delete", ItemID: id})

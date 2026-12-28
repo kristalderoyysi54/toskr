@@ -285,7 +285,7 @@ func (a *app) prepTaskFor(e macos.CalendarEvent, now time.Time) store.Task {
 func (a *app) addPrepTask(e macos.CalendarEvent) {
 	now := a.now()
 	t := a.store.AddTask(a.prepTaskFor(e, now))
-	a.showHUDUndo("added", fmt.Sprintf(tr("已建「%s」· %s"), clipRunes(t.Text, 12), dueBadge(t.DueAt, now)), func() { a.store.DeleteTask(t.ID) })
+	a.showAddedTask(t, fmt.Sprintf(tr("已建「%s」· %s"), clipRunes(t.Text, 12), dueBadge(t.DueAt, now)))
 }
 
 const earlierMax = 2 // 往日未完成先露出几条，免得把时间轴挤出第一屏

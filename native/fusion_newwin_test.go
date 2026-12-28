@@ -141,3 +141,67 @@ func TestFuseNewWindowOffer(t *testing.T) {
 		t.Fatalf("点了应加入并成为当前窗口：%v", fuseIDs(f))
 	}
 }
+
+// 同一个应用连着问了 3 次要不要加入、都没点：这次融合里不再问（用户 2026-12-25：Alma 每开一张图片都弹一次）。
+// 点过就重新数，别的应用照问，换一次融合重新问；一下开好几扇只算一次；原来那扇关了问「放回融合」的不受影响。
+func TestFuseNewWindowHush(t *testing.T) {
+	a, _, h, now := fuseTestApp(t)
+	enter := func() {
+		a.target = macos.FrontApp{PID: 42, BundleID: "com.example.cursor", Name: "Cursor"}
+		a.fuseEnterTarget()
+		fuseAddWin(a, h, 8, 43, "Ghostty", fuseWinB)
+		a.fuseEnterTarget()
+		fuseTicks(a, fuseSettleTicks)
+	}
+	enter()
+	id := uint32(100)
+	add := func(pid int32, app string) {
+		id++
+		h.add(macos.Win{ID: id, PID: pid, App: app, Bundle: "com.example." + strings.ToLower(app), Title: "图片", Frame: fuseWinC})
+	}
+	open := func(pid int32, app string) bool { // 开一扇新窗口：问了没有
+		*now = now.Add(5 * time.Second)
+		a.hudText, a.hudAct, a.hudActLabel = "", nil, ""
+		add(pid, app)
+		fuseTicks(a, fuseNewWinTicks+1)
+		return a.hudActLabel == "加入融合"
+	}
+	shut := func() { delete(h.wins, id); fuseTicks(a, 2) }
+	want := func(step string, pid int32, app string, asks ...bool) {
+		t.Helper()
+		for i, ask := range asks {
+			if got := open(pid, app); got != ask {
+				t.Fatalf("%s：第 %d 扇 问了=%v，应为 %v（%q）", step, i+1, got, ask, a.hudText)
+			}
+			shut()
+		}
+	}
+
+	want("一直没点", 42, "Cursor", true, true, true, false, false)
+	want("别的应用", 43, "Ghostty", true, true)
+	open(43, "Ghostty") // 第 3 次点了
+	a.hudActNow()
+	if !a.fuse.has(id) {
+		t.Fatal("点了应加入融合")
+	}
+	want("点过以后重新数", 43, "Ghostty", true, true, true, false)
+
+	a.fuseExit("测试")
+	enter()
+	*now = now.Add(5 * time.Second)
+	a.hudActLabel = ""
+	for range 4 { // 一下开了好几扇
+		add(42, "Cursor")
+	}
+	fuseTicks(a, fuseNewWinTicks+1)
+	if a.hudActLabel != "加入融合" {
+		t.Fatal("换一次融合应重新问")
+	}
+	want("一下开几扇只算一次", 42, "Cursor", true, true, false)
+
+	delete(h.wins, 7) // Cursor 原来那扇关了，又开了一扇
+	fuseTicks(a, fuseLostTicks)
+	if open(42, "Cursor"); a.hudActLabel != "放回融合" {
+		t.Fatalf("不问加入以后，放回照问：%q %q", a.hudText, a.hudActLabel)
+	}
+}

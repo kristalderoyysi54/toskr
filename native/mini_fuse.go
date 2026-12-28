@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo"
 
@@ -19,6 +20,11 @@ type miniSeat struct {
 	at   int        // 第几个
 	page *fuseSplit // 当时所在的横排（副本）；nil = 单独一扇
 	last bool       // 融合里只剩它：收走时融合跟着关了，回来时重新打开（用户 2026-12-23）
+
+	folded bool      // 确认过是应用自己把窗口收起、关掉的：再拿出来时自动拼回横排（fusion_seat.go）
+	tried  uint32    // 已经用哪扇窗口拼过：大小摆不下的不反复试，应用再换一扇才重来
+	busy   int       // 应用没答复、没拼成的次数
+	next   time.Time // 没答复的过一会儿再试，这之前不试
 }
 
 func (f *fusion) seatOf(s *fuseSlot) *miniSeat {
@@ -141,7 +147,7 @@ func (a *app) miniSit(m *miniWin, front, next bool) {
 	s.returning, f.strays = true, true
 	f.sync()
 	a.miniEnd(m) // 恢复清单跟着重写：它现在记在融合的名单里
-	alone := func() {
+	alone := func(bool) {
 		if front {
 			a.fuseSetCur(s, "小窗回来")
 			f.want, f.wantAt = s, fuseNow()
@@ -151,34 +157,5 @@ func (a *app) miniSit(m *miniWin, front, next bool) {
 		a.fuseSnapshot()
 		a.fuseRepaint()
 	}
-	switch {
-	case p == nil:
-		alone()
-		return
-	case !front && (next || f.parked || !p.has(f.cur)): // 横排不在眼前：收成一页，点那一格再摆开
-		if old := f.pageOf(p.slots[(p.index(s)+1)%len(p.slots)]); old == nil || old != f.split {
-			f.pages = append(slices.DeleteFunc(f.pages, func(x *fuseSplit) bool { return x == old }), p)
-		}
-		alone()
-		return
-	}
-	a.fuseSceneIdle(func() bool { return a.fuse == f && slices.Contains(f.slots, s) }, func() {
-		active := s
-		if !front {
-			active = f.cur
-		}
-		if p = t.split(s); p == nil || !p.has(active) { // 等的时候融合变了
-			alone()
-			return
-		}
-		a.fusePlaceSplitAs(f, p, active, !front, func(ok bool, _ string) {
-			switch {
-			case a.fuse != f:
-			case !ok && slices.Contains(f.slots, s):
-				alone()
-			default:
-				a.fuseSnapshot()
-			}
-		})
-	})
+	a.fuseReseat(t, s, front, next || f.parked, !front, alone)
 }

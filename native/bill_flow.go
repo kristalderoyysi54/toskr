@@ -170,8 +170,8 @@ func (a *app) billFlow(c *ui.Context, k tokens) {
 	w, h := c.Size()
 	ui.Overlay(c, func() {
 		ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Background(s.bg.Alpha(0.55)).Key("bill-flow-dim")
-		sheet := ui.Column(c).Absolute().Left(8).Top(8).Size(w-16, h-16).Padding(12).Radius(16).Background(k.card).
-			Border(1, k.floatBorder).Shadow(0, 12, 32, -8, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).Key("bill-flow").
+		sheet := shade(ui.Column(c).Absolute().Left(8).Top(8).Size(w-16, h-16).Padding(12).Radius(16).Background(k.card).
+			Border(1, k.floatBorder), k, shadeAsk).Key("bill-flow").
 			Transition(ui.ElementTransition{Duration: 100 * time.Millisecond, Ease: easeCSS, Enter: &ui.Motion{Y: 8}})
 		sheet.Children(func() {
 			ui.Row(c).Gap(4).Padding(0, 0, 8, 0).BorderWidth(0, 0, 1, 0).BorderColor(k.inputBorder).AlignItems(ui.Center).Children(func() {
@@ -295,7 +295,7 @@ func wideButton(c *ui.Context, s settingsTokens, icon, label string) bool {
 	if b.Hovered() {
 		bg = s.btnHover
 	}
-	b.Background(bg).Shadow(0, 1, 2, 0, s.btnShadow)
+	shade(b.Background(bg), tok(c), shadeRest)
 	b.Children(func() {
 		if icon != "" {
 			licon(c, icon, 13, s.btnFg)

@@ -181,7 +181,7 @@ func (f *fusion) matAnchor() uint32 {
 			return id
 		}
 		for _, s := range p.slots {
-			if s != f.cur {
+			if s != f.cur && !f.noteHigh(s) {
 				return s.ID
 			}
 		}
@@ -193,7 +193,7 @@ func (f *fusion) matAnchor() uint32 {
 func (f *fusion) splitBottom(stack []macos.StackWin) uint32 {
 	var id uint32
 	for _, w := range stack {
-		if f.split.hasID(w.ID) {
+		if f.split.hasID(w.ID) && !f.highID(w.ID) {
 			id = w.ID
 		}
 	}
@@ -455,7 +455,7 @@ func (a *app) fusePlaceSplitAs(f *fusion, p *fuseSplit, active *fuseSlot, quiet 
 			a.showHUD(kind, text)
 		}
 	}
-	busy := trAs("融合正在调整窗口", "Fusion is busy")
+	busy := fuseBusyWhy()
 	n := len(p.slots)
 	dup := false
 	for i, s := range p.slots {
@@ -612,6 +612,7 @@ func (a *app) fusePlaceSplitAs(f *fusion, p *fuseSplit, active *fuseSlot, quiet 
 		}
 		p.frames, p.fixed = frames, nil
 		f.split = p
+		a.fuseNotesOff()
 		if previous != nil && !slices.ContainsFunc(previous.slots, p.has) { // 换成了另一页：原来的收起来（fusion_page.go）
 			f.shelvePage(previous, cur)
 		}
@@ -663,13 +664,14 @@ func (a *app) fusePlaceSplitAs(f *fusion, p *fuseSplit, active *fuseSlot, quiet 
 			gone := slices.ContainsFunc(p.slots, func(s *fuseSlot) bool { return s.away || !slices.Contains(f.slots, s) })
 			if err == nil && (f.split != previous || f.resize != nil || gone || to != frame && f.frame != frame) {
 				// 摆的期间融合变了（旧并排结束、成员离开、开始拖外框、拉宽时外框被挪了）：不采用，几扇窗交给 fuseAlign 送回舞台
-				diag.Push("融合: 横排摆好时融合已变化，不采用 %v", fuseSplitIDs(p))
+				diag.Push("融合: 横排摆好时融合已变化，不采用 %v（横排换了=%v 在拖外框=%v 有窗口不在=%v 外框被挪=%v）", fuseSplitIDs(p),
+					f.split != previous, f.resize != nil, gone, to != frame && f.frame != frame)
 				for _, s := range p.slots {
 					s.returning = true
 				}
 				f.strays = true
 				a.fuseRepaint()
-				fail(trAs("融合刚有变化", "Fusion just changed"))
+				fail(fuseChangedWhy())
 				return
 			}
 			done(commit(frames, to, err))
@@ -710,6 +712,7 @@ func (a *app) fuseEndSplit() {
 	f := a.fuse
 	p := f.split
 	f.split = nil
+	a.fuseNotesOff()
 	f.previewRegion()
 	f.pickID.Store(0)
 	f.mark.Store(nil)
@@ -767,7 +770,11 @@ func (a *app) fuseSplitTick(stack []macos.StackWin, at map[uint32]int) bool {
 		a.fuseAlign()
 	}
 	for i, s := range p.slots {
-		r := stack[at[s.ID]].Frame
+		j, on := at[s.ID]
+		if !on { // 刚露出来的笔记窗，窗口列表里还没有它（fuseTick）
+			continue
+		}
+		r := stack[j].Frame
 		if fuseNear(r, p.frames[i]) {
 			continue
 		}

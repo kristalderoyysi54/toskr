@@ -212,7 +212,7 @@ func (a *app) verifySheet(c *ui.Context, k tokens) {
 	}()
 	ui.Overlay(c, func() {
 		ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Background(ui.RGBA(0, 0, 0, 0.18)).Key("verify-dim") // token-exception: 浮层遮罩
-		sheet := floatSurface(ui.Column(c).Absolute().Left(10).Top(40).Width(w-20).Height(h-60).Radius(rr(14)).Key("verify-sheet"), k)
+		sheet := surfaceAt(ui.Column(c).Absolute().Left(10).Top(40).Width(w-20).Height(h-60).Radius(rr(14)).Key("verify-sheet"), k, shadeAsk)
 		sheet.Children(func() {
 			ui.Row(c).Padding(10, 12).Gap(8).AlignItems(ui.Center).Children(func() {
 				licon(c, "file-check-corner", 15, k.fg)

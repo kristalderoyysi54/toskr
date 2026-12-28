@@ -734,6 +734,8 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 						a.onMain(win.Close)
 					}
 				}
+				m.Separator()
+				a.fuseTintItem(m, f.slots...)
 			})
 		}
 		switch {
@@ -797,39 +799,49 @@ func (a *app) fuseStashTabs(c *ui.Context, y, height int, groundAt func(float32)
 	return y
 }
 
-// detailGrip：停在融合里的详情窗左上角——⠿ 把手（按住拖：换位置 / 拖到右侧暂存）和 ✕（关掉这一扇）。
-// 系统按钮已经藏起，这里占它们的位置；常驻，不跟标题栏一起收起（拖它是这扇窗格的主要操作）。
-func (a *app) detailGrip(c *ui.Context, k tokens, p *detailPane, closeAlways bool) {
-	ui.Row(c).Absolute().Top(9).Left(10).Height(22).Gap(2).AlignItems(ui.Center).Key("detail-grip-row").Children(func() {
-		g := tipOf(c, ui.Box(c).Size(18, 22).Center().Radius(6).Key("detail-grip").Role(ui.RoleButton).
-			Label(tr("拖动换位置")).Cursor(ui.CursorGrab), tr("拖动换位置"))
-		bg, fg := ui.Transparent, k.muted
-		if g.Hovered() || g.Pressed() {
-			bg, fg = k.track, k.fg
-		}
-		fadeColor(g, "bg", bg, tweenControl)
-		g.Children(func() { licon(c, "grip-vertical", 14, fg) })
-		down := g.Pressed()
-		if down && !p.st.gripDown {
-			a.onMain(func() { a.fuseGripStart(p) })
-		}
-		p.st.gripDown = down
-		if closeAlways || a.detailChromeVisible() {
-			if ghostIconButton(c, k, "detail-docked-close", "x", tr("关闭（⌘W）"), 22, 13, false, true).Transition(fusePopTr(c)).Clicked() {
-				a.closeDetailWin()
-			}
-			// 暂存：同拖到右栏暂存（融合里只剩这一扇时不能暂存，不显示）
-			if f := a.fuse; f != nil && len(f.slots) > 1 {
-				if ghostIconButton(c, k, "detail-docked-stash", "arrow-right-to-line", trAs("暂存", "Hold"), 22, 13, false, true).Transition(fusePopTr(c)).Clicked() {
-					a.onMain(func() {
-						if f := a.fuse; f != nil && f.grip == nil && !f.placing && f.resize == nil && !f.shot && len(f.slots) > 1 {
-							if s := a.fuseOwnSlot(p); s != nil && slices.Contains(f.slots, s) {
-								a.fuseStash(s)
-							}
-						}
-					})
+// detailGrip：停在融合里的详情窗标题栏最左边的 ⠿ 把手（按住拖：换位置 / 拖到右侧暂存）。系统按钮已经藏起；常驻，拖它是这扇窗格的主要操作。
+func (a *app) detailGrip(c *ui.Context, k tokens, p *detailPane) {
+	g := tipOf(c, ui.Box(c).Size(18, 22).Center().Radius(6).Shrink(0).Key("detail-grip").Role(ui.RoleButton).
+		Label(tr("拖动换位置")).Cursor(ui.CursorGrab), tr("拖动换位置"))
+	bg, fg := ui.Transparent, k.muted
+	if g.Hovered() || g.Pressed() {
+		bg, fg = k.track, k.fg
+	}
+	fadeColor(g, "bg", bg, tweenControl)
+	g.Children(func() { licon(c, "grip-vertical", 14, fg) })
+	down := g.Pressed()
+	if down && !p.st.gripDown {
+		a.onMain(func() { a.fuseGripStart(p) })
+	}
+	p.st.gripDown = down
+}
+
+// canStash：融合里只剩这一扇时不能暂存，不显示那枚按钮。
+func (a *app) canStash() bool { return a.fuse != nil && len(a.fuse.slots) > 1 }
+
+func (a *app) detailDockBtnsW() float32 {
+	if a.canStash() {
+		return 22 + 4 + 22
+	}
+	return 22
+}
+
+// detailDockBtns：停在融合里的详情窗标题栏最右边的暂存（同拖到右栏暂存）和 ✕（关掉这一扇）。
+func (a *app) detailDockBtns(c *ui.Context, k tokens, p *detailPane) {
+	a.detailStashBtn(c, k, p)
+	if ghostIconButton(c, k, "detail-docked-close", "x", tr("关闭（⌘W）"), 22, 13, false, true).Clicked() {
+		a.closeDetailWin()
+	}
+}
+
+func (a *app) detailStashBtn(c *ui.Context, k tokens, p *detailPane) {
+	if a.canStash() && ghostIconButton(c, k, "detail-docked-stash", "arrow-right-to-line", trAs("暂存", "Hold"), 22, 13, false, true).Clicked() {
+		a.onMain(func() {
+			if f := a.fuse; f != nil && f.grip == nil && !f.placing && f.resize == nil && !f.shot && len(f.slots) > 1 {
+				if s := a.fuseOwnSlot(p); s != nil && slices.Contains(f.slots, s) {
+					a.fuseStash(s)
 				}
 			}
-		}
-	})
+		})
+	}
 }

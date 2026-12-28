@@ -22,6 +22,14 @@ type cmdItem struct {
 	id, group, label, hint, shortcut string
 	run                              func()
 	stay                             bool // 执行后命令面板不关
+
+	alias  string   // 自带的别名；空 = 按编号查 cmdAlias
+	marks  []string // 名字和下面那句里要标出来的几段
+	sub    string   // 名字下面的一行：正文里命中的那句、开关在哪一页
+	on     *bool    // 设置开关此刻开没开；nil = 不是开关
+	enter  string   // 底部写的 ⏎ 做什么，空 = 执行
+	altSay string   // 底部写的 ⌘⏎ 做什么，空 = 不写
+	alt    func()   // ⌘⏎
 }
 
 const cmdMaxHits = 6
@@ -119,17 +127,6 @@ func (a *app) pauseItems() []cmdItem {
 	return out
 }
 
-func cmdAliasHit(id, q string) bool {
-	if len([]rune(q)) < 2 { // 一个字母会命中一大片，把要找的卡片挤到下面
-		return false
-	}
-	words, ok := cmdAlias[id]
-	if i := strings.LastIndexByte(id, '-'); !ok && i > 0 {
-		words = cmdAlias[id[:i]]
-	}
-	return slices.ContainsFunc(strings.Fields(words), func(w string) bool { return strings.HasPrefix(w, q) })
-}
-
 func (a *app) commandItems(raw string) []cmdItem {
 	q := strings.ToLower(strings.TrimSpace(raw))
 	if a.cmdPause { // 二级：选暂停多久
@@ -204,20 +201,12 @@ func (a *app) commandItems(raw string) []cmdItem {
 	if strings.ContainsAny(q, "0123456789") && a.cmdOffers("clip-pause-") { // 「暂停 30」直接命中那一档
 		acts = append(acts, a.pauseItems()...)
 	}
-	var out, byAlias []cmdItem
-	for _, it := range acts {
-		if strings.Contains(strings.ToLower(it.label), q) {
-			out = append(out, it)
-		} else if cmdAliasHit(it.id, q) {
-			byAlias = append(byAlias, it)
-		}
+	words := strings.Fields(q)
+	acts = append(acts, a.settingsJumps()...) // 设置页、设置开关只在有查询词时出现，免得默认列表过长
+	if len([]rune(q)) > 1 {                   // 一个字母（r → Toskr）别把开关摆到要找的卡片前面
+		acts = append(acts, a.switchItems()...)
 	}
-	out = append(out, byAlias...)          // 只命中别名的排在名字命中的后面
-	for _, it := range a.settingsJumps() { // 设置页 / 子页签：只在有查询词时出现，免得默认列表过长
-		if strings.Contains(strings.ToLower(it.label), q) {
-			out = append(out, it)
-		}
-	}
+	out := cmdFilter(acts, q)
 	var secs []cmdItem
 	exact := false
 	for _, s := range filterSections(a.noteSections(), q) {
@@ -229,41 +218,55 @@ func (a *app) commandItems(raw string) []cmdItem {
 			break
 		}
 		exact = exact || strings.EqualFold(sectionName(s), q)
-		secs = append(secs, cmdItem{id: "sec:" + s.ID, group: "笔记分组", label: sectionName(s), hint: fmt.Sprintf(tr("%d 条"), cnt), run: func() { a.focusSection(s) }})
+		secs = append(secs, cmdItem{id: "sec:" + s.ID, group: "笔记分组", label: sectionName(s), hint: fmt.Sprintf(tr("%d 条"), cnt), marks: words, enter: tr("打开"), run: func() { a.focusSection(s) }})
 	}
 	if exact {
 		out = append(secs, out...)
 	} else {
 		out = append(out, secs...)
 	}
-	hits := 0
+	var cards, spelt []store.Note
 	for _, n := range a.store.Notes() {
-		if hits >= cmdMaxHits {
+		if len(cards) >= cmdMaxHits {
 			break
 		}
 		if n.Kind == "secret" || n.Section == "secret" {
 			continue
 		}
-		label := cmdNoteLabel(n)
-		if !strings.Contains(strings.ToLower(label), q) && !strings.Contains(strings.ToLower(n.Text), q) {
-			continue
+		if ok, bySound := cmdFinds(words, cmdNoteLabel(n), n.Text); ok && !bySound {
+			cards = append(cards, n)
+		} else if ok && len(spelt) < cmdMaxHits {
+			spelt = append(spelt, n)
 		}
-		hits++
-		if n = a.withBlur(n); n.Blur { // 正文里的词命中了也不露正文
-			label = shownTitle(n)
-		}
-		hint := tr("笔记")
-		if n.Section == store.SectionClipboard {
-			hint = tr("剪贴")
-		}
-		out = append(out, cmdItem{id: "note:" + n.ID, group: "卡片", label: label, hint: hint, run: func() { a.focusNote(n) }})
 	}
-	hits = 0
+	cards = append(cards, spelt...) // 按拼音对上的排在文字命中后面
+	for _, n := range cards[:min(len(cards), cmdMaxHits)] {
+		n = a.withBlur(n)
+		shown, _ := a.shownNote(n, false) // 同列表：密钥打码
+		it := cmdItem{id: "note:" + n.ID, group: "卡片", label: cmdNoteLabel(shown), hint: tr("笔记"),
+			enter: trAs("定位", "Locate"), run: func() { a.focusNote(n) }, alt: func() { a.sendFromList([]store.Note{n}) }}
+		it.marks = store.SearchMarks(store.WithSpelled(q, it.label))
+		if n.Blur { // 正文里的词命中了也不露正文
+			it.label = shownTitle(n)
+		} else {
+			it.sub = cmdSnippet(it.label, shown.Text, words)
+		}
+		if n.Section == store.SectionClipboard {
+			it.hint = tr("剪贴")
+		}
+		if a.insertsIntoOpenCard([]store.Note{n}) { // 详情窗正编辑着：剪贴卡进那张卡，不外发
+			it.altSay = trAs("放进打开的卡片", "Add to the open card")
+		} else if a.target.PID != 0 && a.target.Name != "" {
+			it.altSay = fmt.Sprintf(trAs("发到 %s", "Send to %s"), a.target.Name)
+		}
+		out = append(out, it)
+	}
+	hits := 0
 	for _, t := range a.store.Tasks() {
 		if hits >= cmdMaxHits {
 			break
 		}
-		if !strings.Contains(strings.ToLower(t.Text), q) {
+		if ok, bySound := cmdFinds(words, "", t.Text); !ok || bySound {
 			continue
 		}
 		hits++
@@ -271,13 +274,13 @@ func (a *app) commandItems(raw string) []cmdItem {
 		if t.Status == "done" {
 			hint = tr("已完成")
 		}
-		out = append(out, cmdItem{id: "task:" + t.ID, group: "任务", label: firstLine(t.Text), hint: hint, run: func() {
-			a.focusTask(t.ID)
-		}})
+		label := firstLine(t.Text)
+		out = append(out, cmdItem{id: "task:" + t.ID, group: "任务", label: label, hint: hint, marks: words, sub: cmdSnippet(label, t.Text, words),
+			enter: trAs("定位", "Locate"), run: func() { a.focusTask(t.ID) }})
 	}
 	// 兜底：把查询词带进设置窗搜索（设置搜索覆盖每一行设置项）
 	query := strings.TrimSpace(raw)
-	out = append(out, cmdItem{id: "settings-search", group: "设置", label: fmt.Sprintf(tr("在设置里搜索「%s」"), query), run: func() {
+	out = append(out, cmdItem{id: "settings-search", group: "设置", label: fmt.Sprintf(tr("在设置里搜索「%s」"), query), enter: tr("打开"), run: func() {
 		a.openSettings()
 		a.setQuery = query
 	}})
@@ -293,7 +296,7 @@ func (a *app) sharedActions() []cmdItem {
 		out = append(out, cmdItem{id: id, group: "动作", label: label, shortcut: shortcut, run: run})
 	}
 	if !st.ScreenshotOff {
-		add("screenshot", tr("区域截图"), "", a.screenshot)
+		add("screenshot", tr("区域截图"), "", a.screenshotFromMenu)
 	}
 	add("mini", a.miniAction(), keyLabel(miniPref().Key), func() { a.sceneSoon(a.miniToggle) })
 	for i, it := range a.pinStowItems() {
@@ -423,7 +426,7 @@ func (a *app) settingsJumps() []cmdItem {
 	}
 	var out []cmdItem
 	jump := func(label, target string) {
-		out = append(out, cmdItem{id: "set:" + target, group: "设置", label: label, hint: tr("设置"), run: func() {
+		out = append(out, cmdItem{id: "set:" + target, group: "设置", label: label, hint: tr("设置"), alias: setPageAlias[target], enter: tr("打开"), run: func() {
 			a.setJump = target
 			a.openSettings()
 		}})
@@ -551,6 +554,14 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 			items[i].run()
 		}
 	}
+	runAlt := func(i int) { // ⌘⏎：没有第二个动作的照回车算
+		if i >= 0 && i < len(items) && items[i].alt != nil {
+			a.cmdOpen = false
+			items[i].alt()
+			return
+		}
+		runAt(i)
+	}
 	scrim := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(ui.RGBA(0, 0, 0, 0.15)).Key("cmd-scrim").
 		Transition(ui.ElementTransition{Duration: 180 * time.Millisecond, Ease: easeMInOut, Enter: &ui.Motion{}, Exit: &ui.Motion{}})
 	if k.dark {
@@ -601,7 +612,11 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 						a.cmdCursor = (a.cmdCursor + d + n) % n
 					}
 				case ui.KeyEnter:
-					runAt(a.cmdCursor)
+					if key.Mods == ui.Cmd {
+						runAlt(a.cmdCursor)
+					} else {
+						runAt(a.cmdCursor)
+					}
 				case ui.KeyK:
 					if key.Mods == ui.Cmd {
 						a.cmdOpen = false
@@ -628,7 +643,7 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 					text(c, tr("没有匹配的命令或卡片"), 11, 16, 400, k.muted).Padding(12, 8).TextAlign(ui.Center)
 				}
 				last := ""
-				y, curY, themed := float32(4), float32(-1), false
+				y, curY, curH, themed := float32(4), float32(-1), float32(0), false
 				groups := map[string]bool{}
 				for i, it := range items {
 					if it.group != last {
@@ -641,7 +656,11 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 						text(c, tr(it.group), 10, 14, 500, k.muted).Padding(6, 8, 2, 8).Key(gk).Transition(rowMove)
 						y += 22
 					}
-					row := ui.Row(c).Height(26).Padding(0, 8).Gap(8).Radius(rr(6)).AlignItems(ui.Center).Key("cmd-" + it.id).Role(ui.RoleButton).Label(it.label).
+					h := float32(cmdRowH)
+					if it.sub != "" {
+						h += cmdSubH
+					}
+					row := ui.Row(c).Height(h).Padding(0, 8).Gap(8).Radius(rr(6)).AlignItems(ui.Center).Key("cmd-" + it.id).Role(ui.RoleButton).Label(it.label).
 						Transition(rowMove)
 					if a.cmdHover.free(c) && row.Hovered() {
 						a.cmdCursor = i
@@ -652,14 +671,30 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 					}
 					fg, dim := k.fg, k.muted
 					if i == a.cmdCursor {
-						curY = y
+						curY, curH = y, h
 					}
+					marks := it.marks
 					if hl, ok := k.th.MenuItem(row, "command", i == a.cmdCursor); ok {
 						fg, dim, themed = hl, hl, true
+						if i == a.cmdCursor { // 主题自绘的深色高亮上，琥珀底反而看不清字
+							marks = nil
+						}
 					}
-					y += 26
+					y += h
+					if it.on != nil {
+						row.Role(ui.RoleSwitch).Checked(*it.on)
+					}
 					row.Children(func() {
-						text(c, it.label, 12, 18, 400, fg).SingleLine().Grow(1).Basis(0)
+						ui.Column(c).Grow(1).Basis(0).Children(func() {
+							markedText(c, k, it.label, marks, 12, 18, fg)
+							if it.sub != "" {
+								markedText(c, k, it.sub, marks, 11, cmdSubH, dim)
+							}
+						})
+						if it.on != nil { // 只画样子：点整行都是切换
+							v := *it.on
+							ui.Box(c).PassThrough().Shrink(0).Padding(3, 0, 0, 0).Children(func() { toggle(c, stok(c), &v) })
+						}
 						if it.hint != "" {
 							text(c, it.hint, 10, 14, 400, dim)
 						}
@@ -674,15 +709,61 @@ func (a *app) commandPalette(c *ui.Context, k tokens) {
 					}
 				}
 				if !themed && curY >= 0 { // 选中高亮块：一块，跟着选中行滑（主题自绘高亮时不画）
-					g := ui.Box(c).Absolute().Left(0).Right(0).Height(26).Radius(rr(6)).Background(k.pressed).PassThrough().Key("cmd-glide")
-					g.Top(g.AnimateTo("y", curY, springControl))
+					g := ui.Box(c).Absolute().Left(0).Right(0).Radius(rr(6)).Background(k.pressed).PassThrough().Key("cmd-glide")
+					g.Top(g.AnimateTo("y", curY, springControl)).Height(g.AnimateTo("h", curH, springControl))
 				}
 			})
 		})
+		foot := float32(0)
+		if vh >= 320 { // 横栏很矮，留给结果
+			foot = cmdFootH
+			a.cmdFoot(c, k, items, line)
+		}
 		if a.cmdScroll.Y < a.cmdScroll.MaxY-1 && sc.Bounds().H > 0 { // 下面还有：底边渐隐
 			bg := k.floatBtn.Alpha(1)
-			ui.Box(c).Absolute().Left(1).Right(1).Bottom(1).Height(34).IgnoreInput(true).Key("cmd-fade").
+			ui.Box(c).Absolute().Left(1).Right(1).Bottom(1 + foot).Height(34).IgnoreInput(true).Key("cmd-fade").
 				LinearGradient(ui.LinearGradient{From: bg.Alpha(0), To: bg, Angle: 180})
 		}
+	})
+}
+
+const (
+	cmdRowH  = 26
+	cmdSubH  = 15 // 名字下面那一行
+	cmdFootH = 30
+)
+
+// markedText：一行字，命中的几段加琥珀底。
+func markedText(c *ui.Context, k tokens, s string, marks []string, size, lh float32, col ui.Color) ui.Element {
+	segs := splitWords(s, marks)
+	if len(segs) == 1 && !segs[0].hit {
+		return text(c, s, size, lh, 400, col).SingleLine()
+	}
+	return ui.RichText(c, hitSpans(k, segs, col)...).Font(fontSans).FontSize(size).FixedLineHeight(lh).SingleLine()
+}
+
+// cmdFoot：底部写着此刻能按什么，跟着选中的那一条变。
+func (a *app) cmdFoot(c *ui.Context, k tokens, items []cmdItem, line ui.Color) {
+	ui.Row(c).Height(cmdFootH).Shrink(0).Padding(6, 8, 0, 8).Gap(12).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(line).Key("cmd-foot").Children(func() {
+		say := func(key, what string) ui.Element {
+			return ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+				if !k.th.KeyHint(c, key, k.fg) {
+					keycaps(c, k, key, capSmall)
+				}
+				text(c, what, 11, 16, 400, k.muted).SingleLine()
+			})
+		}
+		if len(items) > 0 {
+			it := items[a.cmdCursor]
+			say("⏎", cmpOr(it.enter, trAs("执行", "Run"))).Shrink(0)
+			if it.altSay != "" {
+				say("⌘⏎", it.altSay).Shrink(1)
+			}
+		}
+		esc := tr("关闭")
+		if a.cmdPause {
+			esc = trAs("返回", "Back")
+		}
+		say("Esc", esc).Shrink(0)
 	})
 }

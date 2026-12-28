@@ -14,8 +14,15 @@ import (
 // shotToolKeys：工具条从左到右 10 个工具（shotTools 的顺序）对应 1–9、0；调整工具顺序会改变键位。
 var shotToolKeys = [...]ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9, ui.Key0}
 
-// shotToolTip：工具的悬停说明带上按键（「矩形 2」）。
-func shotToolTip(i int) string { return tr(shotTools[i].tip) + " " + strconv.Itoa((i+1)%10) }
+// shotToolTip：工具的悬停说明带上按键（「矩形 2」），有用法的写在后面。
+func shotToolTip(i int) string {
+	t := shotTools[i]
+	s := tr(t.label) + " " + strconv.Itoa((i+1)%10)
+	if t.tip != t.label {
+		s += " · " + tr(t.tip)
+	}
+	return s
+}
 
 // shotToolKey：这一帧按了哪个工具的数字键。
 func shotToolKey(c *ui.Context) (shot.Kind, bool) {
@@ -77,6 +84,7 @@ type shotCleared struct {
 	sel        shot.Rect
 	hist       shot.History
 	undo, redo []shotUndoOp
+	solo       *shotSolo
 }
 
 func (e *shotEditor) restoreCleared() {
@@ -84,7 +92,7 @@ func (e *shotEditor) restoreCleared() {
 	e.clearSel()
 	sel := x.sel
 	e.cleared, e.tool = nil, ""
-	e.sel, e.hist, e.undoOps, e.redoOps = &sel, x.hist, x.undo, x.redo
+	e.sel, e.hist, e.undoOps, e.redoOps, e.solo = &sel, x.hist, x.undo, x.redo, x.solo
 }
 
 // clearedHint：还没重新框选时，在原来选区的位置说明怎么找回。
@@ -97,7 +105,7 @@ func (e *shotEditor) clearedHint(c *ui.Context) {
 
 // shotNotice：遮罩里的黑底提示条（遮罩盖住气泡，提示都走这里）。
 func shotNotice(c *ui.Context, x, y float64, s string) {
-	ui.Row(c).Absolute().Left(f32(x)).Top(f32(y)).Height(shotNoticeH).Padding(0, 8).AlignItems(ui.Center).Radius(rr(8)).Background(gray(0, 0.75)).PassThrough().
+	ui.Row(c).Absolute().Left(f32(x)).Top(f32(y)).Height(shotNoticeH).Padding(0, 8).AlignItems(ui.Center).Radius(rr(8)).Background(gray(0, 0.75)).IgnoreInput(true).
 		Children(func() { text(c, s, 11, 16, 400, colWhite).SingleLine() })
 }
 

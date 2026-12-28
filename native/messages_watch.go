@@ -419,9 +419,11 @@ func (a *app) messageWatchSections(c *ui.Context, k tokens, s settingsTokens, st
 	out = append(out, setSection{title: tr("收哪些消息"), rows: a.imRuleRows(c, k, s, st)})
 	ledger := []setRow{
 		{title: tr("原始消息账本"), hint: tr("不在完整备份里，要长期保留请单独备份"), control: func() {
-			if button(c, s, "复制账本路径") {
-				mygo.Clipboard.WriteText(a.imBridge().LedgerPath())
-				a.showHUD("ok", tr("原始消息账本路径已复制"))
+			if button(c, s, copyLabel(c, "ledger", "复制账本路径")) {
+				copyBy(c, "ledger", func() {
+					mygo.Clipboard.WriteText(a.imBridge().LedgerPath())
+					a.saidCopied(tr("原始消息账本路径已复制"))
+				})
 			}
 		}},
 	}

@@ -177,7 +177,7 @@ func (a *app) fuseYieldAll(f *fusion) {
 		f.mat.Hide()
 	}
 	f.win.Hide()
-	a.fuseYieldKey()
+	a.fuseHideKey()
 	if mat {
 		fuseSetMat(f, f.matAnchor())
 	}

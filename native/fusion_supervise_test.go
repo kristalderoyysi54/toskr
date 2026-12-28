@@ -3,7 +3,9 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/toskr/native/internal/diag"
 	"github.com/toskr/native/internal/macos"
 )
 
@@ -82,6 +84,31 @@ func TestFuseSuperviseAfterExit(t *testing.T) {
 	run()
 	if f.stack != nil || f.reading {
 		t.Fatal("融合已经关了，不应再走")
+	}
+}
+
+// 界面线程堵住时写得出日志：以前是在同一个协程里等它跑完，超时那一支从来没走到过（2026-12-25 查出）。
+func TestStallWatchReports(t *testing.T) {
+	said := func() (out []string) {
+		for _, e := range diag.Recent(200) {
+			if strings.HasPrefix(e.Msg, "界面线程停顿 ") {
+				out = append(out, e.Msg)
+			}
+		}
+		return out
+	}
+	before := len(said())
+	stallUntil.Store(time.Now().Add(3 * stallMin).UnixNano())
+	turns := 0
+	stallWatch(func(fn func()) { // 界面线程：第二次来的时候正忙
+		if turns++; turns == 2 {
+			time.Sleep(2 * stallMin)
+		}
+		fn()
+	})
+	got := said()
+	if len(got) != before+1 || turns < 3 || stallUntil.Load() != 0 {
+		t.Fatalf("堵一次应记一行：%d → %d 行，跑了 %d 次：%v", before, len(got), turns, got)
 	}
 }
 

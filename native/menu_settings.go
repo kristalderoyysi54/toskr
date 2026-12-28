@@ -131,6 +131,10 @@ func menuPreviewLabel(id string, clip bool) (label string, more bool, only strin
 		label = tr("复制原文（不脱敏）")
 	case "copy-list":
 		label = tr("复制原文为列表（不脱敏）")
+	case "vault":
+		if !clip {
+			label = tr("存进笔记库")
+		}
 	case "export":
 		if !clip {
 			label = tr("导出笔记包…")
@@ -205,7 +209,7 @@ func (a *app) menuPreview(c *ui.Context, k tokens, s settingsTokens, cfg []store
 	box := func(key string, fn func()) {
 		b := ui.Column(c).Padding(5, 0).Radius(rr(8)).Key(key)
 		if !k.th.Etched(b) {
-			b.Background(k.window).Border(1, s.cardBorder).Shadow(0, 4, 14, -4, gray(0, 0.16))
+			shade(b.Background(k.window).Border(1, s.cardBorder), k, shadeLift)
 		}
 		b.Children(fn)
 	}

@@ -15,10 +15,10 @@ import (
 	"github.com/toskr/native/internal/store"
 )
 
-// 详情窗划词工具条（同 Tauri TextSelectionToolbar）：阅读态或编辑态选中文字时浮出——已选 N 字 · 发送选中 · 复制 ·
+// 详情窗划词工具条（同 Tauri TextSelectionToolbar）：阅读态或编辑态选中文字时浮出——已选 N 字 · 发送选中（▾ 套模板）· 复制 ·
 // （编辑态）粗体 / 斜体 · 处理 ▾（同一组 textOps，就地替换选区并把新选区留在处理结果上）。
-// 同 Tauri 按选区定位（TextPreviewView toolbarAnchor）：浮在选区上方，上方放不下（被标题栏挡）翻到下方，
-// 纵向夹在标题栏与底部操作坞之间；水平对准选区中心、按工具条实宽钳进窗内（两侧留 6）。
+// 出现在松手的那一行旁边：往下划了几行的在那一行下面，往上划、只划一行的在上面，不盖住刚选的字；放不下就换到另一边。
+// 纵向夹在标题栏与底部操作坞之间；水平对准松手的位置、按工具条实宽钳进窗内（两侧留 6）。不是拖出来的选区（选词、键盘）对准整个选区。
 // mygo 没有选区矩形接口——编辑态用同字体排版测出选区行，选词态取选中键帽的并集，阅读态取划选起止的指针
 // （随内容滚动；跨行选区水平取正文中心，同 DOM Range 矩形）。工具条只占自身宽度，不挡同一行的键帽 / 正文。
 // 拿不到几何（如阅读态 ⌘A 全选）时回落到底部操作坞上方居中。
@@ -30,11 +30,19 @@ type selGeom struct {
 	win, hdr              ui.Rect
 	ptr                   [2]ui.Point // 阅读态划选起止的指针（相对阅读容器，随内容滚动）
 	ptrOK, ptrDrag        bool
-	layout                *ui.TextLayout // 编辑态选区测量的排版缓存：草稿 + 宽度
-	layoutSrc             string
-	layoutW               float32
 	barX, barY, barW      float32
-	floor, pickBot        float32 // 本帧：编辑态标题输入框底边（工具条上限）；选词态键帽区底边（翻到下方时的落点）
+	floor, pickBot        float32  // 本帧：编辑态标题输入框底边（工具条上限）；选词态键帽区底边（翻到下方时的落点）
+	let                   selLet   // 本帧：松手的那一行
+	edPtr                 ui.Point // 编辑态：拖选时的指针（相对编辑框），和当时的选区；拖完定格
+	edSel                 [2]int
+
+	fold int // 工具条放不下时收掉几样：1 = 「已选 N 字」，2 = 「发送选中」几个字也收掉，只留图标
+}
+
+// selLet：拖选松手的那一行（窗口坐标）。down = 往下划了不止一行。
+type selLet struct {
+	ok, down    bool
+	x, top, bot float32
 }
 
 func (a *app) markSel(r ui.Rect) {
@@ -46,52 +54,19 @@ func (a *app) markSel(r ui.Rect) {
 	g.left, g.top, g.right, g.bot = min(g.left, r.X), min(g.top, r.Y), max(g.right, r.X+r.W), max(g.bot, r.Y+r.H)
 }
 
-// markEditSelection：编辑器同字体同宽排版，取选区各行矩形的并集。
-func (a *app) markEditSelection(box ui.Rect) {
-	a.markTextSelection(box, a.detail.text, a.detail.editRange)
-}
-
-// markTextSelection：按编辑器同字体同宽排版 src，取 rng 选区各行矩形（图文卡的每个文字块也走这里）。
-func (a *app) markTextSelection(box ui.Rect, src string, rng [2]int) {
-	lo, hi := min(rng[0], rng[1]), max(rng[0], rng[1])
-	if lo == hi || box.W <= 0 {
-		return
-	}
-	l := a.editLayout(src, box.W)
-	r := []rune(src)
-	if hi > len(r) {
-		return
-	}
-	for _, rc := range l.SelectionRects(ui.TextInputRange{Start: utf16Len(r[:lo]), End: utf16Len(r[:hi])}) {
-		a.markSel(ui.Rect{X: box.X + rc.X, Y: box.Y + rc.Y, W: rc.W, H: rc.H})
-	}
-}
-
-// editLayout：src 按编辑器同字体在宽 w 处的排版（按草稿 + 宽度缓存）。
-func (a *app) editLayout(src string, w float32) *ui.TextLayout {
-	g := &a.detail.sel
-	if g.layout == nil || g.layoutSrc != src || g.layoutW != w {
-		g.layout = ui.ShapeText(src, ui.Font{Family: fontSans, Size: 13, Weight: 400, LineHeight: 21.125 / 13}, w)
-		g.layoutSrc, g.layoutW = src, w
-	}
-	return g.layout
-}
-
-// revealEditCaret：编辑器随内容长高、只在自身内部滚动，外层详情滚动区不跟光标——面板添加进来 / 粘贴 / 打字到底部后
-// 光标会落到视口外或编辑坞下面。光标出了可见带（视口扣掉顶部标题栏、底部编辑坞）就把外层滚到刚好露出它。
-func (a *app) revealEditCaret(src string, caret int, box ui.Rect) {
+// revealBand：把窗口里 [y, y+h) 这一条滚进可见带。
+func (a *app) revealBand(y, h float32) {
 	view, top, bottom := a.detail.bodyView, a.detail.bodyInset[0], a.detail.bodyInset[1]
-	r := []rune(src)
-	if box.W <= 0 || view.H <= 0 || caret < 0 || caret > len(r) {
+	if view.H <= 0 {
 		return
 	}
-	cr := a.editLayout(src, box.W).Caret(utf16Len(r[:caret]))
 	const pad = 12
-	y := box.Y - view.Y + a.detail.scroll.Y + cr.Y // 光标在滚动内容里的纵坐标
-	cur, to := a.detail.scroll.Y, a.detail.scroll.Y
+	cur := a.detail.scroll.Y
+	y += cur - view.Y // 在滚动内容里的纵坐标
+	to := cur
 	if hi := y - top - pad; hi < cur {
 		to = hi
-	} else if lo := y + cr.H + pad + bottom - view.H; lo > cur {
+	} else if lo := y + h + pad + bottom - view.H; lo > cur {
 		to = lo
 	}
 	if to != cur {
@@ -154,15 +129,23 @@ func (a *app) markReadSelection(box ui.Rect, fs float32) {
 	}
 	y0, y1 := min(p0.Y, p1.Y), max(p0.Y, p1.Y)
 	a.markSel(ui.Rect{X: box.X + x0, Y: box.Y + y0 - half, W: x1 - x0, H: y1 - y0 + 2*half})
+	at := box.Y + max(0, min(p1.Y, box.H))
+	g.let = selLet{ok: true, down: p1.Y-p0.Y > half, x: box.X + p1.X, top: at - half, bot: at + half}
+}
+
+// clearReadSel 清掉阅读态的划选，工具条跟着收起。
+func (a *app) clearReadSel() {
+	a.detail.readSel = nil
+	a.detail.readGen++
 }
 
 const selBarGap = 6 // 同 Tauri toolbarAnchorStyle 的 top - 6 / bottom + 6
 
-// selBarTop：工具条（高 h）顶边的窗口 y。上方优先，放不下翻到下方，最后夹在 [lo, hi-h] 之内。
-func selBarTop(top, bot, h, lo, hi float32) float32 {
-	y := top - selBarGap - h
-	if y < lo {
-		y = bot + selBarGap
+// selBarTop：工具条（高 h）顶边的窗口 y。below = 先放下方，否则先放上方；放不下翻到另一边，最后夹在 [lo, hi-h] 之内。
+func selBarTop(top, bot, h, lo, hi float32, below bool) float32 {
+	y, under := top-selBarGap-h, bot+selBarGap
+	if y < lo || below && under+h <= hi {
+		y = under
 	}
 	return max(lo, min(y, hi-h))
 }
@@ -187,8 +170,11 @@ func (a *app) detailSelection(src string) (int, int, string) {
 	}
 	if d.edit {
 		lo, hi := min(d.editRange[0], d.editRange[1]), max(d.editRange[0], d.editRange[1])
+		if lo < 0 || lo == hi { // 没选中字：每帧都会问，长文不用整篇转一遍
+			return 0, 0, ""
+		}
 		r := []rune(a.detail.text)
-		if lo < 0 || hi > len(r) || lo == hi {
+		if hi > len(r) {
 			return 0, 0, ""
 		}
 		return lo, hi, string(r[lo:hi])
@@ -242,6 +228,7 @@ func (a *app) activeBlockText() (string, bool) {
 
 // detailSource：选区偏移所对应的文本（编辑态是草稿，阅读 / 选词态是卡片原文）。
 func (a *app) detailSource(n store.Note) string {
+	a.syncDraft()
 	if a.detail.edit && a.detail.blocks != nil {
 		bt, _ := a.activeBlockText()
 		return bt
@@ -255,10 +242,14 @@ func (a *app) detailSource(n store.Note) string {
 // applyDetailEdit 同 Tauri applySelectionEdit：编辑态改草稿并选中结果；阅读 / 选词态自动进入编辑再改；
 // 图文卡阅读态按原文改写（可撤销的 HUD）。
 func (a *app) applyDetailEdit(n store.Note, text string, lo, hi int) {
+	a.syncDraft()
 	if d := a.detail; d.edit && d.blocks != nil { // 图文卡编辑：改当前文字块，新选区留在结果上
 		if i := d.blkActive - 1; i >= 0 && i < len(d.blocks) && d.blocks[i].Type != "image" {
 			bs := slices.Clone(d.blocks)
 			bs[i].Text = text
+			if d.sel.edSel == d.blkRange {
+				d.sel.edSel = [2]int{lo, hi}
+			}
 			d.blocks, d.blkSet = bs, [3]int{d.blkActive, lo, hi}
 		}
 		return
@@ -266,6 +257,7 @@ func (a *app) applyDetailEdit(n store.Note, text string, lo, hi int) {
 	if !a.detail.edit && store.HasMixedContent(n.Blocks) {
 		prev := n // 撤销整块还原（图文卡的块与正文一起回去）
 		_ = a.store.Update(n.ID, text)
+		a.keepVersion(n.ID, prev, store.WhyEdit)
 		a.detail.readSel, a.detail.pick, a.detail.pickAnchor, a.detail.pickEnd = nil, false, -1, -1
 		a.showHUDUndo("ok", tr("已处理选中内容"), func() { a.store.RestoreContent(prev) })
 		return
@@ -273,20 +265,13 @@ func (a *app) applyDetailEdit(n store.Note, text string, lo, hi int) {
 	if !a.detail.edit {
 		a.enterDetailEdit(n)
 		a.detail.pickAnchor, a.detail.pickEnd = -1, -1
+		a.syncDraft() // 编辑框先装原文，下面这次改动才退得掉
+	}
+	if g := &a.detail.sel; g.edSel == a.detail.editRange { // 处理完还选着结果，工具条留在原处
+		g.edSel = [2]int{lo, hi}
 	}
 	a.detail.text = text
 	a.detail.editSel = [2]int{lo, hi}
-}
-
-// wrapped：选区是否已被 mark 包住（选区自身或紧邻两侧），用作 B / I 的按下态。
-func wrapped(src string, lo, hi int, mark string) bool {
-	r := []rune(src)
-	sel := string(r[lo:hi])
-	m := len([]rune(mark))
-	if len(sel) >= 2*len(mark) && strings.HasPrefix(sel, mark) && strings.HasSuffix(sel, mark) {
-		return true
-	}
-	return lo >= m && hi+m <= len(r) && string(r[lo-m:lo]) == mark && string(r[hi:hi+m]) == mark
 }
 
 func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
@@ -299,6 +284,10 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 	}
 	lo, hi, sel := a.detailSelection(n.Text)
 	if strings.TrimSpace(sel) == "" {
+		a.detail.barHover = false
+		return
+	}
+	if a.detail.findEdit && a.edFocused() < 0 { // 键盘在查找栏里：选区只是拿来找的，不挡着
 		a.detail.barHover = false
 		return
 	}
@@ -322,14 +311,17 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 			w = 316 // 首帧未测：同 Tauri 半宽估值 158
 		}
 		lo := max(g.hdr.Y+g.hdr.H, g.floor) + 4
-		bot := g.bot
+		top, bot, left, right := g.top, g.bot, g.left, g.right
 		if a.detail.pick && g.pickBot > 0 {
 			bot = max(bot, g.pickBot)
 		}
-		wy := selBarTop(g.top, bot, h, lo, g.win.Y+g.win.H-56)
-		linkAbove = wy < g.top && wy-38 >= lo
+		if g.let.ok {
+			top, bot, left, right = g.let.top, g.let.bot, g.let.x, g.let.x
+		}
+		wy := selBarTop(top, bot, h, lo, g.win.Y+g.win.H-56, g.let.down)
+		linkAbove = wy < top && wy-38 >= lo
 		y := wy - g.win.Y
-		x := selBarLeft(g.left, g.right, w, g.win.X, g.win.X+g.win.W) - g.win.X
+		x := selBarLeft(left, right, w, g.win.X, g.win.X+g.win.W) - g.win.X
 		if y != g.barY || x != g.barX { // 几何取自上一帧布局：位置变了再要一帧，滚动停下后收敛到准确位置
 			g.barX, g.barY = x, y
 			c.Invalidate()
@@ -345,16 +337,38 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 	ro := d.virt != nil  // 只读合并预览：不能发送 / 改写（同 Tauri writable=false）
 	showAlias := !d.edit // 同 Tauri onAddAlias={editing ? undefined : …}：阅读 / 选词态（含只读预览）可加入词典
 	blocked := a.targetBlockedReason()
+	// 字数用等宽数字并按 4 位预留宽度：拖选时数字变化不再让整条工具条伸缩抖动（Tauri 只有 tabular-nums，位数变化仍会跳）
+	cnt := utf8.RuneCountInString(sel)
+	cntW, _ := c.MeasureText(0, ui.Span{Text: trn("已选 %d 字", max(cnt, 1000)), Font: fontSans, Size: 10})
+	cntW += 14
+	sendW, _ := c.MeasureText(0, ui.Span{Text: tr("发送选中"), Font: fontSans, Size: 11, Weight: 500})
 	bar.Children(func() {
 		tools := ui.Row(c).Height(32).Padding(0, 6).Gap(2).Radius(rr(10)).AlignItems(ui.Center)
 		if !floatEdge(tools, k) {
 			tools.Background(k.floatBtn).Border(1, k.floatBorder).Shadow(0, 1, 2, 0, k.floatShadowA).Shadow(0, 6, 16, -4, k.floatShadowB)
 		}
+		if full, room := tools.Key("sb-tools").Bounds().W, g.win.W-12; full > 0 && room > 0 { // 照上一帧的实宽算出全放上去要多宽
+			if g.fold > 0 {
+				full += cntW + 2
+			}
+			if g.fold > 1 && !ro {
+				full += sendW + 4
+			}
+			was := g.fold
+			if g.fold = 0; full > room {
+				g.fold = 1
+			}
+			if full-cntW-2 > room {
+				g.fold = 2
+			}
+			if g.fold != was {
+				c.Invalidate()
+			}
+		}
 		tools.Children(func() {
-			// 字数用等宽数字并按 4 位预留宽度：拖选时数字变化不再让整条工具条伸缩抖动（Tauri 只有 tabular-nums，位数变化仍会跳）
-			cnt := utf8.RuneCountInString(sel)
-			slot, _ := c.MeasureText(0, ui.Span{Text: trn("已选 %d 字", max(cnt, 1000)), Font: fontSans, Size: 10})
-			text(c, trn("已选 %d 字", cnt), 10, 14, 400, k.muted).FontFeatures("tnum").Padding(0, 6).MinWidth(slot + 14).Key("sb-count")
+			if g.fold == 0 {
+				text(c, trn("已选 %d 字", cnt), 10, 14, 400, k.muted).FontFeatures("tnum").Padding(0, 6).MinWidth(cntW).Key("sb-count")
+			}
 			btn := func(icon, label string, disabled bool) bool {
 				b := tipOf(c, ui.Row(c).Height(24).Padding(0, 6).Gap(4).Radius(rr(6)).AlignItems(ui.Center).Key("sb-"+icon).Role(ui.RoleButton).Label(label), label)
 				b.AnimatePose(ui.Pose{Scale: pressScale(!disabled && b.Pressed(), 0.94)}, tweenControl)
@@ -368,7 +382,7 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 				}
 				b.Children(func() {
 					licon(c, icon, 12, col)
-					if icon == "send" {
+					if icon == "send" && g.fold < 2 {
 						text(c, tr("发送选中"), 11, 16, 500, col)
 					}
 				})
@@ -380,16 +394,36 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 					tip = fmt.Sprintf(tr("发送选中不可用：%s"), blocked)
 				}
 				if btn("send", tip, blocked != "") {
-					a.sendDetailFragment(n, sel)
+					a.sendDetailFragment(n, sel, nil)
 				}
+				label := trAs("套模板发送选中", "Send selection with a template")
+				more := tipOf(c, ui.Box(c).Size(17, 24).Margin(0, 0, 0, -4).Radius(rr(6)).Center().Key("sb-tmpl").Role(ui.RoleButton).Label(label), label)
+				more.AnimatePose(ui.Pose{Scale: pressScale(blocked == "" && more.Pressed(), 0.94)}, tweenControl)
+				col := k.muted
+				switch {
+				case blocked != "":
+					more.Opacity(0.45)
+				default:
+					if more.Hovered() {
+						more.Background(k.track)
+						col = k.fg
+					}
+					more.PopoverMenuButton(func(m *ui.Menu) {
+						a.templateItems(m, "", func(sn store.PromptSnippet) { a.sendDetailFragment(n, sel, &sn) })
+					})
+				}
+				more.Children(func() { licon(c, "chevron-down", 11, col) })
 			}
-			if btn("copy", tr("复制选中片段"), false) {
-				a.copyPrivate(sel)
-				a.showHUD("ok", tr("已复制"))
+			key := "sel:" + n.ID
+			if btn(copyIcon(c, key, "copy"), copyLabel(c, key, tr("复制选中片段")), false) {
+				copyBy(c, key, func() {
+					a.copyPrivate(sel)
+					a.saidCopied(tr("已复制"))
+				})
 			}
 			sep := func() { ui.Box(c).Size(1, 16).Margin(0, 2).Background(k.fg.Alpha(0.1)) }
-			toggle := func(icon, label string, on, disabled bool) bool {
-				b := tipOf(c, ui.Box(c).Size(24, 24).Radius(rr(6)).Center().Key("sb-"+icon).Role(ui.RoleButton).Label(label), label)
+			toggle := func(icon, label, how string, on, disabled bool) bool { // how：说明的第二行，Markdown 的写法
+				b := tipOf(c, ui.Box(c).Size(24, 24).Radius(rr(6)).Center().Key("sb-"+icon).Role(ui.RoleButton).Label(label), strings.TrimSpace(label+"\n"+how))
 				b.AnimatePose(ui.Pose{Scale: pressScale(!disabled && b.Pressed(), 0.94)}, tweenControl)
 				col := k.muted
 				switch {
@@ -405,7 +439,7 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 			if showAlias || !ro {
 				sep()
 			}
-			if showAlias && toggle("venetian-mask", tr("加入化名词典：发出自动替换，收回自动恢复"), d.aliasOn, false) {
+			if showAlias && toggle("venetian-mask", tr("加入化名词典：发出自动替换，收回自动恢复"), "", d.aliasOn, false) {
 				if d.aliasOn = !d.aliasOn; d.aliasOn {
 					d.linkOn, d.aliasText, d.aliasCat = false, strings.TrimSpace(sel), core.SuggestAliasCategory(sel)
 				}
@@ -417,23 +451,28 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 			if showAlias {
 				sep()
 			}
-			// 同 Tauri TextSelectionToolbar：链接（⌘K）· 粗体（⌘B）· 斜体（⌘I）· 段落格式菜单（⌥⌘0–7）；阅读态点了自动进编辑
+			// 链接（⌘K）· 粗体（⌘B）· 斜体（⌘I）· 删除线（⇧⌘X）· 行内代码（⌃⌘C）· 段落格式菜单（⌥⌘0–7）；阅读态点了自动进编辑
 			canLink := !strings.Contains(sel, "\n")
-			linkTip := tr("添加链接（⌘K）")
+			linkTip, linkHow := tr("添加链接（⌘K）"), trAs("[文字](网址)", "[text](url)")
 			if !canLink {
-				linkTip = tr("链接不支持跨行选区")
+				linkTip, linkHow = tr("链接不支持跨行选区"), ""
 			}
-			if (toggle("link-2", linkTip, d.linkOn || markdownHrefAt(src, lo, hi) != "", !canLink) || c.Shortcut(ui.Cmd, ui.KeyK)) && canLink {
+			if (toggle("link-2", linkTip, linkHow, d.linkOn || markdownHrefAt(src, lo, hi) != "", !canLink) || c.Shortcut(ui.Cmd, ui.KeyK)) && canLink {
 				if d.linkOn = !d.linkOn; d.linkOn { // 预填：已有链接 → 选中文字本身是链接 → 空（同 Tauri suggestedHref）
 					d.aliasOn, d.linkDraft = false, cmpOr(markdownHrefAt(src, lo, hi), linkmeta.Detect(sel))
 				}
 			}
-			if toggle("bold", tr("粗体（⌘B）"), wrapped(src, lo, hi, "**"), false) || c.Shortcut(ui.Cmd, ui.KeyB) {
-				a.replaceDetailRange(n, lo, hi, toggleWrap(sel, "**"))
+			mark := func(icon, label string, k inlineMark, mods ui.Modifiers, key ui.Key) {
+				if toggle(icon, label, k.mark+trAs("文字", "text")+k.mark, inlineOn(src, lo, hi, k), false) || c.Shortcut(mods, key) {
+					if out, nlo, nhi := toggleInline(src, lo, hi, k); out != src {
+						a.applyDetailEdit(n, out, nlo, nhi)
+					}
+				}
 			}
-			if toggle("italic", tr("斜体（⌘I）"), wrapped(src, lo, hi, "*") && !wrapped(src, lo, hi, "**"), false) || c.Shortcut(ui.Cmd, ui.KeyI) {
-				a.replaceDetailRange(n, lo, hi, toggleWrap(sel, "*"))
-			}
+			mark("bold", tr("粗体（⌘B）"), markBold, ui.Cmd, ui.KeyB)
+			mark("italic", tr("斜体（⌘I）"), markItalic, ui.Cmd, ui.KeyI)
+			mark("strikethrough", tr("删除线（⇧⌘X）"), markStrike, ui.Shift|ui.Cmd, ui.KeyX)
+			mark("code", tr("行内代码（⌃⌘C）"), markCode, ui.Ctrl|ui.Cmd, ui.KeyC)
 			sep()
 			cur := blockFormatAt(src, lo, hi)
 			fm := ui.Row(c).Height(24).Padding(0, 6).Gap(2).Radius(rr(6)).AlignItems(ui.Center).Key("sb-format").Role(ui.RoleButton).Label(tr("段落格式"))
@@ -471,15 +510,17 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 			}
 			ops.Children(func() { licon(c, "wand-sparkles", 12, k.muted) })
 			ops.PopoverMenuButton(func(m *ui.Menu) {
-				a.aiItems(m, func(act aiAction) { a.runAIOnSelection(n, lo, hi, sel, act) }) // 只改写选中的这一段
-				textOpItems(m, func(_ string, apply func(string) (string, error)) {
+				run := func(_ string, apply func(string) (string, error)) {
 					out, err := apply(sel)
 					if err != nil {
 						a.showHUD("warn", tr("处理失败：")+errText(err))
 						return
 					}
 					a.replaceDetailRange(n, lo, hi, out)
-				})
+				}
+				termItem(m, n, sel, run)
+				a.aiItems(m, func(act aiAction) { a.runAIOnSelection(n, lo, hi, sel, act) }) // 只改写选中的这一段
+				textOpItems(m, run)
 			})
 		})
 		// 浮层朝远离选区一侧展开（同 Tauri popBelow），工具条本身不动
@@ -542,8 +583,8 @@ func (a *app) detailSelectionBar(c *ui.Context, k tokens, n store.Note) {
 				}
 				if a.quickAddAlias(d.aliasText, d.aliasCat) {
 					d.aliasOn = false
-					d.readSel, d.pickAnchor, d.pickEnd = nil, -1, -1 // 同 Tauri setPick(null) / setTextSelection(null)
-					d.readGen++
+					d.pickAnchor, d.pickEnd = -1, -1 // 同 Tauri setPick(null) / setTextSelection(null)
+					a.clearReadSel()
 				}
 			}
 			pop("sb-alias-pop", func() {
@@ -594,14 +635,6 @@ func (a *app) targetBlockedReason() string {
 		return tr("原临时发送方案已暂停")
 	}
 	return ""
-}
-
-// toggleWrap：选区已被 mark 包住则去掉，否则包上（同 Tauri toggleInlineFormat 的行内语义）。
-func toggleWrap(s, mark string) string {
-	if len(s) >= 2*len(mark) && strings.HasPrefix(s, mark) && strings.HasSuffix(s, mark) {
-		return s[len(mark) : len(s)-len(mark)]
-	}
-	return mark + s + mark
 }
 
 func init() { // 划词工具条新增文案的英文（已有的键不覆盖）

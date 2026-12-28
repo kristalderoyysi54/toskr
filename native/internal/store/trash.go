@@ -61,16 +61,19 @@ func (s *Store) Untrash(id string) (n Note, ok bool) {
 	return n, ok
 }
 
-// PurgeTrash 立即清除这几张（ids 为空则只清到期的），返回清掉几张。图片由 GCMedia 回收。
+// PurgeTrash 立即清除这几张（ids 为空则只清到期的），返回清掉几张。以前的版本一起删，图片由 GCMedia 回收。
 func (s *Store) PurgeTrash(ids []string, now time.Time) int {
-	n := 0
+	var gone []string
 	_ = s.mutate(func() bool {
-		n = len(s.trash)
 		s.trash = slices.DeleteFunc(s.trash, func(x Note) bool {
-			return slices.Contains(ids, x.ID) || now.Sub(x.DeletedAt) >= TrashKeep
+			if !slices.Contains(ids, x.ID) && now.Sub(x.DeletedAt) < TrashKeep {
+				return false
+			}
+			gone = append(gone, x.ID)
+			return true
 		})
-		n -= len(s.trash)
-		return n > 0
+		return len(gone) > 0
 	})
-	return n
+	s.dropHistory(gone)
+	return len(gone)
 }

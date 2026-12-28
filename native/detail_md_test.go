@@ -139,7 +139,7 @@ func TestDetailMarkdown(t *testing.T) {
 func TestMapMDSelection(t *testing.T) {
 	src := "推荐用**方案 B**，见[文档](https://a.b)。"
 	in := parseInline(mdJoin(mdLines(src, 0)))
-	seg := map[uint64]mdSeg{1: {in.at, in.wraps}}
+	seg := map[uint64]mdSeg{1: {at: in.at, wraps: in.wraps}}
 	shown := string(in.r) // 推荐用方案 B，见文档。
 	for _, c := range []struct {
 		from, to int

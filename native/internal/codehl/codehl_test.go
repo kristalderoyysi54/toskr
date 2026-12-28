@@ -37,6 +37,32 @@ func TestDetect(t *testing.T) {
 	}
 }
 
+// 说明里夹着代码块的是文字，不是代码；整条就是一个代码块的才按代码。
+func TestDetectMixed(t *testing.T) {
+	code := "```go\npackage main\n\nfunc main() {\n\tfmt.Println(\"hi\")\n}\n```"
+	js := "```js\nconst add = (a, b) => {\n  return a + b;\n};\n```"
+	for _, prose := range []string{
+		"## How to run\n\nSave this as main.go:\n\n" + code + "\n\nThen run it.",
+		"Two ways:\n" + js,
+		code + "\nThis prints hi.",
+		code + "\n\n" + js,
+		"Steps:\n\n1. Create the file\n\n   " + strings.ReplaceAll(js, "\n", "\n   "),
+		"Cut off in the middle:\n" + strings.TrimSuffix(code, "```"),
+	} {
+		if got := Detect(prose); got != "" {
+			t.Errorf("夹着代码块的说明判成了 %q：%q", got, prose)
+		}
+	}
+	for _, whole := range []string{code, "\n" + js + "\n", strings.TrimSuffix(code, "```"), strings.Trim(code, "`go\n")} {
+		if Detect(whole) == "" {
+			t.Errorf("整条都是代码：%q", whole)
+		}
+	}
+	if got := Detect("const md = `use ``` for code`;\nfunction f(a) {\n  return a;\n}"); got == "" {
+		t.Error("代码里一行中间的 ``` 不算代码块")
+	}
+}
+
 func TestHighlightRoundTrip(t *testing.T) {
 	src := "// note\nconst s = \"x\\\"y\"; let n = 42; /* b */ return n"
 	toks := Highlight(src, "javascript")

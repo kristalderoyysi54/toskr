@@ -150,6 +150,22 @@ func (s *Store) MergeInto(dst string, key []byte, apply bool) (MergeReport, erro
 	clipKey := func(n Note) string {
 		return n.Text + "\x00" + n.ImageFile + "\x00" + strings.Join(n.Attachments, "\x00")
 	}
+	hist := map[string]noteHistory{} // 本库各卡以前的版本
+	for _, h := range s.historyOf(src.Notes) {
+		hist[h.ID] = h
+	}
+	var past []noteHistory // 跟着卡一起带过去的
+	carry := func(n Note) {
+		for _, f := range n.MediaFiles() {
+			media[f] = true
+		}
+		if h, ok := hist[n.ID]; ok {
+			past = append(past, h)
+			for _, f := range h.mediaFiles() {
+				media[f] = true
+			}
+		}
+	}
 	idx, clips := map[string]int{}, map[string]bool{}
 	for i, n := range cur.Notes {
 		idx[n.ID] = i
@@ -168,9 +184,7 @@ func (s *Store) MergeInto(dst string, key []byte, apply bool) (MergeReport, erro
 				n.Section, n.Done, n.SendCount = old.Section, old.Done, max(old.SendCount, n.SendCount)
 				cur.Notes[i] = n
 				rep.Updated++
-				for _, f := range n.MediaFiles() {
-					media[f] = true
-				}
+				carry(n)
 			}
 			continue
 		}
@@ -190,9 +204,7 @@ func (s *Store) MergeInto(dst string, key []byte, apply bool) (MergeReport, erro
 			rep.Clips++
 		}
 		fresh = append(fresh, n)
-		for _, f := range n.MediaFiles() {
-			media[f] = true
-		}
+		carry(n)
 	}
 	rep.Notes = len(fresh)
 	cur.Notes = append(fresh, cur.Notes...) // 新带来的排前面（列表新的在上）
@@ -258,6 +270,9 @@ func (s *Store) MergeInto(dst string, key []byte, apply bool) (MergeReport, erro
 			return rep, err
 		}
 		rep.Media++
+	}
+	if err := t.takeHistory(past, time.Now()); err != nil {
+		return rep, err
 	}
 	if err := t.mutate(func() bool {
 		t.notes, t.sections, t.tasks, t.taskSections = cur.Notes, cur.Sections, cur.Tasks, cur.TaskSections

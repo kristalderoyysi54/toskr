@@ -278,13 +278,7 @@ func sceneTime(t, now time.Time) string {
 func (a *app) sceneMenu(m *ui.Menu) {
 	n := len(a.sceneCards())
 	if a.fuse != nil {
-		it := m.Item(trAs("封存当前现场", "Set scene aside"))
-		if acc := a.store.Settings().SceneSaveKey; acc != "" {
-			it.Subtitle(keyLabel(acc))
-		}
-		if it.Chosen() {
-			a.sceneSoon(a.sceneSeal)
-		}
+		a.sceneSealItem(m)
 		if n > 0 { // 直接点一张就换过去，不用先展开面板再开抽屉
 			m.Submenu(trAs("切换到现场", "Switch to scene"), a.sceneSwitchMenu).
 				Subtitle(trAs("当前现场会先封存", "Sets this scene aside first"))
@@ -296,6 +290,17 @@ func (a *app) sceneMenu(m *ui.Menu) {
 	}
 	if it.Chosen() {
 		a.sceneSoon(a.sceneViewOpen)
+	}
+}
+
+// sceneSealItem：「封存当前现场」，两侧栏的右键菜单也用（fusion_side_menu.go）。
+func (a *app) sceneSealItem(m *ui.Menu) {
+	it := m.Item(trAs("封存当前现场", "Set scene aside"))
+	if acc := a.store.Settings().SceneSaveKey; acc != "" {
+		it.Subtitle(keyLabel(acc))
+	}
+	if it.Chosen() {
+		a.sceneSoon(a.sceneSeal)
 	}
 }
 

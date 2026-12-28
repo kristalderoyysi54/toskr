@@ -58,9 +58,7 @@ func (a *app) queueKeys(c *ui.Context) {
 		a.copyAsList(a.keyNotes())
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyA) {
-		for _, n := range a.notes {
-			a.chosen.Add(n.ID)
-		}
+		a.chooseRun(a.notes)
 	}
 	if a.page == pageNotes && c.Shortcut(ui.Cmd|ui.Alt, ui.KeyRight) {
 		a.stepSection(1)
@@ -637,6 +635,10 @@ func (a *app) menuEntry(c *ui.Context, m *ui.Menu, id string, n store.Note, mult
 		if m.Item(tr("复制原文为列表（不脱敏）") + lc).Chosen() {
 			a.withChosenPlus(n, a.copyChosenAsList)
 		}
+	case "vault":
+		if !isClip && n.Kind != "secret" && m.Item(tr("存进笔记库")+count).Chosen() {
+			a.saveToVault(a.chosenNotes())
+		}
 	case "export":
 		if !isClip && n.Kind != "secret" && m.Item(tr("导出笔记包…")+count).Chosen() {
 			a.exportNotes(a.chosenNotes())
@@ -727,7 +729,7 @@ func (a *app) menuEntry(c *ui.Context, m *ui.Menu, id string, n store.Note, mult
 					continue
 				}
 				if !isClip && s.ID != n.Section && s.ID != store.SectionClipboard && sm.Item(sectionName(s)).Chosen() {
-					a.moveNotesTo(a.chosenNotes(), s.ID)
+					a.moveNotesTo(a.dragNotes(n.ID), s.ID)
 					a.chosen.Clear()
 				}
 			}

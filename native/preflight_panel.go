@@ -1145,7 +1145,7 @@ func pfButton(c *ui.Context, k tokens, key, label, tip string, primary, wide boo
 	if primary {
 		w = 600
 	}
-	b.Border(1, s.btnBorder).Shadow(0, 1, 2, 0, s.btnShadow)
+	shade(b.Border(1, s.btnBorder), k, shadeRest)
 	fadeColor(b, "bg", bg, tweenControl)
 	b.AnimatePose(ui.Pose{Y: pressY(b.Pressed())}, tweenControl)
 	b.Children(func() { text(c, label, 12, 17, w, s.btnFg).SingleLine() })

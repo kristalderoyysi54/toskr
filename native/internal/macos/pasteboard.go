@@ -27,6 +27,30 @@ func ChangeCount() int {
 	return n
 }
 
+// DragSeq 是系统拖放剪贴板的版本号：有应用开始拖东西（文字、文件、图片）时变。只看号，不读内容。
+func DragSeq() int {
+	load()
+	n := 0
+	withPool(func() {
+		pb := class("NSPasteboard").Send(sel("pasteboardWithName:"), nsString("Apple CFPasteboard drag"))
+		n = objc.Send[int](pb, sel("changeCount"))
+	})
+	return n
+}
+
+// DragTypes 是系统拖放剪贴板上有哪几种数据，只看类型名，不读内容。
+func DragTypes() (out []string) {
+	load()
+	withPool(func() {
+		pb := class("NSPasteboard").Send(sel("pasteboardWithName:"), nsString("Apple CFPasteboard drag"))
+		types := pb.Send(sel("types"))
+		for i := range objc.Send[uint](types, sel("count")) {
+			out = append(out, goString(uintptr(types.Send(sel("objectAtIndex:"), i))))
+		}
+	})
+	return out
+}
+
 // ReadString 读剪贴板的纯文本与 HTML（不存在的类型为空串）。
 func ReadString() (text, html string) {
 	load()

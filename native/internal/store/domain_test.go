@@ -46,7 +46,7 @@ func TestMergeUnmergeAndMoveToAt(t *testing.T) {
 	a, _, _ := s.Add(Note{Section: SectionInbox, Text: "a"})
 	b, _, _ := s.Add(Note{Section: SectionInbox, Text: "b"})
 	c, _, _ := s.Add(Note{Section: SectionInbox, Text: "c"})
-	merged, orig, ok := s.Merge([]string{a.ID, c.ID}, "\n")
+	merged, orig, ok := s.Merge([]string{a.ID, c.ID}, "\n", false)
 	if !ok || merged.Text != "a\nc" || len(s.Notes()) != 2 {
 		t.Fatalf("合并失败 %+v", s.Notes())
 	}

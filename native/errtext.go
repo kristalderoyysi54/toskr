@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/toskr/native/internal/store"
 )
@@ -15,8 +16,28 @@ import (
 // 报错与核验报告的英文（2026-12-10）：这些句子在 internal/ 里拼好（带路径、数字、内层错误），到显示时才知道界面语言，
 // 所以按整句或「模板」反查——enMsgs 的键里 %s 匹配任意内容，匹配到的内层错误再翻一次。诊断日志仍记中文原文。
 
+// lastFail：最近给界面的那句报错。气泡里常截短了显示，「复制原因」要给全的（failReason）。
+var lastFail atomic.Pointer[string]
+
 // errText：给用户看的报错。
-func errText(err error) string { return trMsg(err.Error()) }
+func errText(err error) string {
+	s := trMsg(err.Error())
+	lastFail.Store(&s)
+	return s
+}
+
+// failReason：失败气泡里没截短的整句。不是报错、只是我们写的一句提示（「剪贴板忙，请重试」）时为空，不给「复制原因」。
+func failReason(kind, text string) string {
+	p := lastFail.Load()
+	if kind != "warn" || p == nil {
+		return ""
+	}
+	i := strings.Index(text, truncateRunes(*p, 40))
+	if i < 0 {
+		return ""
+	}
+	return text[:i] + *p
+}
 
 type msgPattern struct {
 	re *regexp.Regexp
@@ -137,6 +158,10 @@ var enMsgs = map[string]string{
 	"没有可导出的笔记":                        "No notes to export",
 	"笔记包必须保存为 .zip":                   "The notes bundle must be saved as a .zip",
 	"目标文件已存在":                         "The file already exists",
+	"笔记库的文件夹不在了":                      "The vault folder is gone",
+	"有一张图读不出来":                        "One of the images can't be read",
+	"没有写这个文件夹的权限":                     "No permission to write to this folder",
+	"磁盘满了":                            "The disk is full",
 	"读取图片 %s 失败：%s":                   "Couldn't read image %s: %s",
 	"旧 JSON 备份过大":                     "The old JSON backup is too large",
 	"文件不是有效的备份或旧 JSON（顶层必须是对象）":       "Not a valid backup or old JSON file (the top level must be an object)",

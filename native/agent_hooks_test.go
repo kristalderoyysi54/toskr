@@ -377,7 +377,7 @@ func TestFuseOwnersLive(t *testing.T) {
 		t.Skip("set TOSKR_OWN_CHECK")
 	}
 	owner, dead := fuseOwners([]int32{sess}, []int32{app}, nil)
-	t.Logf("应用进程树 %d 个进程（上限 %d）；会话 %d 归到 %d，不在的 %v", len(fuseTreeOf(app)), fuseOwnTreeMax, sess, owner[sess], dead)
+	t.Logf("应用进程树 %d 个进程（上限 %d）；会话 %d 归到 %d，不在的 %v", len(fuseTrees()(app)), fuseOwnTreeMax, sess, owner[sess], dead)
 	if owner[sess] != app {
 		t.Fatal("没归到")
 	}

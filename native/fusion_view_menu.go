@@ -193,8 +193,8 @@ func (a *app) fuseViewMenuView(c *ui.Context, k tokens, f *fusion) (overview, fo
 			})
 			return s.Clicked()
 		}
-		ui.Column(c).Absolute().Left(float32(r.X)).Top(float32(r.Y)).Size(float32(r.Width), float32(r.Height)).Padding(fuseViewMenuPad).
-			Background(k.card).Radius(rr(10)).Border(1, k.floatBorder).Shadow(0, 8, 24, -4, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).
+		shade(ui.Column(c).Absolute().Left(float32(r.X)).Top(float32(r.Y)).Size(float32(r.Width), float32(r.Height)).Padding(fuseViewMenuPad).
+			Background(k.card).Radius(rr(10)).Border(1, k.floatBorder), k, shadePop).
 			Key("fuse-view-menu").Transition(fuseFadeTr(c, ui.Motion{Opacity: 0, X: -6})).Children(func() {
 			ui.Row(c).FillWidth().Height(fuseViewSegH).Gap(2).Children(func() {
 				overview = segment("fuse-view-overview", "window-overview", trAs("总览", "Overview"), trAs("打开窗口总览", "Open window overview"), false)

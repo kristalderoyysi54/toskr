@@ -313,14 +313,20 @@ func (s *RegionStream) release() {
 // sckShareableContent：可共享内容（已 retain，调用方 release）；onScreen 只列屏上的窗口，否则连别的桌面、最小化着的一起列。
 // 无屏幕录制权限时报错。
 func sckShareableContent(onScreen bool) (objc.ID, error) {
-	type result struct{ content, err objc.ID }
+	type result struct {
+		content objc.ID
+		err     string // 在回调里读成文字：回调一结束错误对象就释放了
+	}
 	ch := make(chan result, 1)
 	block := objc.NewBlock(func(_ objc.Block, content, nsErr objc.ID) {
+		r := result{content: content}
 		if content != 0 {
 			content.Send(sel("retain"))
+		} else {
+			r.err = nsErrorText(nsErr)
 		}
 		select {
-		case ch <- result{content, nsErr}:
+		case ch <- r:
 		default:
 		}
 	})
@@ -329,7 +335,7 @@ func sckShareableContent(onScreen bool) (objc.ID, error) {
 	select {
 	case r := <-ch:
 		if r.content == 0 {
-			return 0, fmt.Errorf("取可共享内容失败：%s", nsErrorText(r.err))
+			return 0, fmt.Errorf("取可共享内容失败：%s", r.err)
 		}
 		return r.content, nil
 	case <-time.After(sckTimeout):

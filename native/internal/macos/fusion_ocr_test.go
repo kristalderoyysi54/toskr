@@ -22,7 +22,10 @@ func TestFusionOCRWindowAndCrop(t *testing.T) {
 	if !fusionOCRFront([]StackWin{{ID: 5, PID: 7, Layer: 3}, w}, 7, 8, frame) {
 		t.Fatal("浮层不能取代普通窗口")
 	}
-	if fusionOCRFront([]StackWin{{ID: 9, PID: 7}, w}, 7, 8, frame) ||
+	if !fusionOCRFront([]StackWin{{ID: 9, PID: 7, Frame: Rect{frame.X + 6, frame.Y + 6, 66, 20}}, w}, 7, 8, frame) {
+		t.Error("窗口正被单独录着，系统压上的小控件不算另一扇窗口")
+	}
+	if fusionOCRFront([]StackWin{{ID: 9, PID: 7, Frame: frame}, w}, 7, 8, frame) ||
 		fusionOCRFront([]StackWin{w}, 6, 8, frame) || fusionOCRFront([]StackWin{w}, 7, 8, Rect{}) {
 		t.Fatal("同应用切窗、窗口号复用或位置变化须丢弃结果")
 	}

@@ -121,9 +121,11 @@ func (a *app) diagCard(c *ui.Context, k tokens, s settingsTokens) {
 			}
 		})
 		ui.Row(c).Children(func() {
-			if imWayButton(c, k, s, "diag-copy", trAs("复制诊断信息", "Copy diagnostics"), true, false) {
-				a.copyDiag()
-				a.showHUD("ok", trAs("诊断信息已复制", "Diagnostics copied"))
+			if imWayButton(c, k, s, "diag-copy", copyLabel(c, "diag", trAs("复制诊断信息", "Copy diagnostics")), true, false) {
+				copyBy(c, "diag", func() {
+					a.copyDiag()
+					a.saidCopied(trAs("诊断信息已复制", "Diagnostics copied"))
+				})
 			}
 		})
 		ui.Row(c).Wrap().Gap(16).Justify(ui.Center).Children(func() {

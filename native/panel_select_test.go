@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 勾选着卡、又没在写东西时输入区收起；写着的、有草稿的不收；清除选择在最左边一颗胶囊里。
+// 勾选着卡、又没在写东西时输入区收起；写着的、有草稿的不收；已选几张在最左边，清除选择紧挨着它，离删除远。
 func TestComposerYieldsToSelection(t *testing.T) {
 	for _, theme := range []string{"", "platinum"} {
 		base := curScheme
@@ -27,10 +27,11 @@ func TestComposerYieldsToSelection(t *testing.T) {
 			t.Fatal("勾选后输入区应收起")
 		}
 		shotLD(t, a, tt, "select"+theme)
+		num, ok0 := tt.Find("已选 2")
 		clr, ok := tt.Find("清除选择")
 		del, ok2 := tt.Find("删除")
-		if !ok || !tt.HasText("已选 2") || clr.X > 40 || ok2 && del.X-clr.X-clr.W < 40 {
-			t.Fatalf("清除选择应在最左、离删除远 %+v %+v", clr, del)
+		if !ok || !ok0 || num.X > 40 || clr.X-num.X-num.W > 40 || ok2 && del.X-clr.X-clr.W < 40 {
+			t.Fatalf("已选几张应在最左、清除选择挨着它、离删除远 %+v %+v %+v", num, clr, del)
 		}
 		mustClick(t, tt, "清除选择")
 		settled(tt, false)

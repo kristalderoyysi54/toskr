@@ -74,6 +74,7 @@ type Options struct {
 	WindowID  uint32      // 仅在发送给当前融合窗口时指定
 	Current   func() bool // 后台核对融合窗口仍为同一扇
 	OnStep    func()      // 一次粘贴按键已经发出，不能作为目标已接收的凭据
+	Activate  func()      // 代替默认的切到前台：只把键盘交给目标窗口、不置前（拖文字到融合左栏图标）。nil = 默认
 	Unkey     func()      // 目标到了前台后、粘贴前调用：键盘还在发送方自己的窗口上时交还给目标（否则 ⌘V 落在发送方）
 	Enter     bool        // 粘贴后补回车
 	Firewall  bool        // 隐私检查开着：实发文字超出扫描上限即中止（同 Tauri firewall_text_enabled，最后一道闸）
@@ -192,7 +193,11 @@ func DeliverWith(sys System, target macos.FrontApp, p Payload, opt Options) (Che
 	if !current() {
 		return stop(ErrTargetFocus)
 	}
-	sys.Activate(target.PID)
+	if opt.Activate != nil {
+		opt.Activate()
+	} else {
+		sys.Activate(target.PID)
+	}
 	for waited := time.Duration(0); !front(); waited += focusPoll {
 		if waited >= focusWait || !current() {
 			return stop(ErrTargetFocus)

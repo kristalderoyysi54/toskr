@@ -3,6 +3,7 @@
   "identifier": "com.toskr.native",
   "version": "0.1.0",
   "out": "build",
+  "urlSchemes": ["toskr-native"],
   "macos": {
     "signingIdentity": "Toskr Dev Signing",
     "entitlements": "entitlements.plist",

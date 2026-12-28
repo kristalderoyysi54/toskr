@@ -188,7 +188,11 @@ func spliceAt(src string, lo, hi int, in string) (string, int) {
 // insertIntoDraft：编辑中把内容放到光标处——有选区替换选区，光标未知（编辑器还没落过光标）追加到末尾；插入后光标落在内容之后。
 // 图文卡插进当前文字块的光标处、图片紧跟其后成独立图块（没有当前文字块就追加到末尾）；纯文字卡的图片照旧进附件。
 func (a *app) insertIntoDraft(id, incoming string, imgs []store.ContentBlock) {
+	a.syncDraft()
 	d := a.detail
+	if d.autoCaret { // 光标是进编辑时自动放的，没动过：照旧接在末尾
+		a.caretToEnd()
+	}
 	if d.blocks != nil {
 		bs := slices.Clone(d.blocks)
 		if i := d.blkActive - 1; i >= 0 && i < len(bs) && bs[i].Type != "image" {
@@ -268,6 +272,7 @@ type draftSnap struct {
 }
 
 func (a *app) draftSnapshot(id string) draftSnap {
+	a.syncDraft()
 	d := a.detail
 	s := draftSnap{id: id, text: a.detail.text, title: a.detail.title, blocks: slices.Clone(d.blocks), sel: d.editRange}
 	if d.blocks != nil {
@@ -292,13 +297,14 @@ func (a *app) insertWithUndo(id, incoming string, imgs []store.ContentBlock, rep
 // undoDraft：还原插入前。详情窗还在编辑同一张卡就退回草稿与选区；已存盘（关窗 / 退出编辑）则把卡片内容整体还原；
 // 插入时直接写进卡片的图片附件一并撤回。
 func (a *app) undoDraft(s draftSnap) {
+	a.syncDraft()
 	cur, ok := a.store.Note(s.id)
 	if !ok {
 		return
 	}
 	if a.detail.id == s.id && a.detail.edit {
 		if s.reading {
-			a.detail.edit, a.detail.blocks, a.detail.origin = false, nil, nil
+			a.detail.edit, a.detail.blocks, a.detail.origin, a.detail.hold = false, nil, nil, placeHold{}
 			a.detail.text = s.note.Text
 			a.restoreEdited(s.note) // 停手后可能已经静默保存过
 		} else {

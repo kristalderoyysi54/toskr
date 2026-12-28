@@ -72,7 +72,7 @@ func (a *app) fuseEntryMenu(b ui.Element) {
 func (a *app) fuseOptionsMenu(m *ui.Menu) {
 	a.fuseMenuHoldMark()
 	if f := a.fuse; f != nil { // 融合中，按用途分组（用户 2026-12-23）：现场、组合、窗口、临时遮挡、退出
-		// 外框的大小和位置在左栏视图按钮里（fusion_view_menu.go）；刷新外框颜色在 ⌘K，融合介绍在设置里重看。
+		// 外框的大小和位置在左栏视图按钮里（fusion_view_menu.go）；刷新外框颜色在 ⌘K 和两侧栏的右键菜单里（fusion_side_menu.go），融合介绍在设置里重看。
 		a.sceneMenu(m)
 		m.Separator()
 		if set, ok := a.fuseCurrentSet(); ok {

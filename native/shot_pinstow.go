@@ -1,10 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"time"
 
 	"github.com/egoist/mygo"
+
+	"github.com/toskr/native/internal/diag"
 )
 
 // 钉图一起收起 / 显示，关掉的 30 秒内能找回。用户收起的单独记着：截图、秒切工作台、现场封存只放回它们自己藏的。
@@ -43,7 +46,51 @@ type pinStowItem struct {
 	run   func()
 }
 
-// pinStowItems：菜单栏菜单与 ⌘K 里的收起 / 显示；没有钉图时一条都没有。
+// pinThruAlpha：点穿时最多这么浓（%）。
+const pinThruAlpha = 45
+
+// look：把透明度、接不接鼠标设到窗口上。
+func (p *pinWin) look() {
+	alpha := p.alpha
+	if p.thru {
+		alpha = min(alpha, pinThruAlpha)
+	}
+	p.frame.SetOpacity(float64(alpha) / 100)
+	p.frame.SetIgnoreMouseEvents(p.thru)
+}
+
+// pinThru：点穿这张钉图。它从此收不到右键，取消只能走气泡、菜单栏菜单和 ⌘K。
+func (a *app) pinThru(p *pinWin) {
+	p.thru = true
+	p.look()
+	pinsChanged(a)
+	diag.Push("钉图: 点穿，共 %d 张", a.pinsThru())
+	a.showHUD("info", trAs("已点穿，点击落到下面的应用", "Clicks pass through now"))
+	a.hudSub = trAs("菜单栏和 ⌘K 里也能取消", "Also in the menu bar and ⌘K")
+	a.hudOfferAction(trAs("取消点穿", "Stop Click-Through"), "mouse-pointer-2", a.pinSolid)
+}
+
+// pinSolid：点穿的钉图全部恢复成能拖、能右键的，透明度回到原来的。
+func (a *app) pinSolid() {
+	for _, p := range a.pins {
+		if p.thru {
+			p.thru = false
+			p.look()
+		}
+	}
+	pinsChanged(a)
+}
+
+func (a *app) pinsThru() (n int) {
+	for _, p := range a.pins {
+		if p.thru {
+			n++
+		}
+	}
+	return n
+}
+
+// pinStowItems：菜单栏菜单与 ⌘K 里的收起 / 显示、取消点穿；没有钉图时一条都没有。
 func (a *app) pinStowItems() (out []pinStowItem) {
 	shown, stowed := a.pinCounts()
 	if shown > 0 {
@@ -51,6 +98,9 @@ func (a *app) pinStowItems() (out []pinStowItem) {
 	}
 	if stowed > 0 {
 		out = append(out, pinStowItem{trn("显示全部钉图（%d）", stowed), a.pinUnstow})
+	}
+	if n := a.pinsThru(); n > 0 {
+		out = append(out, pinStowItem{fmt.Sprintf(trAs("取消点穿（%d）", "Stop Click-Through (%d)"), n), a.pinSolid})
 	}
 	return out
 }
@@ -68,7 +118,7 @@ func (a *app) pinDismiss(pins ...*pinWin) {
 		if p.closing {
 			continue
 		}
-		g := &gonePin{p: &pinWin{img: p.img, w: p.w, h: p.h, factor: p.factor, alpha: p.alpha, original: p.original, caption: p.caption, origCaption: p.origCaption}}
+		g := &gonePin{p: &pinWin{img: p.img, w: p.w, h: p.h, factor: p.factor, alpha: p.alpha, thru: p.thru, original: p.original, caption: p.caption, origCaption: p.origCaption}}
 		if p.frame != nil {
 			g.at = p.frame.Bounds()
 		}

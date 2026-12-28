@@ -70,7 +70,7 @@ func (r *ClaudeTaskReader) activeTasks(home string, pid int32) []ClaudeTask {
 	prefix := "/private/tmp/claude-" + strconv.Itoa(os.Getuid()) + "/"
 	next := make(map[string]claudeLookup)
 	var out []ClaudeTask
-	for _, p := range ProcTree(pid, 512)[1:] {
+	for _, p := range ProcTable().Tree(pid, 512)[1:] {
 		name := claudeTaskFile(p, prefix)
 		if name == "" {
 			continue

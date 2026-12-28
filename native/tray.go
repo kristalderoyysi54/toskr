@@ -57,7 +57,7 @@ func (a *app) trayKey() string {
 	collecting, _, _ := a.collect.snapshot()
 	late, list := a.trayOverdue()
 	shown, stowed := a.pinCounts()
-	return fmt.Sprint(a.shortcut, st.ClipboardWatch, a.clipResumeAt(), st.Stealth, st.ScreenshotOff, a.permState(), collecting, a.mini != nil, late, list, shown, stowed)
+	return fmt.Sprint(a.shortcut, st.ClipboardWatch, a.clipResumeAt(), st.Stealth, st.ScreenshotOff, a.permState(), collecting, a.mini != nil, late, list, shown, stowed, a.pinsThru())
 }
 
 // clipResumeAt：剪贴板收集几点恢复（没在暂停为空），隔天的带上日子。
@@ -136,7 +136,7 @@ func (a *app) refreshTray() {
 	}
 	items = append(items, &mygo.MenuItem{Label: tr("显示 / 隐藏面板"), Accelerator: a.shortcut, Click: func(*mygo.MenuItem, *mygo.Window) { a.togglePanel() }})
 	if !st.ScreenshotOff { // 区域截图关闭时托盘不显示入口（同 Tauri tray.rs）
-		items = append(items, &mygo.MenuItem{Label: tr("区域截图"), Click: func(*mygo.MenuItem, *mygo.Window) { a.screenshot() }})
+		items = append(items, &mygo.MenuItem{Label: tr("区域截图"), Click: func(*mygo.MenuItem, *mygo.Window) { a.screenshotFromMenu() }})
 	}
 	items = append(items, &mygo.MenuItem{Label: a.miniAction(), Click: func(*mygo.MenuItem, *mygo.Window) { a.panelUpdate(a.miniToggle) }})
 	for _, it := range a.pinStowItems() {

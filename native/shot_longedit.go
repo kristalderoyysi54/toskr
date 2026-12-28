@@ -25,6 +25,8 @@ import (
 
 type longOrigin struct {
 	front, frontID string
+	web            *shotWeb
+	clip           *shotClip
 	pin            *pinWin     // 非空：✓ 写回这张钉图
 	note           *store.Note // 非空：✓ 替换卡片里的 file 这张图（可撤销）
 	file           string
@@ -295,7 +297,7 @@ func (a *app) longFinishNow(le *longEditor, act shotAction, section string) {
 		go a.saveShotAs(buf.Bytes(), le, caption)
 		return
 	}
-	a.storeShot(buf.Bytes(), out.Rect.Dx(), out.Rect.Dy(), act, section, caption, le.origin.front, le.origin.frontID)
+	a.storeShot(out, buf.Bytes(), act, section, caption, shotFrom{le.origin.front, le.origin.frontID, le.origin.web, le.origin.clip})
 }
 
 // longEsc：标注窗的 Esc 登记成浮层快捷键（OverlayShortcut）——不占键：画布拿着焦点时 Esc 先同步交给 longInput（拖动中当场放弃），
@@ -461,6 +463,8 @@ func (a *app) longInput(le *longEditor, ev ui.InputEvent) bool {
 			}
 		} else if cur, ok := e.editCursor(x, y); ok {
 			le.hover = cur
+		} else if e.lineAt(x, y) >= 0 {
+			le.hover = ui.CursorPointer
 		}
 		return true
 	case ui.InputPointerUp:
@@ -471,7 +475,7 @@ func (a *app) longInput(le *longEditor, ev ui.InputEvent) bool {
 			le.cropDragTo(x, y) // 松手处与上次拖到的位置不同（之后又滚过）才补一次；原地单击不动框，免得被贴边吸附拉偏
 		}
 		le.cropDrag, le.cropGuides = nil, shot.SnapGuides{}
-		if e.editUp(d, x, y) {
+		if a.clickLine(d, x, y) || e.editUp(d, x, y) {
 			return true
 		}
 		if s := e.draft; s != nil {
@@ -586,6 +590,7 @@ func (a *app) longEditorView(c *ui.Context, le *longEditor) {
 	if le.closed {
 		return
 	}
+	a.findLines(d, shot.Rect{W: d.W, H: d.H}, le.win)
 	fr := a.shotFrame()
 	W, H := c.Size()
 	pageW := float64(W) - 32
@@ -811,9 +816,9 @@ func (a *app) longPage(c *ui.Context, le *longEditor, pal shotPalette, fr shotFr
 	}
 	if fr.Shadow > 0 {
 		blur, offY := shot.ShadowGeometry(fr.Shadow * z)
-		page.Shadow(0, f32(offY), f32(blur), 0, ui.RGBA(0, 0, 0, f32(fr.ShadowAlpha/100)))
+		page.Shadow(0, f32(offY), f32(blur), 0, ui.RGBA(0, 0, 0, f32(fr.ShadowAlpha/100))) // token-exception: 用户自己调的外框阴影，和出图一致
 	} else {
-		page.Shadow(0, 4, 6, -1, gray(0, 0.1)).Shadow(0, 2, 4, -2, gray(0, 0.1))
+		shade(page, lightTokens, shadeRest)
 	}
 	full := shot.Rect{W: d.W, H: d.H}
 	page.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -832,6 +837,7 @@ func (a *app) longPage(c *ui.Context, le *longEditor, pal shotPalette, fr shotFr
 			}
 		})
 		p.Transform(ui.Translation(r.X, r.Y), 0, 0, func() {
+			e.paintLines(p, le.ptrX, le.ptrY, z, pal.primary)
 			if pk := e.pickedShape(); pk != nil {
 				if e.preview != nil {
 					pk = e.preview
@@ -991,6 +997,7 @@ func (a *app) replaceNoteImage(n store.Note, old string, raw []byte, w, h int, d
 	}
 	a.replaceDetailDraftImage(n.ID, old, file, w, h)
 	if caption != "" {
+		a.syncDraft()
 		if a.detail.id == n.ID && (a.detail.edit || a.detail.imgNote) { // 正在编辑：接到草稿里，随这次编辑保存
 			if bs := slices.Clone(a.detail.blocks); len(bs) > 0 {
 				a.detail.blocks = append(bs, store.ContentBlock{Type: "text", Text: "\n" + caption})

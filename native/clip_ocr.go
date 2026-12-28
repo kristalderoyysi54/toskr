@@ -130,18 +130,21 @@ func (a *app) cpOCRText(c *ui.Context, k tokens, n store.Note) {
 	if len(ls) == 0 || n.Blur {
 		return
 	}
+	key := "ocr:" + n.ID
 	ui.Row(c).Padding(8, 8, 0, 12).Gap(4).AlignItems(ui.Center).Children(func() {
 		licon(c, "scan-text", 11, k.muted).Shrink(0)
 		text(c, trAs("识别文字", "Recognized text")+" · "+trn("%d 行", len(ls)), 10.5, 14, 500, k.muted).SingleLine()
 		ui.Box(c).Grow(1)
-		if linkButton(c, k, "cp-ocr-copy-"+n.ID, tr("复制文字")) {
-			core.WriteOwn(a.sys, []macos.Item{{macos.TypeString: []byte(n.OCRText())}}) // 从已有条目取出来的字：不再收成一条新剪贴
-			a.showHUD("ok", tr("已复制识别文字"))
+		if linkButton(c, k, "cp-ocr-copy-"+n.ID, copyLabel(c, key, tr("复制文字"))) {
+			copyBy(c, key, func() {
+				core.WriteOwn(a.sys, []macos.Item{{macos.TypeString: []byte(n.OCRText())}}) // 从已有条目取出来的字：不再收成一条新剪贴
+				a.saidCopied(tr("已复制识别文字"))
+			})
 		}
 	})
 	a.cpScroll(c, k, n, 96, k.card, func() {
 		ui.Column(c).Padding(4, 14, 10, 14).Children(func() {
-			highlightText(c, k, n.OCRText(), a.query, 11.5, 17, k.fg).Wrap()
+			sweepText(c, highlightText(c, k, n.OCRText(), a.query, 11.5, 17, k.fg).Wrap(), key)
 		})
 	})
 }

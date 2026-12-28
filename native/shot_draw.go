@@ -298,15 +298,20 @@ func renderShot(d *shotDisplay, sel shot.Rect, shapes []*shot.Shape, fr shotFram
 	radius := shot.ClampRadius(fr.Radius*d.sx, pr.W, pr.H)
 	w, h := int(pr.W+pad*2), int(pr.H+pad*2)
 	img := uiRect(shot.Rect{X: pad, Y: pad, W: pr.W, H: pr.H})
+	d.syncSolo()
+	bm, src, shade := d.bm, uiRect(pr), radius
+	if s := d.ed.soloAt(sel); s != nil { // 单击选中的窗口：四角透明，投影也跟着圆
+		bm, src, shade = ui.NewBitmap(s.cut(d)), ui.Rect{W: f32(pr.W), H: f32(pr.H)}, math.Max(radius, s.radius*d.sx)
+	}
 	return ui.Render(func(c *ui.Context) {
 		c.Root().Background(ui.Transparent)
 		ui.Box(c).Fill().Draw(func(p *ui.Painter, _ ui.Rect) {
 			if pad > 0 {
 				blur, offY := shot.ShadowGeometry(pad)
-				p.Shadow(img, f32(radius), 0, f32(offY), f32(blur), 0, ui.RGBA(0, 0, 0, f32(fr.ShadowAlpha/100)))
+				p.Shadow(img, f32(shade), 0, f32(offY), f32(blur), 0, ui.RGBA(0, 0, 0, f32(fr.ShadowAlpha/100)))
 			}
 			p.Clip(img, f32(radius), func() {
-				p.ImageRegion(d.bm, uiRect(pr), img, ui.ImageOptions{})
+				p.ImageRegion(bm, src, img, ui.ImageOptions{})
 				if len(shapes) == 0 {
 					return
 				}

@@ -119,8 +119,14 @@ func Search(notes []Note, q string) []Note { return SearchAt(notes, q, time.Now(
 
 // SearchAt 同 Search，「本周」按 now 所在周（周一 0 点起）算。
 func SearchAt(notes []Note, q string, now time.Time) []Note {
+	hits, _ := SearchRanked(notes, q, now)
+	return hits
+}
+
+// SearchRanked 同 SearchAt。文字命中的在前（exact 条），有词只按拼音对得上的接在后面，各自保持原来的顺序。
+func SearchRanked(notes []Note, q string, now time.Time) (hits []Note, exact int) {
 	if strings.TrimSpace(q) == "" {
-		return notes
+		return notes, len(notes)
 	}
 	return search(notes, ParseSearch(q), now)
 }
@@ -129,17 +135,21 @@ func SearchAt(notes []Note, q string, now time.Time) []Note {
 func SearchFilters(notes []Note, q string) []Note {
 	sq := ParseSearch(q)
 	sq.Words = nil
-	return search(notes, sq, time.Now())
+	hits, _ := search(notes, sq, time.Now())
+	return hits
 }
 
-func search(notes []Note, sq SearchQuery, now time.Time) []Note {
+func search(notes []Note, sq SearchQuery, now time.Time) (hits []Note, exact int) {
 	wd := (int(now.Weekday()) + 6) % 7 // 周一 = 0
 	y, m, d := now.Date()
 	week := time.Date(y, m, d-wd, 0, 0, 0, 0, now.Location())
 	today, yesterday := time.Date(y, m, d, 0, 0, 0, 0, now.Location()), time.Date(y, m, d-1, 0, 0, 0, 0, now.Location())
-	return pick(notes, func(n *Note) bool {
+	var at, spelt []int
+	for i := range notes {
+		n := &notes[i]
+		ok, byPinyin := hasWords(n, sq.Words)
 		switch {
-		case len(sq.Words) > 0 && !folded(n).hasAll(sq.Words):
+		case !ok:
 		case sq.App != "" && !strings.Contains(strings.ToLower(n.SourceApp), sq.App):
 		case sq.Sent == 1 && n.SendCount == 0, sq.Sent == -1 && n.SendCount > 0:
 		case sq.Week && n.CreatedAt.Before(week):
@@ -148,27 +158,47 @@ func search(notes []Note, sq SearchQuery, now time.Time) []Note {
 		case sq.Link && n.Kind != "link" && !folded(n).has("链接"):
 		case sq.Code && n.Kind != "code" && n.CodeLang == "" && !folded(n).has("代码"):
 		case !hasTags(n.Tags, sq.Tags):
+		case byPinyin:
+			spelt = append(spelt, i)
 		default:
-			return true
+			at = append(at, i)
 		}
-		return false
-	})
+	}
+	return take(notes, append(at, spelt...)), len(at)
+}
+
+// hasWords：搜索词是不是每个都对得上；byPinyin：有的词文字里没有，是按拼音对上的。
+func hasWords(n *Note, words []string) (ok, byPinyin bool) {
+	if len(words) == 0 {
+		return true, false
+	}
+	f := folded(n)
+	for _, w := range words {
+		if f.has(w) {
+			continue
+		}
+		if !n.spells(w) {
+			return false, false
+		}
+		byPinyin = true
+	}
+	return true, byPinyin
 }
 
 // InSection 从 notes 里挑出一个分组的（保持顺序）。
 func InSection(notes []Note, section string) []Note {
-	return pick(notes, func(n *Note) bool { return n.Section == section })
-}
-
-// pick 按顺序挑出 ok 的。Note 很大：先记下标，再一次拷到位，不边挑边扩容反复搬。
-func pick(notes []Note, ok func(*Note) bool) []Note {
 	var at []int
 	for i := range notes {
-		if ok(&notes[i]) {
+		if notes[i].Section == section {
 			at = append(at, i)
 		}
 	}
-	if at == nil {
+	return take(notes, at)
+}
+
+// take 取出 at 里的这几条。Note 很大：先记下标，再一次拷到位，不边挑边扩容反复搬。
+func take(notes []Note, at []int) []Note {
+	if len(at) == 0 {
 		return nil
 	}
 	out := make([]Note, len(at))
@@ -178,14 +208,14 @@ func pick(notes []Note, ok func(*Note) bool) []Note {
 	return out
 }
 
-// fold 是一条笔记能被搜到的文字，转成小写后的样子：正文、来源应用、自定义标题、链接卡网页标题、图片里识别出的字、标签、图片说明。
+// fold 是一条笔记能被搜到的文字，转成小写后的样子：正文、来源应用、自定义标题、链接卡网页标题、来源网页标题、图片里识别出的字、标签、图片说明。
 // src 是转之前的原文：和现在的对得上才用，不用管笔记是在哪里被改的（没改过时两边是同一份字符串，比较不逐字看）。
 type fold struct {
-	src [4]string
+	src [5]string
 	ocr *ImageText
 	img string // OCR 只对识别时的那张图有效
 	tag string // 标签、图片说明（多数卡没有）
-	low [6]string
+	low [7]string
 }
 
 // folds：搜索框每打一个字都要全文比一遍，几千条每次重转小写要好几毫秒，所以按 ID 记着。
@@ -197,7 +227,7 @@ var folds = struct {
 const maxFolds = 20000 // 删掉的笔记会留在里面：太多就清空重来
 
 func folded(n *Note) *fold {
-	src := [4]string{n.Text, n.SourceApp, n.Title, n.LinkTitle}
+	src := [5]string{n.Text, n.SourceApp, n.Title, n.LinkTitle, n.pageTitle()}
 	tag := tagText(n)
 	folds.Lock()
 	defer folds.Unlock()
@@ -211,10 +241,18 @@ func folded(n *Note) *fold {
 	for i, v := range src {
 		f.low[i] = strings.ToLower(v)
 	}
-	f.low[4] = strings.ToLower(n.OCRText())
-	f.low[5] = strings.ToLower(tag)
+	f.low[5] = strings.ToLower(n.OCRText())
+	f.low[6] = strings.ToLower(tag)
 	folds.m[n.ID] = f
 	return f
+}
+
+// pageTitle：卡片上写着的来源网页标题。剪贴里的文字条目只写站点名，不算——搜到了也看不出为什么。
+func (n *Note) pageTitle() string {
+	if n.SourceURL == "" || n.Section == SectionClipboard && n.Kind != "image" {
+		return ""
+	}
+	return n.SourceTitle
 }
 
 // FoldAll 把 notes 的小写都先转好。打开搜索框时在后台调，第一个字也不用等。
@@ -240,15 +278,6 @@ func (n Note) AltTexts() (out []string) {
 		}
 	}
 	return
-}
-
-func (f *fold) hasAll(words []string) bool {
-	for _, w := range words {
-		if !f.has(w) {
-			return false
-		}
-	}
-	return true
 }
 
 func (f *fold) has(q string) bool {

@@ -246,7 +246,7 @@ func TestFusePageMini(t *testing.T) {
 		if err := tt.RightClick("横排 · Cursor、Editor"); err != nil {
 			t.Fatal(err, tt.Texts())
 		}
-		want := []string{"拆开横排", "窗口分类", "-", "设为私密窗口 Cursor", "设为私密窗口 Editor", "-", "收成小窗 Cursor", "收成小窗 Editor", "-", "移除 Cursor", "移除 Editor"}
+		want := []string{"拆开横排", "窗口分类", "-", "设为私密窗口 Cursor", "设为私密窗口 Editor", "-", "收成小窗 Cursor", "收成小窗 Editor", "-", "移除 Cursor", "移除 Editor", "-", "刷新颜色"}
 		if got := tt.Menu(); !slices.Equal(got, want) {
 			t.Fatalf("菜单 %q", got)
 		}

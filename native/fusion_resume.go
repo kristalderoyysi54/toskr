@@ -166,7 +166,7 @@ func (a *app) fuseCheckRestart() {
 				where := mygo.Point{X: int(w.Frame.X + w.Frame.W/2), Y: int(w.Frame.Y + w.Frame.H/2)}
 				diag.Push("融合: %s 重启，接回窗口 %d", p.bundle, w.ID)
 				// 只在摆好后按正常流程取色，等待期间不截图。
-				a.fuseAdmit(h, w, p.origin, where, nil, fuseTints{}, false)
+				a.fuseAdmitBack(h, w, p.origin, where)
 			})
 		})
 		return
@@ -197,14 +197,7 @@ func (a *app) fuseTakeBack(bundle, title string) {
 		}
 	}
 	a.fuseFetch(a.fuseDragHost(), func(ws []macos.Win) macos.Win {
-		var best macos.Win
-		score := -1
-		for _, w := range ws { // 自前向后：一样像时取前面的
-			if n := fuseTitleScore(title, w.Title); w.Bundle == bundle && !slices.Contains(in, w.ID) && n > score {
-				best, score = w, n
-			}
-		}
-		return best
+		return fuseLikeliest(ws, title, func(w macos.Win) bool { return w.Bundle == bundle && !slices.Contains(in, w.ID) })
 	}, nil)
 }
 
@@ -219,8 +212,10 @@ func (a *app) fuseReopened(bundle string) bool {
 
 // fuseBigEnough：普通层上够大的窗口（菜单、提示条、小面板不算）。
 func fuseBigEnough(w macos.StackWin) bool {
-	return w.Layer == 0 && !w.Shelved && w.Frame.W >= 320 && w.Frame.H >= 200
+	return w.Layer == 0 && !w.Shelved && fuseRoomy(w.Frame)
 }
+
+func fuseRoomy(r macos.Rect) bool { return r.W >= 320 && r.H >= 200 }
 
 // 全屏占用整块屏幕。普通最大化只占可用区域，仍按用户调整大小处理。
 func fuseFullDisplay(r macos.Rect) bool {
@@ -244,21 +239,33 @@ func (a *app) fuseMissing(s *fuseSlot) {
 			}
 			return
 		}
+		w := a.fusePrior(f, s)
+		if (w.ID == 0 || !f.host.OnScreen(w.ID)) && a.fuseSwapBack(s) { // 收起的那扇没露着，才轮到预览里顶替的那扇
+			return
+		}
+		if w.ID != 0 { // 换出来的那扇关了：退回收起的那扇，正在摆窗口就下一拍再试
+			a.fuseSwapTo(s, w)
+			return
+		}
 		a.fuseRemember(s)
 		f.agents.release(s.ID)
 		a.fuseDetach(s, "窗口已关闭", false)
 		return
 	}
 	s.seen = fuseNow()
-	if s.checking || (s.lost-fuseLostTicks)%20 != 0 {
+	heir := a.fuseHeir(f, s)
+	if s.checking || (s.lost-fuseLostTicks)%20 != 0 && (heir == 0 || heir == s.heir) {
 		return
 	}
+	s.heir = heir
 	a.fuseAskAway(s)
 }
 
-// fuseAskAway：到后台问 s 为什么不在屏上。是一扇窗口里没选中的标签页就改跟露着的那页（fusion_tabs.go），其余记下原因。
+// fuseAskAway：到后台问 s 为什么不在屏上。是一扇窗口里没选中的标签页就改跟露着的那页（fusion_tabs.go），
+// 是应用收起了它、换出另一扇（s.heir）就改跟那扇（fusion_heir.go），其余记下原因。
 func (a *app) fuseAskAway(s *fuseSlot) {
-	f, id, next, pid := a.fuse, s.ID, s.tabNext, s.PID
+	f, id, next, heir, pid := a.fuse, s.ID, s.tabNext, s.heir, s.PID
+	ask := heir != 0 || s.seat != nil && !s.seat.folded // 有别的窗口来接替，或者要知道横排是不是因为应用收起它才散的
 	s.checking = true
 	fuseAsync(func() {
 		_, alive := f.host.Owner(id)
@@ -270,13 +277,29 @@ func (a *app) fuseAskAway(s *fuseSlot) {
 		if !isTab {
 			reason = f.host.Absence(id)
 		}
+		folded := ask && !isTab && alive && f.host.Folded(id)
+		var to macos.Win
+		if folded && heir != 0 {
+			to, _ = fuseTabLeft(f.host, heir, pid)
+		}
 		a.onMain(func() {
 			s.checking = false
-			if a.fuse != f || !slices.Contains(f.slots, s) || f.host.OnScreen(s.ID) {
+			if t := s.seat; t != nil && folded { // 答复到的时候它可能已经又露出来了，照样记
+				t.folded = true
+			} else if t != nil && !t.folded && (reason == macos.HiddenWindow || reason == macos.FullScreen) {
+				s.seat = nil // 用户自己藏起来的：回来不拼
+			}
+			if a.fuse != f || !slices.Contains(f.slots, s) || s.ID != id || f.host.OnScreen(s.ID) {
 				return
 			}
 			if isTab {
 				a.fuseToTab(s, tab)
+				return
+			}
+			if to.ID != 0 {
+				if !a.fuseSwapTo(s, to) {
+					s.heir = 0 // 正在摆窗口：下一拍再问
+				}
 				return
 			}
 			if !alive || reason == macos.HiddenWindow || reason == macos.FullScreen {

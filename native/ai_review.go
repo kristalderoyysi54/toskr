@@ -250,6 +250,7 @@ func (a *app) applyReview(n store.Note, rv *aiReview, pending int) {
 		a.showHUD("warn", tr("保存失败：")+errText(err))
 		return
 	}
+	a.keepVersion(n.ID, prev, store.WhyAI)
 	a.detail.text = out
 	a.showHUDUndo("ok", tr("已采纳 · ")+tr(rv.act.label), func() {
 		a.store.RestoreContent(prev)

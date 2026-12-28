@@ -28,28 +28,35 @@ func (a *app) watchStalls(d time.Duration) {
 	if stallUntil.Swap(time.Now().Add(d).UnixNano()) != 0 {
 		return
 	}
-	go func() {
-		for {
-			until := stallUntil.Load()
-			if time.Now().UnixNano() >= until {
-				if stallUntil.CompareAndSwap(until, 0) {
-					return
-				}
-				continue // 刚被延长
+	go stallWatch(mygo.RunOnMain)
+}
+
+// stallWatch：隔一会儿让界面线程跑一个空函数，过了 stallMin 还没跑到就记下它停在哪。
+// run 要等函数跑完才返回（mygo.RunOnMain 就是），所以放在另一个协程里等，不然永远等不到「超时」。
+func stallWatch(run func(func())) {
+	for {
+		until := stallUntil.Load()
+		if time.Now().UnixNano() >= until {
+			if stallUntil.CompareAndSwap(until, 0) {
+				return
 			}
-			done, at := make(chan struct{}), time.Now()
-			mygo.RunOnMain(func() { close(done) })
-			select {
-			case <-done:
-			case <-time.After(stallMin):
-				buf := make([]byte, 1<<20)
-				where := mainCalls(string(buf[:runtime.Stack(buf, true)]))
-				<-done
-				diag.Push("界面线程停顿 %dms：%s", time.Since(at).Milliseconds(), where)
-			}
-			time.Sleep(stallEvery)
+			continue // 刚被延长
 		}
-	}()
+		done, at := make(chan struct{}), time.Now()
+		go func() {
+			run(func() {})
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(stallMin):
+			buf := make([]byte, 1<<20)
+			where := mainCalls(string(buf[:runtime.Stack(buf, true)]))
+			<-done
+			diag.Push("界面线程停顿 %dms：%s", time.Since(at).Milliseconds(), where)
+		}
+		time.Sleep(stallEvery)
+	}
 }
 
 // mainCalls：全部协程的堆栈里，主协程正停在哪——从里到外最多 6 个函数名，不含参数。

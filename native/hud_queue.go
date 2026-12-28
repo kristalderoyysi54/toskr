@@ -1,11 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/toskr/native/internal/diag"
+	"github.com/toskr/native/internal/store"
 )
 
 // ---- ⌘Z：最近几步都能撤 ----
@@ -21,8 +23,9 @@ type undoStep struct {
 	text  string // 气泡上写的那句
 	fn    func()
 	at    time.Time
-	queue bool        // 按条恢复的（删除、清理、标完成、移动、归组）：后面又有别的操作也还能撤
-	stale func() bool // 自带时限的（退出融合 30 秒）
+	queue bool          // 按条恢复的（删除、清理、标完成、移动、归组）：后面又有别的操作也还能撤
+	stale func() bool   // 自带时限的（退出融合 30 秒）
+	keep  func() string // 做完之后又有了别的改动，撤了会连着丢掉：返回非空就不撤，把这句话告诉用户
 }
 
 // showHUDStep 同 showHUDUndo，但这一步可以排队：后面又弹了别的可撤销气泡，⌘Z 也能一直撤到它。
@@ -54,11 +57,79 @@ func (a *app) undoExpires(stale func() bool) {
 	}
 }
 
+// showAddedNote：收进一张卡的气泡（kind added），连着收几张能一张一张往回撤。
+// 收进来之后改过正文、或者已经合并走的不删，免得连改动一起丢掉。
+func (a *app) showAddedNote(n store.Note, msg string) {
+	a.showHUDStep("added", msg, func() {
+		a.store.Delete(n.ID)
+		a.reload()
+	})
+	a.undoKeeps(a.addedText(n), a.sinceAdded(n))
+	a.hudCatch(hudCaught{kind: "note", id: n.ID, text: msg, state: a.sinceAdded(n), file: n.Section == store.SectionInbox && len(a.allFileTargets()) > 0})
+}
+
+// sinceAdded：收进来之后，那张卡还在不在、改过没有。
+func (a *app) sinceAdded(n store.Note) func() (gone, edited bool) {
+	return func() (gone, edited bool) {
+		cur, ok := a.store.Note(n.ID)
+		return !ok, cur.Text != n.Text || cur.ImageFile != n.ImageFile || !slices.Equal(cur.Blocks, n.Blocks)
+	}
+}
+
+// showAddedTask：同 showAddedNote，收进来的是任务。改过内容、时间或已经完成的不删。
+func (a *app) showAddedTask(t store.Task, msg string) {
+	a.showHUDStep("added", msg, func() { a.store.DeleteTask(t.ID) })
+	state := func() (gone, edited bool) {
+		cur, ok := a.taskByID(t.ID)
+		return !ok, cur.Text != t.Text || cur.Note != t.Note || cur.Status != t.Status || !cur.DueAt.Equal(t.DueAt) || len(cur.Checklist) != len(t.Checklist)
+	}
+	a.undoKeeps(t.Text, state)
+	a.hudCatch(hudCaught{kind: "task", id: t.ID, text: msg, state: state})
+}
+
+// undoKeeps：刚记下的那一步收进了 what。提示里写得出是哪条；撤之前先看它还在不在、改过没有。
+func (a *app) undoKeeps(what string, state func() (gone, edited bool)) {
+	n := len(a.undoLog)
+	if n == 0 {
+		return
+	}
+	s, name := &a.undoLog[n-1], preview(what, 8)
+	s.text += " · " + name
+	s.keep = func() string {
+		gone, edited := state()
+		switch {
+		case gone:
+			return fmt.Sprintf(tr("「%s」已经不在了"), name)
+		case edited:
+			return fmt.Sprintf(tr("「%s」改过了，留着没删"), name)
+		}
+		return ""
+	}
+}
+
+// hudUndoNow：点了气泡上的「撤销」。
+func (a *app) hudUndoNow() {
+	fn, why := a.hudUndo, ""
+	if i := slices.IndexFunc(a.undoLog, func(s undoStep) bool { return s.id == a.hudStep }); i >= 0 && a.undoLog[i].keep != nil {
+		why = a.undoLog[i].keep()
+	}
+	a.dropHUDUndo()
+	if why != "" {
+		a.showHUDForce("info", why)
+		return
+	}
+	a.showHUDForce("undone", tr("已撤销"))
+	fn()
+}
+
 // dropHUDUndo：当前气泡的撤销用掉了（点了「撤销」，或换成了别的做法）。
 func (a *app) dropHUDUndo() {
-	id := a.hudStep
-	a.undoLog = slices.DeleteFunc(a.undoLog, func(s undoStep) bool { return s.id == id })
+	a.forgetUndo(a.hudStep)
 	a.hudUndo, a.hudStep = nil, 0
+}
+
+func (a *app) forgetUndo(id int) {
+	a.undoLog = slices.DeleteFunc(a.undoLog, func(s undoStep) bool { return s.id == id })
 }
 
 // undoLast：⌘Z。撤最近一步；过时的跳过不执行。
@@ -74,8 +145,16 @@ func (a *app) undoLast() {
 	s := a.undoLog[n-1]
 	a.undoLog = a.undoLog[:n-1]
 	a.hudUndo, a.hudStep = nil, 0
-	s.fn()
-	a.showHUD("undone", tr("已撤销：")+s.text)
+	why := ""
+	if s.keep != nil {
+		why = s.keep()
+	}
+	if why != "" {
+		a.showHUD("info", why)
+	} else {
+		s.fn()
+		a.showHUD("undone", tr("已撤销：")+s.text)
+	}
 	if len(a.undoLog) > 0 && !a.store.Settings().Stealth {
 		a.hudSub = tr("再按 ⌘Z 撤销上一步")
 	}
@@ -110,7 +189,7 @@ func (a *app) showDueHUD(text string, ids []string) {
 // raiseDue：按还没处理的到期任务出气泡；任务都处理完了再轮到账单。
 func (a *app) raiseDue() {
 	a.pruneDue()
-	if a.shot != nil { // 正在截图：截完再出（endShot）
+	if a.shot != nil || a.raiseDrops() { // 正在截图：截完再出（endShot）；命令行放进来的攒着没说，先说它
 		return
 	}
 	if len(a.duePend) == 0 {
@@ -180,5 +259,6 @@ func (a *app) closeHUD() {
 	if len(a.hudBills) > 0 {
 		a.billPend = nil
 	}
+	a.fusePingClosed()
 	a.dismissHUD()
 }

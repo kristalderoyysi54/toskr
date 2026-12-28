@@ -219,3 +219,76 @@ func TestFusePreviewAfterPage(t *testing.T) {
 	h.add(w)
 	choose(w)
 }
+
+// 换进来的那扇关了（Alma 的图片查看窗口，用户 2026-12-25）：被它顶替的那扇还在，就换回原来那一格，应用不离开融合。
+func TestFusePreviewSwapBack(t *testing.T) {
+	for _, kind := range []string{"当前窗口", "已换到别的应用", "原位在拔掉的屏上", "正在放回原位", "原窗口也关了", "原窗口在别的桌面", "原窗口换了进程"} {
+		t.Run(kind, func(t *testing.T) {
+			a, h, _, w := previewFixture(t)
+			f := a.fuse
+			old := f.cur
+			old.group = "开发"
+			fuseAddWin(a, h, 9, 43, "Cursor", fuseWinC)
+			a.fuseEnterTarget()
+			fuseTicks(a, fuseSettleTicks)
+			h.screenLost = kind == "原位在拔掉的屏上"
+			f.preview = &fusePreview{slot: old}
+			a.fuseChoosePreview(f, f.preview, fusePreviewRow{Win: w})
+			fuseTicks(a, fuseSettleTicks)
+			if !slices.Equal(fuseIDs(f), []uint32{8, 9}) || f.cur.ID != 8 {
+				t.Fatal("没有换进来", fuseIDs(f), f.cur.ID)
+			}
+			origin := old.Origin
+			stay := true
+			switch kind {
+			case "已换到别的应用":
+				a.fuseSwitch(f.slots[1])
+				fuseTicks(a, fuseSettleTicks)
+			case "正在放回原位":
+				a.fuseGiving = true
+			case "原窗口也关了":
+				delete(h.wins, 7)
+				stay = false
+			case "原窗口在别的桌面":
+				h.wins[7].otherSpace = true
+				stay = false
+			case "原窗口换了进程":
+				h.wins[7].win.PID = 99
+				stay = false
+			}
+			f.agents.sess = map[string]*fuseSess{"claude:x": {window: 8, bound: true}} // 占位期间归到图片窗口名下的任务
+			raised := len(h.calls)
+			delete(h.wins, 8)
+			fuseTicks(a, fuseLostTicks+2)
+			if kind == "正在放回原位" {
+				if !slices.Equal(fuseIDs(f), []uint32{8, 9}) {
+					t.Fatal("放回途中不能抢着挪，也不该先移除", fuseIDs(f))
+				}
+				a.fuseGiving = false
+				fuseTicks(a, 2)
+			}
+			if !stay {
+				if !slices.Equal(fuseIDs(f), []uint32{9}) || len(f.missing) != 1 {
+					t.Fatal("原窗口用不了时照常移除", fuseIDs(f))
+				}
+				return
+			}
+			if !slices.Equal(fuseIDs(f), []uint32{7, 9}) || len(f.missing) != 0 || len(a.fusePending) != 0 || len(a.fuseOwed) != 0 {
+				t.Fatalf("应该换回原来那扇 %v 缺 %d 等 %d 欠 %d", fuseIDs(f), len(f.missing), len(a.fusePending), len(a.fuseOwed))
+			}
+			s := f.slots[0]
+			if s.group != "开发" || s.Origin != origin || h.wins[7].win.Frame != f.stage || !slices.Equal(fuseListed(t), []uint32{7, 9}) {
+				t.Fatalf("分组、原位、位置或恢复清单不对 %+v %v", s.fuseDock, fuseListed(t))
+			}
+			if x := f.agents.sess["claude:x"]; x != nil && x.window == 8 {
+				t.Fatal("任务会话还绑在关掉的窗口上")
+			}
+			if slices.Contains(h.calls[raised:], "raise") {
+				t.Fatal("窗口自己关掉时不能抢前台")
+			}
+			if kind == "已换到别的应用" && f.cur.ID != 9 {
+				t.Fatal("用户正用着别的应用，不该切走", f.cur.ID)
+			}
+		})
+	}
+}

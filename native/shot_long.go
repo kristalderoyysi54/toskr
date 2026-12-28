@@ -22,7 +22,7 @@ import (
 
 type longCapture struct {
 	region, display shot.Rect // 全局 pt
-	front, frontID  string
+	from            shotFrom
 	reopen          bool // 截图前面板开着：取消 / 失败 / 标注窗关掉后恢复
 	frameWin        *mygo.Window
 	panelWin        *mygo.Window
@@ -55,7 +55,8 @@ func (a *app) shotStartLong(c *ui.Context, d *shotDisplay) {
 	rx, ry := math.Round(d.X+sel.X), math.Round(d.Y+sel.Y)
 	rw, rh := math.Max(1, math.Round(sel.W)), math.Max(1, math.Round(sel.H))
 	lc := &longCapture{region: shot.Rect{X: rx, Y: ry, W: rw, H: rh},
-		display: shot.Rect{X: d.X, Y: d.Y, W: d.W, H: d.H}, front: s.front, frontID: s.frontID, reopen: s.wasVisible}
+		display: shot.Rect{X: d.X, Y: d.Y, W: d.W, H: d.H}, from: s.from(d), reopen: s.wasVisible}
+	a.keepShotArea(d)
 	a.endShot(false)
 	a.longCap.Store(lc)
 	go a.runLong(lc)
@@ -147,7 +148,7 @@ func (a *app) runLong(lc *longCapture) {
 			return
 		}
 		img := &image.RGBA{Pix: st.Out, Stride: st.W * 4, Rect: image.Rect(0, 0, st.W, st.TotalH)}
-		a.openLongEditor(img, float64(st.W)/r.W, lc.display, longOrigin{front: lc.front, frontID: lc.frontID, reopen: lc.reopen})
+		a.openLongEditor(img, float64(st.W)/r.W, lc.display, longOrigin{front: lc.from.front, frontID: lc.from.frontID, web: lc.from.web, clip: lc.from.clip, reopen: lc.reopen})
 		if kind, msg := longStopNote(stop, err); msg != "" {
 			a.showHUD(kind, msg)
 		}
@@ -249,7 +250,7 @@ func (a *app) longFrameView(c *ui.Context, lc *longCapture) {
 		}
 		pal := shotColors(c)
 		bar := ui.Box(c).Margin(8, 0, 0, 0).Padding(4, 8).Radius(rr(8))
-		pal.float(bar).Children(func() { text(c, tr("滚太快接不上，往回滚一点"), 11, 16, 400, k.amberText) })
+		pal.float(bar, shadeLift).Children(func() { text(c, tr("滚太快接不上，往回滚一点"), 11, 16, 400, k.amberText) })
 	})
 }
 
@@ -280,7 +281,7 @@ func (a *app) longPreviewView(c *ui.Context, lc *longCapture) {
 			ui.Spacer(c)
 		}
 		bar := ui.Column(c).Padding(10).Gap(8).Radius(rr(12)).Shrink(0)
-		pal.float(bar).Background(pal.k.floatBtn).Border(1, pal.primary.Alpha(0.55)).Children(func() {
+		pal.float(bar, shadeLift).Background(pal.k.floatBtn).Border(1, pal.primary.Alpha(0.55)).Children(func() {
 			ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
 				licon(c, "scroll-text", 16, pal.primary)
 				text(c, trAs("长截屏", "Capture"), 13, 18, 600, pal.fg).SingleLine()

@@ -20,12 +20,12 @@ import (
 // 融合开着时读这个文件，区分「运行中」「等你确认」和「已完成」。
 //
 // 文件 toskr-agent-events（在默认数据目录），一行一个事件：`<来源> <事件> <进程号> <会话号>`。
-//   - 来源：claude / codex；事件：run（在跑）、ask（等确认 / 等回答）、done（这一轮完了）、idle（没在跑：刚开、被打断）、end（会话结束）
-//     另有 seen：Toskr 自己补的，这个会话的「已完成」用户看过了，重进融合回看时不再打勾
+//   - 来源：claude / codex；事件：run（在跑）、ask（等确认 / 等回答）、done（这一轮完了）、fail（出错停下）、idle（没在跑：刚开、被打断）、end（会话结束）
+//     另有 seen：Toskr 自己补的，这个会话的「已完成」「出错停下」用户看过了，重进融合回看时不再标
 //   - 进程号是钩子的父进程（Claude Code / Codex 那个进程）：顺着它的父进程往上找，找到哪个停靠应用就归谁
 //   - 行里没有提示词、目录、对话内容——钩子命令只从输入里取会话号（agent_hooks.go）
 //
-// 一个窗口里有几个会话时：有等确认的 → 等你确认；否则有在跑的 → 运行中；否则有刚做完没看的 → 已完成。
+// 一个窗口里有几个会话时：有等确认的 → 等你确认；否则有在跑的 → 运行中；否则有出错没看的 → 出错停下；否则有刚做完没看的 → 已完成。
 // Claude 和 Codex 桌面端、Antigravity 自带代理可额外核对任务状态，其他没有钩子会话的应用只显示 Dock 新提醒（fusion_status.go）。
 // 已知的不准：批准之后没有事件，要等那一步工具跑完才变回运行中；tmux 里的会话父进程链到不了终端，归不到应用。
 // Alma 终端（herdr）同样链不到 Alma，按 herdr-core 的进程树归到融合里的 Alma（fusion_herdr.go）。
@@ -121,6 +121,7 @@ type fuseSess struct {
 	bound  bool      // 首次定位时同进程有多个窗口则保留 window=0，这一轮不再猜测
 	at     time.Time // 最近一次事件。回看事件文件重建的会话记的是进融合的时刻（行里没有时间）
 	stale  bool      // 运行中但超过 fuseStaleAfter 没有事件（staleDue 置位，来事件清掉）
+	old    bool      // 现在的状态是回看出来的，进融合之前就这样了：不提醒（fusion_ping.go）
 	began  time.Time // 这一轮是从什么时候开始的；零 = 没在跑，或者是回看出来的、不知道
 	asked  time.Time // 从什么时候起等确认；零同上
 }
@@ -202,7 +203,7 @@ func agentKeepSeen(lines []string) {
 	_, _ = fh.WriteString(strings.Join(lines, "\n") + "\n")
 }
 
-var agentEvents = map[string]fuseState{"run": fuseRun, "ask": fuseAsk, "done": fuseDone, "idle": fuseQuiet}
+var agentEvents = map[string]fuseState{"run": fuseRun, "ask": fuseAsk, "done": fuseDone, "fail": fuseFail, "idle": fuseQuiet}
 
 // 事件缺会话号时只认同来源、同进程的唯一活跃会话。没有活跃任务时，
 // 结束事件还可以收尾唯一的已完成会话。多个候选时不改动任何会话。
@@ -240,12 +241,12 @@ func (g *fuseAgents) apply(line string) bool {
 		return false
 	}
 	pid := int32(n)
-	if p[1] == agentSeen { // 只收掉已完成：记下它的时候会话可能已经又跑起来了
+	if p[1] == agentSeen { // 只收掉已经停下的：记下它的时候会话可能已经又跑起来了
 		if len(p) != 4 {
 			return false
 		}
 		s := g.sess[p[0]+":"+p[3]]
-		if s == nil || s.pid != pid || s.state != fuseDone {
+		if s == nil || s.pid != pid || !s.state.over() {
 			return false
 		}
 		s.state, s.window, s.bound = fuseQuiet, 0, false
@@ -259,7 +260,7 @@ func (g *fuseAgents) apply(line string) bool {
 		// 开始时没带会话号，后续事件补上时沿用原任务和窗口。
 		if pending := g.sess[anon]; pending != nil && key != anon {
 			old := g.sess[key]
-			if old == nil || (old.pid == pid && (old.state == fuseQuiet || old.state == fuseDone)) {
+			if old == nil || (old.pid == pid && (old.state == fuseQuiet || old.state.over())) {
 				g.sess[key], renamed = pending, true
 				delete(g.sess, anon)
 			}
@@ -278,18 +279,18 @@ func (g *fuseAgents) apply(line string) bool {
 		if g.sess == nil {
 			g.sess = map[string]*fuseSess{}
 		}
-		s = &fuseSess{agent: p[0], pid: pid, state: st, at: fuseNow()}
+		s = &fuseSess{agent: p[0], pid: pid, state: st, at: fuseNow(), old: g.replay}
 		s.mark(st, true, g.replay)
 		g.sess[key] = s
 		return true
 	}
 	changed := renamed || s.state != st || s.pid != pid
-	if s.pid != pid || st == fuseQuiet || (s.state == fuseDone && (st == fuseRun || st == fuseAsk)) {
+	if s.pid != pid || st == fuseQuiet || (s.state.over() && (st == fuseRun || st == fuseAsk)) {
 		s.window, s.bound = 0, false
 	}
 	changed = changed || s.stale
 	s.mark(st, s.pid != pid, g.replay)
-	s.state, s.pid, s.at, s.stale = st, pid, fuseNow(), false
+	s.state, s.pid, s.at, s.stale, s.old = st, pid, fuseNow(), false, g.replay
 	return changed
 }
 
@@ -335,12 +336,14 @@ func (g *fuseAgents) release(id uint32) {
 	}
 }
 
-// fuseRank：一个窗口里几个会话各有状态时取哪个——等确认压过在跑，在跑压过做完，做完压过久无动静。
+// fuseRank：一个窗口里几个会话各有状态时取哪个——等确认压过在跑，在跑压过出错停下，然后是做完、久无动静。
 func fuseRank(st fuseState) int {
 	switch st {
 	case fuseAsk:
-		return 4
+		return 5
 	case fuseRun:
+		return 4
+	case fuseFail:
 		return 3
 	case fuseDone:
 		return 2
@@ -462,8 +465,11 @@ func (f *fusion) syncSess() {
 }
 
 var (
-	// fuseTreeOf：进程 pid 和它的所有子孙进程。
-	fuseTreeOf = func(pid int32) []int32 { return macos.ProcTree(pid, fuseOwnTreeMax) }
+	// fuseTrees：取一份此刻的进程表，返回「pid 和它的所有子孙进程」的查法。
+	fuseTrees = func() func(pid int32) []int32 {
+		procs := macos.ProcTable()
+		return func(pid int32) []int32 { return procs.Tree(pid, fuseOwnTreeMax) }
+	}
 	// fuseAlive：进程还在不在（没有权限发信号也算在）。
 	fuseAlive = func(pid int32) bool {
 		err := syscall.Kill(int(pid), 0)
@@ -483,8 +489,9 @@ func fuseOwners(sess, apps []int32, hosted func() map[int32]int32) (owner map[in
 			dead = append(dead, p)
 		}
 	}
+	treeOf := fuseTrees()
 	claim := func(root, app int32) {
-		tree := fuseTreeOf(root)
+		tree := treeOf(root)
 		left = slices.DeleteFunc(left, func(p int32) bool {
 			if slices.Contains(tree, p) {
 				owner[p] = app
@@ -527,10 +534,10 @@ func (a *app) fuseOwned(owner map[int32]int32, dead []int32) {
 	}
 }
 
-// 看过当前窗口，不清除同一应用其他窗口的完成标记。返回收掉了哪些，写成事件文件里的行（agentKeepSeen）。
+// 看过当前窗口，不清除同一应用其他窗口的完成、出错标记。返回收掉了哪些，写成事件文件里的行（agentKeepSeen）。
 func (g *fuseAgents) seen(slot *fuseSlot) (lines []string) {
 	for key, s := range g.sess {
-		if s.state == fuseDone && s.window == slot.ID && g.owner[s.pid] == slot.PID {
+		if s.state.over() && s.window == slot.ID && g.owner[s.pid] == slot.PID {
 			s.state, s.window, s.bound = fuseQuiet, 0, false
 			agent, sid, _ := strings.Cut(key, ":")
 			lines = append(lines, agent+" "+agentSeen+" "+strconv.FormatInt(int64(s.pid), 10)+" "+sid)

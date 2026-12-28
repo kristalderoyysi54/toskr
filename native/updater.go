@@ -524,8 +524,8 @@ func (a *app) updateDialog(c *ui.Context, k tokens) {
 		// 居中交给布局（不量上一帧高度：说明读到后高度会变，量高度居中会让对话框跳位、点击落空）
 		center := ui.Column(c).Absolute().Left(0).Top(0).Size(w, h).Padding(16, 0).Justify(ui.Center).AlignItems(ui.Center).PassThrough()
 		center.Children(func() {
-			box := floatSurface(ui.Column(c).Width(dw).Radius(12).
-				Role(ui.RoleDialog).Label(title).Key("update-dialog"), k)
+			box := surfaceAt(ui.Column(c).Width(dw).Radius(12).
+				Role(ui.RoleDialog).Label(title).Key("update-dialog"), k, shadeAsk)
 			box.Transition(ui.ElementTransition{Animation: &springSnappy, Enter: &ui.Motion{Scale: 0.94, Y: 8}})
 			box.Children(func() {
 				ui.Column(c).Padding(16, 16, 0, 16).Gap(12).Children(func() {

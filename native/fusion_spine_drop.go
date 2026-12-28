@@ -60,7 +60,7 @@ func (a *app) fuseDropText(icon, raw string) bool {
 			msg += " · " + dueBadge(t.DueAt, a.now())
 		}
 		diag.Push("融合: 拖文字到侧脊建任务 %d 字符", len([]rune(body)))
-		a.showHUDUndo("added", msg, func() { a.store.DeleteTask(t.ID) })
+		a.showAddedTask(t, msg)
 		return true
 	}
 	n := store.Note{Section: a.captureSection(), Text: body}
@@ -77,10 +77,7 @@ func (a *app) fuseDropText(icon, raw string) bool {
 		a.hudDuplicate(note)
 	} else {
 		a.flashID, a.flashAt = note.ID, time.Time{}
-		a.showHUDUndo("added", a.addedText(note), func() {
-			a.store.Delete(note.ID)
-			a.reload()
-		})
+		a.showAddedNote(note, a.addedText(note))
 	}
 	a.hudTarget = note.ID
 	a.hudSrc, a.hudTag = n.BundleID, captureTag(note)

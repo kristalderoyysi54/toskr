@@ -17,9 +17,14 @@ import (
 type pfCardDrag struct{ id string }
 
 type pfCards struct {
+	rows cardRows
+	out  []pfDropped // 这次不带的，能加回来
+}
+
+// cardRows：按先后排着的几张卡，能拖动换位（预检与批量条的清单共用一份画法，见 cardRowList）。
+type cardRows struct {
 	drag       sortDrag
 	jump, seen bool
-	out        []pfDropped // 这次不带的，能加回来
 }
 
 type pfDropped struct {
@@ -203,20 +208,32 @@ func (a *app) pfCardList(c *ui.Context, k tokens) {
 	if p.edited {
 		return
 	}
-	ids := a.pfCardIDs()
-	ui.Scroll(c).FillWidth().MaxHeight(26 * 6).Scrollbars(false).Key("pfc-scroll").Children(func() {
-		list := ui.Column(c).FillWidth().Key("pfc-list")
-		sortListBegin[pfCardDrag](&st.drag, list, &st.jump, &st.seen, func(from, to string) {
-			a.pfMoveCard(from, to)
-			ids = a.pfCardIDs()
-		})
-		list.Children(func() {
-			for i, x := range a.pending {
-				slot := ui.Column(c).Key("pfc-slot-" + x.ID)
+	drop := func(store.Note) string { return trAs("这次不带", "Leave out this time") }
+	if i := a.cardRowList(c, k, &st.rows, "pfc", 6, func() []store.Note { return a.pending }, false, drop, a.pfMoveCard); i >= 0 {
+		act = func() { a.pfDropCard(i) }
+	}
+	if len(sendTexts(a.pending)) > 1 && a.joinStyleRow(c, k) {
+		act = func() { p.final = a.pfAssembled(); a.pfScan() }
+	}
+}
+
+// cardRowList 画几张卡的清单：把手、（序号、）标题、字数、去掉；拖动换位交给 move。list 返回此刻的顺序，tall 是不滚动时最多露几行。
+// 返回点了「去掉」的是第几张，没有就是 -1；只剩一张时不给去掉。
+func (a *app) cardRowList(c *ui.Context, k tokens, st *cardRows, key string, tall int, list func() []store.Note, ranked bool,
+	drop func(store.Note) string, move func(from, to string)) (dropped int) {
+	dropped = -1
+	ui.Scroll(c).FillWidth().MaxHeight(float32(26 * tall)).Scrollbars(false).Key(key + "-scroll").Children(func() {
+		col := ui.Column(c).FillWidth().Key(key + "-list")
+		sortListBegin[pfCardDrag](&st.drag, col, &st.jump, &st.seen, move)
+		notes := list()
+		ids := noteIDs(notes)
+		col.Children(func() {
+			for i, x := range notes {
+				slot := ui.Column(c).Key(key + "-slot-" + x.ID)
 				sortTrack(&st.drag, slot, x.ID)
 				slot.Children(func() {
 					label, size := shownTitle(a.withBlur(x)), ""
-					row := ui.Row(c).Label(trAs("拖动排序：", "Drag to reorder: ")+label).Height(26).Padding(0, 2).Gap(6).Radius(rr(6)).AlignItems(ui.Center).Key("pfc-" + x.ID)
+					row := ui.Row(c).Label(trAs("拖动排序：", "Drag to reorder: ")+label).Height(26).Padding(0, 2).Gap(6).Radius(rr(6)).AlignItems(ui.Center).Key(key + "-" + x.ID)
 					row.Drag(pfCardDrag{x.ID})
 					sortShift(&st.drag, row, ids, x.ID, 0, st.jump)
 					switch {
@@ -232,6 +249,9 @@ func (a *app) pfCardList(c *ui.Context, k tokens) {
 							slotMark(c)
 						}
 						licon(c, "grip-vertical", 12, k.muted.Alpha(0.6))
+						if ranked {
+							rankDot(c, i+1, 15)
+						}
 						if s, ok := noteSendText(x); ok {
 							size = trn("%d 字", utf8.RuneCountInString(s))
 						} else {
@@ -239,8 +259,8 @@ func (a *app) pfCardList(c *ui.Context, k tokens) {
 						}
 						text(c, label, 12, 17, 400, k.fg).SingleLine().Grow(1).Basis(0)
 						text(c, size, 10, 14, 400, k.muted).FontFeatures("tnum").SingleLine()
-						if n > 1 && ghostIconButton(c, k, "drop", "minus", trAs("这次不带", "Leave out this time"), 20, 12, false, true).Clicked() {
-							act = func() { a.pfDropCard(i) }
+						if len(notes) > 1 && ghostIconButton(c, k, "drop", "minus", drop(x), 20, 12, false, true).Clicked() {
+							dropped = i
 						}
 					})
 				})
@@ -248,9 +268,11 @@ func (a *app) pfCardList(c *ui.Context, k tokens) {
 		})
 		sortListEnd(&st.drag, st.seen)
 	})
-	if len(sendTexts(a.pending)) < 2 {
-		return
-	}
+	return dropped
+}
+
+// joinStyleRow：几段文字怎么拼（编号 / 空一行 / 分隔线），记在设置里；返回这一帧有没有改。
+func (a *app) joinStyleRow(c *ui.Context, k tokens) (changed bool) {
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 		text(c, trAs("拼法", "Join with"), 11, 16, 400, k.muted).SingleLine()
 		opts := slices.Clone(joinOpts)
@@ -259,9 +281,10 @@ func (a *app) pfCardList(c *ui.Context, k tokens) {
 		}
 		if v, ok := miniSegmented(c, k, a.store.Settings().JoinStyle, opts); ok {
 			a.patchSettings(func(x *store.Settings) { x.JoinStyle = v })
-			act = func() { p.final = a.pfAssembled(); a.pfScan() }
+			changed = true
 		}
 	})
+	return changed
 }
 
 // pfSizeLabel：字数后面带一个粗算的 token 数。

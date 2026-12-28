@@ -7,11 +7,11 @@ import (
 
 func TestMenuConfig(t *testing.T) {
 	def := DefaultMenu()
-	if len(def) != 18 || def[6].ID != "export" || def[6].On || !def[0].On {
+	if len(def) != 19 || def[7].ID != "export" || def[7].On || !def[0].On {
 		t.Fatalf("默认配置：注册顺序、低频项关闭 %+v", def)
 	}
 	norm := NormalizeMenu([]MenuItem{{"tags", false}, {"bogus", true}, {"tags", true}, {"send", true}})
-	if len(norm) != 18 || norm[0] != (MenuItem{"tags", false}) || norm[1].ID != "send" {
+	if len(norm) != 19 || norm[0] != (MenuItem{"tags", false}) || norm[1].ID != "send" {
 		t.Fatalf("去未知 / 去重 / 补齐 %+v", norm[:3])
 	}
 	p := PartitionMenu(norm, false)
@@ -30,7 +30,7 @@ func TestMenuConfig(t *testing.T) {
 	if got := MoveMenuItem(nil, "send", -1); !slices.Equal(got, DefaultMenu()) {
 		t.Fatal("区首上移不动")
 	}
-	if got := applyTauriSettings(Settings{}, tauriSettings{ContextMenu: []MenuItem{{"blur", false}}}); len(got.ContextMenu) != 18 || got.ContextMenu[0] != (MenuItem{"blur", false}) {
+	if got := applyTauriSettings(Settings{}, tauriSettings{ContextMenu: []MenuItem{{"blur", false}}}); len(got.ContextMenu) != 19 || got.ContextMenu[0] != (MenuItem{"blur", false}) {
 		t.Fatalf("Tauri 导入应带上右键菜单配置 %+v", got.ContextMenu)
 	}
 	on := true

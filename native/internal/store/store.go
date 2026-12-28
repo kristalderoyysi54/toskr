@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/toskr/native/internal/codehl"
@@ -217,6 +218,8 @@ type Settings struct {
 	FuseFocusLeft bool `json:"fuseFocusLeft,omitempty"`
 	// 悬停左栏图标时读本机的会话记录，显示它最后说的话。默认关
 	FuseLastWords bool `json:"fuseLastWords,omitempty"`
+	// 融合里有 AI 在跑时照常睡眠（默认不让电脑闲置睡眠）
+	FuseAwakeOff bool `json:"fuseAwakeOff,omitempty"`
 	// 第一次进融合的三步走查看过了（或跳过了）：只出现一次
 	FuseTourSeen bool `json:"fuseTourSeen,omitempty"`
 	// 融合的节日装饰：空 = 自动（每年 12 月 1 日到 1 月 6 日出现），"on" = 一直开，"off" = 关
@@ -342,6 +345,7 @@ type Settings struct {
 	AutoBackupDir  string    `json:"autoBackupDir,omitempty"`  // 空 = 文稿/Toskr Native 自动备份
 	AutoBackupKeep int       `json:"autoBackupKeep,omitempty"` // 3 | 7 | 14 | 30，0 = 7
 	AutoBackupAt   time.Time `json:"autoBackupLastAt,omitempty"`
+	VaultDir       string    `json:"vaultDir,omitempty"` // 「存进笔记库」写到的文件夹；空 = 还没选
 	// 苹果提醒事项同步（同 Tauri appleReminders*；默认关）
 	RemindersOn      bool      `json:"appleRemindersEnabled,omitempty"`
 	RemindersListID  string    `json:"appleRemindersListId,omitempty"`
@@ -428,7 +432,7 @@ func evaluationDefaults() Settings {
 // SchemaVersion：数据文件的格式版本。两种身份（迭代期 / 正式版）可能读写同一份数据，而反序列化会丢掉不认识的字段——
 // 旧版本一保存，新版本写的字段就没了。所以读到比自己新的版本一律只读（ErrNewer）。
 // 给持久化的结构体增删字段时把它 +1（schema_test.go 的字段指纹会在忘了改时失败）。
-const SchemaVersion = 40
+const SchemaVersion = 42
 
 type snapshot struct {
 	Version      int            `json:"version"`
@@ -465,7 +469,19 @@ func (sn *snapshot) UnmarshalJSON(b []byte) error {
 		}
 		sn.Settings.AIKeyHost = AIHost(at)
 	}
+	for _, list := range [][]Note{sn.Notes, sn.Trash} {
+		for i := range list {
+			list[i].dropMixedCode()
+		}
+	}
 	return nil
+}
+
+// dropMixedCode：夹着代码块的说明以前会整条存成代码（2026-12-25 前），改回文字。
+func (n *Note) dropMixedCode() {
+	if n.CodeLang != "" && n.Kind == "" && codehl.Mixed(n.Text) {
+		n.CodeLang = ""
+	}
 }
 
 // PersistDelay 合并连续修改的落盘延迟：内存与界面即时生效，磁盘写入在后台线程合并执行
@@ -476,11 +492,13 @@ var PersistDelay = 300 * time.Millisecond
 type Store struct {
 	mu           sync.Mutex
 	writeMu      sync.Mutex // 串行化磁盘写入
+	histMu       sync.Mutex // 串行化 history/ 的读写（history.go）；拿着 mu 时不要再拿它
 	dir          string
 	key          []byte
 	notes        []Note
 	trash        []Note // 最近删除（trash.go）
 	settings     Settings
+	shown        atomic.Pointer[Settings] // 给外面读的那份设置，改过就整份换掉：读它不用等 mu（存盘时要拿着 mu 把全部数据转成 JSON）
 	sections     []Section
 	tasks        []Task
 	taskSections []Section
@@ -534,6 +552,7 @@ func OpenDir(dir string, key []byte) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{dir: dir, key: key, settings: DefaultSettings()}
+	s.showLocked()
 	defer s.ensureDefaults()
 	raw, err := os.ReadFile(filepath.Join(dir, DataFile))
 	if errors.Is(err, os.ErrNotExist) {
@@ -558,6 +577,7 @@ func OpenDir(dir string, key []byte) (*Store, error) {
 	s.messages, s.messagesGone, s.sendCounted, s.trash = snap.Messages, snap.MessagesGone, snap.SendCounted, snap.Trash
 	s.disk = stampOf(filepath.Join(dir, DataFile))
 	s.newer = snap.Version > SchemaVersion
+	s.showLocked()
 	return s, nil
 }
 
@@ -603,6 +623,7 @@ func (s *Store) ReloadFromDisk() error {
 	s.messages, s.messagesGone, s.sendCounted, s.trash = snap.Messages, snap.MessagesGone, snap.SendCounted, snap.Trash
 	s.disk, s.conflict, s.dirty = stampOf(path), false, false
 	s.newer = snap.Version > SchemaVersion
+	s.showLocked()
 	s.mu.Unlock()
 	s.ensureDefaults()
 	s.notify()
@@ -640,11 +661,14 @@ func (s *Store) AppendNotes(dst []Note) []Note {
 	return append(dst, s.notes...)
 }
 
-func (s *Store) Settings() Settings { s.mu.Lock(); defer s.mu.Unlock(); return s.settings }
+func (s *Store) Settings() Settings { return *s.shown.Load() }
 
-// View 在锁内把设置交给 f 只读查看，不整份复制——列表每行都要取一两个字段时用它（Settings() 每次复制整份，
-// 一帧上百次能占到一成）。f 里只读字段：不改、不留指针、不调 Store 的方法（会死锁）。
-func (s *Store) View(f func(*Settings)) { s.mu.Lock(); defer s.mu.Unlock(); f(&s.settings) }
+// View 把设置交给 f 只读查看，不整份复制——列表每行都要取一两个字段时用它（Settings() 每次复制整份，
+// 一帧上百次能占到一成）。f 里只读字段：不改、不留指针。
+func (s *Store) View(f func(*Settings)) { f(s.shown.Load()) }
+
+// showLocked 换上刚改过的设置。mutate 每次都会调；不经 mutate 改 s.settings 的地方要自己调。
+func (s *Store) showLocked() { st := s.settings; s.shown.Store(&st) }
 
 // Section 返回某分组的笔记（保持队列顺序）。
 func (s *Store) Section(section string) []Note {
@@ -763,6 +787,7 @@ func (s *Store) mutate(fn func() bool) error {
 		s.mu.Unlock()
 		return nil
 	}
+	s.showLocked()
 	s.schedulePersistLocked()
 	s.mu.Unlock()
 	s.notify()

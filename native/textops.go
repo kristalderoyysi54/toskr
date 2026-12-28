@@ -16,6 +16,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/toskr/native/internal/core"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -85,6 +86,18 @@ var textOps = []struct {
 	}},
 	{"cjk-space", "中英文之间加空格", func(t string) (string, error) { return spaceCJK(t), nil }},
 	{"extract-links", "提取全部链接", extractLinks},
+	{"tidy-terminal", "整理终端输出", tidyTerminal},
+}
+
+func tidyTerminal(t string) (string, error) {
+	out, _ := core.TidyTerminal(t)
+	return out, nil
+}
+
+// fromTerminal：src 整理得动，而且来自终端、或者一看就是终端里画出来的——「处理」菜单里把「整理终端输出」提到第一个。
+func fromTerminal(n store.Note, src string) bool {
+	out, sure := core.TidyTerminal(src)
+	return out != src && (sure || fuseAppGroups[strings.ToLower(n.SourceApp)] == "终端")
 }
 
 func base64Decode(t string) (string, error) {
@@ -196,10 +209,21 @@ var textOpGroups = []struct {
 	zh, en string
 	ids    []string
 }{
-	{"清理", "Clean up", []string{"trim", "strip-blank-lines", "strip-md", "cjk-space"}},
+	{"清理", "Clean up", []string{"tidy-terminal", "trim", "strip-blank-lines", "strip-md", "cjk-space"}},
 	{"大小写与全半角", "Case and width", []string{"upper", "lower", "to-halfwidth", "to-fullwidth"}},
 	{"编码与格式", "Encode and format", []string{"json-pretty", "url-decode", "base64-encode", "base64-decode", "timestamp"}},
 	{"按行处理", "By line", []string{"dedupe-lines", "sort-lines", "extract-links"}},
+}
+
+// termItem：终端里收来的内容，「处理」菜单第一项就是整理它。src 是这次要处理的文字。
+func termItem(m *ui.Menu, n store.Note, src string, run func(label string, apply func(string) (string, error))) {
+	if !fromTerminal(n, src) {
+		return
+	}
+	if m.Item(tr("整理终端输出")).Chosen() {
+		run("整理终端输出", tidyTerminal)
+	}
+	m.Separator()
 }
 
 // textOpItems：文本处理的四个子菜单（详情窗的「处理」、编辑时的「处理」、划词工具条共用）。

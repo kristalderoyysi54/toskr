@@ -81,7 +81,7 @@ func (a *app) longCropRow(c *ui.Context, le *longEditor, pal shotPalette) {
 				col, weight := pal.muted, 500
 				switch {
 				case on:
-					b.Background(pal.surface).Shadow(0, 1, 2, 0, pal.k.floatShadowA)
+					shade(b.Background(pal.surface), pal.k, shadePick)
 					col, weight = pal.fg, 600
 				case b.Hovered():
 					b.Background(pal.hover)

@@ -396,6 +396,7 @@ func convertTauri(st *tauriState, m *tauriMedia) tauriConv {
 		if n.Kind == "text" {
 			n.Kind = ""
 		}
+		n.dropMixedCode()
 		if n.Section == "" {
 			n.Section = SectionInbox
 		}
@@ -804,6 +805,7 @@ func applyTauriSettings(st Settings, t tauriSettings) Settings {
 	}
 	for _, sn := range t.PromptSnippets { // 模板按 ID 合并，同 ID 以 Tauri 为准
 		if i := slices.IndexFunc(st.PromptSnippets, func(x PromptSnippet) bool { return x.ID == sn.ID }); i >= 0 {
+			sn.Hotkey, sn.App = st.PromptSnippets[i].Hotkey, st.PromptSnippets[i].App // 旧版没有这两项
 			st.PromptSnippets[i] = sn
 		} else if sn.ID != "" {
 			st.PromptSnippets = append(st.PromptSnippets, sn)

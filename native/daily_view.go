@@ -118,7 +118,7 @@ func (a *app) dailyAgain() {
 
 func (a *app) copyDaily() {
 	if core.TryWriteOwn(a.sys, []macos.Item{{macos.TypeString: []byte(a.daily.text())}}) {
-		a.showHUD("ok", trAs("已复制日报", "Report copied"))
+		a.saidCopied(trAs("已复制日报", "Report copied"))
 	} else {
 		a.showHUD("warn", trAs("未能复制，请检查剪贴板", "Clipboard unavailable. Copy failed."))
 	}
@@ -209,7 +209,7 @@ func (a *app) dailyView(c *ui.Context) {
 			}
 			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
 				if dailyCopyButton(c, d.empty()) {
-					act = a.copyDaily
+					act = func() { copyBy(c, "daily", a.copyDaily) }
 				}
 				if d.reading != 0 {
 					ui.Spinner(c).Size(12, 12)
@@ -389,8 +389,12 @@ func dailyCopyButton(c *ui.Context, off bool) bool {
 		b.AnimatePose(ui.Pose{Scale: pressScale(b.Pressed(), .98)}, tweenControl)
 	}
 	b.Children(func() {
-		licon(c, "copy", 13, gray(1, 1))
-		text(c, label, 12, 17, 600, gray(1, 1)).SingleLine()
+		icon := "copy"
+		if justCopied(c, "daily") {
+			icon = "check" // 蓝底上用白勾
+		}
+		licon(c, icon, 13, gray(1, 1))
+		text(c, copyLabel(c, "daily", label), 12, 17, 600, gray(1, 1)).SingleLine()
 	})
 	return b.Clicked() && !off
 }

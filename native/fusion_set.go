@@ -229,6 +229,11 @@ type fuseMissingMember struct {
 	index  int
 	pid    int32 // 走之前是哪个进程、什么标题：窗口重新打开时用来认它（只在内存里）
 	title  string
+	slow   *fuseSlow // 恢复时应用没答复：等它答复就补回（fusion_slow.go）
+
+	seen   time.Time  // 最后一次见到走掉的那扇
+	origin macos.Rect // 和它进融合前的位置
+	seat   *miniSeat  // 走之前在横排里的位置：应用自己重新开出来的拼回去（fuseAdmitBack），nil = 不在横排里
 }
 
 func (a *app) fuseSnapshot() {
@@ -396,6 +401,7 @@ type fuseBatch struct {
 	overview          bool          // 点融合按钮新进融合：接入后先开窗口总览（fusion_entry_tip.go）
 	named             *fuseNamedSet // 打开的是命名组合（fusion_named.go）：按标题认窗口，接入后记为当前组合
 	back              *fuseKeep     // 换组合前的那份：一扇都没摆上、或用户取消了选窗，就摆回它（fusion_keep.go）
+	slow              []fuseDock    // 恢复时应用没答复、没摆进来的（fusion_slow.go）
 	quiet             bool          // 不经选窗直接接入（fuseOpenQuiet）：缺了几个不提示，等确认的发送不挡它
 }
 
@@ -659,7 +665,11 @@ func (a *app) fuseBatchApply(p *fuseBatch) {
 	for i, w := range ws {
 		if !a.fuseAdmitChoice(h, w) {
 			if p.restore != nil {
-				missing = append(missing, fuseMissingMember{member: p.restore.Members[i], index: i})
+				m := fuseMissingMember{member: p.restore.Members[i], index: i}
+				if k := slices.IndexFunc(p.slow, func(d fuseDock) bool { return d.ID == w.ID }); k >= 0 {
+					m.slow = &fuseSlow{dock: p.slow[k], next: fuseNow().Add(fuseSlowEvery)}
+				}
+				missing = append(missing, m)
 			}
 			continue
 		}
@@ -739,8 +749,14 @@ func (a *app) fuseBatchApply(p *fuseBatch) {
 		return // 保留布局失败的具体提示
 	}
 	// 全部加进来了不弹气泡（窗口已经在屏上，用户 2026-12-16）；有没加进来的才说
-	if added < len(ws) && !p.quiet {
-		a.showHUD("warn", fmt.Sprintf(trAs("已加入 %d 个，%d 个窗口不可用", "Added %d, %d unavailable"), added, len(ws)-added))
+	if p.quiet {
+		return
+	}
+	if lost := len(ws) - added - len(p.slow); lost > 0 {
+		a.showHUD("warn", fmt.Sprintf(trAs("已加入 %d 个，%d 个窗口不可用", "Added %d, %d unavailable"), added, lost))
+		a.fuseSlowNote()
+	} else if len(p.slow) > 0 {
+		a.showHUD("info", trn("%d 扇窗还没响应，响应后自动放回", len(p.slow)))
 	}
 }
 

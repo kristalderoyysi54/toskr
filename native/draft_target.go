@@ -32,7 +32,7 @@ func (a *app) deliveryWindow() uint32 {
 		return 0
 	}
 	for _, w := range f.stack {
-		if w.PID == a.target.PID && w.Layer == 0 {
+		if w.PID == a.target.PID && w.Layer == 0 && !w.Tiny() {
 			if !f.has(w.ID) { // 另一扇融合里的窗口在上面：正切换中，照旧按当前窗口
 				return 0
 			}

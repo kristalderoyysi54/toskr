@@ -418,6 +418,9 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 					case fuseDone:
 						fg = fuseDoneColor(k.window, fuseInkOn(k.window))
 						bg = fg.Alpha(.12)
+					case fuseFail:
+						fg = fuseFailColor(k.window, fuseInkOn(k.window))
+						bg = fg.Alpha(.12)
 					}
 					text(c, status, 11, 16, 600, fg).Padding(1, 6).Background(bg).Radius(5).Shrink(0).SingleLine()
 				}
@@ -444,8 +447,7 @@ func (a *app) fuseOverviewTile(c *ui.Context, k tokens, f *fusion, i int, w, h f
 		}
 		if no > 0 { // 选横排：主色框 + 左上角序号（按横排预览顺序）
 			ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Border(2, accent).Radius(rr(15)).PassThrough().Key("pick-ring").Transition(fusePopTr(c))
-			ui.Box(c).Absolute().Left(12).Top(12).Size(22, 22).Radius(11).Background(accent).Center().PassThrough().
-				Shadow(0, 1, 3, 0, gray(0, .25)).Key("pick-no").Transition(fusePopTr(c)).
+			shade(ui.Box(c).Absolute().Left(12).Top(12).Size(22, 22).Radius(11).Background(accent).Center().PassThrough(), k, shadeRest).Key("pick-no").Transition(fusePopTr(c)).
 				Children(func() { text(c, itoa(no), 12, 16, 700, gray(1, 1)).FontFeatures("tnum") })
 		}
 	})

@@ -59,7 +59,7 @@ func RescueFromPoint(dir string, key []byte, p RescuePoint, now time.Time) (old 
 }
 
 // RescueFromBackup 用备份重建，p 为 nil 则从空白开始。原来的设置已经读不出来，所以连设置一起用备份里的。
-// all = true：旧的图片、恢复点和备份密码也移走——它们用的是原来的密钥，留下只会读不出，还会被当成过期的删掉。
+// all = true：旧的图片、恢复点、以前的版本和备份密码也移走——它们用的是原来的密钥，留下只会读不出，还会被当成过期的删掉。
 func RescueFromBackup(dir string, key []byte, p *Preview, all bool, now time.Time) (old string, err error) {
 	return swapData(dir, key, all, now, func(stage string) error {
 		s, err := OpenDir(stage, key)
@@ -71,6 +71,9 @@ func RescueFromBackup(dir string, key []byte, p *Preview, all bool, now time.Tim
 				if _, err := s.SaveImage(img); err != nil {
 					return err
 				}
+			}
+			if err := s.takeHistory(p.hist, now); err != nil {
+				return err
 			}
 		}
 		if err := s.mutate(func() bool {
@@ -129,7 +132,7 @@ func swapData(dir string, key []byte, all bool, now time.Time, fill func(stage s
 		}
 	}
 	if all {
-		for _, name := range []string{"media", "recovery", backupKeyFile} {
+		for _, name := range []string{"media", "recovery", historyDir, backupKeyFile} {
 			if err = os.Rename(filepath.Join(dir, name), filepath.Join(away, name)); err == nil {
 				moved = append(moved, name)
 			} else if !errors.Is(err, os.ErrNotExist) {
@@ -137,15 +140,21 @@ func swapData(dir string, key []byte, all bool, now time.Time, fill func(stage s
 			}
 		}
 	}
-	images, _ := os.ReadDir(filepath.Join(stage, "media"))
-	if len(images) > 0 {
-		if err = os.MkdirAll(filepath.Join(dir, "media"), 0o700); err != nil {
-			return "", err
+	for _, sub := range []string{"media", historyDir} {
+		files, _ := os.ReadDir(filepath.Join(stage, sub))
+		if len(files) > 0 {
+			if err = os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
+				return "", err
+			}
 		}
-	}
-	for _, f := range images {
-		if err = os.Rename(filepath.Join(stage, "media", f.Name()), filepath.Join(dir, "media", f.Name())); err != nil {
-			return "", err
+		for _, f := range files {
+			to := filepath.Join(dir, sub, f.Name())
+			if _, no := os.Stat(to); no == nil && sub == historyDir { // 密钥没换：本机那份比备份里的全
+				continue
+			}
+			if err = os.Rename(filepath.Join(stage, sub, f.Name()), to); err != nil {
+				return "", err
+			}
 		}
 	}
 	if err = os.Rename(filepath.Join(stage, DataFile), data); err != nil {

@@ -140,8 +140,8 @@ func (a *app) fuseScenePopView(c *ui.Context, k tokens, f *fusion) {
 			return
 		}
 		r, cards := m.rect, a.sceneCards()
-		ui.Column(c).Absolute().Left(float32(r.X)).Top(float32(r.Y)).Size(float32(r.Width), float32(r.Height)).Padding(8).Gap(6).
-			Background(k.card).Radius(rr(12)).Border(1, k.floatBorder).Shadow(0, 8, 24, -4, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).
+		shade(ui.Column(c).Absolute().Left(float32(r.X)).Top(float32(r.Y)).Size(float32(r.Width), float32(r.Height)).Padding(8).Gap(6).
+			Background(k.card).Radius(rr(12)).Border(1, k.floatBorder), k, shadePop).
 			Key("scene-pop").Transition(fuseFadeTr(c, ui.Motion{Opacity: 0, X: 6})).Children(func() {
 			ui.Row(c).Height(24).Padding(0, 2, 0, 6).Gap(6).Shrink(0).AlignItems(ui.Center).Children(func() {
 				text(c, trAs("封存的现场", "Set-aside scenes"), 12, 17, 600, k.fg).Grow(1).Basis(0).SingleLine()

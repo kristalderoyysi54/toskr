@@ -119,6 +119,37 @@ func WindowZoom(id uint32, pid int32) (levels []*image.RGBA, perPt float64) {
 	return levels, float64(levels[0].Rect.Dx()) / r.W
 }
 
+// WindowPart：窗口落在全局 pt 矩形 r 里的画面，pw×ph 像素，sRGB 预乘，不管上面盖着什么。
+// below 时连它下面的窗口一起合成；否则只有它自己，圆角外透明。取不到返回 nil。
+func WindowPart(id uint32, r Rect, pw, ph int, below bool) *image.RGBA {
+	img := windowImage(id, cgRect{r.X, r.Y, r.W, r.H}, below, true)
+	if img == 0 {
+		return nil
+	}
+	defer CFRelease(img)
+	out := image.NewRGBA(image.Rect(0, 0, pw, ph))
+	if !drawInto(img, out) {
+		return nil
+	}
+	return out
+}
+
+// ScreenImage：屏幕上看到的样子落在全局 pt 矩形 r 里的一块，原生像素，sRGB，不含光标。取不到返回 nil。
+func ScreenImage(r Rect) *image.RGBA {
+	loadWinCapture()
+	const onScreenOnly, bestResolution = 1 << 0, 1 << 3
+	img := cgWindowListCreateImage(cgRect{r.X, r.Y, r.W, r.H}, onScreenOnly, 0, bestResolution)
+	if img == 0 {
+		return nil
+	}
+	defer CFRelease(img)
+	out := image.NewRGBA(image.Rect(0, 0, int(cgImageGetWidth(img)), int(cgImageGetHeight(img))))
+	if wcSRGB == 0 || !drawInto(img, out) {
+		return nil
+	}
+	return out
+}
+
 // overviewWindow：窗口还是 pid 的、在屏上，返回它的位置和标题。窗口可能在上一拍后已经被隐藏或被另一进程复用。
 func overviewWindow(id uint32, pid int32) (r Rect, title string, ok bool) {
 	loadWinhost()

@@ -70,6 +70,7 @@ func (a *app) housekeeping() {
 	pruned := a.store.PruneClipboard(st.ClipRetainDays, st.ClipAppRetention, func() int64 { return time.Now().Unix() })
 	rolled := a.store.RollForward(time.Now())
 	a.store.PurgeTrash(nil, time.Now())
+	a.store.PruneHistory(time.Now())
 	gc := a.store.GCMedia()
 	if pruned+rolled+gc > 0 {
 		diag.Push("整理: 剪贴板清理 %d 订阅续期 %d 媒体回收 %d", pruned, rolled, gc)

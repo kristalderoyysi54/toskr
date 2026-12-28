@@ -148,6 +148,7 @@ func (a *app) cardFooterLeadOpt(c *ui.Context, k tokens, n store.Note, withSourc
 // doneText 同 Tauri done 卡：正文转弱色 + 删除线 + 60% 透明。卡面正文同时是拖出源（同 Tauri dragOutProps）：
 // 抓文字 = 把原文拖到其他应用，抓卡片其余部分 = 拖拽排序。
 func doneText(e ui.Element, k tokens, n store.Note) ui.Element {
+	sweepText(buildCtx, e, copyKey(n.ID))
 	if n.Done {
 		e.TextColor(k.muted).Strikethrough().Opacity(0.6)
 	}

@@ -172,7 +172,7 @@ func TestFuseDecisionManualCopyFailure(t *testing.T) {
 	sys := &fakeDraftField{}
 	a.sys = sys
 	toolsClick(t, tt, "仅复制")
-	if sys.writes != 1 || sys.clip != "稍后查看" || a.hudKind != "ok" {
+	if sys.writes != 1 || sys.clip != "稍后查看" || !tt.HasText("已复制") {
 		t.Fatal(a.hudKind, a.hudText, sys.clip)
 	}
 }

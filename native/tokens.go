@@ -58,7 +58,7 @@ type tokens struct {
 	fg, muted                              ui.Color
 	track                                  ui.Color // 分段控件槽、输入框底
 	pill                                   ui.Color // 分段控件选中块
-	pillShadow                             ui.Color
+	btnShadow, pillShadow                  ui.Color // 投影第一、二档（shade）
 	pillHighlight                          ui.Color // 选中块顶部内高光（仅浅色）
 	chip                                   ui.Color // 目标应用图标底
 	ok                                     ui.Color // 「可发送」绿点
@@ -69,6 +69,7 @@ type tokens struct {
 	floatBtn                               ui.Color // 卡片悬浮操作钮
 	floatBorder                            ui.Color
 	floatShadowA, floatShadowB, floatInset ui.Color
+	askShadow                              ui.Color // 对话框的环境影
 	floatFill, floatLine, floatRim         ui.Color // 双线边（floatEdge）：灰填充、外暗线、整圈内亮线
 	floatCastA, floatCastB                 ui.Color // 双线边的贴身影 / 环境影
 	inputBorder                            ui.Color
@@ -107,11 +108,11 @@ func init() {
 var (
 	lightTokens = tokens{
 		window: ui.RGBA(252, 252, 252, 0.62), fg: gray(0.145, 1), muted: gray(0.51, 1),
-		track: gray(0, 0.04), pill: gray(1, 1), pillShadow: gray(0, 0.14), pillHighlight: gray(1, 0.45),
+		track: gray(0, 0.04), pill: gray(1, 1), btnShadow: gray(0, 0.12), pillShadow: gray(0, 0.14), pillHighlight: gray(1, 0.45),
 		chip: gray(0.97, 1), ok: oklch(0.696, 0.17, 162.48, 1),
 		card:         ui.RGB(255, 255, 255),
 		cardHeadFrom: srgbf(0.558196, 0.585176, 0.639137), cardHeadTo: srgbf(0.447373, 0.476235, 0.533961), cardHeadText: ui.RGB(255, 255, 255),
-		floatBtn: gray(1, 1), floatBorder: gray(0.145, 0.1), floatShadowA: gray(0, 0.08), floatShadowB: gray(0, 0.12), floatInset: gray(1, 0.4),
+		floatBtn: gray(1, 1), floatBorder: gray(0.145, 0.1), floatShadowA: gray(0, 0.08), floatShadowB: gray(0, 0.12), floatInset: gray(1, 0.4), askShadow: gray(0, 0.18),
 		floatFill: ui.RGB(245, 245, 246), floatLine: gray(0, 0.09), floatRim: gray(1, 0.85), floatCastA: gray(0, 0.05), floatCastB: gray(0, 0.11),
 		inputBorder: gray(0, 0.1), insetShadow: gray(0, 0.05),
 		codeKeyword: ui.RGB(166, 38, 164), codeString: ui.RGB(20, 133, 106), codeNumber: ui.RGB(183, 107, 1),
@@ -119,11 +120,11 @@ var (
 	darkTokens = tokens{
 		dark:   true,
 		window: ui.RGBA(15, 15, 15, 0.557), fg: gray(0.985, 1), muted: gray(0.72, 1),
-		track: gray(1, 0.06), pill: gray(0.38, 1), pillShadow: gray(0, 0.4),
+		track: gray(1, 0.06), pill: gray(0.38, 1), btnShadow: gray(0, 0.3), pillShadow: gray(0, 0.4),
 		chip: gray(0.269, 1), ok: oklch(0.696, 0.17, 162.48, 1),
 		card:         ui.RGB(39, 39, 42),
 		cardHeadFrom: srgbf(0.201324, 0.210126, 0.227696), cardHeadTo: srgbf(0.201324, 0.210126, 0.227696), cardHeadText: gray(0.985, 1),
-		floatBtn: gray(0.205, 1), floatBorder: gray(0.985, 0.1), floatShadowA: gray(0, 0.35), floatShadowB: gray(0, 0.45), floatInset: gray(1, 0.08),
+		floatBtn: gray(0.205, 1), floatBorder: gray(0.985, 0.1), floatShadowA: gray(0, 0.35), floatShadowB: gray(0, 0.45), floatInset: gray(1, 0.08), askShadow: gray(0, 0.6),
 		floatFill: ui.RGB(45, 45, 48), floatLine: gray(0, 0.6), floatRim: gray(1, 0.1), floatCastA: gray(0, 0.3), floatCastB: gray(0, 0.42),
 		inputBorder: gray(1, 0.1), insetShadow: gray(0, 0.35),
 		codeKeyword: ui.RGB(210, 168, 255), codeString: ui.RGB(126, 231, 135), codeNumber: ui.RGB(255, 166, 87),
@@ -182,6 +183,9 @@ func lucideIcon(name string) *ui.SVG {
 
 // licon 画一个 size×size 的 lucide 图标。
 func licon(c *ui.Context, name string, size float32, color ui.Color) ui.Element {
+	if name == copiedIcon {
+		name, color = "check", tok(c).ok
+	}
 	return ui.Icon(c, lucideIcon(name)).Size(size, size).TextColor(color)
 }
 

@@ -56,3 +56,28 @@ func TestNotesExportBundle(t *testing.T) {
 		t.Fatal("已存在不覆盖")
 	}
 }
+
+// 在输入区粘贴的图记在附件里（Attachments），也要跟着笔记走。
+func TestNotesExportAttachments(t *testing.T) {
+	s, _ := OpenDir(t.TempDir(), bytes.Repeat([]byte{6}, 32))
+	one, _ := s.SaveImage([]byte("\x89PNG one"))
+	two, _ := s.SaveImage([]byte("\x89PNG two"))
+	md, media, err := BuildNotesExport([]Note{
+		{Section: SectionInbox, Text: "看这两张", Attachments: []string{one, two}},
+		{Section: SectionInbox, Kind: "image", ImageFile: one, Text: "说明", Attachments: []string{two}},
+	}, nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(media) != 2 || media[0] != one || media[1] != two {
+		t.Fatalf("两张图都要打包，实为 %v", media)
+	}
+	for _, f := range media {
+		if strings.Count(md, "](media/"+f+")") != 2 {
+			t.Fatalf("%s 应在两条笔记里各出现一次：\n%s", f, md)
+		}
+	}
+	if !strings.Contains(md, "看这两张") || !strings.Contains(md, "说明") {
+		t.Fatalf("文字不能丢：\n%s", md)
+	}
+}

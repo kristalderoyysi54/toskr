@@ -312,6 +312,8 @@ type PromptSnippet struct {
 	Text     string `json:"text"`
 	GroupID  string `json:"groupId"`
 	IsCommon bool   `json:"isCommon,omitempty"`
+	Hotkey   string `json:"hotkey,omitempty"` // 这个模板自己的全局快捷键；导出、导入、合并备份都不带
+	App      string `json:"app,omitempty"`    // 按快捷键时发到哪个应用（bundle id）；空 = 上次发到的 AI 应用
 }
 
 var templateSlot = regexp.MustCompile(`(?i)\{(?:内容|占位|content)\}`)

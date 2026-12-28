@@ -80,11 +80,11 @@ func (a *app) fuseToTab(s *fuseSlot, tab macos.Win) {
 		}
 		return
 	}
-	if i := slices.IndexFunc(f.slots, func(o *fuseSlot) bool { return o.ID == tab.ID }); i >= 0 {
-		if f.cur == s {
-			a.fuseSetCur(f.slots[i], "切到了它的另一个标签页")
-		}
-		a.fuseDetach(s, "和窗口 "+itoa(int(tab.ID))+" 是同一扇窗口的标签页", false)
+	if tab.ID == s.prior.ID { // 不是标签页：换出来的那扇关了，收起的那扇在原处露了出来
+		a.fuseSwapTo(s, tab)
+		return
+	}
+	if a.fuseMerge(s, tab.ID, "切到了它的另一个标签页", "和窗口 "+itoa(int(tab.ID))+" 是同一扇窗口的标签页") {
 		return
 	}
 	for _, x := range f.agents.sess { // 这一格的任务状态跟着走
@@ -96,11 +96,32 @@ func (a *app) fuseToTab(s *fuseSlot, tab macos.Win) {
 		a.shade.wins[tab.ID] = &shadeWin{id: tab.ID, pid: s.PID, bundle: s.Bundle, rect: f.spotOf(s)}
 	}
 	a.fuseOwed = slices.DeleteFunc(a.fuseOwed, func(d fuseDock) bool { return d.ID == tab.ID && d.PID == tab.PID }) // 上次没放回原位的那页：归这一格管了
+	a.fuseRenumber(s, tab)
+	f.host.Forget(old)
+	diag.Push("融合: %s 换了标签页，窗口 %d → %d", s.Bundle, old, tab.ID)
+}
+
+// fuseMerge：s 要改跟的窗口 id 已经另占一格：两格并成一格，留那一格。没占着是 false。
+func (a *app) fuseMerge(s *fuseSlot, id uint32, cur, why string) bool {
+	f := a.fuse
+	i := slices.IndexFunc(f.slots, func(o *fuseSlot) bool { return o.ID == id })
+	if i < 0 {
+		return false
+	}
+	if f.cur == s {
+		a.fuseSetCur(f.slots[i], cur)
+	}
+	a.fuseDetach(s, why, false)
+	return true
+}
+
+// fuseRenumber：s 这一格改跟窗口 w，图标不重新进场，颜色按新窗口重取。
+func (a *app) fuseRenumber(s *fuseSlot, w macos.Win) {
+	f, old := a.fuse, s.ID
 	s.face = cmp.Or(s.face, old)
-	s.ID, s.Title, s.stale, s.tabNext = tab.ID, tab.Title, true, 0
+	s.ID, s.Title, s.stale, s.tabNext = w.ID, w.Title, true, 0
 	f.pickID.CompareAndSwap(old, 0)
 	f.sync()
-	f.host.Forget(old)
 	if err := a.fuseSaveRestore(); err != nil {
 		diag.Push("融合: 恢复清单没写成: %v", err)
 	}
@@ -109,7 +130,6 @@ func (a *app) fuseToTab(s *fuseSlot, tab macos.Win) {
 	}
 	a.shadeStage()
 	a.fuseRepaint()
-	diag.Push("融合: %s 换了标签页，窗口 %d → %d", s.Bundle, old, tab.ID)
 }
 
 // railID：左栏这一格的标识。切标签页换了窗口号仍用原来的，图标不重新进场。

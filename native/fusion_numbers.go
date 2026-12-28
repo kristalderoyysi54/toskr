@@ -54,7 +54,7 @@ func (a *app) fuseMemberNumber(pid int32, idx int, repeat bool) bool {
 
 func (f *fusion) numberTarget(pid int32, stack []macos.StackWin) bool {
 	for _, w := range stack {
-		if w.PID == pid && w.Layer == 0 {
+		if w.PID == pid && w.Layer == 0 && !w.Tiny() {
 			return f.has(w.ID)
 		}
 	}
@@ -125,7 +125,7 @@ func (a *app) fuseChooseSlot(idx int, keyboard bool) {
 		a.fuseYieldKey()
 	}
 	f.railKey = keyboard
-	a.fuseSwitch(f.slots[idx])
+	a.fusePick(f.slots[idx])
 }
 
 // 事件回调里不直接切键盘焦点。若总览在调度期间已变化，不再反向切换。

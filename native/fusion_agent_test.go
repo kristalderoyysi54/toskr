@@ -139,10 +139,10 @@ func TestAgentMultipleSessionsSamePID(t *testing.T) {
 
 // 会话进程归到哪个停靠应用；进程不在了的报出来。
 func TestFuseOwners(t *testing.T) {
-	oTree, oAlive := fuseTreeOf, fuseAlive
-	t.Cleanup(func() { fuseTreeOf, fuseAlive = oTree, oAlive })
+	oTrees, oAlive := fuseTrees, fuseAlive
+	t.Cleanup(func() { fuseTrees, fuseAlive = oTrees, oAlive })
 	trees := map[int32][]int32{42: {42, 100, 101}, 43: {43, 200}}
-	fuseTreeOf = func(pid int32) []int32 { return trees[pid] }
+	fuseTrees = func() func(int32) []int32 { return func(pid int32) []int32 { return trees[pid] } }
 	fuseAlive = func(pid int32) bool { return pid != 999 }
 	owner, dead := fuseOwners([]int32{101, 200, 300, 999}, []int32{42, 43}, nil)
 	if owner[101] != 42 || owner[200] != 43 || len(owner) != 2 || !slices.Equal(dead, []int32{999}) {
@@ -152,10 +152,10 @@ func TestFuseOwners(t *testing.T) {
 
 // Alma 终端的会话挂在 herdr-core 下，不在 Alma 的进程树里：应用树里找不到的再按代管关系归属；都找到了不去查。
 func TestFuseOwnersHosted(t *testing.T) {
-	oTree, oAlive := fuseTreeOf, fuseAlive
-	t.Cleanup(func() { fuseTreeOf, fuseAlive = oTree, oAlive })
+	oTrees, oAlive := fuseTrees, fuseAlive
+	t.Cleanup(func() { fuseTrees, fuseAlive = oTrees, oAlive })
 	trees := map[int32][]int32{42: {42, 100}, 900: {900, 901, 300}}
-	fuseTreeOf = func(pid int32) []int32 { return trees[pid] }
+	fuseTrees = func() func(int32) []int32 { return func(pid int32) []int32 { return trees[pid] } }
 	fuseAlive = func(int32) bool { return true }
 	asked := 0
 	hosted := func() map[int32]int32 { asked++; return map[int32]int32{900: 42} }

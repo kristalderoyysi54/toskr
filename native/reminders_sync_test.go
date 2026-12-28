@@ -105,7 +105,7 @@ func TestRemindersSyncFlow(t *testing.T) {
 		t.Fatal("手机上新建的应导入")
 	}
 	a.runReminderSync() // 认领：补写 URL
-	if !strings.HasPrefix(f.items["phone"].URL, store.ReminderURLPrefix) {
+	if !strings.HasPrefix(f.items["phone"].URL, taskLink("")) {
 		t.Fatalf("导入后应补写 URL：%+v", f.items["phone"])
 	}
 	// 两边都改标题 → 冲突，Toskr 为准，撤销可改用对端

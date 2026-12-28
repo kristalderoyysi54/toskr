@@ -18,6 +18,7 @@ var MenuRegistry = []struct{ ID, Label, Group string }{
 	{"send-template", "用模板发送", "send"},
 	{"copy", "复制内容", "main"},
 	{"copy-list", "复制为列表", "convert"},
+	{"vault", "存进笔记库", "convert"},
 	{"export", "导出笔记包", "convert"},
 	{"edit", "编辑", "main"},
 	{"ocr", "识别文字 (OCR)", "convert"},

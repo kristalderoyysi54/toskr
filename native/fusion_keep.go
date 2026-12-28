@@ -71,7 +71,7 @@ func (a *app) fuseKeepBack(k *fuseKeep, then func(lost int)) {
 			if f != nil {
 				lost = 0
 				for i, w := range k.sc.Wins[:len(k.sc.Set.Members)] {
-					if !w.Away && slices.ContainsFunc(f.missing, func(m fuseMissingMember) bool { return m.index == i }) {
+					if !w.Away && slices.ContainsFunc(f.missing, func(m fuseMissingMember) bool { return m.index == i && m.slow == nil }) {
 						lost++
 					}
 				}
@@ -97,11 +97,12 @@ func (a *app) fuseSwitched(k *fuseKeep, name string, lost int, next string) {
 	if k.same {
 		said, back = fmt.Sprintf(trAs("已还原「%s」", "Restored “%s”"), name), trAs("撤销", "Undo")
 	}
-	if lost > 0 {
+	if lost -= a.fuse.slowN(); lost > 0 {
 		a.showHUD("warn", said+fmt.Sprintf(trAs("，%s没找到", ". %s not found"), trn("%d 个窗口", lost)))
 	} else {
 		a.showHUD("ok", said+next)
 	}
+	a.fuseSlowNote()
 	at := fuseNow()
 	a.hudOfferAction(back, "undo-2", func() {
 		if a.fuse == nil || a.fuseSwapped() || a.fuseUndoStale(at) {
@@ -193,6 +194,7 @@ func (a *app) fuseResumeGo(k *fuseKeep) {
 			said = trn("已接着原来的融合，%d 扇窗没找到", lost)
 		}
 		a.showHUD("ok", said)
+		a.fuseSlowNote()
 		a.hudOfferAction(tr("退出融合"), "log-out", func() { a.fuseExitByUser("重启接续后退出") })
 	})
 }
@@ -209,7 +211,7 @@ func (a *app) fuseWaitNote() string {
 	screen, desk := 0, 0
 	for _, d := range a.fuseOwed {
 		switch {
-		case !d.waitDesktop:
+		case !d.waitDesktop || d.folded:
 		case fuseSys.HasDisplay(d.Origin):
 			desk++
 		default:

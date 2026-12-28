@@ -96,7 +96,7 @@ func (a *app) fuseFolderView(c *ui.Context, k tokens, bundle string) {
 			row.Children(func() {
 				licon(c, "notebook-pen", 13, k.muted)
 				text(c, name, 12, 17, 400, k.fg).Grow(1).Basis(0).SingleLine()
-				licon(c, "copy", 13, k.muted)
+				licon(c, copyIcon(c, "folder:"+n.ID, "copy"), 13, k.muted)
 			})
 			if row.Clicked() {
 				safe, issue := a.fuseDraftText(n.Text)
@@ -105,7 +105,7 @@ func (a *app) fuseFolderView(c *ui.Context, k tokens, bundle string) {
 				} else if a.deliverBusy || !core.TryWriteOwn(a.sys, []macos.Item{{macos.TypeString: []byte(safe)}}) {
 					a.showHUD("warn", trAs("剪贴板忙，请重试", "Clipboard busy. Try again."))
 				} else {
-					a.showHUD("ok", tr("已复制，未发送"))
+					copyBy(c, "folder:"+n.ID, func() { a.saidCopied(tr("已复制，未发送")) })
 				}
 			}
 		}

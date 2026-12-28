@@ -314,7 +314,8 @@ func TestDetailOtherDocksFitNarrowest(t *testing.T) {
 			texts []string
 			setup func(a *app, n store.Note)
 		}{
-			{"编辑态", []string{"渲染", "处理", "保存 ⌘⏎"}, func(a *app, n store.Note) { a.enterDetailEdit(n) }},
+			{"编辑态", []string{"原文", "处理", "保存 ⌘⏎"}, func(a *app, n store.Note) { a.enterDetailEdit(n) }},
+			{"编辑态看原文", []string{"处理", "保存 ⌘⏎"}, func(a *app, n store.Note) { a.enterDetailEdit(n); a.detail.editRaw = true }},
 			{"只读预览", []string{"原文", "复制"}, func(a *app, n store.Note) { a.detail.virt = &n }},
 			{"AI 核对", []string{"另存为新卡", "全部还原", "全部采纳 ⌘⏎"}, func(a *app, n store.Note) {
 				rv := &aiReview{noteID: n.ID, orig: n.Text, act: aiActions[0]}

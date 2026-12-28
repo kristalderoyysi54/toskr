@@ -71,7 +71,7 @@ func (a *app) hudOfferReplace(old, n store.Note) {
 	a.hudFile = nil
 	a.hudReplaceTo = preview(cmpOr(strings.TrimSpace(old.Title), a.addedText(old)), 10)
 	a.hudReplace = func() { a.replaceSimilar(old.ID, n.ID) }
-	if a.hud != nil {
+	if a.hud != nil && !a.hudBurstOn() {
 		a.hud.SetSize(hudW, hudH+28)
 	}
 }
@@ -389,7 +389,7 @@ type appCount struct {
 func (a *app) searchApps(pre string) (out []appCount) {
 	at := map[string]int{}
 	for _, n := range a.searchPool(a.page == pageClip) {
-		if n.SourceApp == "" || !strings.Contains(strings.ToLower(n.SourceApp), pre) {
+		if n.SourceApp == "" || !strings.Contains(strings.ToLower(n.SourceApp), pre) && !store.Spells(n.SourceApp, pre) {
 			continue
 		}
 		i, ok := at[n.SourceApp]
@@ -431,7 +431,7 @@ func (a *app) searchHints(c *ui.Context, k tokens) {
 		pre := strings.ToLower(strings.TrimPrefix(last, "#"))
 		counts := store.TagCounts(a.store.Notes())
 		for _, t := range a.store.AllTags() {
-			if pre != "" && !strings.HasPrefix(strings.ToLower(t), pre) || strings.EqualFold(t, pre) {
+			if pre != "" && !strings.HasPrefix(strings.ToLower(t), pre) && !store.Spells(t, pre) || strings.EqualFold(t, pre) {
 				continue
 			}
 			if len(chips) == 8 {
@@ -525,7 +525,7 @@ func (a *app) tagChip(c *ui.Context, k tokens, n store.Note, t string) {
 		col = k.fg
 	}
 	tipOf(c, b, tr("只看此标签"))
-	b.Children(func() { highlightText(c, k, "#"+t, a.query, 10, 14, col).SingleLine() })
+	b.Children(func() { highlightText(c, k, "#"+t, a.marksFor(n), 10, 14, col).SingleLine() })
 	if b.Clicked() {
 		a.applySearch(c, "#"+t+" ")
 	}

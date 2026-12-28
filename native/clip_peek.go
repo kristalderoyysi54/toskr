@@ -545,7 +545,7 @@ func (a *app) cpPreview(c *ui.Context, k tokens, n store.Note) {
 				body := ui.Column(c).Padding(10, 12).Background(k.fg.Alpha(0.03))
 				body.Children(func() {
 					if a.query != "" {
-						highlightText(c, k, src, a.query, 11, 16.5, k.fg).Font(fontMono).Wrap()
+						highlightText(c, k, src, a.marksFor(n), 11, 16.5, k.fg).Font(fontMono).Wrap()
 						return
 					}
 					ui.RichText(c, codeSpans(k, src, n.CodeLang, 0)...).Font(fontMono).FontSize(11).FixedLineHeight(16.5).Wrap()
@@ -554,7 +554,7 @@ func (a *app) cpPreview(c *ui.Context, k tokens, n store.Note) {
 		default:
 			a.cpScroll(c, k, n, map[bool]float32{true: 150, false: cpTextMaxH}[len(files) > 0], k.card, func() {
 				ui.Column(c).Padding(12, 14).Children(func() {
-					t := highlightText(c, k, cpClip(n.Text), a.query, 12.5, 19, k.fg).Wrap()
+					t := highlightText(c, k, cpClip(n.Text), a.marksFor(n), 12.5, 19, k.fg).Wrap()
 					if n.Done {
 						t.TextColor(k.muted).Strikethrough()
 					}
@@ -715,7 +715,7 @@ func (a *app) cpLink(c *ui.Context, k tokens, n store.Note) {
 	tint := a.linkTint(n)
 	ui.Box(c).Height(96).FillWidth().Background(k.card.Mix(tint, 0.16)).Center().Children(func() {
 		if img := a.favicon(n.LinkIcon); img != nil {
-			ui.Box(c).Size(44, 44).Radius(11).Clip().Background(colWhite).Shadow(0, 8, 18, -6, tint.Alpha(0.6)).Children(func() {
+			ui.Box(c).Size(44, 44).Radius(11).Clip().Background(colWhite).Shadow(0, 8, 18, -6, tint.Alpha(0.6)).Children(func() { // token-exception: 站点图标下的同色光晕
 				ui.Image(c, img).Fill()
 			})
 			return

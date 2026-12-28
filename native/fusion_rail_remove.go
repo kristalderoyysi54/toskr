@@ -42,8 +42,7 @@ func (a *app) fuseRailRemoveView(c *ui.Context, s *fuseSlot, n int) {
 	k := tok(c)
 	c.Root().Background(ui.Transparent)
 	ui.Column(c).Fill().Padding(6, 0, 0, 0).AlignItems(ui.Center).Gap(4).Children(func() {
-		ui.Box(c).Height(24).Padding(0, 10).Center().Radius(12).Background(k.card).Border(1, k.floatBorder).
-			Shadow(0, 2, 6, -1, k.floatShadowB).Children(func() {
+		shade(ui.Box(c).Height(24).Padding(0, 10).Center().Radius(12).Background(k.card).Border(1, k.floatBorder), k, shadeLift).Children(func() {
 			label := trAs("移除", "Remove")
 			if n > 1 {
 				label = fmt.Sprintf(trAs("移除 %d 扇", "Remove %d"), n)

@@ -41,21 +41,6 @@ func literalBlock(text, lang string) string {
 	return fence + lang + "\n" + text + fence
 }
 
-// NoteBlocks：笔记的富内容块；没有块的旧卡按「图片 + 说明」或纯文字恢复。
-func NoteBlocks(n Note) []ContentBlock {
-	if len(n.Blocks) > 0 {
-		return n.Blocks
-	}
-	if n.Kind == "image" && n.ImageFile != "" {
-		out := []ContentBlock{{Type: "image", File: n.ImageFile, Width: n.ImageW, Height: n.ImageH}}
-		if !imagePlaceholder.MatchString(n.Text) && strings.TrimSpace(n.Text) != "" {
-			out = append(out, ContentBlock{Type: "text", Text: n.Text})
-		}
-		return out
-	}
-	return []ContentBlock{{Type: "text", Text: n.Text}}
-}
-
 // IsImagePlaceholder：图片卡的自动占位标题（「图片 30×20」「图片 3 张」「截图 W×H」），不算真实备注。
 func IsImagePlaceholder(s string) bool { return imagePlaceholder.MatchString(strings.TrimSpace(s)) }
 
@@ -105,7 +90,7 @@ func BuildNotesExport(notes []Note, sections []Section, now time.Time) (string, 
 		}
 		chunks = append(chunks, "", "> "+strings.Join(meta, " · "))
 		img := 0
-		for _, b := range NoteBlocks(n) {
+		for _, b := range vaultBlocks(n) {
 			if b.Type != "image" {
 				if b.Text != "" {
 					chunks = append(chunks, "", literalBlock(b.Text, n.CodeLang))

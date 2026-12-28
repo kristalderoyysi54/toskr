@@ -27,13 +27,16 @@ import (
 type fuseOwnWin interface {
 	Bounds() mygo.Rectangle
 	SetBounds(mygo.Rectangle)
-	Raise()                   // 摆到最前，不取键盘（重新摆并排时每扇都要置前，不能把用户正在打字的应用的键盘抢过来）
-	Focus()                   // 摆到最前并取键盘：用户切到它、刚打开它
-	Close()                   // 关掉（内容随关窗保存）
-	Hide()                    // 藏起（暂存）
-	Shown() bool              // 显示着且在当前桌面上
-	Dock()                    // 停进融合的样子：普通层级、只在当前桌面、藏起窗口按钮
-	Undock(at mygo.Rectangle) // 回成独立窗口：置顶、所有桌面可见、露出窗口按钮，摆到 at
+	Raise()                         // 摆到最前，不取键盘（重新摆并排时每扇都要置前，不能把用户正在打字的应用的键盘抢过来）
+	Focus()                         // 摆到最前并取键盘：用户切到它、刚打开它
+	Close()                         // 关掉（内容随关窗保存）
+	Hide()                          // 藏起（暂存）
+	Shown() bool                    // 显示着且在当前桌面上
+	Focused() bool                  // 键盘在它上面
+	Lift(rim uint32)                // 比普通窗口高一层，排在外框 rim 的正下方（fusion_note_z.go）
+	Lower(under uint32, front bool) // 回普通层：front 时排到窗口 under 上面，否则排到它下面
+	Dock()                          // 停进融合的样子：普通层级、只在当前桌面、藏起窗口按钮
+	Undock(at mygo.Rectangle)       // 回成独立窗口：置顶、所有桌面可见、露出窗口按钮，摆到 at
 }
 
 // fuseOwn：停在融合里的笔记窗。
@@ -57,6 +60,7 @@ type fuseOwnHost struct {
 	self int32 // 本进程：自己的窗口都归它
 	mu   sync.Mutex
 	wins map[uint32]fuseOwnWin
+	high fuseHigh // 高一层的笔记（fusion_note_z.go）
 }
 
 // fuseWithOwn：给宿主包上自己窗口的那层（已经包过的原样返回）。self 是本进程号。
@@ -130,9 +134,14 @@ func (h *fuseOwnHost) Move(id uint32, x, y float64) {
 func (h *fuseOwnHost) Raise(id uint32) error {
 	if w, ok := h.own(id); ok {
 		w.Raise()
+		h.setTop(id)
 		return nil
 	}
-	return h.fuseHost.Raise(id)
+	err := h.fuseHost.Raise(id)
+	if err == nil {
+		h.setTop(0)
+	}
+	return err
 }
 
 func (h *fuseOwnHost) ExitFullScreen(id uint32) (bool, error) {
@@ -149,6 +158,11 @@ func (h *fuseOwnHost) Absence(id uint32) macos.Absence {
 	return h.fuseHost.Absence(id)
 }
 
+func (h *fuseOwnHost) Folded(id uint32) bool {
+	_, ok := h.own(id)
+	return !ok && h.fuseHost.Folded(id)
+}
+
 func (h *fuseOwnHost) Tint(id uint32, fr macos.Rect) (fuseTints, bool) {
 	if _, ok := h.own(id); ok {
 		return fuseTints{}, false // 自己的窗口不取色：颜色是它自己画的（fuseOwnRim）
@@ -156,7 +170,7 @@ func (h *fuseOwnHost) Tint(id uint32, fr macos.Rect) (fuseTints, bool) {
 	return h.fuseHost.Tint(id, fr)
 }
 
-// fuseOwnRim：笔记窗四边的颜色，停在融合里时外框照着画（fuseSlotTints）。窗口是自己画的，颜色直接算、不截屏
+// fuseOwnRim：笔记窗四边的颜色，停在融合里时外框照着画（fuseSlotTints）；停着的没有晕光，四边都是底色（detailView）。窗口是自己画的，颜色直接算、不截屏
 // （截屏会让菜单栏亮紫点）：顶部晕光 glow（没有时透明）从上沿起 glowH 内线性淡到 0，叠在不透明的底色 bg 上
 // （停着时不用毛玻璃，detailView）。上沿整条是晕光最浓处（主色）；左右两边按取样段（两端各让开 fuseTintSkip，
 // 同截屏取色）给停靠点——晕光线性淡出，按渐变插值两三个点就准；下沿是底色。h、glowH 是窗口坐标的 pt。
@@ -181,9 +195,101 @@ func fuseOwnRim(bg, glow ui.Color, h, glowH float32) fuseTints {
 	return t
 }
 
+// fuseNoteGround：停在融合里的笔记用什么底色、配哪套文字（用户 2026-12-27：旁边是深色或彩色应用时，整个融合也是一个颜色）。
+// 跟横排里挨着的应用走，左边优先；没有应用在旁边、应用还没取到色、主题自绘窗框时 ok 为假，用配色方案的底色。
+// 深色底配深色那套文字，浅色底配浅色那套；中间色上字看不清，往那套方案的底色靠，直到正文对比度够 7。
+func (a *app) fuseNoteGround(s *fuseSlot) (bg ui.Color, dark, ok bool) {
+	f := a.fuse
+	if f == nil || f.cur == nil || theme().SquareWindows() {
+		return
+	}
+	near := []*fuseSlot{f.cur} // 正在停进来、还没摆好：会摆在当前窗口旁边（ownPlan）
+	if f.split != nil {
+		near = append(near, f.split.slots...)
+	}
+	for _, p := range append([]*fuseSplit{f.split}, f.pages...) {
+		if i := p.index(s); i >= 0 {
+			near = slices.Clone(p.slots[:i])
+			slices.Reverse(near)
+			near = append(near, p.slots[i+1:]...)
+			break
+		}
+	}
+	i := slices.IndexFunc(near, func(x *fuseSlot) bool { return x.own == nil && x.tinted })
+	if i < 0 {
+		return
+	}
+	key := near[i].tint
+	dark = fuseInkOn(key).fg.R == 255
+	base, fg := setSchemed(lightSet, false).bg, schemed(lightTokens).fg
+	if dark {
+		base, fg = setSchemed(darkSet, true).bg, schemed(darkTokens).fg
+	}
+	bg = key
+	for t := float32(.1); t < 1 && contrast(fg, bg) < 7; t += .1 {
+		bg = mixColor(key, base, t)
+	}
+	return bg, dark, true
+}
+
+// detailGround：定下这一帧笔记窗的底色；和系统的深浅不一样时，整扇换成那一套（正文、编辑框、弹层都从主题取色）。
+func (a *app) detailGround(c *ui.Context) {
+	a.detail.ground = ui.Color{}
+	if a.curPane == nil || !a.curPane.docked { // 正在停进来的也算：窗口露出来的第一帧就是对的颜色
+		return
+	}
+	bg, dark, ok := a.fuseNoteGround(a.fuseOwnSlot(a.curPane))
+	if !ok {
+		return
+	}
+	a.detail.ground = bg
+	if dark == c.Theme().Dark {
+		return
+	}
+	th := ui.LightTheme()
+	if dark {
+		th = ui.DarkTheme()
+	}
+	c.SetTheme(th.WithPreferences(c.Preferences()))
+}
+
+// inkOn：文字色 ink 在底色 bg 上对比度不到 4.5 时往正文色 fg 靠，直到够。
+func inkOn(ink, fg, bg ui.Color) ui.Color {
+	out := ink
+	for t := float32(.1); t < 1 && contrast(out, bg) < 4.5; t += .1 {
+		out = mixColor(ink, fg, t)
+	}
+	return out
+}
+
+// onGround：详情窗里直接写在底色上的彩色字（链接、「编辑中」）用什么颜色；底色没跟着应用变时原样。
+func (a *app) onGround(k tokens, ink ui.Color) ui.Color {
+	if g := a.detail.ground; g.A != 0 {
+		return inkOn(ink, k.fg, g)
+	}
+	return ink
+}
+
+// fuseNotesFollow：旁边的应用换了颜色、横排换了邻居：底色该变的笔记窗重画。
+func (a *app) fuseNotesFollow() {
+	for _, s := range a.fuse.slots {
+		if s.own == nil || s.own.pane == nil || s.own.pane.st == nil {
+			continue
+		}
+		if bg, _, _ := a.fuseNoteGround(s); bg != s.own.pane.st.ground {
+			if w, ok := s.own.win.(fuseDetailWin); ok {
+				w.win.Invalidate()
+			}
+		}
+	}
+}
+
 // noteRim：记下详情窗这一帧的底色和顶部晕光（没有时透明），每帧调一次。变了而它停在融合里时，外框跟着重画
 // （分组换色、换深浅色、换主题都走这里，不用另排取色）。
 func (a *app) noteRim(c *ui.Context, bg, glow ui.Color) {
+	if g := a.detail.ground; g.A != 0 { // bg 可能还在渐变过去的路上：外框直接给要去的颜色，它自己有同样长的渐变
+		bg = g
+	}
 	z := c.Zoom()
 	_, h := c.Size()
 	t := fuseOwnRim(bg, glow, h*z, detailGlowH*z)
@@ -201,6 +307,10 @@ func (a *app) noteRim(c *ui.Context, bg, glow ui.Color) {
 func (h *fuseOwnHost) Forget(id uint32) {
 	h.mu.Lock()
 	delete(h.wins, id)
+	delete(h.high.ids, id)
+	if h.high.top == id {
+		h.high.top = 0
+	}
 	h.mu.Unlock()
 	h.fuseHost.Forget(id)
 }
@@ -225,26 +335,39 @@ func (w fuseDetailWin) Shown() bool {
 	mygo.RunOnMain(func() { on = w.win.IsVisible() && macos.WindowOnActiveSpace(w.win.NativeHandle()) })
 	return on
 }
-func (w fuseDetailWin) Hide() { w.win.Hide() }
+func (w fuseDetailWin) Hide()         { w.win.Hide() }
+func (w fuseDetailWin) Focused() bool { return w.win.IsFocused() }
+func (w fuseDetailWin) Lift(rim uint32) {
+	macos.SetWindowLevel(w.win.NativeHandle(), 1)
+	macos.OrderWindow(w.win.NativeHandle(), false, rim)
+}
+func (w fuseDetailWin) Lower(under uint32, front bool) {
+	macos.SetWindowLevel(w.win.NativeHandle(), 0)
+	macos.OrderWindow(w.win.NativeHandle(), front, under)
+}
 
 // Dock：停进融合时的样子——普通层级（在外框下面，和别的应用的窗口一样从舞台的洞里露出来）、只在当前桌面、
-// 不要窗口按钮（缩小 / 全屏会让它离开舞台；关掉用 ⌘W 或左上角的 ✕）、拖不动。pane.docked 一直留到回成独立窗口：
+// 不要窗口按钮（缩小 / 全屏会让它离开舞台；关掉用 ⌘W 或左上角的 ✕）、拖不动、没有阴影（不落在旁边的窗口上）。pane.docked 一直留到回成独立窗口：
 // 融合先关掉时窗口的关闭回调仍要知道它是停着的（不缩回卡片、不把舞台那一栏的大小记成详情窗尺寸）。
 func (w fuseDetailWin) Dock() {
 	w.pane.docked = true
 	w.win.SetMinimumSize(fuseOwnMinW, detailMinH)
-	w.win.SetAlwaysOnTop(false)
+	w.win.SetAlwaysOnTop(false) // 层级回到 0：暂存之前可能正高一层（Lift）
 	w.win.SetVisibleOnAllWorkspaces(false)
+	macos.SetWindowManaged(w.win.NativeHandle(), true) // 高一层时（Lift）调度中心里也列得出来
 	macos.SetWindowButtonsHidden(w.win.NativeHandle(), true)
+	w.win.SetHasShadow(false)
 	w.win.SetMovable(false) // 只用左上角把手拖（窗口不动、舞台上走替身）：系统标题栏那条拖不动它，不会把真窗口拖出外框
 }
 
 func (w fuseDetailWin) Undock(at mygo.Rectangle) {
 	w.pane.docked = false
 	w.a.onMain(func() {
+		w.win.SetHasShadow(true)
 		w.win.SetMovable(true)
 		w.win.SetMinimumSize(detailMinW, detailMinH)
 		w.win.SetAlwaysOnTop(true)
+		macos.SetWindowManaged(w.win.NativeHandle(), false)
 		w.win.SetVisibleOnAllWorkspaces(true)
 		macos.SetWindowButtonsHidden(w.win.NativeHandle(), theme().SquareWindows())
 		w.win.SetBounds(at)
@@ -279,11 +402,55 @@ func (a *app) fuseOwnBlock() string {
 	case len(f.slots) >= fuseMaxSlots:
 		return trAs("融合里窗口已满", "Fusion is full")
 	case f.placing || f.aligning || f.resize != nil || f.moving() || f.shot || a.fuseDropBusy():
-		return trAs("融合正在调整窗口", "Fusion is busy")
+		return fuseBusyWhy()
 	case f.split.count() >= fuseSplitMax+1:
 		return fmt.Sprintf(trAs("最多横排 %d 个窗口", "At most %d windows side by side"), fuseSplitMax)
 	}
 	return ""
+}
+
+// 过一会儿就好的两种原因：等融合停下再停一次，不把笔记弹成独立窗口（用户 2026-12-27）。
+func fuseBusyWhy() string    { return trAs("融合正在调整窗口", "Fusion is busy") }
+func fuseChangedWhy() string { return trAs("融合刚有变化", "Fusion just changed") }
+
+const fuseOwnWaitN = 30 // 等融合停下：每拍 fuseSceneWait，最多约 1.5 秒
+
+// fuseOwnSoon：融合正忙时等它停下再做 do；不忙、等也没用（放满了、当前窗口不在本桌面）或等够了就马上做。
+func (a *app) fuseOwnSoon(do func()) { a.fuseOwnSoonIn(fuseOwnWaitN, do) }
+
+func (a *app) fuseOwnSoonIn(tries int, do func()) {
+	if tries == 0 || a.fuse == nil || a.fuseOwnBlock() != fuseBusyWhy() {
+		do()
+		return
+	}
+	fuseAsync(func() {
+		fuseSleep(fuseSceneWait)
+		a.onMain(func() { a.fuseOwnSoonIn(tries-1, do) })
+	})
+}
+
+// fuseDockOwnSure：同 fuseDockOwn，因为过一会儿就好的原因没停成时，等融合停下再试一次。on 为假（窗口已经关了、换了）就不再试，
+// 也不调 then。
+func (a *app) fuseDockOwnSure(w fuseOwnWin, id uint32, title string, pane *detailPane, origin macos.Rect, on func() bool, then func(ok bool, why string)) {
+	var try func(again bool)
+	try = func(again bool) {
+		done := func(ok bool, why string) {
+			if ok || !again || a.fuse == nil || why != fuseBusyWhy() && why != fuseChangedWhy() {
+				then(ok, why)
+				return
+			}
+			diag.Push("融合: 笔记窗 %d 这次没停进来（%s），停下后再试一次", id, why)
+			a.fuseOwnSoon(func() {
+				if on() {
+					try(false)
+				}
+			})
+		}
+		if !a.fuseDockOwn(w, id, title, pane, origin, done) {
+			done(false, a.fuseOwnBlock())
+		}
+	}
+	try(true)
 }
 
 // fuseOwnMiss：笔记没停进融合时说为什么、结果如何（用户 2026-12-16：原来一律提示「请选择当前桌面上的窗口」，
@@ -384,7 +551,10 @@ func (a *app) dockDetail(p *detailPane, win *mygo.Window, n store.Note, then fun
 	w.Dock()
 	win.ShowInactive() // 先出现才有窗口号
 	title := preview(shownTitle(a.withBlur(n)), 24)
-	if !a.fuseDockOwn(w, macos.WindowNumber(win.NativeHandle()), title, p, fuseRectOf(solo), func(ok bool, why string) {
+	on := func() bool { // 等的时候窗口可能关了，或这一扇换成了别的内容（旧窗口已销毁）
+		return slices.Contains(a.panes, p) && (p.win == win || a.curPane == p && a.detailWin == win)
+	}
+	a.fuseDockOwnSure(w, macos.WindowNumber(win.NativeHandle()), title, p, fuseRectOf(solo), on, func(ok bool, why string) {
 		if ok {
 			w.Focus()
 		} else {
@@ -392,11 +562,7 @@ func (a *app) dockDetail(p *detailPane, win *mygo.Window, n store.Note, then fun
 			a.fuseOwnMiss(why, ownMissSolo())
 		}
 		then(ok)
-	}) {
-		w.Undock(solo)
-		a.fuseOwnMiss(a.fuseOwnBlock(), ownMissSolo())
-		then(false)
-	}
+	})
 }
 
 // openInFusion：面板卡片上的「在融合里打开」——收起侧脊展开的面板，笔记停进舞台（停不进照旧开成独立窗口）。

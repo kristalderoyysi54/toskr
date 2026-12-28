@@ -80,13 +80,19 @@ func ScreenCaptureAllowed() bool { loadScreen(); return cgPreflightScreenCapture
 // RequestScreenCapture：请求屏幕录制权限（首次弹系统窗，之后由用户去设置里开）。
 func RequestScreenCapture() bool { loadScreen(); return cgRequestScreenCaptureAccess() }
 
-// WinRect 是屏上窗口的全局坐标（pt，原点为主屏左上角）。
-type WinRect struct{ X, Y, W, H float64 }
+// WinRect 是屏上的一扇窗口：全局坐标（pt，原点为主屏左上角）、编号、进程、层级。
+type WinRect struct {
+	X, Y, W, H float64
+	ID         uint32
+	PID, Layer int32
+	Named      bool // 有标题：菜单、气泡、下拉这类附属窗口没有
+	Snap       bool // 截图时可以点选、吸附
+}
 
-// WindowRects：屏上 layer 0 的普通窗口，自顶向下；排除宽或高小于 8pt 的与 skipPID 自己的窗口。
-// self 为本进程：includeSelf 时本进程的窗口（面板、钉图常在浮动层 0–19）也作为吸附目标，否则跳过；其他应用只取普通层。
+// WindowRects：屏上的窗口，自顶向下；宽或高小于 8pt 的、桌面层的不算。其他应用只有普通层（0）的能点选。
+// self 为本进程：includeSelf 时本进程的窗口（面板、钉图常在浮动层 0–19）也能点选，否则不列出来。
 func WindowRects(self int32, includeSelf bool) []WinRect {
-	loadScreen()
+	loadWinhost()
 	const onScreenOnly, excludeDesktop = 1 << 0, 1 << 4
 	arr := cgWindowListCopyWindowInfo(onScreenOnly|excludeDesktop, 0)
 	if arr == 0 {
@@ -104,18 +110,20 @@ func WindowRects(self int32, includeSelf bool) []WinRect {
 		if n := cfDictionaryGetValue(d, kWinOwnerPID); n != 0 {
 			cfNumberGetValue(n, kind, unsafe.Pointer(&pid))
 		}
+		snap := layer == 0
 		if pid == self {
-			if !includeSelf || layer < 0 || layer >= 20 {
-				continue
-			}
-		} else if layer != 0 {
+			snap = layer < 20
+		}
+		if layer < 0 || pid == self && !includeSelf {
 			continue
 		}
 		var r cgRect
 		if b := cfDictionaryGetValue(d, kWinBounds); b == 0 || !cgRectMakeWithDictionaryRepresentation(b, &r) || r.W < 8 || r.H < 8 {
 			continue
 		}
-		out = append(out, WinRect{r.X, r.Y, r.W, r.H})
+		id, _ := dictInt32(d, kWinNumber)
+		name := cfDictionaryGetValue(d, kWinName)
+		out = append(out, WinRect{r.X, r.Y, r.W, r.H, uint32(id), pid, layer, name != 0 && goString(name) != "", snap})
 	}
 	return out
 }

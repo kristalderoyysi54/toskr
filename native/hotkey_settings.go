@@ -78,7 +78,7 @@ func (a *app) keysReset(c *ui.Context, k tokens, key string, slots ...int) func(
 		if s.off(st) || s.id == "boss" && st.BossOff || cur == def {
 			continue
 		}
-		if cur == "" && slices.ContainsFunc(hotkeySlots, func(o hotkeySlot) bool {
+		if cur == "" && slices.ContainsFunc(slotsOf(st), func(o hotkeySlot) bool {
 			return !slices.ContainsFunc(slots, func(i int) bool { return hotkeySlots[i].id == o.id }) && slices.Contains(o.keys(o.get(st)), def)
 		}) {
 			continue // 默认的组合键给了另一组的动作，它空着就是默认的样子

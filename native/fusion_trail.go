@@ -112,8 +112,7 @@ func (a *app) fuseTrailView(c *ui.Context, l *fuseTrailLayer) {
 			fill = b.tint
 		}
 		icon := min(56, r.H*.3, r.W*.3)
-		ui.Box(c).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(rr(12)).Background(fill.Alpha(.85)).Opacity(alpha).
-			Shadow(0, 14, 32, -10, k.floatShadowB).Center().IgnoreInput(true).AccessHidden(true).Key("trail-" + itoa(i)).Children(func() {
+		shade(ui.Box(c).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).Radius(rr(12)).Background(fill.Alpha(.85)).Opacity(alpha), k, shadeLift).Center().IgnoreInput(true).AccessHidden(true).Key("trail-" + itoa(i)).Children(func() {
 			if img := a.appIcon(b.bundle); img != nil && icon >= 12 {
 				ui.Image(c, img).Size(icon, icon)
 			}

@@ -288,7 +288,7 @@ func pickAppButton(c *ui.Context, k tokens, s settingsTokens, key, icon, label s
 	if b.Hovered() {
 		bg = s.btnHover
 	}
-	fadeColor(b, "bg", bg, tw(100, easeStandard)).Shadow(0, 1, 2, 0, s.btnShadow)
+	shade(fadeColor(b, "bg", bg, tw(100, easeStandard)), k, shadeRest)
 	b.Children(func() {
 		licon(c, icon, 14, s.btnFg)
 		text(c, label, 12, 17, 500, s.btnFg).SingleLine()

@@ -667,6 +667,9 @@ func (a *app) fuseSample(s *fuseSlot, fr macos.Rect, loud bool) {
 			case ok && slices.Contains(f.slots, s):
 				s.stale = false
 				a.fuseSetTint(s, t)
+				if loud { // 颜色没变时外框没动静，不说一声像没点着
+					a.showHUD("ok", trAs("颜色已刷新", "Colors refreshed"))
+				}
 			case ok:
 			case loud:
 				allowed := fuseCanCapture()
@@ -700,6 +703,7 @@ func (a *app) fuseResample() {
 	}
 	if f.cur.own != nil { // 自己的笔记窗不截屏：颜色是它自己画的，重画外框就是最新的；并排的另一侧照上面记成过期再取
 		a.fuseRepaint()
+		a.showHUD("ok", trAs("颜色已刷新", "Colors refreshed"))
 		return
 	}
 	a.fuseSample(f.cur, fr, true)

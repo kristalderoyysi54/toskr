@@ -119,7 +119,7 @@ func mediaRefs(notes []Note, bills []Bill, msgs []Message) []string {
 	return out
 }
 
-// GCMedia 删除笔记和恢复点都不再引用的媒体文件，返回删除数量。
+// GCMedia 删除笔记、笔记以前的版本和恢复点都不再引用的媒体文件，返回删除数量。
 func (s *Store) GCMedia() int {
 	s.mu.Lock()
 	if s.held != nil { // 只读时不删文件（删文件不经修改闸门）
@@ -131,7 +131,7 @@ func (s *Store) GCMedia() int {
 		used[f] = true
 	}
 	s.mu.Unlock()
-	if !s.addRecoveryMedia(used) {
+	if !s.addRecoveryMedia(used) || !s.addHistoryMedia(used) {
 		return 0
 	}
 	entries, _ := os.ReadDir(s.mediaDir())

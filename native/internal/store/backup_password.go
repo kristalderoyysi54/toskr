@@ -163,7 +163,11 @@ func (p *Preview) HasOwnContent() bool { return ownContent(p.snap.Settings) > 0 
 func mergeOwnContent(st *Settings, in Settings) {
 	var n int
 	mergeByID(&st.PromptGroups, in.PromptGroups, func(x PromptGroup) string { return x.ID }, &n)
-	mergeByID(&st.PromptSnippets, in.PromptSnippets, func(x PromptSnippet) string { return x.ID }, &n)
+	snips := slices.Clone(in.PromptSnippets)
+	for i := range snips {
+		snips[i].Hotkey = ""
+	}
+	mergeByID(&st.PromptSnippets, snips, func(x PromptSnippet) string { return x.ID }, &n)
 	mergeByID(&st.AliasCategories, in.AliasCategories, func(x AliasCategory) string { return x.Code }, &n)
 	mergeByID(&st.AIActions, in.AIActions, func(x AIAction) string { return x.ID }, &n)
 	mergeByID(&st.FileRules, in.FileRules, func(x FileRule) string { return x.Bundle + "\x00" + x.Kind }, &n)

@@ -70,6 +70,7 @@ type shotEditor struct {
 	typedAt      time.Time    // 上次写完标注文字（justTyped）
 	nudged       *shot.Shape  // 刚用方向键挪过的标注（连按并成一步）
 	cleared      *shotCleared // Esc 清掉的选区与标注，⌘Z 放回（shot_keys.go）
+	solo         *shotSolo    // 选区是单击一扇窗口得来的：只截它自己（shot_solo.go）
 	snapGuides   shot.SnapGuides
 	draft        *shot.Shape
 	editing      *shot.TextDraft
@@ -78,6 +79,8 @@ type shotEditor struct {
 	picked       *shot.Shape // 选中的已画图形（按指针认，撤销后自然失效）
 	preview      *shot.Shape // 拖动中的预览
 	edrag        *shotEditDrag
+	lag          shotLag
+	walk         shotWalk
 	gotPointer   bool // 收到过真实指针事件（之后光标以事件为准）
 	sampled      string
 	copiedAt     time.Time
@@ -96,6 +99,7 @@ type shotEditor struct {
 	checkLong    bool
 	mosaics      map[*shot.Shape]mosaicEntry
 	fills        map[*shot.Shape]fillEntry // 取色打码的颜色缓存（redact_scan.go）
+	lines        *textLines                // 打码工具下可以点的文字行（shot_lines.go）
 	scanning     bool                      // 正在识别敏感文字（redactScan）
 	redactBad    []*shot.Shape             // 打码复检未通过的那几块（标红；图形改动后指针失效即不再标）
 	verifying    bool                      // 正在打码复检
@@ -111,6 +115,74 @@ type shotEditor struct {
 }
 
 func (e *shotEditor) reset() { *e = shotEditor{} }
+
+// shotLag：拖选区时，从收到指针移动到画出那一帧等了多久。松手时记一行诊断。
+type shotLag struct {
+	from     time.Time // 还没画出来的第一次移动
+	n        int
+	sum, top time.Duration
+}
+
+func (l *shotLag) drawn() {
+	if l.from.IsZero() {
+		return
+	}
+	d := time.Since(l.from)
+	l.from, l.n, l.sum, l.top = time.Time{}, l.n+1, l.sum+d, max(l.top, d)
+}
+
+func (l *shotLag) log() {
+	if l.n > 0 {
+		diag.Push("截图: 拖动 %d 帧 从移动到画出平均 %.1fms 最长 %.1fms", l.n, float64(l.sum.Microseconds())/1000/float64(l.n), float64(l.top.Microseconds())/1000)
+	}
+	*l = shotLag{}
+}
+
+// shotWalk：圈选前十字线跟着光标走得匀不匀。按下或关掉遮罩时记一行诊断。
+type shotWalk struct {
+	last     time.Time // 上一帧
+	at       shot.Point
+	n, slow  int // 光标在动的帧；其中离上一帧超过 25ms 的
+	events   int // 这期间收到的鼠标移动事件
+	sum, top time.Duration
+}
+
+func (w *shotWalk) frame(p shot.Point) {
+	now := time.Now()
+	if !w.last.IsZero() && p != w.at {
+		gap := now.Sub(w.last)
+		w.n, w.sum, w.top = w.n+1, w.sum+gap, max(w.top, gap)
+		if gap > 25*time.Millisecond {
+			w.slow++
+		}
+	}
+	w.last, w.at = now, p
+}
+
+func (w *shotWalk) log(d *shotDisplay) {
+	if w.n > 0 {
+		diag.Push("截图: 圈选前 %.0f×%.0f 屏 光标在动 %d 帧 平均间隔 %.1fms 最长 %.1fms 超过 25ms %d 次 移动事件 %d 次", d.W, d.H, w.n,
+			float64(w.sum.Microseconds())/1000/float64(w.n), float64(w.top.Microseconds())/1000, w.slow, w.events)
+	}
+	*w = shotWalk{}
+}
+
+// followCursor：圈选前每画一帧就现读一次光标，十字线、悬停窗口、放大镜都跟它走，和屏幕刷新同步。
+func (d *shotDisplay) followCursor(c *ui.Context) {
+	e := &d.ed
+	if d.cursorAt == nil || !e.showCross() || e.drag != nil {
+		e.walk.last = time.Time{}
+		return
+	}
+	p := d.cursorAt()
+	if p.X < 0 || p.Y < 0 || p.X >= d.W || p.Y >= d.H { // 去了别的屏：那块屏由 pollShotCursor 接上
+		e.cursor, e.walk.last = nil, time.Time{}
+		return
+	}
+	e.cursor = &p
+	e.walk.frame(p)
+	c.AnimationFrame()
+}
 
 // ---- 使用习惯（颜色 / 粗细 / 圆角阴影 / 十字线色），存设置 ----
 
@@ -288,9 +360,9 @@ func (e *shotEditor) commitEditing() {
 
 func (e *shotEditor) clearSel() {
 	if e.sel != nil && len(e.hist.Shapes) > 0 {
-		e.cleared = &shotCleared{*e.sel, e.hist, e.undoOps, e.redoOps}
+		e.cleared = &shotCleared{*e.sel, e.hist, e.undoOps, e.redoOps, e.solo}
 	}
-	e.sel, e.ocr = nil, nil
+	e.sel, e.ocr, e.solo = nil, nil, nil
 	e.hist = shot.History{}
 	e.undoOps, e.redoOps = nil, nil
 	e.nudgeAt = time.Time{}
@@ -347,8 +419,14 @@ func (e *shotEditor) editDown(x, y float64) bool {
 	var target *shot.Shape
 	if handle != "" {
 		target = p
-	} else if i := shot.ShapeAt(e.hist.Shapes, x, y, shotEditTol, e.canPick); i >= 0 {
-		target = e.hist.Shapes[i]
+	} else {
+		tol := shotEditTol
+		if e.lineAt(x, y) >= 0 { // 按在一行字上：隔壁行刚盖住的那块离得近也不算
+			tol = 0
+		}
+		if i := shot.ShapeAt(e.hist.Shapes, x, y, tol, e.canPick); i >= 0 {
+			target = e.hist.Shapes[i]
+		}
 	}
 	e.picked = target
 	if target == nil {
@@ -394,6 +472,9 @@ func (e *shotEditor) editCursor(x, y float64) (ui.Cursor, bool) {
 		}
 	}
 	if shot.ShapeAt(e.hist.Shapes, x, y, shotEditTol, e.canPick) >= 0 {
+		if e.lineAt(x, y) >= 0 {
+			return ui.CursorPointer, true
+		}
 		return ui.CursorMove, true
 	}
 	return 0, false
@@ -418,6 +499,7 @@ func (a *app) shotInput(d *shotDisplay, ev ui.InputEvent) bool {
 	x, y := float64(ev.X), float64(ev.Y)
 	switch ev.Kind {
 	case ui.InputPointerDown:
+		e.walk.log(d)
 		e.gotPointer = true
 		e.cursor = &shot.Point{X: x, Y: y}
 		if d.win != nil && !d.win.IsFocused() {
@@ -432,15 +514,22 @@ func (a *app) shotInput(d *shotDisplay, ev ui.InputEvent) bool {
 		}
 		return true
 	case ui.InputPointerMove:
+		if e.showCross() {
+			e.walk.events++
+		}
 		e.gotPointer = true
 		e.cursor = &shot.Point{X: x, Y: y}
 		a.shotMove(d, x, y, ev.Mods&ui.Shift != 0, ev.Mods&(ui.Alt|ui.Cmd) == 0)
+		if e.dragging && e.lag.from.IsZero() {
+			e.lag.from = time.Now()
+		}
 		return true
 	case ui.InputPointerUp:
 		if ev.Button != 0 {
 			return true
 		}
 		a.shotUp(d, x, y, ev.Mods&ui.Shift != 0)
+		e.lag.log()
 		if ev.Clicks == 2 {
 			a.shotDoubleClick(d, x, y, ev.Mods&ui.Alt != 0)
 		}
@@ -528,6 +617,7 @@ func (a *app) shotMove(d *shotDisplay, x, y float64, shift, snap bool) {
 		}
 		g.moved = true
 		e.dragging = true
+		e.solo = nil // 拖框按屏幕原样截
 		e.snapGuides = shot.SnapGuides{}
 		r := shot.RectFromPoints(g.x, g.y, x, y, d.W, d.H)
 		e.sel = &r
@@ -554,7 +644,7 @@ func (a *app) shotMove(d *shotDisplay, x, y float64, shift, snap bool) {
 
 func (a *app) shotUp(d *shotDisplay, x, y float64, shift bool) {
 	e := &d.ed
-	if e.editUp(d, x, y) {
+	if a.clickLine(d, x, y) || e.editUp(d, x, y) {
 		return
 	}
 	if s := e.draft; s != nil {
@@ -581,6 +671,7 @@ func (a *app) shotUp(d *shotDisplay, x, y float64, shift bool) {
 	if g != nil && g.kind == "create" && !g.moved && e.sel == nil {
 		if h := d.hover(); h != nil {
 			e.sel = h
+			a.pickSolo(d, shot.WindowAt(d.windows, e.cursor.X, e.cursor.Y))
 		}
 	}
 	// 拖出零宽高的选区视为无效
@@ -672,6 +763,7 @@ func (a *app) shotOpenEditor(d *shotDisplay) {
 	if keep == nil {
 		return
 	}
+	a.keepShotArea(d)
 	a.endShot(false)
 	diag.Push("截图: 转标注窗 %d×%d 标注 %d", keep.d.pxW, keep.d.pxH, len(keep.d.ed.hist.Shapes))
 	a.reopenLongEditor(keep)
@@ -690,8 +782,9 @@ func (a *app) shotKeep(d *shotDisplay) *longEditor {
 	pr := shot.ToPixelRect(*e.sel, d.sx, d.sy, float64(d.pxW), float64(d.pxH))
 	kd := &shotDisplay{pxW: img.Rect.Dx(), pxH: img.Rect.Dy(), sx: d.sx, img: img}
 	kd.ed.hist = shot.History{Shapes: shot.ShiftShapes(e.allShapes(), -pr.X/d.sx, -pr.Y/d.sy)}
-	return &longEditor{d: kd, display: shot.Rect{X: d.X, Y: d.Y, W: d.W, H: d.H}, closed: true,
-		origin: longOrigin{front: a.shot.front, frontID: a.shot.frontID, shot: true, reopen: a.shot.wasVisible}}
+	from := a.shot.from(d)
+	return &longEditor{d: kd, display: d.bounds(), closed: true,
+		origin: longOrigin{front: from.front, frontID: from.frontID, web: from.web, clip: from.clip, shot: true, reopen: a.shot.wasVisible}}
 }
 
 func (e *shotEditor) flash(c *ui.Context, text string) {
@@ -753,6 +846,9 @@ func (a *app) shotKeys(c *ui.Context, d *shotDisplay) {
 	if t, ok := shotToolKey(c); ok && e.sel != nil {
 		e.pickTool(t)
 		return
+	}
+	if e.sel == nil && c.Shortcut(0, ui.KeyR) {
+		a.shotAgain()
 	}
 	switch {
 	case c.Shortcut(ui.Cmd, ui.KeyZ):
@@ -835,10 +931,10 @@ func (p shotPalette) swatch() ui.Color {
 	return gray(0.6, 1)
 }
 
-func (p shotPalette) float(e ui.Element) ui.Element {
+// float：遮罩上的浮层底。常驻的操作条用 shadeLift，点开的面板和菜单用 shadePop。
+func (p shotPalette) float(e ui.Element, n shadeTier) ui.Element {
 	k := p.k
-	return e.Background(p.surface).Border(1, p.edge).
-		Shadow(0, 1, 2, 0, k.floatShadowA).Shadow(0, 6, 16, -4, k.floatShadowB).InsetShadow(0, 1, 0, 0, k.floatInset)
+	return shade(e.Background(p.surface).Border(1, p.edge), k, n).InsetShadow(0, 1, 0, 0, k.floatInset)
 }
 
 func (a *app) shotView(c *ui.Context, d *shotDisplay) {
@@ -851,6 +947,11 @@ func (a *app) shotView(c *ui.Context, d *shotDisplay) {
 	a.shotKeys(c, d)
 	if a.shot == nil || d.bm == nil {
 		return
+	}
+	d.followCursor(c)
+	d.syncSolo()
+	if e.sel != nil {
+		a.findLines(d, *e.sel, d.win)
 	}
 	if e.translated != nil {
 		a.applyTranslation(c, d)
@@ -880,6 +981,7 @@ func (a *app) shotView(c *ui.Context, d *shotDisplay) {
 		}
 		p.ImageRegion(d.bm, ui.Rect{}, r, ui.ImageOptions{})
 		a.paintShotBase(p, d, active, shapes, fr, cross, pal.primary)
+		e.lag.drawn()
 	})
 
 	var pr shot.Rect
@@ -890,15 +992,12 @@ func (a *app) shotView(c *ui.Context, d *shotDisplay) {
 		a.shotCallouts(c, d, shapes, 1, *e.sel)
 	}
 	if active != nil && (e.sel == nil || e.dragging) {
-		top := active.Y + 4
-		if active.Y >= 26 {
-			top = active.Y - 24
-		}
-		ui.Box(c).Absolute().Left(f32(active.X)).Top(f32(top)).Padding(2, 6).Radius(rr(6)).Background(gray(0, 0.7)).PassThrough().Children(func() {
+		ui.Box(c).Absolute().Left(f32(active.X)).Top(f32(shotSizeTop(*active))).Padding(2, 6).Radius(rr(6)).Background(gray(0, 0.7)).IgnoreInput(true).Children(func() {
 			text(c, fmt.Sprintf("%d × %d", int(pr.W), int(pr.H)), 10, 14, 400, colWhite).Font(fontMono).FontFeatures("tnum")
 		})
 	}
 	e.clearedHint(c)
+	a.shotAgainHint(c, d, active)
 	toolbarH := shotToolbarH
 	styleKind, styleInk, styleLv := a.shotStyleTarget(e)
 	showStyle := styleKind != "" && styleKind != shot.Spotlight
@@ -993,6 +1092,8 @@ func (a *app) shotCursorStyle(d *shotDisplay) ui.Cursor {
 		switch {
 		case inSel && e.tool == shot.Text:
 			return ui.CursorText
+		case inSel && e.draft == nil && e.lineAt(x, y) >= 0:
+			return ui.CursorPointer
 		case inSel:
 			return ui.CursorCrosshair
 		}
@@ -1017,6 +1118,9 @@ func (a *app) paintShotBase(p *ui.Painter, d *shotDisplay, active *shot.Rect, sh
 		var radius float32
 		if e.sel != nil {
 			radius = f32(shot.ClampRadius(fr.Radius, active.W, active.H))
+			if s := e.soloAt(*e.sel); s != nil { // 圆角外不进图：照着压暗
+				radius = max(radius, f32(s.radius))
+			}
 		}
 		dimOutside(p, ui.Rect{W: f32(d.W), H: f32(d.H)}, ar, radius, dim)
 		if e.sel != nil && fr.Shadow > 0 {
@@ -1038,6 +1142,9 @@ func (a *app) paintShotBase(p *ui.Painter, d *shotDisplay, active *shot.Rect, sh
 		p.Clip(uiRect(*e.sel), 0, func() { drawShapes(p, d, all, *e.sel, false) })
 	}
 	if e.sel != nil {
+		if e.cursor != nil {
+			e.paintLines(p, e.cursor.X, e.cursor.Y, 1, primary)
+		}
 		if pk := e.pickedShape(); pk != nil {
 			if e.preview != nil {
 				pk = e.preview
@@ -1087,7 +1194,7 @@ func paintEditFrame(p *ui.Painter, s *shot.Shape, primary ui.Color, z float64) {
 	}
 }
 
-// shotLoupe：放大镜（冻结帧取样放大）+ 像素坐标与色值。
+// shotLoupe：放大镜（冻结帧取样放大）+ 像素坐标与色值。不用 PassThrough：里面的字照样会接走按下，拖不出选框。
 func (a *app) shotLoupe(c *ui.Context, d *shotDisplay) {
 	e := &d.ed
 	cur := *e.cursor
@@ -1099,9 +1206,9 @@ func (a *app) shotLoupe(c *ui.Context, d *shotDisplay) {
 		e.sampled = fmt.Sprintf("#%02X%02X%02X", d.img.Pix[o], d.img.Pix[o+1], d.img.Pix[o+2])
 	}
 	half := shotLoupeSample / 2
-	ui.Column(c).Absolute().Left(f32(pos.X)).Top(f32(pos.Y)).Width(shotLoupeSize).Radius(rr(8)).Clip().
-		Background(gray(0, 0.8)).Border(1, gray(1, 0.6)).Shadow(0, 10, 15, -3, gray(0, 0.1)).Shadow(0, 4, 6, -4, gray(0, 0.1)).
-		PassThrough().Children(func() {
+	shade(ui.Column(c).Absolute().Left(f32(pos.X)).Top(f32(pos.Y)).Width(shotLoupeSize).Radius(rr(8)).Clip().
+		Background(gray(0, 0.8)).Border(1, gray(1, 0.6)), lightTokens, shadeLift). // 放大镜、批注卡和说明的颜色不分深浅，投影也固定用浅色那组
+		IgnoreInput(true).Children(func() {
 		ui.Box(c).Size(shotLoupeSize, shotLoupeSize).Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Fill(r, colBlack, 0)
 			cell := r.W / shotLoupeSample
@@ -1145,7 +1252,7 @@ func (a *app) shotLoupe(c *ui.Context, d *shotDisplay) {
 					} else {
 						mono(r.v)
 					}
-					text(c, r.key, 9, 12, 500, gray(1, 0.8)).SingleLine().Padding(0, 3).Radius(3).Background(gray(1, 0.14)).Border(1, gray(1, 0.18))
+					shotKeycap(c, r.key)
 				})
 			}
 		})
@@ -1178,7 +1285,7 @@ func (a *app) shotFrameBar(c *ui.Context, d *shotDisplay, pal shotPalette, pr sh
 	s := d.ed.sel
 	left := math.Min(s.X, math.Max(0, d.W-shotFrameBarW))
 	bar := ui.Row(c).Absolute().Left(f32(left)).Top(f32(top)).Height(shotFrameBarH).Padding(0, 8).Gap(8).Radius(rr(10)).AlignItems(ui.Center).Cursor(ui.CursorDefault).Key("shot-frame-bar")
-	pal.float(bar).Children(func() {
+	pal.float(bar, shadeLift).Children(func() {
 		text(c, fmt.Sprintf("%d × %d", int(pr.W), int(pr.H)), 11, 16, 400, pal.muted).Font(fontMono).FontFeatures("tnum")
 		ui.Box(c).Size(1, 16).Background(pal.border)
 		a.shotFrameToggle(c, d, pal, fr)
@@ -1232,7 +1339,7 @@ var shotTools = []shotToolDef{
 	{shot.Arrow, "move-up-right", "箭头", "箭头"},
 	{shot.Pen, "pencil", "画笔", "画笔"},
 	{shot.Text, "type", "文字", "文字"},
-	{shot.Mosaic, "mosaic", "马赛克", "马赛克"},
+	{shot.Mosaic, "mosaic", "马赛克", "点一行字就盖住，也能拖框"},
 	{shot.Spotlight, "focus", "聚光灯", "聚光灯"},
 	{shot.Number, "hash", "序号", "序号"},
 	{shot.Callout, "message-square-text", "批注", "批注"},
@@ -1317,7 +1424,7 @@ func (a *app) shotToolbar(c *ui.Context, d *shotDisplay, pal shotPalette, top, h
 		bar.Right(f32(math.Max(d.W-(s.X+s.W), 0)))
 	}
 	hasTranslation := e.translation() != nil
-	pal.float(bar).Children(func() {
+	pal.float(bar, shadeLift).Children(func() {
 		if showStyle && styleUp {
 			a.shotStyleRow(c, d, pal, styleKind, styleInk, styleLv)
 		}
@@ -1495,7 +1602,7 @@ func (a *app) shotSectionMenu(c *ui.Context, d *shotDisplay, pal shotPalette, W,
 			secs = append(secs, sec)
 		}
 	}
-	pal.float(m).Children(func() {
+	pal.float(m, shadePop).Children(func() {
 		text(c, tr("存入分组"), 11, 16, 400, pal.muted).Padding(4, 8)
 		if len(secs) == 0 {
 			text(c, tr("没有可存入的分组"), 11, 16, 400, pal.muted).Padding(4, 8)
@@ -1685,8 +1792,8 @@ func (a *app) shotCallouts(c *ui.Context, d *shotDisplay, shapes []*shot.Shape, 
 		}
 		note := strings.Join(lines, "\n")
 		// 不穿透：右键「复制说明」（多行说明单独贴到别处）；标签只盖住框内左上角一小块，画图从别处起手即可
-		ui.Row(c).Absolute().Left(f32((t.X+t.W)*z)).Top(f32(t.Y*z)).MinHeight(f32(t.H*z)).MaxWidth(240).Padding(padY, 6).AlignItems(ui.Center).
-			Radius(0, rr(8), rr(8), 0).Background(cardBg).Border(1, cardBorder).Shadow(0, 6, 16, -4, gray(0, 0.12)).Cursor(ui.CursorDefault).
+		shade(ui.Row(c).Absolute().Left(f32((t.X+t.W)*z)).Top(f32(t.Y*z)).MinHeight(f32(t.H*z)).MaxWidth(240).Padding(padY, 6).AlignItems(ui.Center).
+			Radius(0, rr(8), rr(8), 0).Background(cardBg).Border(1, cardBorder), lightTokens, shadeRest).Cursor(ui.CursorDefault).
 			Key(fmt.Sprintf("cl-%d", n)).Label(fmt.Sprintf(tr("批注 %d 说明"), n)).
 			ContextMenu(func(m *ui.Menu) {
 				if m.Item(tr("复制说明")).Chosen() {
@@ -1734,8 +1841,8 @@ func (a *app) shotNoteCard(c *ui.Context, d *shotDisplay, shapes []*shot.Shape, 
 		card.Top(f32(below))
 	}
 	// 多行说明：⏎ 换行、随内容长高（最多 6 行后滚动）；编号贴片与右侧「⌘⏎」完成钮对齐首行。
-	card.Width(cardW).Padding(4, 6, 4, 4).Gap(8).Radius(rr(8)).AlignItems(ui.Start).
-		Background(cardBg).Border(1, cardBorder).Shadow(0, 1, 2, 0, gray(0, 0.08)).Shadow(0, 6, 16, -4, gray(0, 0.12)).Cursor(ui.CursorDefault).
+	shade(card.Width(cardW).Padding(4, 6, 4, 4).Gap(8).Radius(rr(8)).AlignItems(ui.Start).
+		Background(cardBg).Border(1, cardBorder), lightTokens, shadePop).Cursor(ui.CursorDefault).
 		Children(func() {
 			ui.Box(c).Height(24).MinWidth(24).Padding(0, 4).Radius(rr(8)).Center().Shrink(0).Background(shotColor(color)).
 				Children(func() { text(c, fmt.Sprint(n), 11, 16, 700, shotColor(shot.NumberTextColor(color))) })
@@ -1793,9 +1900,8 @@ func (a *app) shotHoverTip(c *ui.Context, d *shotDisplay, W, H float64) {
 	} else {
 		cx = W / 2
 	}
-	tip := ui.Box(c).Absolute().Left(f32(cx)-w/2).Width(w).Padding(4, 8).Center().Radius(rr(8)).
-		Background(gray(0, 0.82)).Border(1, gray(1, 0.14)).
-		Shadow(0, 4, 10, -2, gray(0, 0.22)).PassThrough().Key("shot-hover-tip").Role(ui.RoleTooltip)
+	tip := shade(ui.Box(c).Absolute().Left(f32(cx)-w/2).Width(w).Padding(4, 8).Center().Radius(rr(8)).
+		Background(gray(0, 0.82)).Border(1, gray(1, 0.14)), lightTokens, shadeLift).PassThrough().Key("shot-hover-tip").Role(ui.RoleTooltip)
 	below, above, up := r.Y+r.H+12, r.Y-12-h, false
 	if b := e.tipBar; r.X >= b.X && r.Y >= b.Y && r.X+r.W <= b.X+b.W && r.Y+r.H <= b.Y+b.H { // 工具条里的：说明出在整条外侧，上面一行的往上、下面一行的往下
 		below, above = b.Y+b.H+5, b.Y-5-h

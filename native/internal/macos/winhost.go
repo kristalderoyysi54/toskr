@@ -49,6 +49,10 @@ type StackWin struct {
 	Shelved bool
 }
 
+// Tiny：系统压在应用窗口上的小控件，不算应用自己的窗口。窗口正被单独取画面时，系统会在它的进程里给它左上角压一扇，
+// 也在第 0 层（实测 66×20）。台前调度的缩略图本来就小，不算。
+func (w StackWin) Tiny() bool { return !w.Shelved && (w.Frame.W < 120 || w.Frame.H < 80) }
+
 // ShelfMax：台前调度左侧缩略图的边长上限（实测 50–250pt）。窗口本身在左侧条外按住标题栏拖动时也有替身，但大小是窗口原样。
 const ShelfMax = 320
 
@@ -687,6 +691,21 @@ func SetWindowLevel(nsWindow uintptr, level int) {
 	}
 	load()
 	objc.ID(nsWindow).Send(sel("setLevel:"), level)
+}
+
+// SetWindowManaged：调度中心里照常列出这扇窗口、⌘` 也轮得到它。普通层级的窗口本来就这样；高一层的，系统默认当浮层藏起来。
+func SetWindowManaged(nsWindow uintptr, on bool) {
+	if nsWindow == 0 {
+		return
+	}
+	load()
+	const managed, cycle = 1 << 2, 1 << 5 // NSWindowCollectionBehaviorManaged、ParticipatesInCycle
+	w := objc.ID(nsWindow)
+	b := objc.Send[uint](w, sel("collectionBehavior")) &^ (managed | cycle)
+	if on {
+		b |= managed | cycle
+	}
+	w.Send(sel("setCollectionBehavior:"), b)
 }
 
 // OrderWindow：把本应用的窗口排到窗口 other 的正上方（above）或正下方；other 可以是别的应用的窗口（两者要在同一层级）。界面线程调。

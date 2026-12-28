@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -25,6 +27,8 @@ func init() {
 	focusBadges = func() map[string]string { return nil } // 也不读这台机器的 Dock
 	hotkeyOn, hotkeyOff = func(string, func()) error { return nil }, func(string) {}
 	hotkeyTaken = func(string) bool { return false }
+	// 选打码工具时不真去识别
+	lineOCR = func(*image.RGBA) ([]macos.OCRLine, error) { return nil, nil }
 	detailAutosave = time.Hour                           // 默认 2 秒：用例早结束了，才在后面的用例里写那个已经删掉的库
 	fusePhotoWait = time.Minute                          // 机器忙时假取图也会超过 250ms，那张图就被丢掉
 	store.FileSync = func(*os.File) error { return nil } // 每次真刷盘约 6ms，多进程同时跑还要在磁盘上排队

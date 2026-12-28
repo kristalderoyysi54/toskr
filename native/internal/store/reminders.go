@@ -9,11 +9,9 @@ import (
 
 // 任务 → 苹果「提醒事项」同步的纯逻辑（同 Tauri apple_reminders.rs plan + appleReminders.ts desiredReminders +
 // notesStore markAppleReminderSync / importAppleReminders / applyAppleReminderTheirs）。
-// 关联键是提醒的 URL toskr://task/<任务 id>，不另存映射表。优先级、完成、响铃以 Toskr 为准；
+// 关联键是提醒的 URL（toskr://task/<任务 id>，见 links.go），不另存映射表。优先级、完成、响铃以 Toskr 为准；
 // 标题、备注、到期按「上次同步的值」三方比较：只有对端改了就回流，两边都改以 Toskr 为准并报冲突。
 // 其余回传只有「对端勾了完成」与「在列表里新建（导入为任务）」。不推重复规则（苹果完成重复提醒会顺延）。
-
-const ReminderURLPrefix = "toskr://task/"
 
 // DueParts 是本地日历时刻；只有日期的提醒 H / Mi 为 -1。
 type DueParts struct{ Y, M, D, H, Mi int }

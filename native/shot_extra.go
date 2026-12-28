@@ -215,7 +215,7 @@ func (a *app) shotOCRPanel(c *ui.Context, d *shotDisplay, pal shotPalette, toolb
 		c.Invalidate()
 	}
 	noText := !o.busy && len(o.lines) == 0 && strings.TrimSpace(o.text) == ""
-	pal.float(panel).Children(func() {
+	pal.float(panel, shadePop).Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			title := tr("识别结果")
 			if o.busy {

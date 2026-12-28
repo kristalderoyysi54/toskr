@@ -386,7 +386,10 @@ func (a *app) settingsView(c *ui.Context) {
 						title: trAs("悬停显示最后的回答", "Show last reply on hover"), icon: "message-square-text",
 						hint:    trAs("只读本机的会话记录，不保存、不上传", "Reads local session logs. Nothing is saved or sent"),
 						tip:     trAs("支持 Claude Code、Codex 和 Antigravity。正在看的窗口不显示", "Works with Claude Code, Codex and Antigravity. The window you're viewing is skipped"),
-						control: setToggle(st.FuseLastWords, func(s *store.Settings, v bool) { s.FuseLastWords = v })})},
+						control: setToggle(st.FuseLastWords, func(s *store.Settings, v bool) { s.FuseLastWords = v })}, setRow{
+						title: trAs("AI 在跑时电脑不睡眠", "Stay awake while AI works"), icon: "coffee",
+						hint:    trAs("屏幕照常熄灭，合上盖子仍会睡眠", "The display still turns off, and closing the lid still sleeps"),
+						control: setToggle(!st.FuseAwakeOff, func(s *store.Settings, v bool) { s.FuseAwakeOff = !v })})},
 				// 规则用到的两样：命中后推到手机、框选区域的文字识别。框选区域那里会跳过来，不能排到页底
 				{title: tr("规则"), rows: []setRow{a.barkRow(c, k, s), a.localOCRRow(c, k, s)}},
 				{title: trAs("工作台与专注", "Work & focus"), rows: slices.Concat(a.bossRows(c, k, s), a.focusLockRows(c, k, s, st, &changed), a.offworkRows(c, k, s, st))},
@@ -572,7 +575,7 @@ func (a *app) settingsView(c *ui.Context) {
 		}},
 		{label: "更多功能", icon: "blocks", subs: featureSubs(st), sections: append([][]setSection{
 			{a.featureSwitches(c, k, s, st)},
-			{{title: tr("AI 智能"), rows: a.aiSettingsRows(c, k, s, st, &changed)}},
+			{{title: tr("AI 智能"), rows: a.aiSettingsRows(c, k, s, st, &changed)}, a.dropSection(c, s)},
 			{
 				{title: tr("提醒"), rows: []setRow{
 					{title: tr("任务到期与账单提醒"), hint: tr("Toskr 没开时不提醒，下次打开补上"), control: setToggle(st.DueReminders, func(s *store.Settings, v bool) { s.DueReminders = v })},
@@ -732,6 +735,7 @@ func (a *app) dataSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 	health := cmpOr(a.health, tr("只报告，不改数据"))
 	return []setSection{
 		{title: tr("备份与导入"), rows: backup},
+		a.vaultSection(c, s),
 		{title: tr("定期自动备份"), rows: a.autoBackupRows(c, k, s)},
 		{title: tr("恢复点"), rows: a.recoveryRows(c, k, s)},
 		{title: tr("维护"), rows: []setRow{{title: tr("数据健康检查"), hint: health, control: func() {
@@ -1129,6 +1133,9 @@ func (a *app) agentHookRows(c *ui.Context, k tokens, s settingsTokens) []setRow 
 			case "codex":
 				row.hint = trAs("接入后在 Codex 运行 /hooks 确认", "After connecting, run /hooks in Codex to confirm")
 			}
+		}
+		if st == agentStale {
+			row.hint = trAs("接入的是旧版，更新后状态才完整", "Connected with an older version. Update for all states")
 		}
 		heard := agentStateCache.heard[ak.id] == agentHeardYes
 		if st == agentOn {

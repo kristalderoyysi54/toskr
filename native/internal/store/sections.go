@@ -353,8 +353,8 @@ func mergedContent(sources []Note, sep string) Note {
 }
 
 // Merge 同 Tauri mergeNotes 笔记分支：合并卡留在最上面那张的位置与身份（新 ID），其余卡消费掉；
-// 内容按列表底→顶（捕获先后）合成，图片一并带上。originals 按存储顺序，供 Unmerge 原样放回。
-func (s *Store) Merge(ids []string, sep string) (Note, []Note, bool) {
+// 内容按列表底→顶（捕获先后）合成，asGiven 时按 ids 的先后；图片一并带上。originals 按存储顺序，供 Unmerge 原样放回。
+func (s *Store) Merge(ids []string, sep string, asGiven bool) (Note, []Note, bool) {
 	var merged Note
 	var originals []Note
 	ok := false
@@ -379,8 +379,7 @@ func (s *Store) Merge(ids []string, sep string) (Note, []Note, bool) {
 			originals = nil
 			return false
 		}
-		src := slices.Clone(originals)
-		slices.Reverse(src)
+		src := mergeOrder(slices.Clone(originals), ids, asGiven)
 		c := mergedContent(src, sep)
 		merged = originals[0]
 		merged.ID, merged.Done, merged.HTML, merged.UpdatedAt = newID(), false, "", time.Now()
@@ -411,8 +410,18 @@ func MergeDomainsMixed(notes []Note) bool {
 	return clips > 0 && clips < len(notes)
 }
 
-// MergeClipsAsNew：剪贴板域是历史记录，合并不消费原卡——按捕获先后（列表底→顶）拼成一张新组合卡置顶（同 Tauri mergeNotes 剪贴分支）。
-func (s *Store) MergeClipsAsNew(ids []string, sep string) (Note, bool) {
+// mergeOrder：合成的先后。src 是存储顺序；asGiven 时按 ids，否则反过来（列表底→顶 = 捕获先后）。
+func mergeOrder(src []Note, ids []string, asGiven bool) []Note {
+	if asGiven {
+		slices.SortStableFunc(src, func(x, y Note) int { return slices.Index(ids, x.ID) - slices.Index(ids, y.ID) })
+	} else {
+		slices.Reverse(src)
+	}
+	return src
+}
+
+// MergeClipsAsNew：剪贴板域是历史记录，合并不消费原卡——拼成一张新组合卡置顶（同 Tauri mergeNotes 剪贴分支），先后同 Merge。
+func (s *Store) MergeClipsAsNew(ids []string, sep string, asGiven bool) (Note, bool) {
 	var combo Note
 	ok := false
 	_ = s.mutate(func() bool {
@@ -432,8 +441,7 @@ func (s *Store) MergeClipsAsNew(ids []string, sep string) (Note, bool) {
 		if len(src) < 2 {
 			return false
 		}
-		slices.Reverse(src)
-		c := mergedContent(src, sep) // 图片一并带上；纯图片合成组合图卡（同 Tauri）
+		c := mergedContent(mergeOrder(src, ids, asGiven), sep) // 图片一并带上；纯图片合成组合图卡（同 Tauri）
 		combo = Note{ID: newID(), Section: SectionClipboard, Text: c.Text, Kind: c.Kind, Blocks: c.Blocks, CodeLang: c.CodeLang, Tags: c.Tags,
 			ImageFile: c.ImageFile, ImageW: c.ImageW, ImageH: c.ImageH, Attachments: c.Attachments, ImageAlts: c.ImageAlts, CreatedAt: time.Now(), MergedFrom: len(src)}
 		s.notes = slices.Concat([]Note{combo}, s.notes)

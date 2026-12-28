@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -85,6 +84,7 @@ func (a *app) notePanelKeys(c *ui.Context) {
 
 func openPrivacy(pane string) {
 	_ = exec.Command("open", "x-apple.systempreferences:com.apple.preference.security?"+pane).Start()
+	guideOpen(pane)
 }
 
 // resetInputMonitoring：删掉本应用的输入监控旧条目（签名变了旧条目不生效），再打开设置让用户重新勾选。
@@ -101,12 +101,8 @@ func (a *app) resetInputMonitoring() {
 
 // restartApp：退出后由 shell 重新打开本 .app。
 func (a *app) restartApp() {
-	exe, err := os.Executable()
-	if err != nil {
-		return
-	}
-	bundle := filepath.Dir(filepath.Dir(filepath.Dir(exe))) // …/Toskr Native.app/Contents/MacOS/Toskr Native
-	if !strings.HasSuffix(bundle, ".app") {
+	bundle := appBundle()
+	if bundle == "" {
 		a.showHUD("warn", tr("当前不是从 .app 运行，无法自动重启"))
 		return
 	}
@@ -192,7 +188,7 @@ func bannerButton(c *ui.Context, s settingsTokens, label string) bool {
 	if b.Hovered() {
 		bg = s.btnHover
 	}
-	b.Background(bg).Shadow(0, 1, 2, 0, s.btnShadow).Children(func() { text(c, tr(label), 11, 16, 500, s.btnFg).SingleLine() })
+	shade(b.Background(bg), tok(c), shadeRest).Children(func() { text(c, tr(label), 11, 16, 500, s.btnFg).SingleLine() })
 	return b.Clicked()
 }
 

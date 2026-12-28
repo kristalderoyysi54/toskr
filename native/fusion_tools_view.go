@@ -721,12 +721,14 @@ func (a *app) fuseSuggestionView(c *ui.Context, k tokens, r *fuseRunState, first
 					a.fuseToolsRepaint()
 				})
 			}
-			if button(c, stok(c), tr("仅复制")) {
-				if !a.deliverBusy && core.TryWriteOwn(a.sys, []macos.Item{{macos.TypeString: []byte(safe)}}) {
-					a.showHUD("ok", tr("已复制，未发送"))
-				} else {
-					a.showHUD("warn", trAs("未能复制，请检查剪贴板", "Clipboard unavailable. Copy failed."))
-				}
+			if button(c, stok(c), copyLabel(c, "fuse-draft", tr("仅复制"))) {
+				copyBy(c, "fuse-draft", func() {
+					if !a.deliverBusy && core.TryWriteOwn(a.sys, []macos.Item{{macos.TypeString: []byte(safe)}}) {
+						a.saidCopied(tr("已复制，未发送"))
+					} else {
+						a.showHUD("warn", trAs("未能复制，请检查剪贴板", "Clipboard unavailable. Copy failed."))
+					}
+				})
 			}
 		})
 	})

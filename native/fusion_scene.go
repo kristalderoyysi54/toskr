@@ -49,7 +49,7 @@ func (a *app) fuseSceneTake() *fuseScene {
 	sc := &fuseScene{Pins: slices.Clone(a.pins)}
 	if front, ok := a.sys.Frontmost(); ok {
 		for _, w := range a.fuseDragHost().Stack() {
-			if w.PID == int32(front.PID) && w.Layer == 0 {
+			if w.PID == int32(front.PID) && w.Layer == 0 && !w.Tiny() {
 				sc.Front = fuseSceneWin{ID: w.ID, PID: w.PID, Bundle: front.BundleID}
 				break
 			}
@@ -165,7 +165,8 @@ func (q *fuseQuietOpen) match(h fuseHost) []macos.Win {
 	for i, m := range q.set.Members {
 		if i < len(q.wins) && q.wins[i].ID != 0 {
 			w := q.wins[i]
-			if pid, ok := h.Owner(w.ID); ok && pid == w.PID && slices.Contains(h.Running(m.Bundle), pid) {
+			// 应用已经收起来的（微信登录后的登录窗口）编号也还在，摆不出来：按标题找它现在露着的
+			if pid, ok := h.Owner(w.ID); ok && pid == w.PID && slices.Contains(h.Running(m.Bundle), pid) && (h.OnScreen(w.ID) || !h.Folded(w.ID)) {
 				out[i] = macos.Win{ID: w.ID, PID: w.PID, App: m.App, Bundle: m.Bundle, Title: w.Title}
 				continue
 			}
@@ -212,6 +213,7 @@ func (a *app) fuseOpenQuiet(q fuseQuietOpen, live func() bool, then func(slots [
 	fuseAsync(func() {
 		q.await(h)
 		ws := q.match(h)
+		fuseAwaitAnswers(h, ws)
 		a.onMain(func() {
 			if !live() {
 				return
@@ -265,7 +267,7 @@ func (a *app) fuseSceneRestore(sc *fuseScene, live func() bool, then func(comple
 		f := a.fuse
 		complete := true
 		for i, s := range slots {
-			complete = complete && (s != nil || sc.Wins[i].Away) // 记的时候就不在的，没回来不算缺
+			complete = complete && (s != nil || sc.Wins[i].Away || f.waits(i)) // 记的时候就不在的、等着补回的，不算缺
 		}
 		diag.Push("融合: 恢复现场，窗口 %d 个（都在=%v），停靠笔记 %d 条，暂存 %d 条", n, complete, len(sc.Wins)-n, len(sc.Stash))
 		slots = append(slots, make([]*fuseSlot, len(sc.Wins)-n)...)

@@ -129,7 +129,7 @@ func (a *app) cardLayoutOf(c *ui.Context, n store.Note) cardLayout {
 		}
 		e = cardHit{q: a.query, text: n.Text, title: n.Title, ocr: n.OCR}
 		e.body, e.lines = a.cardFindHit(c, n, l)
-		for _, s := range splitHighlight(n.Title+"\n"+n.Text, a.query) {
+		for _, s := range splitHighlight(n.Title+"\n"+n.Text, a.marksFor(n)) {
 			if s.hit {
 				e.n++
 			}
@@ -156,13 +156,14 @@ type cardHit struct {
 // cardFindHit：命中处看不见时，正文换成什么、排几行。没有标题的留住开头一行（认得出是哪张），下面接命中处前后的文字；
 // 图片卡命中的是图里的字或图片说明，就写那一行。
 func (a *app) cardFindHit(c *ui.Context, n store.Note, l cardLayout) (string, int) {
+	q := a.marksFor(n)
 	if n.Kind == "image" {
-		if hasHit(n.Title, a.query) || hasHit(l.body, a.query) {
+		if hasHit(n.Title, q) || hasHit(l.body, q) {
 			return "", 0
 		}
-		s := ocrHitLine(n, a.query)
+		s := ocrHitLine(n, q)
 		for _, alt := range n.AltTexts() {
-			if s == "" && hasHit(alt, a.query) {
+			if s == "" && hasHit(alt, q) {
 				s = alt
 			}
 		}
@@ -186,8 +187,8 @@ func (a *app) cardFindHit(c *ui.Context, n store.Note, l cardLayout) (string, in
 		return max(int(h/max(one, 1)+0.5), 1)
 	}
 	low := strings.ToLower(l.body)
-	at, hit := firstHit(low, store.SearchMarks(a.query))
-	if at < 0 && hasHit(cmpOr(n.Title, l.auto), a.query) {
+	at, hit := firstHit(low, store.SearchMarks(q))
+	if at < 0 && hasHit(cmpOr(n.Title, l.auto), q) {
 		return "", 0 // 命中的是标题
 	}
 	if at >= 0 && len(low) == len(l.body) && measure(l.body[:at+hit]) <= l.lines {
@@ -205,9 +206,9 @@ func (a *app) cardFindHit(c *ui.Context, n store.Note, l cardLayout) (string, in
 		head += "\n"
 	}
 	perLine := int(w / size)
-	sn := searchSnippet(n.Text, a.query, 10, perLine*rows*2)
+	sn := searchSnippet(n.Text, q, 10, perLine*rows*2)
 	if mono { // 代码、报错保留换行：从命中的那一行开始
-		sn = hitLines(n.Text, a.query, rows)
+		sn = hitLines(n.Text, q, rows)
 	}
 	if sn == "" {
 		return "", 0
@@ -411,11 +412,11 @@ func (a *app) cardRow(c *ui.Context, k tokens, n store.Note, l cardLayout, activ
 			ui.Column(c).Margin(mt, 0, 0, 0).Height(float32(l.lines) * l.lineH).Clip().Children(func() {
 				switch {
 				case n.Kind == "link":
-					highlightText(c, k, l.body, a.query, lsz(l.r, 11), l.lineH, k.muted).SingleLine()
+					highlightText(c, k, l.body, a.marksFor(n), lsz(l.r, 11), l.lineH, k.muted).SingleLine()
 				case isCode(n) || l.log:
 					a.codeText(c, k, n, l)
 				default:
-					doneText(highlightText(c, k, l.body, a.query, lsz(l.r, 12), l.lineH, k.fg).Wrap().MaxLines(l.lines), k, n)
+					doneText(highlightText(c, k, l.body, a.marksFor(n), lsz(l.r, 12), l.lineH, k.fg).Wrap().MaxLines(l.lines), k, n)
 				}
 			})
 			above = true
@@ -455,7 +456,7 @@ func (a *app) cardTitleRow(c *ui.Context, k tokens, n store.Note, l cardLayout) 
 			if strings.TrimSpace(n.Title) == "" {
 				col = k.muted
 			}
-			doneText(highlightText(c, k, shownTitle(n), a.query, lsz(l.r, 12.5), l.headH, col).FontWeight(600).SingleLine().Shrink(1), k, n)
+			doneText(highlightText(c, k, shownTitle(n), a.marksFor(n), lsz(l.r, 12.5), l.headH, col).FontWeight(600).SingleLine().Shrink(1), k, n)
 			return
 		}
 		if n.Kind == "link" {
@@ -467,14 +468,14 @@ func (a *app) cardTitleRow(c *ui.Context, k tokens, n store.Note, l cardLayout) 
 				}
 			})
 			t := cmpOr(strings.TrimSpace(n.Title), cmpOr(n.LinkTitle, linkHost(cmpOr(n.URL, n.Text))))
-			doneText(highlightText(c, k, t, a.query, lsz(l.r, 12.5), l.headH, k.fg).FontWeight(600).SingleLine().Shrink(1), k, n)
+			doneText(highlightText(c, k, t, a.marksFor(n), lsz(l.r, 12.5), l.headH, k.fg).FontWeight(600).SingleLine().Shrink(1), k, n)
 			return
 		}
 		t := strings.TrimSpace(n.Title)
 		if t == "" {
 			t = l.auto
 		}
-		doneText(highlightText(c, k, t, a.query, lsz(l.r, 12.5), l.headH, k.fg).FontWeight(600).SingleLine().Shrink(1), k, n)
+		doneText(highlightText(c, k, t, a.marksFor(n), lsz(l.r, 12.5), l.headH, k.fg).FontWeight(600).SingleLine().Shrink(1), k, n)
 	})
 }
 
@@ -500,7 +501,7 @@ func (a *app) cardMetaRow(c *ui.Context, k tokens, n store.Note, l cardLayout, a
 	ui.Row(c).Margin(mt, 0, 0, 0).Height(cardFootH).FillWidth().Gap(5).Shrink(0).AlignItems(ui.Center).Clip().Key("row-meta").Children(func() {
 		lead := ui.Box(c).Shrink(0).Key("row-lead")
 		lead.AnimatePose(ui.Pose{Scale: map[bool]float32{true: 1.1, false: 1}[active]}, springControl)
-		lead.Children(func() { a.listLeadAt(c, k, n, listIcon) })
+		lead.Children(func() { a.rankOrIcon(c, k, n, listIcon) })
 		ui.Row(c).Height(cardFootH).Grow(1).Basis(0).Gap(4).AlignItems(ui.Center).Clip().Children(func() {
 			if isCode(n) && !n.Blur && a.appIcon(n.BundleID) != nil {
 				licon(c, "braces", 11, k.muted).Shrink(0)

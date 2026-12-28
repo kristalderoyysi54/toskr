@@ -101,6 +101,7 @@ func (platinumTheme) DetailHeader(a *app, c *ui.Context, k tokens, n store.Note)
 		text(c, title, 12, 14, 700, ptBlack).SingleLine().Padding(0, 3).Shrink(1).MaxWidth(320)
 		ptStripes(c)
 		a.detailSourceAndSave(c, k, n)
+		a.detailPastBtn(c, k, n)
 		pinned, pinTip, togglePin := a.detailPin(n.ID, true)
 		pin := tipOf(c, ui.Box(c).Size(20, 18).Background(ptG300).Border(1, ptG800).Center(), pinTip).Role(ui.RoleButton).Label(pinTip)
 		col := ptBlack

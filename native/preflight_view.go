@@ -120,7 +120,7 @@ func pfPrimary(c *ui.Context, k tokens, key, label string) bool {
 		if b.Hovered() {
 			bg = s.btnHover
 		}
-		b.Border(1, s.btnBorder).Shadow(0, 1, 2, 0, s.btnShadow)
+		shade(b.Border(1, s.btnBorder), k, shadeRest)
 		fadeColor(b, "bg", bg, tweenControl)
 		b.AnimatePose(ui.Pose{Y: pressY(b.Pressed())}, tweenControl)
 	}

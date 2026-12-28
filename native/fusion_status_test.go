@@ -89,7 +89,10 @@ func TestFuseStateMarkRender(t *testing.T) {
 		if c := contrast(fuseDoneColor(ground, ink), ground); c < 3 {
 			t.Errorf("「已完成」的勾在底色 %v 上对比度 %.2f < 3", ground, c)
 		}
-		for _, st := range []fuseState{fuseNews, fuseRun, fuseAsk, fuseDone} {
+		if c := contrast(fuseFailColor(ground, ink), ground); c < 3 {
+			t.Errorf("「出错停下」的三角在底色 %v 上对比度 %.2f < 3", ground, c)
+		}
+		for _, st := range []fuseState{fuseNews, fuseRun, fuseAsk, fuseDone, fuseFail} {
 			f.badges = map[int32]fuseBadge{42: {news: st == fuseNews}}
 			if st >= fuseRun {
 				f.agents = fuseAgents{sess: map[string]*fuseSess{"claude:s": {pid: 500, state: st}}, owner: map[int32]int32{500: 42}}

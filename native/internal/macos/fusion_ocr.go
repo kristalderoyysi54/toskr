@@ -97,7 +97,7 @@ func FusionOCR(pid int32, id uint32, frame, limit Rect, exclude []Rect, state *F
 // 即使进程没变，也不能在切到它的另一个窗口后继续识别旧窗。
 func fusionOCRFront(stack []StackWin, pid int32, id uint32, frame Rect) bool {
 	for _, win := range stack {
-		if win.PID == pid && win.Layer == 0 {
+		if win.PID == pid && win.Layer == 0 && !win.Tiny() {
 			return win.ID == id && win.Frame == frame
 		}
 	}

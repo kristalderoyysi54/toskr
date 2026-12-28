@@ -52,7 +52,7 @@ func TestFuseOutboxReview(t *testing.T) {
 	if f.cur != one || len(a.pending) > 0 || len(sys.sent()) != 0 {
 		t.Fatal("只切窗")
 	}
-	a.reviewOutbox(q)
+	a.reviewOutbox(q, len(q.refs))
 	if len(a.pending) != 3 || a.pending[1].ID != first.id || a.draftTarget.window != one.ID || a.draftTarget.outbox == nil {
 		t.Fatalf("待发必须先逐窗核对，pending=%v hud=%q", a.pending, a.hudText)
 	}
@@ -60,19 +60,19 @@ func TestFuseOutboxReview(t *testing.T) {
 	if len(f.tools.outbox) != 2 || a.draftTarget.outbox != nil {
 		t.Fatal("取消后应保留待发并解除冻结")
 	}
-	a.reviewOutbox(q)
+	a.reviewOutbox(q, len(q.refs))
 	if err := a.store.Update(first.id, "新的构建日志"); err != nil {
 		t.Fatal(err)
 	}
 	a.pfSubmit()
-	a.reviewOutbox(q)
+	a.reviewOutbox(q, len(q.refs))
 	if len(a.pending) > 0 || len(sys.sent()) != 0 {
 		t.Fatal("源卡变化保护失效")
 	}
 	a.fuseToolsOpen(false)
 	tt.Frame()
 	toolsClick(t, tt, "采用新版")
-	a.reviewOutbox(q)
+	a.reviewOutbox(q, len(q.refs))
 	if len(a.pending) != 3 || a.pending[1].Text != "新的构建日志" {
 		t.Fatal("未采用新内容", a.hudText)
 	}
@@ -90,7 +90,7 @@ func TestFuseOutboxIdentity(t *testing.T) {
 	s := f.cur
 	a.fuseQueueFor(s, a.notes)
 	q := f.tools.outboxFor(s)
-	a.reviewOutbox(q)
+	a.reviewOutbox(q, len(q.refs))
 	if len(a.pending) == 0 {
 		t.Fatal("应进入预检", a.hudText)
 	}
@@ -107,7 +107,7 @@ func TestFuseOutboxIdentity(t *testing.T) {
 	replacement := *s
 	f.slots = append(f.slots, &replacement)
 	a.fuseSetCur(&replacement, "相同应用和窗口号")
-	a.reviewOutbox(q)
+	a.reviewOutbox(q, len(q.refs))
 	if len(a.pending) != 0 {
 		t.Fatal("不能改投重用窗口号的新窗口")
 	}

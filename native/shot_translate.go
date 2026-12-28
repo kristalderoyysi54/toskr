@@ -74,7 +74,7 @@ func (o *shotOCR) transSwitch(c *ui.Context, pal shotPalette, s *shot.Shape) {
 			col, weight := pal.muted, 500
 			switch {
 			case o.mode == i:
-				b.Background(pal.surface).Shadow(0, 1, 2, 0, pal.k.floatShadowA)
+				shade(b.Background(pal.surface), pal.k, shadePick)
 				col, weight = pal.fg, 600
 			case b.Hovered():
 				b.Background(pal.hover)

@@ -64,9 +64,11 @@ func (a *app) diagSections(c *ui.Context, k tokens, s settingsTokens) []setSecti
 	return []setSection{
 		{key: "diag-card", rows: []setRow{ // 有 body：rows 只供搜索
 			{title: trAs("复制诊断信息", "Copy diagnostics"), control: func() {
-				if button(c, s, "复制") {
-					a.copyDiag()
-					a.showHUD("ok", trAs("诊断信息已复制", "Diagnostics copied"))
+				if button(c, s, copyLabel(c, "diag", "复制")) {
+					copyBy(c, "diag", func() {
+						a.copyDiag()
+						a.saidCopied(trAs("诊断信息已复制", "Diagnostics copied"))
+					})
 				}
 			}},
 			{title: tr("打开日志文件"), control: func() {

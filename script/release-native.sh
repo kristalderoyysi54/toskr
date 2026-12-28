@@ -64,6 +64,7 @@ p = "native/mygo.json"
 d = json.load(open(p))
 d["name"], d["identifier"], d["version"] = "Toskr", "com.toskr.app", sys.argv[1]
 d["updates"]["tagPrefix"] = "v"   # 与旧版同一条发布线：latest 即最新
+d["urlSchemes"] = ["toskr"]   # 迭代期声明的是 toskr-native：两个都装着时，点提醒里的地址不会互相抢（native/links.go）
 d["macos"]["infoPlist"] = {k: (v.replace("Toskr Native", "Toskr") if isinstance(v, str) else v) for k, v in d["macos"]["infoPlist"].items()}
 open(p, "w").write(json.dumps(d, ensure_ascii=False, indent=2) + "\n")
 PY
@@ -95,6 +96,7 @@ for APP in "$OUT/darwin-amd64/Toskr.app" "$OUT/darwin-arm64/Toskr.app"; do
 ARCH=$([[ "$APP" == *amd64* ]] && echo x86_64 || echo arm64)
 plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Contents/Info.plist"; }
 [[ "$(plist CFBundleIdentifier)" == com.toskr.app && "$(plist CFBundleShortVersionString)" == "$VERSION" ]] || { echo "包标识或版本不对"; exit 1; }
+[[ "$(plist CFBundleURLTypes:0:CFBundleURLSchemes | tr -d ' \n')" == "Array{toskr}" ]] || { echo "包里声明的链接地址不是 toskr（点「提醒事项」里的任务会打不开，或者抢了迭代版的）"; exit 1; }
 EXE="$APP/Contents/MacOS/$(plist CFBundleExecutable)"
 [[ -x "$EXE" ]] || { echo "CFBundleExecutable 指向的文件不存在"; exit 1; }
 codesign --verify --deep --strict "$APP" || { echo "codesign 校验失败"; exit 1; }

@@ -88,6 +88,7 @@ func fuseRailIconMotion(c *ui.Context, slot, cell ui.Element, pressed, dragging,
 func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt func(float32) ui.Color) (pick, detach *fuseSlot, drop func()) {
 	// 排序、分类、编号、选中都按格（fusion_page.go）
 	items := f.railItems()
+	clear(f.fill.cells)
 	xmas := a.fuseXmas() // 节日装饰（fusion_xmas.go）
 	ids := make([]string, len(items))
 	for i, it := range items {
@@ -248,6 +249,9 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 						}
 						if it.page != nil { // 一页并排：叠放图标，点它恢复整页；不能拖（拖动排序、拖到舞台都按单个窗口）
 							cell := a.fuseRailPage(c, at(i), f, it, i)
+							if act := a.fuseRailFillCell(c, f, it, cell, fuseInkOn(at(i))); act != nil {
+								drop = act
+							}
 							fuseRailIconMotion(c, slot, cell, cell.Pressed() && !slices.Contains(it.slots, f.cur), false, false, px-fuseRailW/2, py-offset[i]-fuseRailCell/2)
 							pg := it.page
 							cell.ContextMenu(func(m *ui.Menu) {
@@ -275,6 +279,8 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 										detach = x
 									}
 								}
+								m.Separator()
+								a.fuseTintItem(m, it.slots...)
 							})
 							if cell.Clicked() {
 								pick = it.lead(f.cur)
@@ -284,6 +290,9 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 						to := f.railPick(it)
 						s := it.lead(f.cur) // 同一应用的几扇：名字、图标、菜单以在用的（没在用时是最近用过的）那扇为准
 						cell := a.fuseRailApp(c, at(i), f, it, i)
+						if act := a.fuseRailFillCell(c, f, it, cell, fuseInkOn(at(i))); act != nil {
+							drop = act
+						}
 						cell.Drag(s)
 						if p, ok := cell.DragMissed(); ok {
 							drop = a.fuseRailRelease(c, f, it, p)
@@ -300,6 +309,10 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 						}
 						fuseRailIconMotion(c, slot, cell, cell.Pressed() && to != f.cur, dragging, landed, px-fuseRailW/2, py-offset[i]-fuseRailCell/2)
 						cell.ContextMenu(func(m *ui.Menu) {
+							defer func() { // 最后一项，叠着几扇的那种菜单会提前返回
+								m.Separator()
+								a.fuseTintItem(m, it.slots...)
+							}()
 							each := func(m *ui.Menu, current bool, fn func(x *fuseSlot)) { // 同一应用的几扇逐扇列出
 								for j, x := range it.slots {
 									item := m.Item(a.railTitle(x, j)).ID("win-" + itoa(int(x.railID())))
@@ -376,6 +389,7 @@ func (a *app) fuseRailList(c *ui.Context, f *fusion, top, gap float32, groundAt 
 			fuseXmasRailTree(c, end)
 		}
 		sortListEnd(st, seen)
+		f.fill.over, f.fill.next = f.fill.next, ""
 		if !seen && f.railDrag != nil && !f.railDrag.list {
 			f.railDrag.remove.close()
 			f.railDrag = nil

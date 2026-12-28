@@ -189,8 +189,7 @@ func (a *app) fuseGroupView(c *ui.Context) {
 }
 
 func (a *app) fuseGroupCard(c *ui.Context, k tokens, st fuseGroupStep, accent, bg ui.Color) {
-	ui.Column(c).Fill().Padding(16, 18).Gap(12).Radius(rr(16)).Background(bg).Border(1, k.floatBorder).
-		Shadow(0, 8, 22, -5, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).Children(func() {
+	shade(ui.Column(c).Fill().Padding(16, 18).Gap(12).Radius(rr(16)).Background(bg).Border(1, k.floatBorder), k, shadeLift).Children(func() {
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Size(38, 38).Center().Radius(rr(11)).Background(accent.Alpha(.1)).Children(func() {
 				licon(c, "layers", 20, accent)

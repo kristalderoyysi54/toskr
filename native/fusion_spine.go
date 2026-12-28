@@ -201,6 +201,9 @@ func (a *app) fuseSpineItems(c *ui.Context, groundAt func(float32) ui.Color) {
 				}
 			})
 		}
+		if menu := a.fuseSpineCellMenu(f, icon, folder); menu != nil {
+			b.ContextMenu(menu)
+		}
 		if !f.open && f.spineFocus == icon {
 			b.Focus(ui.FocusOptions{PreventScroll: true})
 			f.spineFocus = ""

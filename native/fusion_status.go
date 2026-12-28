@@ -24,7 +24,11 @@ const (
 	fuseDone              // 已完成，尚未查看
 	fuseService           // 仅有常驻服务，不转圈
 	fuseStale             // 钩子报过运行中，但很久没有新事件（fuseStaleAfter）
+	fuseFail              // 出错停下（接口报错、额度用完），尚未查看
 )
+
+// over：这一轮停下了，做完或者出错，看一眼就收掉。
+func (st fuseState) over() bool { return st == fuseDone || st == fuseFail }
 
 type fuseBadge struct {
 	value uint64
@@ -111,8 +115,8 @@ func (a *app) fuseClaudeBusy(f *fusion, w fuseClaudeWindow, work macos.ClaudeWor
 	}
 	before := f.stateOf(s)
 	watched := a.fuseWatched(s.PID)
-	if work.Done && !watched && !s.claudeSaw {
-		s.claudeDone = true
+	if work.Done && !watched && !s.claudeSaw && !s.claudeDone {
+		s.claudeDone, s.claudeDoneAt = true, fuseNow()
 	}
 	if work.Stopped { // 确认做完要再等一拍：记住停下那一刻在不在看，看着它停下、随即切走的不再打勾
 		s.claudeSaw = watched
@@ -199,7 +203,7 @@ func (a *app) fuseFeel(f *fusion) {
 				}
 			}
 			windows := f.claudeWindows.Load()
-			enabled := windows != nil && len(*windows) > 0 && agentKindOf("claude").state() == agentOn
+			enabled := windows != nil && len(*windows) > 0 && agentKindOf("claude").hooked()
 			if !enabled {
 				claude = macos.ClaudeTaskReader{}
 			}
@@ -272,6 +276,12 @@ func (a *app) fuseDockBadges(values map[string]uint64) {
 // fuseSeen：用户看到了当前窗口（换到它、它的应用到了前台）——它的「有更新」消掉。fuseTick 每拍调。
 func (a *app) fuseSeen() {
 	f := a.fuse
+	for _, s := range f.slots {
+		if s.filled && f.onStage(s) { // 拖文字填进去的草稿，看得见了
+			s.filled = false
+			a.fuseRepaint()
+		}
+	}
 	if !a.fuseWatched(f.cur.PID) {
 		return
 	}
@@ -281,18 +291,19 @@ func (a *app) fuseSeen() {
 		diag.Push("融合: %s 的状态 有更新 → 已看", f.cur.Bundle)
 		a.fuseRepaint()
 	}
+	was := f.stateOf(f.cur)
 	lines := f.agents.seen(f.cur)
 	if len(lines) > 0 {
 		agentKeepSeen(lines)
 	}
 	if len(lines) > 0 || f.cur.claudeDone {
 		f.cur.claudeDone = false
-		diag.Push("融合: %s 的状态 已完成 → 已看", f.cur.Bundle)
+		diag.Push("融合: %s 的状态 %s → 已看", f.cur.Bundle, fuseStateNames[was])
 		a.fuseRepaint()
 	}
 }
 
-var fuseStateNames = map[fuseState]string{fuseQuiet: "空闲", fuseNews: "有更新", fuseRun: "运行中", fuseAsk: "等你确认", fuseDone: "已完成", fuseService: "常驻服务", fuseStale: "久无动静"}
+var fuseStateNames = map[fuseState]string{fuseQuiet: "空闲", fuseNews: "有更新", fuseRun: "运行中", fuseAsk: "等你确认", fuseDone: "已完成", fuseService: "常驻服务", fuseStale: "久无动静", fuseFail: "出错停下"}
 
 // 只在已关联的窗口上显示任务，Dock 提醒仍属于整个应用。
 func (f *fusion) stateOf(s *fuseSlot) fuseState {
@@ -342,6 +353,19 @@ func fuseDoneColor(ground ui.Color, ink fuseInk) ui.Color {
 	return ink.fg
 }
 
+// fuseFailColor：「出错停下」的三角的颜色——红色，挑和底色分得开的一档；都分不开时用前景色。
+func fuseFailColor(ground ui.Color, ink fuseInk) ui.Color {
+	for _, c := range fuseReds {
+		if contrast(c, ground) >= 3 {
+			return c
+		}
+	}
+	return ink.fg
+}
+
+// 红色由浅到深三档（tailwind red-500 / 600 / 700）。
+var fuseReds = [...]ui.Color{oklch(0.637, 0.237, 25.331, 1), oklch(0.577, 0.245, 27.325, 1), oklch(0.505, 0.213, 27.518, 1)}
+
 // 绿色由浅到深三档（tailwind green-500 / 600 / 700）。
 var fuseGreens = [...]ui.Color{oklch(0.723, 0.219, 149.579, 1), oklch(0.627, 0.194, 149.214, 1), oklch(0.527, 0.154, 150.069, 1)}
 
@@ -355,7 +379,7 @@ func (a *app) fuseStateMark(c *ui.Context, st fuseState, ground ui.Color, ink fu
 		return
 	}
 	still := reduceMotion(c)
-	dot, done := fuseNewsColor(ground, ink), fuseDoneColor(ground, ink)
+	dot, done, fail := fuseNewsColor(ground, ink), fuseDoneColor(ground, ink), fuseFailColor(ground, ink)
 	// 换状态（运行 → 完成 → 未读）时旧标记缩小淡出、新标记轻弹出来
 	ui.Box(c).Absolute().Right(0).Top(0).Size(fuseMarkSize, fuseMarkSize).PassThrough().Key("state-" + itoa(int(st))).Transition(fusePopTr(c)).Draw(func(p *ui.Painter, r ui.Rect) {
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
@@ -382,6 +406,20 @@ func (a *app) fuseStateMark(c *ui.Context, st fuseState, ground ui.Color, ink fu
 			return
 		case fuseDone: // 绿色的勾：这一轮做完了
 			p.StrokePolyline([][2]float32{{cx - 3, cy + 0.2}, {cx - 0.9, cy + 2.3}, {cx + 3.1, cy - 2.2}}, 1.8, done)
+			return
+		case fuseFail: // 红色三角里一个叹号：形状也和等确认的圆不同，不只靠颜色分
+			var tri ui.Path
+			tri.MoveTo(cx, cy-3.7).LineTo(cx+4.1, cy+3.4).LineTo(cx-4.1, cy+3.4).Close()
+			tri.Join(ui.RoundJoin)
+			p.StrokePath(&tri, 3.4, ground)
+			p.StrokePath(&tri, 1.4, fail)
+			p.FillPath(&tri, fail)
+			on := ui.RGB(0xff, 0xff, 0xff)
+			if contrast(on, fail) < 3 {
+				on = ui.RGB(0x1c, 0x1c, 0x1e)
+			}
+			p.Fill(ui.Rect{X: cx - 0.65, Y: cy - 1.8, W: 1.3, H: 3}, on, 0.65)
+			p.Fill(ui.Rect{X: cx - 0.7, Y: cy + 1.8, W: 1.4, H: 1.4}, on, 0.7)
 			return
 		case fuseRun, fuseStale:
 			// 只在确认有运行中的任务时绘制转圈；久无动静画同一段弧，不转、用次要色。

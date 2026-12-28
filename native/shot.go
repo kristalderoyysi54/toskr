@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -11,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -30,12 +33,16 @@ import (
 
 type shotSession struct {
 	displays   []*shotDisplay
-	wasVisible bool          // 截图前面板开着：取消 / 存入后再打开
-	hiddenPins []*pinWin     // 「截图时隐藏 Toskr」时暂时藏起的钉图，结束后放回
-	front      string        // 截图时前台应用名（入库来源）
-	frontID    string        // 前台应用 bundle id
-	done       chan struct{} // 结束时关闭：停掉光标轮询
-	hint       string        // 遮罩关掉后才弹的气泡（遮罩层级高于气泡，期间弹了也看不见）
+	wasVisible bool            // 截图前面板开着：取消 / 存入后再打开
+	hiddenPins []*pinWin       // 「截图时隐藏 Toskr」时暂时藏起的钉图，结束后放回
+	front      string          // 截图时前台应用名（入库来源）
+	frontID    string          // 前台应用 bundle id
+	done       chan struct{}   // 结束时关闭：停掉光标轮询
+	hint       string          // 遮罩关掉后才弹的气泡（遮罩层级高于气泡，期间弹了也看不见）
+	fail       string          // 一块屏都没截到时的提示
+	wins       []macos.WinRect // 冻结那一刻屏上的窗口，自顶向下
+	web        *shotWeb        // 前台窗口里的网页（shot_from.go）
+	clip       *shotClip       // 剪贴板里原来的内容
 }
 
 type shotDisplay struct {
@@ -46,12 +53,21 @@ type shotDisplay struct {
 	img      *image.RGBA
 	bm       *ui.Bitmap
 	windows  []shot.Rect // 屏上窗口（本屏 pt，自顶向下）：悬停吸附
+	order    []int       // 各窗口在 shotSession.wins 里的下标，和 windows 一一对应
+	work     shot.Rect   // 去掉菜单栏、程序坞之后的范围（本屏 pt）
+	pasted   *shotSolo   // 冻结帧上现在贴着哪扇窗口自己的画面（syncSolo）
 	win      *mygo.Window
+	cursorAt func() shot.Point // 此刻的系统光标（本屏 pt）；主线程调用，用例里不接就只认指针事件
 	ed       shotEditor
 }
 
-// screenshot：托盘「截图」与全局快捷键入口。
-func (a *app) screenshot() {
+// screenshot：全局快捷键入口，按下就截。
+func (a *app) screenshot() { a.screenshotAfter(0) }
+
+// screenshotFromMenu：托盘菜单、命令面板入口。菜单选中后要一会儿才淡完，等它消失再截。
+func (a *app) screenshotFromMenu() { a.screenshotAfter(250 * time.Millisecond) }
+
+func (a *app) screenshotAfter(wait time.Duration) {
 	if a.shot != nil || a.store.Settings().ScreenshotOff {
 		return
 	}
@@ -63,8 +79,9 @@ func (a *app) screenshot() {
 	}
 	s := &shotSession{done: make(chan struct{})}
 	if f, ok := a.sys.Frontmost(); ok && f.PID != a.sys.SelfPID() {
-		s.front, s.frontID = f.Name, f.BundleID
+		s.front, s.frontID, s.web = f.Name, f.BundleID, a.readShotWeb(f)
 	}
+	s.clip = a.readShotClip()
 	// 默认截到的就是屏幕上看到的样子（同 Tauri screenshotHideSelf=false）；开了「截图时隐藏 Toskr」才先藏面板与钉图
 	hideSelf := a.store.Settings().ShotHideSelf
 	s.wasVisible = a.panel != nil && a.panel.IsVisible()
@@ -77,10 +94,12 @@ func (a *app) screenshot() {
 	if hideSelf {
 		a.fuseShotHide() // 融合开着：外框和侧脊也藏
 	}
-	hidMini := false
 	if hideSelf {
 		s.hiddenPins = a.hideAllPins()
-		hidMini = a.miniHold(miniForShot)
+		a.miniHold(miniForShot)
+	}
+	if hideSelf || a.hud != nil && a.hud.IsVisible() {
+		wait = max(wait, 80*time.Millisecond) // 等刚藏起的窗口真正离屏，免得拍进冻结帧
 	}
 	if a.hud != nil {
 		a.hud.Hide()
@@ -88,26 +107,25 @@ func (a *app) screenshot() {
 	a.shot = s
 	displays := mygo.Screen.Displays()
 	go func() {
-		if hideSelf && (s.wasVisible || len(s.hiddenPins) > 0 || hidMini) {
-			time.Sleep(80 * time.Millisecond) // 等面板 / 钉图 / 小窗真正离屏，免得拍进冻结帧
-		}
+		time.Sleep(wait)
 		start := time.Now()
-		frames := make([]*image.RGBA, len(displays))
+		frames, errs := make([]*image.RGBA, len(displays)), make([]error, len(displays))
 		var wg sync.WaitGroup
 		for i, d := range displays {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				img, err := captureRect(d.Bounds)
+				img, err := grabScreen(d.Bounds)
 				if err != nil {
 					diag.Push("截图: 第 %d 屏取帧失败 %v", i, err)
 				}
-				frames[i] = img
+				frames[i], errs[i] = img, err
 			}()
 		}
 		wg.Wait()
 		wins := macos.WindowRects(a.sys.SelfPID(), !hideSelf)
 		diag.Push("截图: 取帧 %d 屏 %dms 窗口 %d", len(displays), time.Since(start).Milliseconds(), len(wins))
+		s.fail = shotFailText(errs)
 		a.panel.Update(func() { a.openShot(s, displays, frames, wins) })
 	}()
 }
@@ -128,6 +146,45 @@ func (a *app) shotKeyOverMenu(ev macos.KeyEvent) {
 	a.panel.Update(a.screenshot)
 }
 
+// 系统截图命令卡住时到点放弃：遮罩要等它截完才开，一直不回来，截图键从此就没反应了。测试里替换。
+var (
+	shotCmd      = "/usr/sbin/screencapture"
+	shotCmdWait  = 8 * time.Second
+	errShotStuck = errors.New("截图命令没有回应")
+)
+
+// shotFailText：一块屏都没截到时的提示。命令没有回应多半是一时的，再按一次就好。
+func shotFailText(errs []error) string {
+	if slices.Contains(errs, errShotStuck) {
+		return trAs("系统截图没有回应，请再按一次", "macOS screen capture didn't respond. Try again")
+	}
+	return tr("截图失败，详情见诊断日志")
+}
+
+// 测试替换
+var (
+	shotGrab     = macos.ScreenImage
+	shotGrabWait = 2 * time.Second
+)
+
+// grabScreen：取一块屏的冻结帧。在应用内直接取，三块屏约 0.1 秒；系统截图命令要压成 PNG 写盘再读回，
+// 要 0.6–1 秒，只在应用内取不到、到点没回来时用。
+func grabScreen(r mygo.Rectangle) (*image.RGBA, error) {
+	got, grab := make(chan *image.RGBA, 1), shotGrab
+	go func() {
+		got <- grab(macos.Rect{X: float64(r.X), Y: float64(r.Y), W: float64(r.Width), H: float64(r.Height)})
+	}()
+	select {
+	case img := <-got:
+		if img != nil {
+			return img, nil
+		}
+	case <-time.After(shotGrabWait):
+	}
+	diag.Push("截图: 应用内取帧失败，改用系统截图命令")
+	return captureRect(r)
+}
+
 // captureRect：screencapture -R 按全局 pt 截一块屏（免去显示器序号映射），得到原生像素。
 func captureRect(r mygo.Rectangle) (*image.RGBA, error) {
 	f, err := os.CreateTemp("", "toskr-shot-*.png")
@@ -138,7 +195,14 @@ func captureRect(r mygo.Rectangle) (*image.RGBA, error) {
 	f.Close()
 	defer os.Remove(path)
 	arg := fmt.Sprintf("-R%d,%d,%d,%d", r.X, r.Y, r.Width, r.Height)
-	if out, err := exec.Command("/usr/sbin/screencapture", "-x", "-t", "png", arg, path).CombinedOutput(); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), shotCmdWait)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, shotCmd, "-x", "-t", "png", arg, path)
+	cmd.WaitDelay = 500 * time.Millisecond // 杀掉之后，输出还被它的子进程占着也不再等
+	if out, err := cmd.CombinedOutput(); err != nil {
+		if ctx.Err() != nil {
+			return nil, errShotStuck
+		}
 		return nil, fmt.Errorf("%v %s", err, out)
 	}
 	rf, err := os.Open(path)
@@ -199,6 +263,7 @@ func (a *app) openShot(s *shotSession, displays []mygo.Display, frames []*image.
 		diag.Push("截图: 关闭打开中的菜单")
 	}
 	cur := mygo.Screen.CursorScreenPoint()
+	s.wins = wins
 	var first *shotDisplay
 	for i, d := range displays {
 		img := frames[i]
@@ -207,16 +272,21 @@ func (a *app) openShot(s *shotSession, displays []mygo.Display, frames []*image.
 		}
 		b := d.Bounds
 		sd := &shotDisplay{X: float64(b.X), Y: float64(b.Y), W: float64(b.Width), H: float64(b.Height), img: img,
-			pxW: img.Rect.Dx(), pxH: img.Rect.Dy()}
+			pxW: img.Rect.Dx(), pxH: img.Rect.Dy(),
+			work: shot.Rect{X: float64(d.WorkArea.X - b.X), Y: float64(d.WorkArea.Y - b.Y), W: float64(d.WorkArea.Width), H: float64(d.WorkArea.Height)}}
 		sd.sx, sd.sy = float64(sd.pxW)/sd.W, float64(sd.pxH)/sd.H
 		sd.bm = ui.NewBitmap(img).Pixelated()
-		for _, w := range wins {
+		for i, w := range wins {
 			r := shot.Rect{X: w.X - sd.X, Y: w.Y - sd.Y, W: w.W, H: w.H}
-			if r.X < sd.W && r.Y < sd.H && r.X+r.W > 0 && r.Y+r.H > 0 {
-				sd.windows = append(sd.windows, r)
+			if w.Snap && r.X < sd.W && r.Y < sd.H && r.X+r.W > 0 && r.Y+r.H > 0 {
+				sd.windows, sd.order = append(sd.windows, r), append(sd.order, i)
 			}
 		}
 		sd.ed.reset()
+		sd.cursorAt = func() shot.Point {
+			x, y := macos.CursorLocation()
+			return shot.Point{X: x - sd.X, Y: y - sd.Y}
+		}
 		if cur.X >= b.X && cur.X < b.X+b.Width && cur.Y >= b.Y && cur.Y < b.Y+b.Height {
 			sd.ed.cursor = &shot.Point{X: float64(cur.X - b.X), Y: float64(cur.Y - b.Y)}
 			first = sd
@@ -225,7 +295,7 @@ func (a *app) openShot(s *shotSession, displays []mygo.Display, frames []*image.
 	}
 	if len(s.displays) == 0 {
 		a.endShot(true)
-		a.showHUD("warn", tr("截图失败，详情见诊断日志"))
+		a.showHUD("warn", s.fail)
 		return
 	}
 	if first == nil {
@@ -270,7 +340,8 @@ func (a *app) openShot(s *shotSession, displays []mygo.Display, frames []*image.
 	go a.pollShotCursor(s)
 }
 
-// pollShotCursor：遮罩未拿到真实指针事件前（及跨屏时）跟随系统光标，拖拽中以指针事件为准。
+// pollShotCursor：看光标进了哪块屏、出了哪块屏，键盘跟着换。圈选前跟着光标走的是 followCursor，
+// 不在这里：后台线程优先级低，机器忙时会晚醒 20–30ms，在 120Hz 屏上只有 62 帧、间隔忽长忽短。
 func (a *app) pollShotCursor(s *shotSession) {
 	t := time.NewTicker(16 * time.Millisecond)
 	defer t.Stop()
@@ -298,7 +369,7 @@ func (a *app) pollShotCursor(s *shotSession) {
 				case !in && e.cursor != nil:
 					e.cursor = nil
 					d.win.Invalidate()
-				case in && !e.gotPointer:
+				case in && !e.gotPointer && !e.showCross(): // 按 R 直接有了选区、鼠标还没动过
 					q := shot.Point{X: float64(p.X) - d.X, Y: float64(p.Y) - d.Y}
 					if e.cursor == nil || *e.cursor != q {
 						e.cursor = &q
@@ -358,7 +429,7 @@ func (a *app) endShot(reopen bool) {
 		return
 	}
 	a.shot = nil
-	if len(a.duePend)+len(a.billPend) > 0 {
+	if len(a.duePend)+len(a.billPend)+len(a.drops.notes) > 0 {
 		a.onMain(func() { // 截图时把气泡藏了：没处理的到期任务放回来
 			if a.hud != nil && !a.hud.IsVisible() {
 				a.raiseDue()
@@ -368,6 +439,7 @@ func (a *app) endShot(reopen bool) {
 	setShotCursor(false)
 	close(s.done)
 	for _, d := range s.displays {
+		d.ed.walk.log(d)
 		if d.win != nil {
 			d.win.Destroy()
 		}
@@ -412,7 +484,8 @@ func (a *app) commitShot(d *shotDisplay, act shotAction, out *image.RGBA, place 
 	}
 	raw := buf.Bytes()
 	w, h := out.Rect.Dx(), out.Rect.Dy()
-	front, frontID := s.front, s.frontID
+	from := s.from(d)
+	a.keepShotArea(d)
 	var keep *longEditor
 	if act == shotSaveAs { // 遮罩关了选区原图就没了：先留一份，保存面板里取消时能找回
 		keep = a.shotKeep(d)
@@ -427,16 +500,17 @@ func (a *app) commitShot(d *shotDisplay, act shotAction, out *image.RGBA, place 
 		go a.saveShotAs(raw, keep, caption)
 		return
 	}
-	a.storeShot(raw, w, h, act, section, caption, front, frontID)
+	a.storeShot(out, raw, act, section, caption, from)
 }
 
 // storeShot：图片入库（剪贴或指定分组）后按动作复制 / 发送 / 打开。
-func (a *app) storeShot(raw []byte, w, h int, act shotAction, section, caption, front, frontID string) {
+func (a *app) storeShot(img *image.RGBA, raw []byte, act shotAction, section, caption string, from shotFrom) {
 	name, err := a.store.SaveImage(raw)
 	if err != nil {
 		a.showHUD("warn", tr("截图保存失败：")+errText(err))
 		return
 	}
+	w, h := img.Rect.Dx(), img.Rect.Dy()
 	if caption == "" {
 		caption = fmt.Sprintf(tr("图片 %d×%d"), w, h)
 	}
@@ -444,22 +518,25 @@ func (a *app) storeShot(raw []byte, w, h int, act shotAction, section, caption, 
 	if act == shotSection && section != "" {
 		sec = section
 	}
-	n, _, err := a.store.Add(store.Note{Section: sec, Kind: "image", ImageFile: name, ImageW: w, ImageH: h, Text: caption,
-		SourceApp: front, BundleID: frontID})
+	n := store.Note{Section: sec, Kind: "image", ImageFile: name, ImageW: w, ImageH: h, Text: caption,
+		SourceApp: from.front, BundleID: from.frontID}
+	read := from.web.put(&n)
+	n, dup, err := a.store.Add(n)
 	if err != nil {
 		a.showHUD("warn", errText(err))
 		return
 	}
-	switch act {
-	case shotSend:
-		a.send([]store.Note{n})
-	case shotSection:
-		core.WriteOwn(a.sys, []macos.Item{{macos.TypePNG: raw}}) // 已入库：登记自写，监听器不再收一条
-		a.showHUD("ok", fmt.Sprintf(tr("截图已复制，存入「%s」"), a.sectionName(sec)))
-	default:
-		core.WriteOwn(a.sys, []macos.Item{{macos.TypePNG: raw}})
-		a.showHUD("ok", tr("截图已复制，存入「剪贴」"))
+	if !read && !dup {
+		a.shotWebLate(n.ID, from.web)
 	}
+	if act == shotSend {
+		a.send([]store.Note{n})
+		return
+	}
+	before := a.sys.ChangeCount()
+	wrote := core.WriteOwn(a.sys, []macos.Item{{macos.TypePNG: raw}}) // 已入库：登记自写，监听器不再收一条
+	a.thumbs.put(thumbJob{name: name, row: true}.key(), rowThumbOf(img))
+	a.showShotHUD(n, dup, func() { from.clip.back(a.sys, before, wrote) })
 }
 
 func (a *app) sectionName(id string) string {
@@ -539,7 +616,7 @@ func (a *app) copyShotText(text string) {
 // copyText：复制一段文字（不入库），气泡报字数。
 func (a *app) copyText(text string) {
 	a.sys.Write([]macos.Item{{macos.TypeString: []byte(text)}}, false)
-	a.showHUD("ok", trn("已复制 %d 字", utf8.RuneCountInString(text)))
+	a.saidCopied(trn("已复制 %d 字", utf8.RuneCountInString(text)))
 }
 
 // saveShotText：识别结果复制并存入「剪贴」，结束截图。

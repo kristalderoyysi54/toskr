@@ -17,7 +17,7 @@ import (
 // liveApp：当前运行的 app（doneText 是自由函数，拖出组与预览要读多选与配色）。
 var liveApp *app
 
-// cardDragNotes：拖这张卡时实际带走的卡（在多选里 = 整组，按列表顺序）。
+// cardDragNotes：拖这张卡到别处时实际带走的卡（在多选里 = 整组，按点选的先后，同发送）。
 func cardDragNotes(n store.Note) []store.Note {
 	if liveApp == nil {
 		return []store.Note{n}

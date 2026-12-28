@@ -27,7 +27,8 @@ type pinWin struct {
 	bm          *ui.Bitmap
 	w, h        float64 // 原大小（pt）
 	factor      float64
-	alpha       int // 透明度 %
+	alpha       int  // 透明度 %
+	thru        bool // 点穿：变淡，点击落到下面的应用（shot_pinstow.go）
 	zoomAt      time.Time
 	original    *image.RGBA // 编辑标注前的原图（「还原原图」）
 	caption     string      // 图上批注的说明：存入「剪贴」/ 分组时作正文，另存为时可复制
@@ -59,6 +60,8 @@ type pinFrame interface {
 	IsVisible() bool
 	Hide()
 	ShowInactive()
+	SetOpacity(float64)
+	SetIgnoreMouseEvents(bool)
 }
 
 var pinCursor = mygo.Screen.CursorScreenPoint // 屏幕指针（测试替换）
@@ -148,8 +151,8 @@ func (a *app) pinWindow(p *pinWin, bounds mygo.Rectangle) {
 	macos.MakeBorderless(p.win.NativeHandle(), false) // 钉图落在截图原位：贴屏顶时不被推到菜单栏下
 	p.win.SetVisibleOnAllWorkspaces(true)
 	p.win.OnClosed(func() { a.pins = slices.DeleteFunc(a.pins, func(q *pinWin) bool { return q == p }) })
-	if p.alpha < 100 {
-		p.win.SetOpacity(float64(p.alpha) / 100)
+	if p.alpha < 100 || p.thru {
+		p.look()
 	}
 	p.win.Show()
 }
@@ -335,8 +338,7 @@ func (a *app) pinCopy(p *pinWin) {
 }
 
 func (a *app) pinMenu(c *ui.Context, m *ui.Menu, p *pinWin) {
-	w, h := p.img.Rect.Dx(), p.img.Rect.Dy()
-	send := func() { a.storeShot(p.png(), w, h, shotSend, "", p.caption, "", "") } // 发完钉图留在原处
+	send := func() { a.storeShot(p.img, p.png(), shotSend, "", p.caption, shotFrom{}) } // 发完钉图留在原处
 	if _, _, ready := a.sendLinkLabel(); !ready {
 		m.Submenu(tr("发送到…"), func(sm *ui.Menu) { a.sendTargetMenu(sm, false, send) })
 	} else if m.Item(fmt.Sprintf(tr("发到 %s"), a.target.Name)).Chosen() {
@@ -353,7 +355,7 @@ func (a *app) pinMenu(c *ui.Context, m *ui.Menu, p *pinWin) {
 		a.pinCopy(p)
 	}
 	if m.Item(tr("存入「剪贴」")).Chosen() {
-		a.storeShot(p.png(), w, h, shotSave, "", p.caption, "", "")
+		a.storeShot(p.img, p.png(), shotSave, "", p.caption, shotFrom{})
 	}
 	m.Submenu(tr("存入分组"), func(sm *ui.Menu) {
 		n := 0
@@ -363,7 +365,7 @@ func (a *app) pinMenu(c *ui.Context, m *ui.Menu, p *pinWin) {
 			}
 			n++
 			if sm.Item(sectionName(sec)).Chosen() {
-				a.storeShot(p.png(), w, h, shotSection, sec.ID, p.caption, "", "")
+				a.storeShot(p.img, p.png(), shotSection, sec.ID, p.caption, shotFrom{})
 			}
 		}
 		if n == 0 {
@@ -381,10 +383,13 @@ func (a *app) pinMenu(c *ui.Context, m *ui.Menu, p *pinWin) {
 		for _, pct := range []int{100, 80, 60, 40} {
 			if sm.Item(fmt.Sprintf("%d%%", pct)).Radio(p.alpha == pct).Chosen() {
 				p.alpha = pct
-				p.win.SetOpacity(float64(pct) / 100)
+				p.look()
 			}
 		}
 	})
+	if m.Item(trAs("点穿", "Click Through")).Chosen() {
+		a.pinThru(p)
+	}
 	if m.Item(tr("恢复原大小")).Chosen() {
 		p.zoom(time.Now(), 1, 0, 0)
 	}

@@ -134,6 +134,7 @@ func (a *app) objectRow(c *ui.Context, k tokens, n store.Note) {
 		}
 		a.cardOverlays(c, k, n, false, true) // 勾选不画选中柔光：主色浅底已经标出（同笔记页）
 		a.quickBadge(c, k, idx, 6)
+		a.rowShield(c, box, n.ID)
 	})
 	clk, dbl, mods := cardPressed(box, n.ID) // 正文是拖出源，点在正文上也算点这一行
 	if clk && !(mods&ui.Shift != 0 && a.rangeSelect(n.ID)) {
@@ -151,7 +152,7 @@ func (a *app) objectLines(c *ui.Context, k tokens, n store.Note) {
 		ui.Row(c).Height(19).AlignItems(ui.Center).Children(func() { a.cardInlineInputOn(c, k, n, k.fg) })
 		return
 	}
-	q := a.query
+	q := a.marksFor(n)
 	r := a.store.Settings().ListScale() // 列表字号：原文两行按它放大，元数据行不变
 	f12, h18, f11, h16 := lsz(r, 12), lsz(r, 18), lsz(r, 11), lsz(r, 16)
 	title := func(s string) {
@@ -213,6 +214,8 @@ func (a *app) objectLines(c *ui.Context, k tokens, n store.Note) {
 		title(cmpOr(head, cmpOr(ocrTitle(n), cardTitle(n)))) // 没标题 / 备注：用图里识别出的第一行字（A2）
 		if hit := ocrHitLine(n, q); hit != "" {              // 搜索命中图里的字：第二行换成命中的那一行
 			sub(hit)
+		} else if n.SourceURL != "" { // 截图：写是哪个网页，点它打开原网页；尺寸挪到元数据行
+			a.imagePageLine(c, k, n, q, f11, h16)
 		} else {
 			sub(cardImageMeta(n))
 		}
@@ -322,16 +325,37 @@ func (a *app) objectMeta(c *ui.Context, k tokens, n store.Note, show, secret boo
 			if i == 2 {
 				break
 			}
-			highlightText(c, k, "#"+t, a.query, 11, 16, stok(c).primary).FontWeight(500).SingleLine().Shrink(0)
+			highlightText(c, k, "#"+t, a.marksFor(n), 11, 16, stok(c).primary).FontWeight(500).SingleLine().Shrink(0)
 		}
 	})
 }
 
 func objMetaExtra(n store.Note) string {
-	if n.Kind == "link" || n.Kind == "image" {
+	if n.Kind == "link" || n.Kind == "image" && n.SourceURL == "" {
 		return ""
 	}
 	return clipFootMeta(n)
+}
+
+// imagePageLine：图片行的第二行「↗ 网页标题 · 站点」。标题长了省略标题，站点一直看得到。
+func (a *app) imagePageLine(c *ui.Context, k tokens, n store.Note, q string, size, lh float32) {
+	host := sourceHost(n.SourceURL)
+	row := tipOf(c, ui.Row(c).Gap(4).AlignItems(ui.Center).Key("img-page").Role(ui.RoleButton), n.SourceURL)
+	col := k.muted
+	if row.Hovered() {
+		col = k.fg
+	}
+	row.Children(func() {
+		licon(c, "external-link", 11, col).Shrink(0)
+		if t := strings.TrimSpace(n.SourceTitle); t != "" {
+			highlightText(c, k, t, q, size, lh, col).SingleLine().Shrink(1).MinWidth(0)
+			host = "· " + host
+		}
+		text(c, host, size, lh, 400, col).SingleLine().Shrink(0)
+	})
+	if row.Clicked() && isWebURL(n.SourceURL) {
+		c.OpenURL(n.SourceURL)
+	}
 }
 
 // objectActs：悬停 / 键盘焦点时浮出的操作条（同笔记页 rowToolbar 的胶囊），只放不用看内容就能做的：
@@ -371,8 +395,9 @@ func (a *app) clipActButtons(c *ui.Context, k tokens, n store.Note) {
 	if b.Clicked() {
 		a.clipDo(n, "pin")
 	}
-	if icon("copy", tr("复制原文（不脱敏）"), false).Clicked() {
-		a.clipDo(n, "copy")
+	key := copyKey(n.ID)
+	if ghostIconButton(c, k, "oa-copy", copyIcon(c, key, "copy"), copyLabel(c, key, tr("复制原文（不脱敏）")), 22, 12, false, true).Clicked() {
+		copyBy(c, key, func() { a.clipDo(n, "copy") })
 	}
 	if a.fuse != nil && icon("blend", tr("在融合里打开"), false).Transition(fusePopTr(c)).Clicked() { // 融合开着才有（同笔记页预览那一格）
 		a.clipDo(n, "blend")
@@ -444,7 +469,7 @@ func (a *app) objMerged(c *ui.Context, k tokens, n store.Note, up bool) {
 	ui.Box(c).Size(objTileW, objTileW).Key("merged").Children(func() {
 		for i := 2; i >= 1; i-- {
 			ui.Box(c).Absolute().Left(0).Top(0).Size(objTileW, objTileW).Radius(8).Background(paper).
-				Shadow(0, 0, 0, 0.5, objRing(k)).Shadow(0, 1, 2, 0, gray(0, 0.1)).Translate(float32(-3*i), float32(-3*i))
+				Shadow(0, 0, 0, 0.5, objRing(k)).Shadow(0, 1, 2, 0, gray(0, 0.1)).Translate(float32(-3*i), float32(-3*i)) // token-exception: 物件是实物，影子照纸张画
 		}
 		p := ui.Column(c).Absolute().Left(0).Top(0).Size(objTileW, objTileW).Padding(5).Gap(3).AlignItems(ui.Start).Radius(8).Background(paper).Clip()
 		objShadow(p, k, up)
@@ -770,7 +795,7 @@ func (a *app) objPhoto(c *ui.Context, k tokens, n store.Note, up bool) {
 		// 身后的相片绕底边下方（高度 130% 处）向左转开 9° / 18°，像扇面；全用绝对定位，按声明顺序叠
 		for i := min(len(files), 3) - 1; i >= 1; i-- {
 			photo(thumb(i), func(e ui.Element) {
-				e.TransformOrigin(0.5, 1.3).Rotate(float32(-9*i)).Shadow(0, 0, 0, 0.5, objRing(k)).Shadow(0, 1, 2, 0, gray(0, 0.1))
+				e.TransformOrigin(0.5, 1.3).Rotate(float32(-9*i)).Shadow(0, 0, 0, 0.5, objRing(k)).Shadow(0, 1, 2, 0, gray(0, 0.1)) // token-exception: 物件是实物，影子照纸张画
 			})
 		}
 		photo(img, func(e ui.Element) { objShadow(e, k, up) })
@@ -825,7 +850,7 @@ func (a *app) objTile(c *ui.Context, k tokens, n store.Note, up bool, paper ui.C
 	})
 }
 
-// objShadow：物件的细边 + 投影；抽出时多一层落得更远的影子（颜色淡入淡出，不跳变）。
+// objShadow：物件的细边 + 投影；抽出时多一层落得更远的影子（颜色淡入淡出，不跳变）。token-exception: 物件是实物，影子照纸张画。
 func objShadow(e ui.Element, k tokens, up bool) {
 	deep, lift := gray(0, 0.26), gray(0, 0.3)
 	if k.dark {
@@ -838,7 +863,7 @@ func objShadow(e ui.Element, k tokens, up bool) {
 		Shadow(0, 10, 18, -8, e.AnimateColor("obj-lift", lift, tweenTw))
 }
 
-// objMarks：物件上的状态记号——置顶在上缘靠左插一枚图钉，已收下在左下盖一枚绿色对勾章（都在露出来的左半边）。
+// objMarks：物件上的状态记号——置顶在上缘靠左插一枚图钉，已收下在左下盖一枚绿色对勾章（都在露出来的左半边）。token-exception: 图钉和章是实物。
 func (a *app) objMarks(c *ui.Context, k tokens, n store.Note, w float32) {
 	if n.Kept {
 		ui.Box(c).Absolute().Top(-5).Left(min(w/2, 12)-5).Size(10, 10).Radius(5).Background(amber400).PassThrough().

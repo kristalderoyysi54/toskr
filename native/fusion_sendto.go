@@ -52,20 +52,24 @@ func (a *app) fuseSendMenu(m *ui.Menu, notes func() []store.Note) {
 
 // fuseSendTo：把 notes 发到 s 那一格——切过去（置前它的窗口）、把它定为发送目标，再照常发送。
 func (a *app) fuseSendTo(s *fuseSlot, notes []store.Note) {
+	if len(notes) > 0 && a.fuseAimAt(s) {
+		a.send(notes) // 指了格子就是要外发：和「输出格式」那几项一样直接发，不走「详情窗开着就进卡片」
+	}
+}
+
+// fuseAimAt：切到 s 那一格，把它定为发送目标；现在切不过去就提示，返回 false。
+func (a *app) fuseAimAt(s *fuseSlot) bool {
 	f := a.fuse
-	if f == nil || !slices.Contains(f.slots, s) || len(notes) == 0 {
-		return
+	if f == nil || !slices.Contains(f.slots, s) {
+		return false
 	}
 	if f.shot || f.resize != nil || f.railSort.active != "" || a.fuseDropBusy() || s.away {
 		a.showHUD("info", tr("这一格现在切不过去，稍后再试"))
-		return
+		return false
 	}
-	diag.Push("融合: 发到第 %d 格 %s（窗口 %d，%d 条）", slices.Index(f.slots, s)+1, s.Bundle, s.ID, len(notes))
+	diag.Push("融合: 发到第 %d 格 %s（窗口 %d）", slices.Index(f.slots, s)+1, s.Bundle, s.ID)
 	if s != f.cur {
 		a.fuseSwitch(s)
 	}
-	if !a.adoptTarget(macos.AppInfo{PID: s.PID, BundleID: s.Bundle, Name: s.App}) {
-		return
-	}
-	a.send(notes) // 指了格子就是要外发：和「输出格式」那几项一样直接发，不走「详情窗开着就进卡片」
+	return a.adoptTarget(macos.AppInfo{PID: s.PID, BundleID: s.Bundle, Name: s.App})
 }

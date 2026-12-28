@@ -115,4 +115,4 @@ Auto-update is built in. You can also check manually in Settings → Help & upda
 
 ## Credits & License
 
-Inspired by [shadcn](https://github.com/shadcn)'s Copper. Thanks to early user cyberBetty for valuable suggestions. [Apache License 2.0](LICENSE)
+Inspired by [shadcn](https://github.com/shadcn)'s Copper. Thanks to early user cyberBetty for valuable suggestions. Pinyin search uses readings from [go-pinyin](https://github.com/mozillazg/go-pinyin) and matching rules adapted from [Quiet](https://github.com/s1dashu/quiet-md), both under the MIT License. [Apache License 2.0](LICENSE)

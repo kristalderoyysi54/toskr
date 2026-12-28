@@ -1064,10 +1064,11 @@ func runStatusSurvey(out string) {
 		now := time.Now()
 		dt := now.Sub(last).Seconds()
 		last = now
+		procs := macos.ProcTable()
 		for _, p := range apps {
 			var used uint64
 			fresh := 0
-			tree := macos.ProcTree(p.pid, 512)
+			tree := procs.Tree(p.pid, 512)
 			next := map[int32]uint64{}
 			for _, pid := range tree {
 				ns, ok := macos.ProcCPUNanos(pid)

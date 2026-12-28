@@ -99,9 +99,9 @@ func TestSendDetailFragmentKeepsSource(t *testing.T) {
 	sys := &recSys{}
 	a.sys = sys
 	*a.detail = detailState{id: n.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}
-	a.sendDetailFragment(n, "") // 空片段不发
+	a.sendDetailFragment(n, "", nil) // 空片段不发
 	a.target = macos.FrontApp{}
-	a.sendDetailFragment(n, "丙丁") // 没有目标：不发
+	a.sendDetailFragment(n, "丙丁", nil) // 没有目标：不发
 	if len(a.pending) != 0 || len(sys.sent()) != 0 {
 		t.Fatal("无目标不应发送")
 	}

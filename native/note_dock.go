@@ -47,13 +47,16 @@ type dockEdge struct {
 	from time.Time
 }
 
-// dragNotes：拖起 id 时实际带走的卡——它在多选里就是整组（按列表顺序），否则只有它自己。
+// dragNotes：在列表里挪 id 时实际带走的卡——它在多选里就是整组，否则只有它自己。挪位置按列表顺序，不按点选的先后。
 func (a *app) dragNotes(id string) []store.Note {
 	n, ok := a.store.Note(id)
 	if !ok {
 		return nil
 	}
-	return a.clipMoveTargets(n)
+	if a.chosen.Has(id) && a.chosen.Len() > 1 {
+		return a.chosenInList()
+	}
+	return []store.Note{n}
 }
 
 // sectionColorOf：分组色；未设色的按它在分组列表里的位置给一个默认色（坞里的文件夹图标用，不写回分组）。
@@ -158,8 +161,8 @@ func (a *app) dockOn() bool {
 func (a *app) noteDock(c *ui.Context, k tokens, padL, padR float32) {
 	naming := len(a.dockNaming) > 0
 	p := stok(c).primary
-	dock := ui.Column(c).Absolute().Top(4).Left(padL).Right(padR).Height(dockH).Padding(8).Gap(6).Radius(rr(12)).Background(k.card).Shrink(0).
-		Border(1, p.Alpha(0.35)).Shadow(0, 2, 6, 0, k.floatShadowA).Shadow(0, 10, 24, -10, k.floatShadowB).Key("note-dock").
+	dock := shade(ui.Column(c).Absolute().Top(4).Left(padL).Right(padR).Height(dockH).Padding(8).Gap(6).Radius(rr(12)).Background(k.card).Shrink(0).
+		Border(1, p.Alpha(0.35)), k, shadeLift).Key("note-dock").
 		Transition(ui.ElementTransition{Animation: &springControl, Enter: &ui.Motion{Y: -10, Opacity: 0}})
 	if dragNow().Before(a.dockFlash.until) {
 		c.Invalidate() // 停留计时
@@ -345,8 +348,8 @@ func (a *app) dragMini(c *ui.Context, k tokens, n store.Note, rowW float32) {
 	x, y := float32(6), float32((dragRowH-h)/2)
 	title := shownTitle(n)
 	cnt := len(a.dragNotes(n.ID))
-	ui.Row(c).Absolute().Left(x).Top(y).Size(w, h).Padding(0, 10).Gap(8).Radius(rr(10)).AlignItems(ui.Center).PassThrough().
-		Background(k.card).Border(1, stok(c).primary.Alpha(0.5)).Shadow(0, 10, 24, -8, k.floatShadowB).Shadow(0, 1, 3, 0, k.floatShadowA).
+	shade(ui.Row(c).Absolute().Left(x).Top(y).Size(w, h).Padding(0, 10).Gap(8).Radius(rr(10)).AlignItems(ui.Center).PassThrough().
+		Background(k.card).Border(1, stok(c).primary.Alpha(0.5)), k, shadeLift).
 		Key("drag-mini").Children(func() {
 		ui.Box(c).Size(16, 16).Center().Shrink(0).Children(func() { a.listLead(c, k, n) })
 		text(c, previewCap(title), 12, 16, 500, k.fg).SingleLine().Grow(1).Basis(0)

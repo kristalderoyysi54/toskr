@@ -71,6 +71,9 @@ var panelShortcuts = []panelKey{ // 第一行的键由 shortcutList 填
 	{"⇧⌘⏎", "剪贴：按内容推荐的模板发送", "用推荐模板发送", "Send with template", keysSend, onClip},
 	{"⌥⏎", "剪贴：粘贴为…（换格式再发）", "粘贴为…", "Paste as…", keysSend, onClip},
 	{"W", "详情窗切换选词模式（词/段点选，可发送选中片段）", "", "", keysPage, 0},
+	{"E", "详情窗编辑正文；双击正文下方的空白，在末尾接着写", "", "", keysPage, 0},
+	{"Tab / ⇧Tab", "详情窗编辑时：列表往里 / 往外一级", "", "", keysPage, 0},
+	{"⌘F", "详情窗编辑时：查找和替换", "", "", keysPage, 0},
 }
 
 // shortcutList：清单第一行的键跟着「触发键」设置走，写成「⇧⇧ Shift」。
@@ -191,6 +194,12 @@ func (a *app) keyGroups() []keyGroup {
 		}
 		if r, ok := recorded(i); ok {
 			by[keysGlobal].rows = slices.Insert(by[keysGlobal].rows, at, r)
+			at++
+		}
+	}
+	for _, sn := range a.store.Settings().PromptSnippets {
+		if sn.Hotkey != "" {
+			by[keysGlobal].rows = slices.Insert(by[keysGlobal].rows, at, keyRow{keyLabel(sn.Hotkey), snippetLabel(sn)})
 			at++
 		}
 	}
@@ -380,7 +389,7 @@ func (a *app) quickBadge(c *ui.Context, k tokens, idx int, top float32) {
 	}
 	// 浮起的浅色小键帽（用户 2026-12-03：原来的近黑底太重）：浮层底 + 细描边 + 轻投影，⌘ 用次要色、数字用正文色；
 	// 按下 ⌘ 时从 0.9 放大淡入，松开反向
-	b := floatSurface(ui.Row(c).Absolute().Left(4).Top(top).Height(16).MinWidth(16).Padding(0, 4).Gap(1).Radius(rr(5)).AlignItems(ui.Center).PassThrough(), k).
+	b := surfaceAt(ui.Row(c).Absolute().Left(4).Top(top).Height(16).MinWidth(16).Padding(0, 4).Gap(1).Radius(rr(5)).AlignItems(ui.Center).PassThrough(), k, shadeLift).
 		Key("quick-badge").Label("⌘" + itoa(idx+1)).Transition(ui.ElementTransition{Duration: 120 * time.Millisecond, Ease: easeStandard,
 		Enter: &ui.Motion{Scale: 0.9}, Exit: &ui.Motion{Scale: 0.9}})
 	b.Children(func() {

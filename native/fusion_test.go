@@ -488,7 +488,7 @@ func TestFuseStepSkipsAway(t *testing.T) {
 	}
 	a.hudText = ""
 	a.fuseNextApp()
-	if f.cur.ID != 7 || a.hudText != "其他窗口不在这个桌面，点左栏图标可以叫回" {
+	if f.cur.ID != 7 || a.hudText != "其他窗口现在都看不到，点左栏图标可以叫回" {
 		t.Fatal("都不在时只提示", f.cur.ID, a.hudText)
 	}
 }

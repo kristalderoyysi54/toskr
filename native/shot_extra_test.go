@@ -117,9 +117,13 @@ func TestPinWheelZoom(t *testing.T) {
 }
 
 type fakePinFrame struct {
-	r      mygo.Rectangle
-	hidden bool
+	r            mygo.Rectangle
+	hidden, thru bool
+	opacity      float64
 }
+
+func (f *fakePinFrame) SetOpacity(v float64)        { f.opacity = v }
+func (f *fakePinFrame) SetIgnoreMouseEvents(v bool) { f.thru = v }
 
 func (f *fakePinFrame) IsVisible() bool { return !f.hidden }
 func (f *fakePinFrame) Hide()           { f.hidden = true }
@@ -369,5 +373,35 @@ func TestShotOverlayShots(t *testing.T) {
 			tt.Frame()
 			save(t, filepath.Join(dir, "shot-overlay-"+tc.name+"-ocr-"+mode+".png"), tt.Image()) // 识别面板开着：尺寸条收起
 		}
+	}
+}
+
+// 圈选前不等鼠标移动事件：每帧现读光标，十字线和悬停窗口跟着走；光标去了别的屏就收起；按下之后以事件为准。
+func TestShotFollowsCursor(t *testing.T) {
+	_, d, tt := shotTest(t)
+	at := shot.Point{X: 10, Y: 10}
+	d.cursorAt = func() shot.Point { return at }
+	d.ed.cursor = &shot.Point{X: 10, Y: 10}
+	tt.Frame()
+	at = shot.Point{X: 100.5, Y: 80}
+	tt.Frame()
+	if d.ed.cursor == nil || *d.ed.cursor != at || !tt.HasText("400 × 240") {
+		t.Fatalf("没有跟上光标 %v %v", d.ed.cursor, tt.Texts())
+	}
+	if d.ed.walk.n == 0 {
+		t.Fatal("没有记下跟随的帧")
+	}
+	at = shot.Point{X: -5, Y: 80}
+	tt.Frame()
+	if d.ed.cursor != nil {
+		t.Fatalf("光标出了这块屏还画着 %v", *d.ed.cursor)
+	}
+	at = shot.Point{X: 300, Y: 200}
+	dragOn(tt, 60, 60, 160, 130)
+	if d.ed.sel == nil || *d.ed.sel != (shot.Rect{X: 60, Y: 60, W: 100, H: 70}) {
+		t.Fatalf("拖出的选区应以事件为准 %+v", d.ed.sel)
+	}
+	if d.ed.cursor == nil || *d.ed.cursor != (shot.Point{X: 160, Y: 130}) {
+		t.Fatalf("有选区后仍在现读光标 %v", d.ed.cursor)
 	}
 }

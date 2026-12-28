@@ -147,17 +147,17 @@ func TestInsertAtDetailCursor(t *testing.T) {
 
 // 拖进详情编辑器：落点按指针算到字；落在选区内替换选区，否则插在落点。
 func TestDropIntoDetailDraft(t *testing.T) {
+	for _, x := range []struct {
+		text string
+		x, y float32
+		want int
+	}{{"abc中文", 999, 5, 5}, {"abc中文", 0, 5, 0}, {"第一行\n第二行", 0, 30, 4}} { // 行尾右侧、行首、第二行行首
+		_, _, e := liveTester(t, x.text, 0)
+		if off, _ := e.at(x.x, x.y); runeAt(e.text, off) != x.want {
+			t.Fatalf("%q 里点 (%v, %v) 应落在第 %d 个字前面，是 %d", x.text, x.x, x.y, x.want, runeAt(e.text, off))
+		}
+	}
 	a, _ := testApp(t)
-	registerFonts()
-	if i, _ := a.detailDropIndex("abc中文", 400, 999, 5); i != 5 {
-		t.Fatalf("行尾右侧 → 末尾 %d", i)
-	}
-	if i, _ := a.detailDropIndex("abc中文", 400, 0, 5); i != 0 {
-		t.Fatalf("行首 → 0 %d", i)
-	}
-	if i, _ := a.detailDropIndex("第一行\n第二行", 400, 0, 30); i != 4 {
-		t.Fatalf("第二行行首 → 4 %d", i)
-	}
 	target, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "甲乙丙"})
 	src, _, _ := a.store.Add(store.Note{Section: store.SectionInbox, Text: "Z"})
 	*a.detail = detailState{id: target.ID, pickAnchor: -1, pickEnd: -1, editSel: [2]int{-1, -1}}

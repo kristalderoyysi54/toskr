@@ -44,6 +44,42 @@ func dragOn(tt *ui.Tester, x0, y0, x1, y1 float32) {
 	tt.Frame()
 }
 
+// 放大镜、尺寸标签、「已清空」提示都只是给人看的：在它们的字上按下，照旧能拖出选框。
+func TestShotDragFromLabels(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		prep       func(d *shotDisplay, tt *ui.Tester)
+	}{
+		{"放大镜", "200, 160", func(d *shotDisplay, tt *ui.Tester) {}},
+		{"尺寸标签", "400 × 240", func(d *shotDisplay, tt *ui.Tester) {}},
+		{"已清空", "已清空 1 个标注 · ⌘Z 恢复", func(d *shotDisplay, tt *ui.Tester) {
+			d.ed.cleared = &shotCleared{sel: shot.Rect{X: 60, Y: 180, W: 140, H: 60}}
+			d.ed.cleared.hist.Shapes = []*shot.Shape{{Kind: shot.RectK}}
+			tt.Move(100, 80)
+			tt.Frame()
+		}},
+	} {
+		_, d, tt := shotTest(t)
+		tt.Move(100, 80)
+		tt.Frame()
+		tc.prep(d, tt)
+		at, ok := tt.Find(tc.text)
+		if !ok {
+			t.Fatalf("%s 没显示：%v", tc.name, tt.Texts())
+		}
+		d.ed.sel = nil
+		x, y := at.X+3, at.Y+at.H/2
+		tt.Press(x, y) // 光标一下子移过来就按：放大镜还在上一处
+		tt.Move(x+30, y+30)
+		tt.Move(x+60, y+60)
+		tt.Release(x+60, y+60)
+		tt.Frame()
+		if d.ed.sel == nil || d.ed.sel.W < 40 || d.ed.sel.W > 80 {
+			t.Errorf("从%s上 (%.0f, %.0f) 起拖，没有拖出选框：%+v", tc.name, x, y, d.ed.sel)
+		}
+	}
+}
+
 func TestShotClickSelectsHoveredWindow(t *testing.T) {
 	_, d, tt := shotTest(t)
 	tt.Move(100, 80)

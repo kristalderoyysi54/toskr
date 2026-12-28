@@ -1,6 +1,9 @@
 package main
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"image"
 	"os"
 	"path/filepath"
@@ -14,6 +17,81 @@ import (
 	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
+
+// 投影只从五档里选（shade / shadeVia）：产品代码直接写 .Shadow(…) 就不通过。放过的见 float_edge.go 开头的说明。
+func TestShadowsUseTiers(t *testing.T) {
+	files, _ := filepath.Glob("*.go")
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") || strings.HasPrefix(f, "platinum") || f == "float_edge.go" {
+			continue
+		}
+		for _, at := range rawShadows(t, f, nil) {
+			t.Errorf("%s 直接写了投影，请改用 shade 从五档里选（float_edge.go）", at)
+		}
+	}
+}
+
+// 检查本身：该拦的拦，该放的放。
+func TestRawShadowsRules(t *testing.T) {
+	const src = `package main
+func plain() { e.Background(x).
+	Shadow(0, 4, 12, -2, c).Radius(3) }
+func ring() { e.Shadow(0, 0, 0, 1, c).Shadow(0, 2.5, 0, 0, c) }
+func canvas() { p.Shadow(r, 5, 0, 1, 2, 0, c) }
+func noted() { e.Shadow(0, 4, 12, -2, c) } // token-exception: 实物
+// drawn：token-exception: 实物
+func drawn() { e.Shadow(0, 4, 12, -2, c) }
+func themed() {
+	if !floatEdge(e, k) { e.Shadow(0, 1, 2, 0, c) }
+	if floatEdge(e, k) { e.Shadow(0, 1, 3, 0, c) }
+}`
+	if got := strings.Join(rawShadows(t, "x.go", src), " "); got != "x.go:3 x.go:11" {
+		t.Errorf("拦下的是 %q，应为第 3 行和第 11 行", got)
+	}
+}
+
+// rawShadows 列出文件里直接写的投影。不算：画布（参数是 7 个）、描边和键帽厚度（模糊是 0）、
+// if !floatEdge(…) 里只有主题走到的画法，以及行尾或函数说明注明了 token-exception 的。
+func rawShadows(t *testing.T, name string, src any) (at []string) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, name, src, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := func(p token.Pos) int { return fset.Position(p).Line }
+	noted := map[int]bool{}
+	for _, g := range f.Comments {
+		for _, c := range g.List {
+			if strings.Contains(c.Text, "token-exception") {
+				noted[line(c.Pos())] = true
+			}
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			return n.Doc == nil || !strings.Contains(n.Doc.Text(), "token-exception")
+		case *ast.IfStmt:
+			if not, ok := n.Cond.(*ast.UnaryExpr); ok && not.Op == token.NOT {
+				if call, ok := not.X.(*ast.CallExpr); ok {
+					id, ok := call.Fun.(*ast.Ident)
+					return !ok || id.Name != "floatEdge"
+				}
+			}
+		case *ast.CallExpr:
+			sel, ok := n.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "Shadow" || len(n.Args) != 5 {
+				return true
+			}
+			if blur, ok := n.Args[2].(*ast.BasicLit); ok && blur.Value == "0" || noted[line(sel.Sel.Pos())] {
+				return true
+			}
+			at = append(at, name+":"+itoa(line(sel.Sel.Pos())))
+		}
+		return true
+	})
+	return at
+}
 
 // 主题（Platinum）生效时 floatEdge 不接管，调用方走原画法；默认外观下接管。
 func TestFloatEdgeDefersToTheme(t *testing.T) {
@@ -49,6 +127,22 @@ func TestPeekMarginIsClearAndFitsShadow(t *testing.T) {
 		}
 		if c := img.RGBAAt(w/2, h-1); c.A > 8 {
 			t.Errorf("dark=%v 窗口下缘还剩投影 alpha=%d（>8 会看出一条被切的线）", dark, c.A)
+		}
+	}
+}
+
+// 气泡窗口里气泡以外的地方必须是透明的：取配色变量会把窗口底色铺回来，晚了一步就成一整块方底。
+func TestHUDWindowStaysClear(t *testing.T) {
+	a, _ := testApp(t)
+	a.showHUD("ok", "已复制")
+	for _, dark := range []bool{false, true} {
+		hud := ui.NewTester(a.hudView, hudW, hudH)
+		hud.SetDark(dark)
+		hud.Frame()
+		hud.Frame()
+		img := hud.Image()
+		if c := img.RGBAAt(0, img.Bounds().Dy()-1); c.A != 0 {
+			t.Errorf("dark=%v 气泡外应透明，得到 %v", dark, c)
 		}
 	}
 }

@@ -18,6 +18,9 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "add" { // 命令行投递：放完就退出，不启动应用（cli_add.go）
+		addMain()
+	}
 	if out := os.Getenv("TOSKR_SHARE_CHECK"); out != "" && !released() { // 开发用：核对认不认得出共享屏幕（fusion_shade_check.go）
 		runShareCheck(out)
 		return
@@ -33,6 +36,14 @@ func main() {
 		if a != nil {
 			a.showPanel()
 		}
+	})
+	link := ""                            // 还没读好数据时点开的，读好了再打开；连着点几条只认最后一条
+	mygo.App.OnOpenURL(func(raw string) { // 要在 Run 之前注册，才收得到把应用拉起来的那一条
+		if a == nil {
+			link = raw
+			return
+		}
+		a.openLink(raw)
 	})
 	mygo.App.WhenReady(func() {
 		// 读到设置之前先跟随系统：打不开数据这类提示也按用户的语言说
@@ -72,6 +83,9 @@ func main() {
 			}
 			if a = start(st, missing); old != "" {
 				a.rescued(old)
+			}
+			if link != "" {
+				a.openLink(link)
 			}
 		}
 		open("")
@@ -167,6 +181,7 @@ func start(st *store.Store, missing string) *app {
 	a.panel.SetActiveAppearance(true)
 	a.initLocalOCR()
 	a.panel.SetAlwaysOnTop(!st.Settings().PanelNotOnTop)
+	mygo.App.SetMenu(a.quitMenu())
 	// 退出时 mygo 先逐个关窗，任何一个 PreventDefault 都会取消退出；只在非退出时把「关闭」改成隐藏
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true; a.workFlush() })
 	mygo.App.OnQuitCanceled(func() { a.hides.stay = false }) // 自动重启没走成：之后用户自己退出时照旧把藏着的应用放出来
@@ -267,9 +282,11 @@ func start(st *store.Store, missing string) *app {
 	useTestUpdateDir()
 	a.startUpdateChecks()
 	diag.Push("辅助功能授权=%v", macos.AXTrusted(false))
+	guideOpen = func(pane string) { a.onMain(func() { a.guideStart(pane) }) }
 	a.watchPermission()
 	a.startTap()
 	a.watchClipboard()
+	a.watchDrops()
 	a.pinned = os.Getenv("TOSKR_PIN") != "0" // 默认保持面板展开（用户 2026-11-12 指定）；TOSKR_PIN=0 关闭
 	a.adoptLegacyAutostart()
 	if adopted != nil {

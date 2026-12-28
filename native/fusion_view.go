@@ -161,7 +161,8 @@ func (a *app) fuseFrameView(c *ui.Context) {
 			a.fdrag.drawEdges(p, r, fuseInkOn(groundAt(top+fuseRailCell/2)), fuseInkOn(right), f.open, heat)
 		}
 	}).Children(func() {
-		ui.Column(c).Width(fuseRailW).FillHeight().Padding(top, 0, top, 0).Gap(gap).AlignItems(ui.Center).Children(func() {
+		// 空白处和几个按钮的右键菜单；图标、「+」有自己的（fusion_side_menu.go）
+		ui.Column(c).Width(fuseRailW).FillHeight().Padding(top, 0, top, 0).Gap(gap).AlignItems(ui.Center).ContextMenu(a.fuseSideMenu).Children(func() {
 			// 总览在左栏顶上，不随图标列滚动；退出单独留在底部，两者分开不误点（用户 2026-12-14）
 			// 总览和焦点合成一枚：点了开关总览，悬停右边展开「总览 | 焦点」和外框的大小、位置（fusion_view_menu.go）
 			var railFocus bool
@@ -266,7 +267,7 @@ func (a *app) fuseFrameView(c *ui.Context) {
 	case focusToggle:
 		act = func() { a.fuseFocusToggle("按钮") }
 	case pick != nil && selectWindow == nil:
-		act = func() { a.fuseSwitch(pick) }
+		act = func() { a.fusePick(pick) }
 	case toggle || add || endSplit || selectWindow != nil:
 		act = func() {
 			if a.fuse != f || f.overview != v {
@@ -364,8 +365,8 @@ func fuseClaudeTooltip(c *ui.Context, t ui.Element, k tokens, s *fuseSlot, tip s
 		h -= 150
 	}
 	limit := max(1, int((h-72)/68))
-	t.Width(min(304, w-58)).Padding(10, 12).Gap(7).Radius(rr(12)).Background(k.card.Alpha(1)).
-		Border(1, k.floatBorder).Shadow(0, 8, 24, -4, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).Children(func() {
+	shade(t.Width(min(304, w-58)).Padding(10, 12).Gap(7).Radius(rr(12)).Background(k.card.Alpha(1)).
+		Border(1, k.floatBorder), k, shadePop).Children(func() {
 		if words == nil {
 			text(c, tip, 12, 17, 600, k.fg).SingleLine().FillWidth()
 		} else {
@@ -476,6 +477,11 @@ func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, it fuseRail
 	if fuseHasNumber(index) {
 		desc += "  ⌘" + itoa(index+1)
 	}
+	filled := slices.ContainsFunc(it.slots, func(x *fuseSlot) bool { return x.filled })
+	if filled {
+		note := " · " + trAs("填了字，还没发", "Text inserted, not sent")
+		shown, desc = shown+note, desc+note
+	}
 	if ungrouped {
 		shown += " · " + trAs("右键加入", "Right-click to add")
 		desc += "  ·  " + trAs("右键加入当前组", "Right-click to add to this set")
@@ -504,7 +510,7 @@ func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, it fuseRail
 		p.peek = peek
 	}
 	// 文字提示一直在，直到浮层真的出来才让给它：现在每个应用都查，查的那一小会儿不该压住状态提示。
-	if p := f.preview; p == nil || p.slot != s || p.rect.Width == 0 {
+	if p := f.preview; f.fill.over == "" && (p == nil || p.slot != s || p.rect.Width == 0) {
 		ui.TooltipBase(c, cell, func(t ui.Element) {
 			k := tok(c)
 			t.AttachTo(cell, ui.AnchorEnd, ui.AnchorStart).MarginStart(10)
@@ -547,6 +553,9 @@ func (a *app) fuseRailApp(c *ui.Context, ground ui.Color, f *fusion, it fuseRail
 				Key("away-" + icon).Transition(fusePopTr(c)).Children(func() {
 				licon(c, icon, 10, fuseInkOn(badge).fg).PassThrough()
 			})
+		}
+		if filled {
+			fuseFilledMark(c, ground, ink)
 		}
 		numbers := f.showNumbers && f.railSort.active == "" && f.resize == nil && fuseHasNumber(index)
 		if stacked && !numbers { // 有几扇：浅底描边，和 ⌘ 编号的实底分得开；按住 ⌘ 出编号时让给编号
@@ -675,6 +684,7 @@ func (a *app) fuseSpineView(c *ui.Context, k tokens) {
 	} else {
 		col.Background(tint)
 	}
+	col.ContextMenu(a.fuseSideMenu) // 空白处的右键菜单；格子有自己的（fusion_side_menu.go）
 	col.Children(func() { a.fuseSpineItems(c, groundAt) })
 }
 

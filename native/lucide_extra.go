@@ -17,6 +17,9 @@ func init() {
 	lucide["briefcase"] = `<rect width="20" height="14" x="2" y="7" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>`
 	lucide["utensils"] = `<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>`
 	lucide["home"] = `<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>`
+	// 设置 › 融合「AI 在跑时电脑不睡眠」（lucide 经典写法）
+	lucide["coffee"] = `<path d="M10 2v2"/><path d="M14 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/><path d="M6 2v2"/>`
+	lucide["history"] = `<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>` // 详情窗「以前的版本」（lucide 经典写法）
 	// 自绘（不是 lucide）：截图「马赛克」工具与遮法里的马赛克选项，4×4 黑白棋盘格（用户 2026-12-11 从 7 个候选里选定）。
 	lucide["mosaic"] = `<rect width="18" height="18" x="3" y="3" rx="2"/><path fill="currentColor" stroke="none" d="M3 7.5V5a2 2 0 0 1 2-2h2.5v4.5zM12 3h4.5v4.5H12zM7.5 7.5H12V12H7.5zM16.5 7.5H21V12h-4.5zM3 12h4.5v4.5H3zM12 12h4.5v4.5H12zM7.5 16.5H12V21H7.5zM16.5 16.5H21V19a2 2 0 0 1-2 2h-2.5z"/>`
 }

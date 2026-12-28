@@ -79,24 +79,30 @@ func (a *app) sendDetailImage(n store.Note, file string) {
 
 // detailInlineImage：正文里的大图（同 Tauri RichImageBlock）——点击看原图（窗内看图层，可打码 / 标注）。
 func (a *app) detailInlineImage(c *ui.Context, k tokens, n store.Note, file string) {
+	a.inlineImage(c, k, file, n.AltOf(file), detailImgW, func() { a.openDetailGallery(n, file) })
+}
+
+// inlineImage：最宽 most；open 为空时只看，不能点。
+func (a *app) inlineImage(c *ui.Context, k tokens, file, alt string, most float32, open func()) {
 	img := a.detailBig(file)
 	if img == nil {
 		text(c, tr("（图片缺失）"), 12, 18, 400, k.danger)
 		return
 	}
 	w, h := ui.ImageSize(img)
-	dw := min(w, detailImgW) // 同图片卡：按原始像素当点数，最宽 520
-	alt := n.AltOf(file)
+	dw := min(w, most) // 同图片卡：按原始像素当点数，最宽 520
 	ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(4).Margin(6, 0).Children(func() {
 		tip := tr("查看原图")
 		if alt != "" {
 			tip = alt + " · " + tip
 		}
-		box := tipOf(c, ui.Box(c).Size(dw, h*dw/max(w, 1)).Radius(rr(8)).Clip().Border(1, k.fg.Alpha(0.1)).Key("dimg-"+file).
-			Role(ui.RoleButton).Label(tr("查看原图")), tip)
+		box := ui.Box(c).Size(dw, h*dw/max(w, 1)).Radius(rr(8)).Clip().Border(1, k.fg.Alpha(0.1)).Key("dimg-" + file)
+		if open != nil {
+			tipOf(c, box.Role(ui.RoleButton).Label(tr("查看原图")), tip)
+		}
 		box.Children(func() { ui.Image(c, img).Size(dw, h*dw/max(w, 1)) })
-		if box.Clicked() {
-			a.openDetailGallery(n, file)
+		if open != nil && box.Clicked() {
+			open()
 		}
 		if alt != "" { // 图片说明作图注（同 figure caption）
 			text(c, alt, 11, 16, 400, k.muted).Wrap().MaxLines(2).TextAlign(ui.Center).MaxWidth(dw)
@@ -111,14 +117,14 @@ func (a *app) detailRichRead(c *ui.Context, k tokens, n store.Note, fs float32) 
 
 // detailBlocksRead：按块渲染文字（Markdown，raw = 等宽原文）与内嵌图（点开看图）。
 func (a *app) detailBlocksRead(c *ui.Context, k tokens, n store.Note, bs []store.ContentBlock, fs float32, raw bool) {
-	for _, b := range bs {
+	for i, b := range bs {
 		switch {
 		case b.Type == "image":
 			a.detailInlineImage(c, k, n, b.File)
 		case raw:
-			text(c, b.Text, fs, fs*1.625, 400, k.fg).Font(fontMono).Wrap()
-		default:
-			renderMarkdown(c, k, b.Text, fs)
+			mdActive.plain(text(c, b.Text, fs, fs*1.625, 400, k.fg).Font(fontMono).Wrap(), b.Text)
+		default: // 各包一层：两块都以列表开头时，里面的键才不会重
+			ui.Column(c).Gap(5.85).Key("txt" + itoa(i)).Children(func() { a.renderMarkdown(c, k, b.Text, fs) })
 		}
 	}
 }
@@ -179,14 +185,15 @@ func (a *app) detailThumbStrip(c *ui.Context, k tokens, n store.Note) {
 	}
 }
 
-// detailBlocksEdit 同 Tauri RichNoteTextEditor：文字块各一个输入框；图片块带「图片 N」头与查看 / 删除，
+// detailBlocksEdit 同 Tauri RichNoteTextEditor：文字块各一个编辑框（detail_draft.go）；图片块带「图片 N」头与查看 / 删除，
 // 单击选中、双击看原图，选中后可「发送选中」只发这一张。保存时整组写回。
 func (a *app) detailBlocksEdit(c *ui.Context, k tokens, n store.Note) {
 	drop := -1
 	blocked := a.targetBlockedReason()
+	a.syncDraft()
+	a.markHits()
 	ui.Column(c).Gap(8).Margin(5.85, 0, 0, 0).Children(func() {
-		first := true
-		imgNo := 0
+		imgNo, txt := 0, 0 // 第几张图、第几段文字
 		for i := range a.detail.blocks {
 			b := &a.detail.blocks[i]
 			if b.Type == "image" {
@@ -212,7 +219,7 @@ func (a *app) detailBlocksEdit(c *ui.Context, k tokens, n store.Note) {
 						if ghostIconButton(c, k, fmt.Sprintf("dblk-view-%d", i), "maximize-2", fmt.Sprintf(tr("查看%s"), label), 22, 12, false, true).Clicked() {
 							a.openDetailGallery(n, file)
 						}
-						if ghostIconButton(c, k, fmt.Sprintf("dblk-rm-%d", i), "trash-2", fmt.Sprintf(tr("删除%s"), label), 22, 12, false, true).Clicked() {
+						if ghostIconButton(c, k, fmt.Sprintf("dblk-rm-%d", i), "trash-2", fmt.Sprintf(tr("删除%s"), label), 22, 12, false, true).KeepFocus().Clicked() {
 							drop = i
 						}
 					})
@@ -261,37 +268,9 @@ func (a *app) detailBlocksEdit(c *ui.Context, k tokens, n store.Note) {
 				})
 				continue
 			}
-			wrap := ui.Box(c).FillWidth().Key(fmt.Sprintf("dblk-%d", i))
-			var ta ui.Element
-			wrap.Children(func() {
-				ta = ui.TextAreaBase(c, &b.Text).FillWidth().Lines(2, 1000).Font(fontSans).FontSize(13).FixedLineHeight(21.125).
-					TextColor(k.fg).OnPaste(func(t string) bool { return a.pasteIntoDetail(n, t) })
-				if r, ok := a.detailDropZone(ta, n, b.Text, i); ok {
-					dropCaret(c, r)
-				}
-			})
-			d := a.detail
-			if first && d.blkActive == 0 {
-				ta.AutoFocus(ui.FocusOptions{PreventScroll: true}) // 只聚焦一次，不抢标题框焦点
-			}
-			first = false
-			placed := false
-			if d.blkSet[0] == i+1 { // 工具条改写后 / 进编辑定位：选区落回这一块
-				ta.Focus(ui.FocusOptions{PreventScroll: true}).SetTextSelection(d.blkSet[1], d.blkSet[2])
-				d.blkSet, placed = [3]int{}, true
-			}
-			if ta.Focused() { // 同纯文字卡：当前块的选区驱动划词工具条（发送选中 / 复制 / 链接 / 粗斜体 / 段落格式 / 处理）
-				d.blkActive = i + 1
-			}
-			if d.blkActive == i+1 {
-				prev := d.blkRange
-				d.blkRange[0], d.blkRange[1] = ta.TextSelection()
-				if d.blkSeen && (placed || prev != d.blkRange) { // 同纯文字卡：键入 / 添加进来后外层滚到光标处，进编辑那帧不滚
-					a.revealEditCaret(b.Text, d.blkRange[1], ta.Bounds())
-				}
-				d.blkSeen = true
-				a.markTextSelection(ta.Bounds(), b.Text, d.blkRange)
-			}
+			e := a.detail.eds[txt]
+			a.draftPane(c, k, n, e, "dblk-"+itoa(txt), 2)
+			txt++
 		}
 	})
 	if drop >= 0 {

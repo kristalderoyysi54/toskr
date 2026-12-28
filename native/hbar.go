@@ -214,7 +214,9 @@ func (a *app) strip(c *ui.Context, k tokens, key string, st *ui.ScrollState, n i
 		}
 	}
 	sc.Children(func() {
-		ui.Row(c).Padding(4, stripPadX, 8, stripPadX).Gap(stripGap).AlignItems(ui.Stretch).FillHeight().Children(func() {
+		row := ui.Row(c).Padding(4, stripPadX, 8, stripPadX).Gap(stripGap).AlignItems(ui.Stretch).FillHeight()
+		a.push.origin = row.LayoutBounds()
+		row.Children(func() {
 			if n == 0 {
 				text(c, empty, 12, 18, 400, k.muted).Padding(20, 4)
 				return
@@ -284,6 +286,7 @@ func (a *app) barView(c *ui.Context, k tokens, shell ui.Element) {
 }
 
 func (a *app) barPageBody(c *ui.Context, k tokens, p int) {
+	a.syncChosenOrder()
 	switch p {
 	case pageClip:
 		list := a.clipList
@@ -436,7 +439,9 @@ func (a *app) stripNoteTile(c *ui.Context, k tokens, n store.Note, h float32, cl
 			if n.Kept {
 				liconFilled(c, map[bool]string{true: "pin", false: "star"}[clip], 12, fg)
 			}
-			if img := a.appIcon(n.BundleID); img != nil { // 应用图标嵌在头部右端（strip：44×36 露出 52 大图标的左半）
+			if r := a.pickNo(n.ID); r > 0 { // 多选：序号占应用图标的位置
+				rankDot(c, r, 18)
+			} else if img := a.appIcon(n.BundleID); img != nil { // 应用图标嵌在头部右端（strip：44×36 露出 52 大图标的左半）
 				ui.Row(c).Width(44).Height(36).Margin(0, -8, 0, 0).Clip().AlignItems(ui.Center).Shrink(0).Children(func() {
 					ui.Image(c, img).Size(52, 52)
 				})
@@ -458,14 +463,14 @@ func (a *app) stripNoteTile(c *ui.Context, k tokens, n store.Note, h float32, cl
 					ui.Image(c, img).Size(float32(iw)*s, float32(ih)*s).Radius(rr(6))
 				}
 			case len(n.MediaFiles()) > 0 && !isLink: // 图文：正文 + 下方缩略条
-				doneText(highlightText(c, k, n.Text, a.query, 12, 18, k.fg).Wrap().MaxLines(max(1, int((h-36-30-36)/18))), k, n) // 按可用高度取整行
+				doneText(highlightText(c, k, n.Text, a.marksFor(n), 12, 18, k.fg).Wrap().MaxLines(max(1, int((h-36-30-36)/18))), k, n) // 按可用高度取整行
 				a.cardThumbStrip(c, k, n.MediaFiles())
 			case isLink:
 				a.linkBlock(c, k, n)
 			case isCode(n):
 				a.codeText(c, k, n, cardLayout{r: 1, lineH: cardCodeH, lines: 6}) // 横条不跟列表字号
 			default:
-				doneText(highlightText(c, k, n.Text, a.query, 12, 18, k.fg).Wrap().MaxLines(6), k, n)
+				doneText(highlightText(c, k, n.Text, a.marksFor(n), 12, 18, k.fg).Wrap().MaxLines(6), k, n)
 			}
 		})
 		ui.Row(c).Height(16).Margin(0, 8, 6, 8).AlignItems(ui.Center).Children(func() {
@@ -485,6 +490,7 @@ func (a *app) stripNoteTile(c *ui.Context, k tokens, n store.Note, h float32, cl
 		a.cardOverlays(c, k, n, checked, false)
 		k.th.CardOutline(c)
 		a.quickBadge(c, k, idx, 4)
+		a.rowShield(c, box, n.ID)
 	})
 	clk, dbl, mods := cardPressed(box, n.ID) // 正文是拖出源，点在正文上也算点卡片
 	if clk && !(mods&ui.Shift != 0 && a.rangeSelect(n.ID)) {

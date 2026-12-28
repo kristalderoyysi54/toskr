@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/toskr/native/internal/macos"
 )
@@ -229,5 +230,93 @@ func TestFuseShelfInset(t *testing.T) {
 	fuseTicks(a, fuseSettleTicks)
 	if a.fuse.frame != before {
 		t.Fatalf("没有左侧条时照旧居中：%v，应为 %v", a.fuse.frame, before)
+	}
+}
+
+// 用户 2026-12-24：切桌面时融合被带到屏幕外。动画途中窗口服务器报的位置一路在变，外框和台上的窗口一起偏开同样多；
+// 用手指滑到一半还会停住。这期间什么都不跟、不淡出，切回来停稳后一切照旧。
+func TestFuseDesktopSlide(t *testing.T) {
+	for _, split := range []bool{false, true} {
+		a, _, h, now := fuseTestApp(t)
+		a.fuseEnterTarget()
+		fuseAddWin(a, h, 8, 43, "Claude", fuseWinB)
+		a.fuseEnterTarget()
+		f := a.fuse
+		fuseTicks(a, fuseSettleTicks)
+		if split {
+			a.fusePlaceSplit(f, fuseSplitOf(f.slots[0], f.slots[1]), f.slots[0], nil)
+			fuseTicks(a, fuseSettleTicks)
+		}
+		f.frameID = 900
+		h.add(macos.Win{ID: 900, PID: int32(a.sys.SelfPID()), Frame: fuseRectOf(f.frame)})
+		fuseTicks(a, fuseSettleTicks)
+		home := map[uint32]macos.Rect{7: h.wins[7].win.Frame, 8: h.wins[8].win.Frame, 900: h.wins[900].win.Frame}
+		frame, stage, cur, calls := f.frame, f.stage, f.cur, len(h.calls)
+		slide := func(dx float64, ticks int) {
+			for range ticks {
+				for id, r := range home {
+					r.X += dx
+					h.wins[id].win.Frame = r
+				}
+				*now = now.Add(100 * time.Millisecond)
+				a.fuseTick()
+			}
+		}
+		away := func(on bool) {
+			for id := range home {
+				h.wins[id].otherSpace = on
+			}
+		}
+		same := func(when string) {
+			t.Helper()
+			if a.fuse != f || f.frame != frame || f.stage != stage || f.cur != cur || f.adrift || len(h.calls) != calls || (f.split != nil) != split {
+				t.Fatalf("横排=%v %s：融合不该动。外框 %v → %v 淡出=%v 当前=%d 挪窗口 %v 横排=%v", split, when, frame, f.frame, f.adrift, f.cur.ID, h.calls[calls:], f.split != nil)
+			}
+		}
+		slide(-670, 1)
+		slide(-1572, 2) // 日志里就是这一步跟了过去
+		same("切走途中")
+		away(true)
+		slide(-1748, fuseLostTicks+3)
+		away(false)
+		slide(-900, 12) // 切回来时手指滑到一半停住
+		same("切回途中停住")
+		slide(-120, 1)
+		slide(0, fuseSettleTicks+5)
+		if f.frame != frame || f.stage != stage || f.cur != cur || f.adrift || f.parked || f.cur.away {
+			t.Fatalf("横排=%v 切回来应照旧：外框 %v → %v 淡出=%v 侧脊藏着=%v", split, frame, f.frame, f.adrift, f.parked)
+		}
+		for id, r := range home {
+			if !split && h.wins[id].win.Frame != r {
+				t.Errorf("窗口 %d 不该动：%v → %v", id, r, h.wins[id].win.Frame)
+			}
+		}
+
+		slide(-300, fuseSlideMax+3) // 一直停在新地方：不是切桌面，照旧整体跟过去
+		if f.frame.X != frame.X-300 || f.stage.X != stage.X-300 {
+			t.Errorf("横排=%v 停住很久应跟过去：外框 %v → %v", split, frame, f.frame)
+		}
+	}
+}
+
+// 外框还在被挪的途中不跟，停住了再跟一次。
+func TestFuseFrameNudgedMoving(t *testing.T) {
+	a, _, h, _ := fuseTestApp(t)
+	a.fuseEnterTarget()
+	f := a.fuse
+	f.frameID = 900
+	h.add(macos.Win{ID: 900, PID: int32(a.sys.SelfPID()), Frame: fuseRectOf(f.frame)})
+	fuseTicks(a, fuseSettleTicks)
+	before := f.frame
+	for range 5 {
+		h.wins[900].win.Frame.X += 4
+		fuseTicks(a, 1)
+	}
+	if f.frame != before {
+		t.Fatalf("还在动时不该跟：%v → %v", before, f.frame)
+	}
+	fuseTicks(a, 1)
+	if f.frame.X != before.X+20 {
+		t.Fatalf("停住后应跟到最后的位置：%v → %v", before, f.frame)
 	}
 }

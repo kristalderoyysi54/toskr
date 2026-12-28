@@ -55,8 +55,8 @@ func (a *app) billAnalyticsSheet(c *ui.Context, k tokens, cur string, now time.T
 	}
 	ui.Overlay(c, func() {
 		ui.Box(c).Absolute().Left(0).Top(0).Size(w, h).Background(s.bg.Alpha(0.55)).Key("bill-an-dim")
-		sheet := ui.Column(c).Absolute().Left(8).Top(8).Size(w-16, h-16).Padding(12).Radius(16).Background(k.card).
-			Border(1, k.floatBorder).Shadow(0, 12, 32, -8, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).Key("bill-analytics").
+		sheet := shade(ui.Column(c).Absolute().Left(8).Top(8).Size(w-16, h-16).Padding(12).Radius(16).Background(k.card).
+			Border(1, k.floatBorder), k, shadeAsk).Key("bill-analytics").
 			Transition(ui.ElementTransition{Duration: 100 * time.Millisecond, Ease: easeCSS, Enter: &ui.Motion{Y: 8}})
 		sheet.Children(func() {
 			ui.Row(c).Gap(4).Padding(0, 0, 8, 0).BorderWidth(0, 0, 1, 0).BorderColor(k.inputBorder).AlignItems(ui.Center).Children(func() {

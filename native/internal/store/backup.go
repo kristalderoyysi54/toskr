@@ -24,7 +24,9 @@ const (
 )
 
 // sealRecovery：恢复点先 gzip 再加密（数据 JSON 压缩后约为原来的几分之一；8 份恢复点原先占 20MB 上下）。
-func sealRecovery(key, plain []byte) ([]byte, error) {
+func sealRecovery(key, plain []byte) ([]byte, error) { return sealZipped(key, PurposeRecovery, plain) }
+
+func sealZipped(key []byte, p Purpose, plain []byte) ([]byte, error) {
 	var buf bytes.Buffer
 	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
 	if _, err := zw.Write(plain); err != nil {
@@ -33,12 +35,14 @@ func sealRecovery(key, plain []byte) ([]byte, error) {
 	if err := zw.Close(); err != nil {
 		return nil, err
 	}
-	return Seal(key, PurposeRecovery, buf.Bytes())
+	return Seal(key, p, buf.Bytes())
 }
 
 // openRecovery：解密恢复点；按 gzip 文件头识别压缩过的，此前未压缩的旧恢复点（明文 JSON 以 { 开头）照旧读。
-func openRecovery(key, raw []byte) ([]byte, error) {
-	plain, err := Open(key, PurposeRecovery, raw)
+func openRecovery(key, raw []byte) ([]byte, error) { return openZipped(key, PurposeRecovery, raw) }
+
+func openZipped(key []byte, p Purpose, raw []byte) ([]byte, error) {
+	plain, err := Open(key, p, raw)
 	if err != nil || len(plain) < 2 || plain[0] != 0x1f || plain[1] != 0x8b {
 		return plain, err
 	}
@@ -68,7 +72,7 @@ func counts(sn snapshot) map[string]int {
 		"bills": len(sn.Bills), "secrets": len(sn.Secrets)}
 }
 
-// ExportBackup 写 .toskr-backup（zip）：manifest.json + data.sealed + media/*.sealed。
+// ExportBackup 写 .toskr-backup（zip）：manifest.json + data.sealed + media/*.sealed，有以前的版本时另加 history.sealed。
 // 设了备份密码的用这份备份自己的密钥（backup_password.go），没设的用本机数据密钥，只能在本机打开。
 func (s *Store) ExportBackup(path string) (Manifest, error) {
 	if err := s.Flush(); err != nil {
@@ -100,7 +104,27 @@ func (s *Store) ExportBackup(path string) (Manifest, error) {
 	if err := writeZip(zw, "data.sealed", sealed); err != nil {
 		return Manifest{}, err
 	}
-	for _, f := range mediaRefs(sn.Notes, sn.Bills, sn.Messages) {
+	files, hist := mediaRefs(sn.Notes, sn.Bills, sn.Messages), s.historyOf(sn.Notes)
+	for _, h := range hist {
+		files = append(files, h.mediaFiles()...)
+	}
+	if len(hist) > 0 {
+		plain, err := json.Marshal(hist)
+		if err != nil {
+			return Manifest{}, err
+		}
+		sealed, err := sealZipped(key, PurposeHistory, plain)
+		if err != nil {
+			return Manifest{}, err
+		}
+		if err := writeZip(zw, backupHistory, sealed); err != nil {
+			return Manifest{}, err
+		}
+	}
+	for _, f := range files {
+		if man.Media[f] != "" {
+			continue
+		}
 		img, err := s.LoadImage(f)
 		if err != nil {
 			continue // 缺失媒体只在健康检查里报告，不阻断备份
@@ -138,6 +162,7 @@ type Preview struct {
 	MissingMedia int
 	snap         snapshot
 	media        map[string][]byte
+	hist         []noteHistory
 }
 
 // InspectBackup 校验备份（认证解密 + 明文哈希 + 媒体哈希）并给出合并预览，不改任何数据。
@@ -156,12 +181,12 @@ func (s *Store) InspectBackupWith(path, password string) (*Preview, error) {
 		}
 		return nil, errors.New("不是有效的备份文件")
 	}
-	// 只读备份格式里的三类条目，并按总量设上限：内容都是加密过的、几乎不可压缩，解压后远超文件本身大小的只能是解压炸弹
+	// 只读备份格式里的几类条目，并按总量设上限：内容都是加密过的、几乎不可压缩，解压后远超文件本身大小的只能是解压炸弹
 	// （此前所有条目都在认证前整读进内存，一个塞满全零条目的小文件就能把内存打满）。zip 读取时会核对声明的解压大小
 	files := map[string][]byte{}
 	budget := 2*uint64(len(raw)) + 16<<20
 	for _, f := range zr.File {
-		if f.Name != "manifest.json" && f.Name != "data.sealed" && !(strings.HasPrefix(f.Name, "media/") && strings.HasSuffix(f.Name, ".sealed")) {
+		if f.Name != "manifest.json" && f.Name != "data.sealed" && f.Name != backupHistory && !(strings.HasPrefix(f.Name, "media/") && strings.HasSuffix(f.Name, ".sealed")) {
 			continue
 		}
 		if f.UncompressedSize64 > 256<<20 {
@@ -212,6 +237,9 @@ func (s *Store) InspectBackupWith(path, password string) (*Preview, error) {
 		}
 		p.media[name] = mb
 	}
+	if plain, err := openZipped(key, PurposeHistory, files[backupHistory]); err == nil { // 没有或读不出：只是少了以前的版本
+		_ = json.Unmarshal(plain, &p.hist)
+	}
 	s.mu.Lock()
 	for _, n := range p.snap.Notes {
 		if s.index(n.ID) >= 0 {
@@ -233,6 +261,10 @@ func (s *Store) ImportBackup(p *Preview) (added int, err error) {
 		if _, err := s.SaveImage(img); err != nil {
 			return 0, err
 		}
+	}
+	fresh := slices.DeleteFunc(slices.Clone(p.hist), func(h noteHistory) bool { _, ok := s.Note(h.ID); return ok })
+	if err := s.takeHistory(fresh, time.Now()); err != nil {
+		return 0, err
 	}
 	err = s.mutate(func() bool {
 		var dummy int
@@ -451,6 +483,7 @@ func (s *Store) CheckHealth() Health {
 		}
 	}
 	s.addRecoveryMedia(used)
+	s.addHistoryMedia(used)
 	entries, _ := os.ReadDir(s.mediaDir())
 	for _, e := range entries {
 		if mediaName.MatchString(e.Name()) && !used[e.Name()] {

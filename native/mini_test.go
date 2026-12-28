@@ -408,6 +408,52 @@ func TestMiniWatchesWindow(t *testing.T) {
 	}
 }
 
+// 应用自己把窗口收起来，画面只剩一块黑（用户 2026-12-25，微信）：马上写明，约 2 秒后还没回来就收掉小窗，不留在屏上。
+func TestMiniAppFoldsWindow(t *testing.T) {
+	d := miniTestApp(t)
+	m := d.open(7)
+	d.focus(8)
+	d.h.wins[7].folded = true
+	d.ticks(1)
+	if d.mini != m || m.away != "窗口已隐藏" {
+		t.Fatalf("刚收起时应先写明：%q", m.away)
+	}
+	d.h.wins[7].folded = false // 一闪而过的不算
+	d.ticks(30)
+	if d.mini != m || m.away != "" {
+		t.Fatalf("回来了应接着播：%q", m.away)
+	}
+
+	fuseAddWin(d.app, d.h, 10, 42, "Cursor", fuseWinC) // 换成了另一扇窗口，用户切了过去
+	d.h.wins[7].folded = true
+	d.focus(10)
+	d.ticks(25)
+	if d.mini != nil || d.live() != nil || !strings.Contains(d.hudText, "Cursor 收起了这扇窗口") {
+		t.Fatalf("应收掉小窗：%q", d.hudText)
+	}
+	if !slices.Contains(fuseListed(t), 7) {
+		t.Errorf("它还停在屏幕角外，原位要留着，等它回来再放：%v", fuseListed(t))
+	}
+}
+
+// 从融合里收走的，窗口被应用收起后小窗也收掉，那一格回到融合，等窗口回来。
+func TestMiniAppFoldsFusedWindow(t *testing.T) {
+	d, f := miniFusedDesk(t, 0, nil, 0)
+	d.open(7)
+	d.focus(8)
+	d.h.wins[7].folded = true
+	d.ticks(25)
+	if d.mini != nil || d.live() != nil || !slices.Equal(fuseIDs(f), []uint32{7, 8, 9}) || f.cur.ID == 7 {
+		t.Fatalf("应收掉小窗、那一格回融合、不换当前窗口：%v 当前 %d", fuseIDs(f), f.cur.ID)
+	}
+	fuseTicks(d.app, fuseSettleTicks)
+	d.h.wins[7].folded = false
+	fuseTicks(d.app, 2*fuseSettleTicks)
+	if d.win(7) != f.stage {
+		t.Errorf("窗口回来后应在舞台上，不在角外：%+v", d.win(7))
+	}
+}
+
 // 切桌面、最小化的动画途中，窗口服务器报的位置一路在变，也可能停在半路（按住触控板）；锁屏时所有窗口都报成缩小一圈。
 // 应用说自己没动，就都不算挪走：小窗留着，也不去碰真窗口。
 func TestMiniIgnoresAnimatedBounds(t *testing.T) {

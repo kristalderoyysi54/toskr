@@ -262,7 +262,7 @@ func (a *app) miniLand(m *miniWin, at macos.Rect) {
 	m.screens = fuseDisplays()
 	miniOpenWin(a, m)
 	a.refreshTray()
-	diag.Push("小窗: 打开 app=%s 窗口=%d 原位=%.0f,%.0f %.0f×%.0f", m.dock.Bundle, id, m.dock.Origin.X, m.dock.Origin.Y, m.dock.Origin.W, m.dock.Origin.H)
+	diag.Push("小窗: 打开 app=%s 窗口=%d 现在=%.0f×%.0f 原位=%.0f,%.0f %.0f×%.0f", m.dock.Bundle, id, at.W, at.H, m.dock.Origin.X, m.dock.Origin.Y, m.dock.Origin.W, m.dock.Origin.H)
 	a.miniPark(m, at, true)
 	a.miniFly(m, a.miniRest(m), func() {
 		m.busy = false
@@ -315,10 +315,10 @@ func (a *app) miniPark(m *miniWin, at macos.Rect, first bool) {
 	})
 }
 
-// miniUpper：进程 pid 最上面的那扇普通窗口。太小的不算：窗口正被取画面时，系统会在它自己的进程里给它左上角压一扇小控件，也在第 0 层（实测 66×20）。
+// miniUpper：进程 pid 最上面的那扇普通窗口（系统压在上面的小控件不算，见 Tiny）。
 func miniUpper(stack []macos.StackWin, pid int32) uint32 {
 	for _, w := range stack {
-		if w.PID == pid && w.Layer == 0 && !w.Shelved && w.Frame.W >= 120 && w.Frame.H >= 80 {
+		if w.PID == pid && w.Layer == 0 && !w.Shelved && !w.Tiny() {
 			return w.ID
 		}
 	}
@@ -818,17 +818,28 @@ func (a *app) miniReplug(m *miniWin) bool {
 }
 
 // miniAway：真窗口不在屏上了。隐藏、最小化时画面不会再动，盖一句说明；在别的桌面时画面多半照常，不挡。
+// 应用自己把它收起来的（微信登录后的登录窗口）编号还在，画面却只剩一块黑：先写明，约 2 秒后还没回来就收掉小窗（用户 2026-12-25）。
 func (a *app) miniAway(m *miniWin) {
 	if m.lost++; m.lost%20 != 1 { // 刚不见时问一次，之后约 2 秒一次
 		return
 	}
-	h, id := m.host, m.dock.ID
+	h, id, again := m.host, m.dock.ID, m.lost > 1
 	fuseAsync(func() {
 		why := h.Absence(id) // 要等应用答复
+		folded := h.Folded(id)
 		a.onMain(func() {
-			if a.mini == m && !m.busy && !h.OnScreen(id) {
-				m.say(map[bool]string{true: trAs("窗口已隐藏", "Window hidden")}[why == macos.HiddenWindow])
+			if a.mini != m || m.busy || h.OnScreen(id) {
+				return
 			}
+			if !again {
+				diag.Push("小窗: 真窗口不在屏上了，原因=%d 应用自己收起=%v", why, folded)
+			}
+			if folded && again {
+				a.miniClose("应用把真窗口收起来了")
+				a.showHUD("info", fmt.Sprintf(trAs("%s 收起了这扇窗口，小窗已关闭", "%s put this window away. Mini window closed."), m.dock.App))
+				return
+			}
+			m.say(map[bool]string{true: trAs("窗口已隐藏", "Window hidden")}[folded || why == macos.HiddenWindow])
 		})
 	})
 }

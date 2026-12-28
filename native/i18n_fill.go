@@ -1223,8 +1223,6 @@ var enFill = map[string]string{
 	"需要「屏幕录制」权限：系统设置 → 隐私与安全性 → 屏幕录制，勾选后重试": "Screen Recording permission needed: turn it on in System Settings → Privacy & Security → Screen Recording, then try again",
 	"截图失败，详情见诊断日志":           "Screenshot failed; see the diagnostics log",
 	"截图保存失败：":                "Couldn't save the screenshot: ",
-	"截图已复制，存入「%s」":           "Screenshot copied and saved to “%s”",
-	"截图已复制，存入「剪贴」":           "Screenshot copied and saved to Clip",
 	"Toskr 截图":               "Toskr Screenshot",
 	"保存失败，详情见诊断日志":           "Couldn't save; see the diagnostics log",
 	"已保存「%s」":                "Saved “%s”",

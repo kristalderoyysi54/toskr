@@ -35,8 +35,11 @@ type fakeFuseHost struct {
 	tintAt     []int         // 每次取色时已经有几次挪动 / 置前（看先后）
 
 	tabBlind   bool           // 认不出标签页（应用没答复、标题对不上）
+	foldBlind  bool           // 分不清窗口是不是应用自己收起来的（开着台前调度、应用没答复）
 	hiddenApps map[int32]bool // 整个应用隐藏着的进程
 	hideStuck  map[int32]int  // 接下来几次隐藏 / 显示请求：应用没照办
+
+	reopen func(pid int32) error // 应用收到「重新打开」后做什么；nil = 什么都不做
 }
 
 func (h *fakeFuseHost) running(pid int32) bool {
@@ -86,9 +89,17 @@ type fakeWin struct {
 	hidden     bool
 	otherSpace bool
 	fullScreen bool
+	folded     bool   // 应用自己收起来了（微信登录后的登录窗口）：编号还在，不在屏上，应用答复说没有这扇窗口
+	fixed      bool   // 大小固定，改不动
+	gone       bool   // 应用答复说没有这扇窗口（有些应用切走桌面后就不列出来了）
 	tab        uint32 // 不为 0：同一扇窗口里没选中的标签页，正露着的是这个窗口号
 	layer      int32
 	shelf      *macos.Rect // 台前调度收在左侧时窗口服务器看到的缩略图；辅助功能（Frame）仍是 win.Frame
+}
+
+// shown：在屏上、显示着。
+func (w *fakeWin) shown() bool {
+	return w != nil && !w.hidden && !w.otherSpace && !w.folded && w.tab == 0
 }
 
 func newFakeFuseHost(ws ...macos.Win) *fakeFuseHost {
@@ -113,6 +124,11 @@ func (h *fakeFuseHost) Absence(id uint32) macos.Absence {
 		return macos.OtherSpace
 	}
 	return macos.UnknownAbsence
+}
+
+func (h *fakeFuseHost) Folded(id uint32) bool {
+	w := h.wins[id]
+	return w != nil && (w.folded || w.tab != 0) && !h.untrusted && !h.foldBlind // 没选中的标签页，系统接口答的和收起来的一样
 }
 
 func (h *fakeFuseHost) ShownTab(id uint32) (macos.Win, bool) {
@@ -146,7 +162,7 @@ func (h *fakeFuseHost) closeTab(from, to uint32) {
 func (h *fakeFuseHost) PreviewWindows(pid int32) []macos.Win {
 	var out []macos.Win
 	for _, id := range h.order {
-		if w := h.wins[id]; w != nil && w.win.PID == pid {
+		if w := h.wins[id]; w != nil && w.win.PID == pid && !w.folded {
 			out = append(out, w.win)
 		}
 	}
@@ -181,7 +197,7 @@ func (h *fakeFuseHost) Trusted() bool { return !h.untrusted }
 func (h *fakeFuseHost) Windows() []macos.Win {
 	var out []macos.Win
 	for _, id := range h.order {
-		if w := h.wins[id]; w != nil && !w.hidden && !w.otherSpace && w.tab == 0 {
+		if w := h.wins[id]; w.shown() {
 			out = append(out, w.win)
 		}
 	}
@@ -193,7 +209,7 @@ func (h *fakeFuseHost) get(id uint32) (*fakeWin, error) {
 		return nil, macos.ErrNotTrusted
 	}
 	w := h.wins[id]
-	if w == nil {
+	if w == nil || w.folded || w.gone {
 		return nil, macos.ErrNoWindow
 	}
 	if w.busy > 0 {
@@ -219,6 +235,9 @@ func (h *fakeFuseHost) SetFrame(id uint32, r macos.Rect) (macos.Rect, error) {
 	w, err := h.get(id)
 	if err != nil {
 		return macos.Rect{}, err
+	}
+	if w.fixed {
+		r.W, r.H = w.win.Frame.W, w.win.Frame.H
 	}
 	r.W = max(r.W, w.minW)
 	if w.maxH > 0 {
@@ -266,6 +285,11 @@ func (h *fakeFuseHost) ExitFullScreen(id uint32) (bool, error) {
 
 func (h *fakeFuseHost) Raise(id uint32) error {
 	h.calls = append(h.calls, "raise")
+	if w := h.wins[id]; w != nil && w.folded { // 收起来的叫不出来，但应用成了前台，它露着的那扇跟着到最前
+		if i := slices.IndexFunc(h.order, func(v uint32) bool { return h.wins[v].shown() && h.wins[v].win.PID == w.win.PID }); i >= 0 {
+			id = h.order[i]
+		}
+	}
 	if _, err := h.get(id); err != nil {
 		return err
 	}
@@ -284,10 +308,18 @@ func (h *fakeFuseHost) Raise(id uint32) error {
 	return nil
 }
 
+func (h *fakeFuseHost) Reopen(pid int32) error {
+	h.calls = append(h.calls, "reopen")
+	if h.reopen == nil {
+		return nil
+	}
+	return h.reopen(pid)
+}
+
 func (h *fakeFuseHost) Stack() []macos.StackWin {
 	var out []macos.StackWin
 	for _, id := range h.order {
-		if w := h.wins[id]; w != nil && !w.hidden && !w.otherSpace && w.tab == 0 {
+		if w := h.wins[id]; w.shown() {
 			sw := macos.StackWin{ID: id, PID: w.win.PID, Layer: w.layer, Frame: w.win.Frame}
 			if w.shelf != nil {
 				sw.Frame, sw.Shelved = *w.shelf, true
@@ -299,7 +331,7 @@ func (h *fakeFuseHost) Stack() []macos.StackWin {
 }
 
 func (h *fakeFuseHost) Bounds(id uint32) (macos.Rect, bool) {
-	if w := h.wins[id]; w != nil && !w.hidden && !w.otherSpace && w.tab == 0 {
+	if w := h.wins[id]; w.shown() || w != nil && (w.folded || w.tab != 0) { // 收起来的、没选中的标签页，窗口服务器照样答得出它最后在哪
 		if w.shelf != nil {
 			return *w.shelf, true
 		}
@@ -316,8 +348,7 @@ func (h *fakeFuseHost) Owner(id uint32) (int32, bool) {
 }
 
 func (h *fakeFuseHost) OnScreen(id uint32) bool {
-	w := h.wins[id]
-	return w != nil && !w.hidden && !w.otherSpace && w.tab == 0
+	return h.wins[id].shown()
 }
 
 func (h *fakeFuseHost) Forget(uint32) {}

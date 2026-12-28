@@ -28,6 +28,7 @@ const (
 	PurposeIMWatch  Purpose = "imwatch"
 	PurposeScene    Purpose = "scene" // 融合现场快照与它的钉图
 	PurposeWorkLog  Purpose = "worklog"
+	PurposeHistory  Purpose = "history" // 笔记以前的版本（history.go）
 
 	PurposeBackupKey Purpose = "backup-key" // 备份密码推导出的密钥、每份备份自己的密钥
 )

@@ -29,8 +29,12 @@ func (s *fuseSlot) fuseGroup() string {
 	if s.group != "" && slices.Contains(fuseGroups, s.group) {
 		return s.group
 	}
-	suffix := s.Bundle[strings.LastIndexByte(s.Bundle, '.')+1:]
-	for _, name := range []string{suffix, s.App} {
+	return appGroup(s.Bundle, s.App)
+}
+
+func appGroup(bundle, app string) string {
+	suffix := bundle[strings.LastIndexByte(bundle, '.')+1:]
+	for _, name := range []string{suffix, app} {
 		if group := fuseAppGroups[strings.ToLower(name)]; group != "" {
 			return group
 		}

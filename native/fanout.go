@@ -200,7 +200,7 @@ func (a *app) fanoutPicker(c *ui.Context, k tokens, n store.Note) {
 		}
 		btn := ui.Row(c).Height(32).Radius(rr(10)).Justify(ui.Center).AlignItems(ui.Center).Key("fan-go").Role(ui.RoleButton).Label(label)
 		st := stok(c)
-		btn.Background(st.btn).Border(1, st.btnBorder).Shadow(0, 1, 2, 0, st.btnShadow)
+		shade(btn.Background(st.btn).Border(1, st.btnBorder), k, shadeRest)
 		if len(picked) < 2 {
 			btn.Opacity(0.5)
 		} else if btn.Hovered() {
@@ -406,19 +406,23 @@ func (a *app) compareView(c *ui.Context, k tokens) {
 							}
 							text(c, col.app, 12, 17, 600, k.fg).SingleLine().Shrink(1)
 							text(c, trn("%d 字", utf8.RuneCountInString(col.note.Text)), 10, 14, 400, k.muted).SingleLine().Grow(1).Basis(0)
-							if reviewLink(c, k, "cmp-copy-"+itoa(i), tr("复制")) {
-								a.copyPrivate(col.note.Text)
-								a.showHUD("ok", tr("已复制"))
+							if key := "cmp:" + col.note.ID; reviewLink(c, k, "cmp-copy-"+itoa(i), copyLabel(c, key, tr("复制"))) {
+								copyBy(c, key, func() {
+									a.copyPrivate(col.note.Text)
+									a.saidCopied(tr("已复制"))
+								})
 							}
 						})
-						for j, l := range lines[i] {
-							t := text(c, l.text, fs, fs*1.625, 400, k.fg).Wrap().Key("l" + itoa(j))
-							if l.common { // 各家都说到：压淡
-								t.TextColor(k.muted)
-							} else { // 只有这家（或不是每家都有）：浅底
-								t.Padding(1, 4).Margin(0, -4).Radius(4).Background(k.amberBar.Alpha(0.12))
+						sweepText(c, ui.Column(c).FillWidth().Gap(4), "cmp:"+col.note.ID).Children(func() {
+							for j, l := range lines[i] {
+								t := text(c, l.text, fs, fs*1.625, 400, k.fg).Wrap().Key("l" + itoa(j))
+								if l.common { // 各家都说到：压淡
+									t.TextColor(k.muted)
+								} else { // 只有这家（或不是每家都有）：浅底
+									t.Padding(1, 4).Margin(0, -4).Radius(4).Background(k.amberBar.Alpha(0.12))
+								}
 							}
-						}
+						})
 					})
 				}
 			})

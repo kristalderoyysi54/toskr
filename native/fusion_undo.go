@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/toskr/native/internal/diag"
+	"github.com/toskr/native/internal/macos"
 )
 
 // 退出和分离都是点了就生效、窗口各回各位。这里给用户自己触发的那几处（左栏按钮、菜单、命令、快捷键）
@@ -96,18 +97,33 @@ func (a *app) fuseDetachByUser(slots ...*fuseSlot) {
 			return
 		}
 		a.fuseAfterGiving(func() {
+			if a.fuse != f {
+				return
+			}
 			slices.SortFunc(slots, func(x, y *fuseSlot) int { return at[x] - at[y] }) // 从前往后放回，位置才对得上
-			for _, s := range slots {
-				if a.fuse != f || f.has(s.ID) {
-					continue
+			a.fuseUndoWins(slots, func(to map[*fuseSlot]macos.Win) {
+				for _, s := range slots {
+					if a.fuse != f || f.has(s.ID) {
+						continue
+					}
+					back := &fuseSlot{fuseDock: s.fuseDock, tint: s.tint, edge: s.edge, tinted: s.tinted, group: s.group}
+					if w, gone := to[s]; gone {
+						r, ok := f.host.Bounds(w.ID)
+						if w.ID == 0 || !ok {
+							a.fuseRefuse(fuseClosed(), "撤销分离时窗口已经关了")
+							continue
+						}
+						diag.Push("融合: %s 收起了窗口 %d，撤销分离改放 %d", s.Bundle, s.ID, w.ID)
+						back = &fuseSlot{fuseDock: fuseDock{ID: w.ID, PID: w.PID, App: s.App, Bundle: s.Bundle, Title: w.Title}, group: s.group}
+						a.fuseClaim(f.host, back, r)
+					}
+					diag.Push("融合: 撤销分离，%s 的窗口 %d 加回第 %d 格", back.Bundle, back.ID, at[s]+1)
+					a.fuseJoin(back, &fuseRejoin{index: at[s]})
 				}
-				diag.Push("融合: 撤销分离，%s 的窗口 %d 加回第 %d 格", s.Bundle, s.ID, at[s]+1)
-				back := &fuseSlot{fuseDock: s.fuseDock, tint: s.tint, edge: s.edge, tinted: s.tinted, group: s.group}
-				a.fuseJoin(back, &fuseRejoin{index: at[s]})
-			}
-			if i := slices.IndexFunc(f.slots, func(x *fuseSlot) bool { return x.ID == cur.ID }); len(slots) > 1 && a.fuse == f && i >= 0 {
-				a.fuseSwitch(f.slots[i])
-			}
+				if i := slices.IndexFunc(f.slots, func(x *fuseSlot) bool { return x.ID == cur.ID }); len(slots) > 1 && a.fuse == f && i >= 0 {
+					a.fuseSwitch(f.slots[i])
+				}
+			})
 		})
 	})
 	a.undoExpires(func() bool { return fuseNow().Sub(when) > fuseUndoFor })

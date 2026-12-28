@@ -25,7 +25,7 @@ func init() { en["回一句进度"] = "Reply with progress" }
 
 const (
 	progressW    = 330
-	progressPad  = 20               // 卡片四周留给投影的地方
+	progressPad  = 24               // 卡片四周留给投影的地方
 	progressMax  = 4                // 最多几句
 	progressKeep = 10 * time.Minute // 今天的记录读过这么久之内就直接用，不让人等
 	progressIdle = 30 * time.Second
@@ -315,14 +315,7 @@ func (a *app) fillLine(target macos.FrontApp, started int64, line string) {
 	}
 	opt := core.Options{ // 没有 Enter：谁也不能让它按回车
 		StartedMs: started, Trace: diag.Push, ExpectCaret: a.caretApps[target.BundleID], Unkey: a.unkeyForPaste,
-		OnClipboard: func(result string) {
-			switch result {
-			case "restoreFailed":
-				a.panelUpdate(func() { a.showHUD("warn", tr("原剪贴板未能还原，请检查剪贴板内容")) })
-			case "skippedUserChanged":
-				a.panelUpdate(func() { a.showHUD("info", tr("发送期间你复制了新内容，原剪贴板没有还原")) })
-			}
-		},
+		OnClipboard: a.clipboardNotice,
 	}
 	if f := a.fuse; f != nil && target.PID == a.target.PID {
 		if id := a.deliveryWindow(); id != 0 {
@@ -348,6 +341,16 @@ func (a *app) fillLine(target macos.FrontApp, started int64, line string) {
 			}
 		})
 	}()
+}
+
+// clipboardNotice：不走 send 的粘贴（回一句进度、拖文字到左栏）结束后，原剪贴板没还原时说一声。
+func (a *app) clipboardNotice(result string) {
+	switch result {
+	case "restoreFailed":
+		a.panelUpdate(func() { a.showHUD("warn", tr("原剪贴板未能还原，请检查剪贴板内容")) })
+	case "skippedUserChanged":
+		a.panelUpdate(func() { a.showHUD("info", tr("发送期间你复制了新内容，原剪贴板没有还原")) })
+	}
 }
 
 func progressPrompt() string {
@@ -422,8 +425,8 @@ func (a *app) progressView(c *ui.Context) {
 		return
 	}
 	var act func()
-	card := ui.Column(c).Absolute().Left(progressPad).Top(progressPad).Width(progressW).Padding(12, 12, 10, 12).Gap(8).
-		Background(k.card).Radius(rr(13)).Border(1, k.floatBorder).Shadow(0, 8, 20, -4, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).
+	card := shade(ui.Column(c).Absolute().Left(progressPad).Top(progressPad).Width(progressW).Padding(12, 12, 10, 12).Gap(8).
+		Background(k.card).Radius(rr(13)).Border(1, k.floatBorder), k, shadePop).
 		Key("progress-" + itoa(p.gen)).Role(ui.RoleDialog).Label(tr("回一句进度"))
 	if !reduceMotion(c) {
 		card.Transition(ui.ElementTransition{Animation: &springSnappy, Enter: &ui.Motion{Opacity: 0, Y: 6}, Exit: &ui.Motion{}, ExitDuration: progressExit})

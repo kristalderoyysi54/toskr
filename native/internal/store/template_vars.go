@@ -186,7 +186,7 @@ func (st *Settings) ImportSnippets(in []PromptSnippet, from []PromptGroup, now t
 			}
 			s.GroupID = to
 		}
-		s.ID = fmt.Sprintf("snippet-%x-%d", now.UnixNano(), i)
+		s.ID, s.Hotkey, s.App = fmt.Sprintf("snippet-%x-%d", now.UnixNano(), i), "", ""
 		ids = append(ids, s.ID)
 		st.PromptSnippets = append(st.PromptSnippets, s)
 	}

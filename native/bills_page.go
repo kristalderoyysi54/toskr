@@ -810,7 +810,7 @@ func miniSegmented(c *ui.Context, k tokens, value string, opts [][2]string) (str
 			w, col := 400, k.muted
 			if sel {
 				w, col = 500, k.fg
-				b.Background(k.pill).Shadow(0, 1, 2, 0, k.pillShadow)
+				shade(b.Background(k.pill), k, shadePick)
 				if !k.dark {
 					b.InsetShadow(0, 1, 0, 0, k.pillHighlight)
 				}
@@ -828,7 +828,7 @@ func miniSegmented(c *ui.Context, k tokens, value string, opts [][2]string) (str
 // smallButton 是 Tauri Button size="sm"（白底描边主键，图标 14 + 文字）。
 func smallButton(c *ui.Context, k tokens, icon, label string) bool {
 	s := stok(c)
-	b := ui.Row(c).Height(28).Padding(0, 10).Gap(4).Radius(rr(10)).Background(s.btn).Border(1, s.btnBorder).Shadow(0, 1, 2, 0, s.btnShadow).AlignItems(ui.Center)
+	b := shade(ui.Row(c).Height(28).Padding(0, 10).Gap(4).Radius(rr(10)).Background(s.btn).Border(1, s.btnBorder), k, shadeRest).AlignItems(ui.Center)
 	b.Children(func() {
 		licon(c, icon, 14, s.btnFg)
 		text(c, label, 12, 17, 500, s.btnFg)

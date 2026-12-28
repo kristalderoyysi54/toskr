@@ -160,6 +160,7 @@ func (a *app) clipPage(c *ui.Context, k tokens) {
 		sc.Children(func() {
 			padR := clipPadR(k)
 			col := ui.Column(c).Padding(4, padR, 8, 14)
+			a.push.origin = col.LayoutBounds()
 			if bw := col.Bounds().W; bw > 0 { // 上一帧量到的内容宽：方格墙按它排列（主题的窗框、滚动条会占掉一部分面板宽）
 				a.clipInnerW = bw - padR - 14
 			}
@@ -473,8 +474,7 @@ func (a *app) clipHeader(c *ui.Context, k tokens, label string, first bool, band
 				}
 				b.Children(func() {
 					if sel { // Segmented xs：共享选中滑块，从旧选项伸过来（stretchThumb）
-						thumb := a.stretchThumb(c, "clip-view", vi, b, 0).
-							Radius(rr(8)).Background(k.pill).Shadow(0, 1, 2, 0, k.pillShadow)
+						thumb := shade(a.stretchThumb(c, "clip-view", vi, b, 0).Radius(rr(8)).Background(k.pill), k, shadePick)
 						if !k.dark {
 							thumb.InsetShadow(0, 1, 0, 0, k.pillHighlight)
 						}
@@ -588,6 +588,7 @@ func (a *app) clipCard(c *ui.Context, k tokens, n store.Note, layout string) {
 		}
 		a.cardOverlays(c, k, n, checked, true)
 		a.quickBadge(c, k, idx, 8)
+		a.rowShield(c, box, n.ID)
 	})
 	clk, dbl, mods := cardPressed(box, n.ID) // 正文是拖出源，点在正文上也算点卡片
 	if clk && !(mods&ui.Shift != 0 && a.rangeSelect(n.ID)) {
@@ -645,7 +646,11 @@ func (a *app) clipActions(c *ui.Context, k tokens, n store.Note, isLink bool, gr
 			if act.icon == "send" && a.insertsIntoOpenCard(a.clipMoveTargets(n)) { // 目的地如实：详情窗开着时进那张卡，不外发
 				glyph, act.tip = "text-cursor-input", "添加到打开的卡片光标处（双击卡片同效）"
 			}
-			b := ghostIconButton(c, k, "ca-"+act.icon, glyph, tr(act.tip), 22, 12, act.icon == "trash-2", true)
+			tip := tr(act.tip)
+			if act.icon == "copy" {
+				glyph, tip = copyIcon(c, copyKey(n.ID), glyph), copyLabel(c, copyKey(n.ID), tip)
+			}
+			b := ghostIconButton(c, k, "ca-"+act.icon, glyph, tip, 22, 12, act.icon == "trash-2", true)
 			if act.icon == "pin" && n.Kept && !b.Hovered() { // 已置顶：钮常亮一层底
 				b.Background(k.pressed)
 			}
@@ -654,7 +659,7 @@ func (a *app) clipActions(c *ui.Context, k tokens, n store.Note, isLink bool, gr
 				continue
 			}
 			if b.Clicked() {
-				a.clipDo(n, act.icon)
+				copyBy(c, copyKey(n.ID), func() { a.clipDo(n, act.icon) })
 			}
 		}
 	})
@@ -685,7 +690,7 @@ func (a *app) clipDo(n store.Note, icon string) {
 			break
 		}
 		core.WriteOwn(a.sys, []macos.Item{{macos.TypeString: []byte(n.Text)}}) // 登记为自己写的：监听再收一次会把来源和时间改成现在的
-		a.showHUD("ok", tr("已复制"))
+		a.saidCopied(tr("已复制"))
 	case "inbox":
 		a.moveClipsTo(a.clipMoveTargets(n), store.SectionInbox)
 	case "blend":
@@ -710,7 +715,10 @@ func (a *app) clipDo(n store.Note, icon string) {
 // 代码等宽）+ 尾部置顶图钉或相对时间；尾部元数据悬停时让位给操作钮。含凭据的同舒适行打码，按住（pressed）显示原文；
 // 到点会删的，尾部时间换成剩余时间。
 func (a *app) clipRow(c *ui.Context, k tokens, n store.Note, hovered, isLink, active, pressed bool) {
-	if !(isLink && a.favicon(n.LinkIcon) != nil) {
+	no := a.pickNo(n.ID)
+	if no > 0 { // 多选：序号占行首图标的位置
+		rankDot(c, no, listIcon+2).Margin(-1)
+	} else if !(isLink && a.favicon(n.LinkIcon) != nil) {
 		a.sourceIcon(c, n, listIcon) // 来源图标与其他列表同尺寸（用户 2026-12-01 统一）
 	}
 	if files := n.MediaFiles(); len(files) > 0 && !n.Blur { // 带图行（图片 / 图文）首图缩略
@@ -732,7 +740,9 @@ func (a *app) clipRow(c *ui.Context, k tokens, n store.Note, hovered, isLink, ac
 			line = s
 		}
 	case isLink:
-		a.linkFavicon(c, n, 16)
+		if no == 0 {
+			a.linkFavicon(c, n, 16)
+		}
 		if n.LinkTitle != "" {
 			line = n.LinkTitle
 		}
@@ -755,9 +765,9 @@ func (a *app) clipRow(c *ui.Context, k tokens, n store.Note, hovered, isLink, ac
 		// 紧凑行主文字比 Tauri（12/17）小一号：正文 11/16、代码 10.5/15（用户 2026-11-10 指定，仅主文字行，元数据不变）；
 		// 再按列表字号放大（行高 32 放得下 16 号）
 		if isCode(n) {
-			return doneText(highlightText(c, k, line, a.query, lsz(r, 10.5), lsz(r, 15), k.fg).Font(fontMono), k, n)
+			return doneText(highlightText(c, k, line, a.marksFor(n), lsz(r, 10.5), lsz(r, 15), k.fg).Font(fontMono), k, n)
 		}
-		return doneText(highlightText(c, k, line, a.query, lsz(r, 11), lsz(r, 16), k.fg), k, n)
+		return doneText(highlightText(c, k, line, a.marksFor(n), lsz(r, 11), lsz(r, 16), k.fg), k, n)
 	})
 	if hovered {
 		return
@@ -933,7 +943,7 @@ func (a *app) clipTile(c *ui.Context, k tokens, n store.Note, size float32, move
 		meta := ui.Row(c).Height(16).Gap(4).AlignItems(ui.Center)
 		meta.Opacity(meta.AnimateTo("meta", map[bool]float32{true: 0, false: 1}[hovered], tweenTw)).Children(func() {
 			a.sourceIcon(c, n, 14)
-			highlightText(c, k, clipTileLine(n, a.query), a.query, 10, 14, k.muted).FontFeatures("tnum").SingleLine().Shrink(1)
+			highlightText(c, k, clipTileLine(n, a.marksFor(n)), a.marksFor(n), 10, 14, k.muted).FontFeatures("tnum").SingleLine().Shrink(1)
 		})
 		if n.Blur {
 			blurOverlay(c, k, 20).Bottom(26) // 只遮图：来源和尺寸照写
@@ -944,6 +954,10 @@ func (a *app) clipTile(c *ui.Context, k tokens, n store.Note, size float32, move
 		a.cardOverlays(c, k, n, checked, false)
 		k.th.CardOutline(c)
 		a.quickBadge(c, k, idx, 4)
+		if r := a.pickNo(n.ID); r > 0 {
+			rankDot(c, r, 18).Absolute().Top(8).Right(8).PassThrough().Shadow(0, 0, 0, 1.5, objPaperColor(k)) // 压在图上，留一圈纸色分得开
+		}
+		a.rowShield(c, box, n.ID)
 	})
 	clk, dbl, mods := cardPressed(box, n.ID) // 正文是拖出源，点在正文上也算点卡片
 	if clk && !(mods&ui.Shift != 0 && a.rangeSelect(n.ID)) {

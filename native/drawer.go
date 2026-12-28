@@ -379,13 +379,15 @@ func (a *app) linkReply(d store.Delivery, n store.Note) {
 	})
 }
 
-// floatSurface：浮层底（同卡片悬浮钮的描边与双层投影）。
-func floatSurface(b ui.Element, k tokens) ui.Element {
+// floatSurface：菜单、弹层的底。
+func floatSurface(b ui.Element, k tokens) ui.Element { return surfaceAt(b, k, shadePop) }
+
+// surfaceAt：浮层底（同卡片悬浮钮的底色与描边），投影用第 n 档。
+func surfaceAt(b ui.Element, k tokens, n shadeTier) ui.Element {
 	if e, ok := k.th.FloatSurface(b); ok {
 		return e
 	}
-	return b.Background(k.floatBtn).Border(1, k.floatBorder).
-		Shadow(0, 1, 2, 0, k.floatShadowA).Shadow(0, 6, 16, -4, k.floatShadowB).InsetShadow(0, 1, 0, 0, k.floatInset)
+	return shade(b.Background(k.floatBtn).Border(1, k.floatBorder), k, n).InsetShadow(0, 1, 0, 0, k.floatInset)
 }
 
 // replyPicks：可把该笔记设为回复的发送——30 分钟内发往其来源应用的在前，再补最近的成功发送，最多 8 条。

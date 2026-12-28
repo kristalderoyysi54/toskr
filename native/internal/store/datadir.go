@@ -13,10 +13,10 @@ import (
 )
 
 // 数据目录切换与定期自动备份（同 Tauri storage.rs 切换数据目录 / commands.rs run_auto_backup）。
-// 数据目录由数据文件、media/、recovery/ 与 IM 消息账本组成；诊断日志与目录指针始终留在默认目录。
+// 数据目录由数据文件、media/、recovery/、history/ 与 IM 消息账本组成；诊断日志与目录指针始终留在默认目录。
 
 // dirEntries 是迁移时要复制的数据目录成员。
-var dirEntries = []string{DataFile, "media", "recovery", "toskr-im-message-watch.jsonl", backupKeyFile}
+var dirEntries = []string{DataFile, "media", "recovery", historyDir, "toskr-im-message-watch.jsonl", backupKeyFile}
 
 // DirInfo 是数据目录预检结果。
 type DirInfo struct {
@@ -241,6 +241,9 @@ func (s *Store) ReplaceFromBackup(p *Preview, own bool) error {
 			return err
 		}
 	}
+	if err := s.takeHistory(p.hist, time.Now()); err != nil {
+		return err
+	}
 	sn := p.snap
 	if err := s.mutate(func() bool {
 		s.notes, s.sections, s.tasks, s.taskSections = sn.Notes, sn.Sections, sn.Tasks, sn.TaskSections
@@ -304,6 +307,9 @@ func (s *Store) RekeyTo(dst string, key []byte) (DirInfo, error) {
 		if name != e.Name() {
 			return DirInfo{}, fmt.Errorf("图片 %s 重存后文件名变成 %s", e.Name(), name)
 		}
+	}
+	if err := t.takeHistory(s.historyOf(slices.Concat(sn.Notes, sn.Trash)), time.Now()); err != nil {
+		return DirInfo{}, err
 	}
 	if err := t.mutate(func() bool {
 		t.notes, t.sections, t.tasks, t.taskSections = sn.Notes, sn.Sections, sn.Tasks, sn.TaskSections

@@ -29,13 +29,13 @@ var hotkeySlots = []hotkeySlot{
 	{"panel", func(s store.Settings) string { return s.PanelHotkey }, func(s *store.Settings, v string) { s.PanelHotkey = v }, (*app).toggleFromShortcut, "开关面板"},
 	{"shot", func(s store.Settings) string { return s.ScreenshotKey }, func(s *store.Settings, v string) { s.ScreenshotKey = v }, (*app).screenshot, "截图"},
 	{"newnote", func(s store.Settings) string { return s.NewNoteKey }, func(s *store.Settings, v string) { s.NewNoteKey = v }, (*app).newNoteHotkey, "新建笔记"},
-	{"fusenext", func(s store.Settings) string { return fuseKeyOf(s, s.FuseNextKey, fuseNextDefault) }, func(s *store.Settings, v string) { s.FuseNextKey = &v }, (*app).fuseNextApp, "融合：下一个应用"},
-	{"fuseprev", func(s store.Settings) string { return fuseKeyOf(s, s.FusePrevKey, fusePrevDefault) }, func(s *store.Settings, v string) { s.FusePrevKey = &v }, (*app).fusePrevApp, "融合：上一个应用"},
 }
 
 // 这几个的动作会走到 fuseBindKeys（它读 hotkeySlots），写进上面的声明里是初始化环，所以在 init 里追加。
 func init() {
 	hotkeySlots = append(hotkeySlots,
+		hotkeySlot{"fusenext", func(s store.Settings) string { return fuseKeyOf(s, s.FuseNextKey, fuseNextDefault) }, func(s *store.Settings, v string) { s.FuseNextKey = &v }, (*app).fuseNextApp, "融合：下一个应用"},
+		hotkeySlot{"fuseprev", func(s store.Settings) string { return fuseKeyOf(s, s.FusePrevKey, fusePrevDefault) }, func(s *store.Settings, v string) { s.FusePrevKey = &v }, (*app).fusePrevApp, "融合：上一个应用"},
 		hotkeySlot{"fusion", func(s store.Settings) string { return s.FuseToggleKey }, func(s *store.Settings, v string) { s.FuseToggleKey = v }, (*app).fuseToggleKey, "融合：进入 / 退出"},
 		hotkeySlot{"fusionadd", func(s store.Settings) string { return s.FuseAddKey }, func(s *store.Settings, v string) { s.FuseAddKey = v }, (*app).fuseAddFrontKey, "融合：加入前台窗口"},
 		hotkeySlot{"fusedetach", func(s store.Settings) string { return s.FuseDetachKey }, func(s *store.Settings, v string) { s.FuseDetachKey = v }, (*app).fuseDetachCur, "融合：移除当前窗口"},
@@ -183,15 +183,15 @@ func accelFrom(mods ui.Modifiers, key ui.Key) (string, bool) {
 // registerHotkeys 启动时按设置注册全部全局快捷键。
 func (a *app) registerHotkeys() {
 	st := a.store.Settings()
-	for _, s := range hotkeySlots {
+	for _, s := range slotsOf(st) {
 		acc := s.get(st)
 		if acc == "" || s.fused() || s.off(st) || s.id == "boss" {
 			continue
 		}
 		if err := a.bindHotkey(s, acc); err != nil {
-			diag.Push("%s快捷键 %s 注册失败: %v", s.label, acc, err)
+			diag.Push("%s快捷键 %s 注册失败: %v", s.logName(), acc, err)
 		} else {
-			diag.Push("%s快捷键 %s 已注册", s.label, acc)
+			diag.Push("%s快捷键 %s 已注册", s.logName(), acc)
 		}
 	}
 	a.shortcut = st.PanelHotkey
@@ -202,7 +202,7 @@ func (a *app) registerHotkeys() {
 func (a *app) bindHotkey(slot hotkeySlot, acc string) error {
 	run := slot.run
 	err := hotkeyOn(acc, func() {
-		diag.Push("%s快捷键 %s 触发", slot.label, acc)
+		diag.Push("%s快捷键 %s 触发", slot.logName(), acc)
 		run(a)
 	})
 	a.keyMark(slot.id, acc, err != nil)
@@ -219,10 +219,8 @@ func (a *app) setHotkey(slot hotkeySlot, acc string) error {
 	if acc == old && !a.keyDead(slot, acc) { // 用不了的键重录一次 = 再试一次
 		return nil
 	}
-	for _, o := range hotkeySlots {
-		if held := o.keys(o.get(st)); o.id != slot.id && acc != "" && slices.ContainsFunc(slot.keys(acc), func(key string) bool { return slices.Contains(held, key) }) {
-			return fmt.Errorf(tr("已被「%s」使用"), tr(o.label))
-		}
+	if by := keyOwner(st, slot, acc); by != "" {
+		return fmt.Errorf(tr("已被「%s」使用"), tr(by))
 	}
 	if slot.id == fuseDigitsID {
 		return a.fuseDigitsRebind(acc)
@@ -230,24 +228,24 @@ func (a *app) setHotkey(slot hotkeySlot, acc string) error {
 	if slot.id == "boss" {
 		return a.bossKeyRebind(acc)
 	}
-	if a.panel != nil { // 无 App 运行（视图测试）时只写设置
+	if a.panel != nil || slot.snip() { // 无 App 运行（视图测试）时只写设置
 		live := !slot.fused() || a.fuse != nil && !slot.off(st) // 融合里换应用的快捷键只在融合开着时注册
 		if old != "" && live {
-			mygo.GlobalShortcut.Unregister(old)
+			hotkeyOff(old)
 		}
 		if acc != "" {
 			if err := a.bindHotkey(slot, acc); err != nil {
-				diag.Push("%s快捷键改绑 %s → %s 失败: %v", slot.label, old, acc, err)
+				diag.Push("%s快捷键改绑 %s → %s 失败: %v", slot.logName(), old, acc, err)
 				if old != "" && live {
 					_ = a.bindHotkey(slot, old)
 				}
 				return errors.New(tr("可能已被其他应用占用"))
 			}
 			if !live { // 只是试一下注册得上：融合没开着，不占这个组合键
-				mygo.GlobalShortcut.Unregister(acc)
+				hotkeyOff(acc)
 			}
 		}
-		diag.Push("%s快捷键改绑 %s → %s", slot.label, old, acc)
+		diag.Push("%s快捷键改绑 %s → %s", slot.logName(), old, acc)
 	}
 	slot.set(&st, acc)
 	if err := a.store.SetSettings(st); err != nil {

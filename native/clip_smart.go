@@ -434,35 +434,6 @@ func (a *app) shownNote(n store.Note, reveal bool) (store.Note, bool) {
 
 // ---- C2 ----
 
-// syncChosenOrder：剪贴页多选记下点选的先后。已取消的去掉；新勾上的按列表顺序接在后面（一次框选 / 全选进来的多条）。
-func (a *app) syncChosenOrder() {
-	seen := make(map[string]bool, len(a.chosenOrder))
-	out := a.chosenOrder[:0]
-	for _, id := range a.chosenOrder {
-		if a.chosen.Has(id) && !seen[id] {
-			out = append(out, id)
-			seen[id] = true
-		}
-	}
-	if len(out) < a.chosen.Len() {
-		for _, n := range a.notes {
-			if a.chosen.Has(n.ID) && !seen[n.ID] {
-				out = append(out, n.ID)
-				seen[n.ID] = true
-			}
-		}
-	}
-	if len(out) < a.chosen.Len() { // 勾上之后还没轮到记顺序就被搜索 / 视图滤掉的
-		for _, n := range a.store.Section(store.SectionClipboard) {
-			if a.chosen.Has(n.ID) && !seen[n.ID] {
-				out = append(out, n.ID)
-				seen[n.ID] = true
-			}
-		}
-	}
-	a.chosenOrder = out
-}
-
 // chosenStack：批量条左端按点选顺序叠放所选的物件（最多 5 个，缩小、斜放、依次错开），一眼看出要发哪几条、按什么顺序（C2）。
 func (a *app) chosenStack(c *ui.Context, k tokens) {
 	ids := a.chosenOrder
@@ -482,11 +453,6 @@ func (a *app) chosenStack(c *ui.Context, k tokens) {
 			})
 		}
 	})
-}
-
-// chosenRank：这一条在多选里是第几个点的（从 1 起；没选 0）。
-func (a *app) chosenRank(id string) int {
-	return slices.Index(a.chosenOrder, id) + 1
 }
 
 func init() {

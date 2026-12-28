@@ -2,11 +2,13 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/toskr/native/internal/macos"
 	"github.com/toskr/native/internal/store"
 )
 
@@ -156,4 +158,130 @@ func TestDueToastStaysUntilHandled(t *testing.T) {
 func shotHUD(t *testing.T, a *app, name string) {
 	hud := ui.NewTester(a.hudView, hudW, hudH+28)
 	shotLD(t, a, hud, name)
+}
+
+// pickSys：双击 ⇧ 时选中的是 text（走真实的捕获路径）。
+type pickSys struct {
+	recSys
+	text string
+}
+
+func (s *pickSys) SelectedText() (macos.Selection, string) { return macos.SelText, s.text }
+func (s *pickSys) ReadString() (string, string)            { return s.text, "" }
+func (s *pickSys) PostKey(k uint16, _ uint64) {
+	if k == macos.KeyC {
+		s.Write([]macos.Item{{macos.TypeString: []byte(s.text)}}, false)
+	}
+}
+
+// pick 选中 s 双击 ⇧，等气泡出来，返回收进来的那张卡。
+func (s *pickSys) pick(t *testing.T, a *app, text string) store.Note {
+	t.Helper()
+	s.text = text
+	a.onTrigger()
+	waitFor(t, func() bool { a.drainUpdates(); n := noteByText(a, text); return n.ID != "" && a.hudTarget == n.ID })
+	return noteByText(a, text)
+}
+
+// 静1：连着收三条，气泡写「已捕获 ×3」，按三次 ⌘Z 就一条不剩；提示写得出撤的是哪条。
+func TestUndoEveryCapture(t *testing.T) {
+	a, tt := testApp(t)
+	sys := &pickSys{recSys: recSys{front: 42}}
+	a.sys = sys
+	before := len(a.store.Notes())
+	for i, s := range []string{"网关确认重试间隔 15 秒", "超时从 3 秒放宽到 8 秒", "回调偶发重复，按订单号去重"} {
+		sys.pick(t, a, s)
+		if n := len(a.store.Notes()); n != before+i+1 {
+			t.Fatalf("收第 %d 条后有 %d 张", i+1, n)
+		}
+	}
+	tt.Frame()
+	for i, want := range []string{"回调偶发重复", "超时从 3 秒", "网关确认重试"} {
+		pressUndo(tt)
+		if n := len(a.store.Notes()); n != before+2-i {
+			t.Fatalf("按第 %d 次 ⌘Z 后还有 %d 张", i+1, n-before)
+		}
+		if !strings.Contains(a.hudText, want) || (a.hudSub != "") != (i < 2) {
+			t.Fatalf("第 %d 次的提示：%q / %q", i+1, a.hudText, a.hudSub)
+		}
+		if i == 0 {
+			shotHUD(t, a, "undo-capture")
+		}
+	}
+}
+
+// 静1：收进来之后改过正文、合并走的那条不删，只说一声；前面的照样能接着撤。点气泡上的「撤销」同样。
+func TestUndoCaptureKeepsEdited(t *testing.T) {
+	a, tt := testApp(t)
+	sys := &pickSys{recSys: recSys{front: 42}}
+	a.sys = sys
+	before := len(a.store.Notes())
+	sys.pick(t, a, "第一段")
+	two := sys.pick(t, a, "第二段")
+	_ = a.store.Update(two.ID, "第二段，我补了一句")
+	sys.pick(t, a, "第三段")
+	tt.Frame()
+	pressUndo(tt)
+	pressUndo(tt)
+	if n, ok := a.store.Note(two.ID); !ok || n.Text != "第二段，我补了一句" || !strings.Contains(a.hudText, "改过") || a.hudSub == "" {
+		t.Fatalf("改过正文的不删，并说一声：%q / %q", a.hudText, a.hudSub)
+	}
+	shotHUD(t, a, "undo-capture-kept")
+	pressUndo(tt)
+	if noteByText(a, "第一段").ID != "" || len(a.store.Notes()) != before+1 {
+		t.Fatalf("前面那条照样能撤：%d 张", len(a.store.Notes())-before)
+	}
+
+	four := sys.pick(t, a, "第四段")
+	_ = a.store.Update(four.ID, "第四段，也改了")
+	hud := ui.NewTester(a.hudView, hudW, hudH)
+	a.hudHover = true
+	hud.Frame()
+	if err := hud.Click("撤销"); err != nil {
+		t.Fatal(err)
+	}
+	if n, ok := a.store.Note(four.ID); !ok || n.Text != "第四段，也改了" || !strings.Contains(a.hudText, "改过") {
+		t.Fatalf("点气泡上的撤销也不删改过的：%q", a.hudText)
+	}
+
+	five, six := sys.pick(t, a, "第五段"), sys.pick(t, a, "第六段")
+	merged, _, ok := a.store.Merge([]string{five.ID, six.ID}, "\n\n", false)
+	if !ok {
+		t.Fatal("合并失败")
+	}
+	tt.Frame()
+	pressUndo(tt)
+	pressUndo(tt)
+	if n, ok := a.store.Note(merged.ID); !ok || !strings.Contains(n.Text, "第五段") || !strings.Contains(n.Text, "第六段") {
+		t.Fatal("合并过的不删")
+	}
+}
+
+// 静1：重复捕获不占一步；归到分组之后先撤归组，再撤捕获。
+func TestUndoCaptureAroundOthers(t *testing.T) {
+	a, tt := testApp(t)
+	sec := a.store.AddSection("支付联调")
+	sys := &pickSys{recSys: recSys{front: 42}}
+	a.sys = sys
+	one := sys.pick(t, a, "第一段")
+	two := sys.pick(t, a, "第二段")
+	sys.pick(t, a, "第一段") // 已经有了
+	if a.hudKind != "duplicate" {
+		t.Fatalf("应提示已存在：%q", a.hudKind)
+	}
+	a.hudTarget = two.ID
+	a.hudFileTo(sec)
+	tt.Frame()
+	pressUndo(tt)
+	if n, ok := a.store.Note(two.ID); !ok || n.Section != store.SectionInbox {
+		t.Fatalf("先撤归组：%+v", n)
+	}
+	pressUndo(tt)
+	pressUndo(tt)
+	if _, ok := a.store.Note(two.ID); ok {
+		t.Fatal("再撤第二条")
+	}
+	if _, ok := a.store.Note(one.ID); ok {
+		t.Fatal("再撤第一条")
+	}
 }

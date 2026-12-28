@@ -67,10 +67,10 @@ func (it fuseRailItem) lead(cur *fuseSlot) *fuseSlot {
 	return best
 }
 
-// railPick：点这一格换到哪一扇。同一应用的几扇里先去等你确认的，再去做完了还没看的（用户 2026-12-23），正看着的这扇不算；没有就是 lead。
+// railPick：点这一格换到哪一扇。同一应用的几扇里先去等你确认的，再去出错停下、做完了还没看的（用户 2026-12-23），正看着的这扇不算；没有就是 lead。
 func (f *fusion) railPick(it fuseRailItem) *fuseSlot {
 	if it.stacked() {
-		for _, st := range []fuseState{fuseAsk, fuseDone} {
+		for _, st := range []fuseState{fuseAsk, fuseFail, fuseDone} {
 			hits := slices.DeleteFunc(slices.Clone(it.slots), func(s *fuseSlot) bool { return s == f.cur || f.stateOf(s) != st })
 			if len(hits) > 0 {
 				return fuseRailItem{slots: hits}.lead(nil)
@@ -230,6 +230,7 @@ func (a *app) fuseOpenPage(pg *fuseSplit, active *fuseSlot, raised bool) {
 	if !slices.Contains(f.pages, pg) || !pg.has(active) {
 		return
 	}
+	f.keepSeats(pg)
 	for _, s := range slices.Clone(pg.slots) {
 		if s != active && (s.away || !f.splitLive(s)) {
 			*pg = *pg.without(s)
@@ -273,9 +274,9 @@ func (a *app) fuseOpenPage(pg *fuseSplit, active *fuseSlot, raised bool) {
 	})
 }
 
-// fuseUrgent：几扇里最要紧的状态（等确认 > 已完成 > 运行中 > Dock 有更新 > 久无事件 > 常驻服务），叠放格右上角标它。
+// fuseUrgent：几扇里最要紧的状态（等确认 > 出错停下 > 已完成 > 运行中 > Dock 有更新 > 久无事件 > 常驻服务），叠放格右上角标它。
 func (f *fusion) fuseUrgent(slots []*fuseSlot) (fuseState, *fuseSlot) {
-	rank := map[fuseState]int{fuseAsk: 6, fuseDone: 5, fuseRun: 4, fuseNews: 3, fuseStale: 2, fuseService: 1}
+	rank := map[fuseState]int{fuseAsk: 7, fuseFail: 6, fuseDone: 5, fuseRun: 4, fuseNews: 3, fuseStale: 2, fuseService: 1}
 	best, who := fuseQuiet, (*fuseSlot)(nil)
 	for _, s := range slices.Backward(slots) {
 		if st := f.stateOf(s); rank[st] >= rank[best] && st != fuseQuiet {
@@ -352,8 +353,8 @@ func (a *app) fuseRailPage(c *ui.Context, ground ui.Color, f *fusion, it fuseRai
 		desc += "  ·  " + trAs("点按恢复这一页", "Click to restore this page")
 	}
 	cell := ui.Box(c).Size(fuseRailCell, fuseRailCell).Radius(rr(9)).Center().Key("fuse-page-" + it.key()).Role(ui.RoleButton).Label(tip).Description(desc)
-	a.fuseHoverPreview(f, cell, it.lead(f.cur), it.page)                    // 列出各扇（用户 2026-12-23）
-	if p := f.preview; p == nil || p.page != it.page || p.rect.Width == 0 { // 列表出来了，文字提示让给它
+	a.fuseHoverPreview(f, cell, it.lead(f.cur), it.page)                                           // 列出各扇（用户 2026-12-23）
+	if p := f.preview; f.fill.over == "" && (p == nil || p.page != it.page || p.rect.Width == 0) { // 列表出来了，文字提示让给它
 		ui.TooltipBase(c, cell, func(t ui.Element) {
 			t.AttachTo(cell, ui.AnchorEnd, ui.AnchorStart).MarginStart(10)
 			fuseRailTip(c, t, tok(c), hint)
@@ -383,12 +384,15 @@ func (a *app) fuseRailPage(c *ui.Context, ground ui.Color, f *fusion, it fuseRai
 					off += float32(j) * 1.5
 				}
 				// 每扇一张小卡：底色同外框、细边 + 一点阴影，叠在上面的压住下面的
-				face := ui.Box(c).Absolute().Left(off).Top(off).Size(size+2, size+2).Radius(rr(5)).Background(ground).
-					Border(1, ink.tick).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 40)).Center().PassThrough().
+				face := shade(ui.Box(c).Absolute().Left(off).Top(off).Size(size+2, size+2).Radius(rr(5)).Background(ground).
+					Border(1, ink.tick), tok(c), shadeRest).Center().PassThrough().
 					Key("face-" + itoa(int(s.railID()))).Transition(fuseRailTr(c, true))
 				face.Children(func() { a.fuseRailFace(c, s, size-2, ink).PassThrough() })
 			}
 		})
+		if slices.ContainsFunc(it.slots, func(x *fuseSlot) bool { return x.filled }) {
+			fuseFilledMark(c, ground, ink)
+		}
 		a.fuseStateMark(c, urgent, ground, ink) // 几扇里最要紧的那个状态，同单个窗口那格的右上角
 		numbers := f.showNumbers && f.railSort.active == "" && f.resize == nil && fuseHasNumber(index)
 		if extra := len(it.slots) - len(shown); (extra > 0 || solo) && !numbers { // 左下角：斜着叠的几扇空出来的那一角，不压住在用的那扇；按住 ⌘ 出编号时让给编号

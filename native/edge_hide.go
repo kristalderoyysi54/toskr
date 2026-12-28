@@ -408,6 +408,9 @@ func (a *app) startEdgeSupervisor() {
 // 并让发送目标跟着它走（面板钉住 / 常开时切到别的应用，目标条与发送都换过去）。
 // 磁吸目标锁：伴随停靠中前台短暂切到伴随列表外的应用（截图工具等）不换目标。
 func (a *app) observeFront() {
+	if a.keyLent {
+		return
+	}
 	f, ok := a.sys.Frontmost()
 	if !ok || f.PID == 0 || f.PID == a.sys.SelfPID() || f.PID == a.lastFront.PID {
 		return

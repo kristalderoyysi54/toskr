@@ -314,6 +314,9 @@ func (a *app) fuseResizeEnd(f *fusion, r *fuseResize) {
 	a.fuseVeilDrop(f) // 外框先动时盖上的（fuseFrameLead）
 	// 窗口可能按字符取整或拒绝调整，只在实际变更后更新还原位置。
 	if f.frame != r.start {
+		if r.edge != fusePan {
+			f.dropRooms()
+		}
 		if r.edge == fuseZoom && r.want == r.work {
 			f.zoomed, f.unzoom = f.frame, r.start
 		} else {

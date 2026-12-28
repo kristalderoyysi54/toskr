@@ -24,6 +24,8 @@ type fakeOwnWin struct {
 	undock                  *mygo.Rectangle
 	off                     bool // 窗口自己藏着（Hide 之后、再露出来之前）
 	lag                     bool // 窗口服务器还没登记它刚露出来（实机：刚 ShowInactive 的窗口列表里还是不在屏上）
+	onRaise                 func()
+	lifts                   int // 排到高一层几次
 }
 
 func (w *fakeOwnWin) Bounds() mygo.Rectangle {
@@ -43,12 +45,26 @@ func (w *fakeOwnWin) front() {
 	w.h.order = append([]uint32{w.id}, slices.DeleteFunc(w.h.order, func(v uint32) bool { return v == w.id })...)
 }
 
-func (w *fakeOwnWin) Raise()      { w.raised++; w.front() }
+func (w *fakeOwnWin) Raise() {
+	w.raised++
+	w.front()
+	if w.onRaise != nil {
+		w.onRaise()
+	}
+}
 func (w *fakeOwnWin) Focus()      { w.focused++; w.front() }
 func (w *fakeOwnWin) Close()      { w.closed++ }
 func (w *fakeOwnWin) Hide()       { w.hidden++; w.off = true; w.h.wins[w.id].hidden = true }
 func (w *fakeOwnWin) Shown() bool { return !w.off }
-func (w *fakeOwnWin) Dock()       { w.docked++ }
+
+// Focused：真窗口里是键盘在它上面；这里按没有高一层时的前后，排在最前就算。
+func (w *fakeOwnWin) Focused() bool      { return len(w.h.order) > 0 && w.h.order[0] == w.id }
+func (w *fakeOwnWin) Lift(uint32)        { w.lifts++; w.h.wins[w.id].layer = 1 }
+func (w *fakeOwnWin) Lower(uint32, bool) { w.h.wins[w.id].layer = 0 }
+func (w *fakeOwnWin) Dock() { // 真窗口的 SetAlwaysOnTop(false) 把层级设回 0
+	w.docked++
+	w.h.wins[w.id].layer = 0
+}
 func (w *fakeOwnWin) Undock(at mygo.Rectangle) {
 	w.undock = &at
 }
@@ -374,6 +390,92 @@ func TestFuseOwnDockFreshWindow(t *testing.T) {
 	}
 }
 
+// 用户 2026-12-27：打开笔记有时弹成独立窗口。笔记窗刚露出来、窗口服务器还没登记它，监督循环的一拍正好落在摆放期间，
+// 把它记成「不在当前桌面」，摆好后判成「融合刚有变化」撤了回去。摆好之后那几拍还没登记也一样。
+func TestFuseOwnDockTickWhilePlacing(t *testing.T) {
+	a, h := splitTestApp(t)
+	f := a.fuse
+	w := ownTestWin(a, h, 60)
+	w.lag, h.wins[60].hidden = true, true
+	p := &detailPane{st: &detailState{}}
+	old := fuseAsync
+	t.Cleanup(func() { fuseAsync = old })
+	var jobs []func()
+	fuseAsync = func(job func()) { jobs = append(jobs, job) }
+	ok, why := false, "还没摆完"
+	if !a.fuseDockOwn(w, 60, "刚打开的笔记", p, ownTestOrigin, func(o bool, y string) { ok, why = o, y }) {
+		t.Fatal("融合空闲时应停得进去")
+	}
+	a.fuseTick() // 后台还在摆
+	fuseAsync = old
+	for _, job := range jobs {
+		job()
+	}
+	s := a.fuseOwnSlot(p)
+	if !ok || s == nil || !f.split.has(s) {
+		t.Fatalf("摆放期间来了一拍定时检查，笔记仍应停进来：%q 横排=%v", why, f.split)
+	}
+	fuseTicks(a, 3)
+	if s.away || !f.split.has(s) {
+		t.Fatal("还没登记的几拍里不该被判成离开", s.away, s.lost, f.split)
+	}
+	w.lag, h.wins[60].hidden = false, false
+	fuseTicks(a, fuseSettleTicks)
+	if a.fuseOwnSlot(p) != s || !f.split.has(s) || w.undock != nil {
+		t.Fatal("登记好之后照常停着", f.split, w.undock)
+	}
+	w.off, h.wins[60].hidden = true, true // 真的不在本桌面（窗口自己也说没显示）：照旧算离开
+	a.fuseTick()
+	if !s.away {
+		t.Fatal("窗口自己说没显示时应算离开")
+	}
+}
+
+// 融合正忙时打开笔记：等它停下再停进去，不弹成独立窗口；放不下、不在本桌面这类等也没用的照旧马上说。
+// 摆的途中融合变了，停下后再试一次，仍不行才算没停成。
+func TestFuseOwnDockWaits(t *testing.T) {
+	a, h := splitTestApp(t)
+	f := a.fuse
+	oldSleep := fuseSleep
+	t.Cleanup(func() { fuseSleep = oldSleep })
+	naps := 0
+	fuseSleep = func(time.Duration) {
+		if naps++; naps == 3 {
+			f.aligning = false
+		}
+	}
+	f.aligning = true
+	opened := 0
+	a.fuseOwnSoon(func() { opened++ })
+	if opened != 1 || naps != 3 {
+		t.Fatalf("应等融合停下再打开：打开 %d 次，等了 %d 拍", opened, naps)
+	}
+	f.cur.away, naps = true, 0
+	a.fuseOwnSoon(func() { opened++ })
+	if opened != 2 || naps != 0 {
+		t.Fatal("当前窗口不在本桌面：等也没用，马上打开", opened, naps)
+	}
+	f.cur.away = false
+
+	fuseSleep = func(time.Duration) {}
+	other := f.slots[slices.IndexFunc(f.slots, func(s *fuseSlot) bool { return s != f.cur })]
+	raises := 0
+	w := ownTestWin(a, h, 60)
+	w.onRaise = func() { // 第一次摆的途中，横排被别的操作换掉
+		if raises++; raises == 1 {
+			f.split = fuseSplitOf(f.cur, other)
+			f.split.frames = []macos.Rect{f.stage, f.stage}
+		}
+	}
+	p := &detailPane{st: &detailState{}}
+	got := []bool{}
+	a.fuseDockOwnSure(w, 60, "笔记", p, ownTestOrigin, func() bool { return true }, func(ok bool, _ string) { got = append(got, ok) })
+	w.onRaise = nil
+	if !slices.Equal(got, []bool{true}) || !f.split.has(a.fuseOwnSlot(p)) {
+		t.Fatal("融合停下后应再试一次并停进来", got, f.split)
+	}
+}
+
 // 用户 2026-12-16：Toskr 自己的内容都列在右侧侧脊、不占左栏（含笔记的并排页照旧在左栏叠放）；停着的笔记左上角多一个
 // 「收纳到右侧」，一点就暂存。看图的详情窗（图片卡）也有把手、✕ 和收纳。
 func TestFuseOwnSpineList(t *testing.T) {
@@ -476,7 +578,7 @@ func TestFuseOwnSpineList(t *testing.T) {
 	}
 }
 
-// 看图的详情窗停在融合里：左上角有把手、✕ 和收纳；按标题行拖不动窗口（只用把手拖，窗口不动、舞台上走替身）。
+// 看图的详情窗停在融合里：标题栏左边是把手，右边是收纳和 ✕；按标题行拖不动窗口（只用把手拖，窗口不动、舞台上走替身）。
 func TestFuseOwnImageGrip(t *testing.T) {
 	a, _, h, _ := fuseTestApp(t)
 	a.fuseEnterTarget()
@@ -502,12 +604,14 @@ func TestFuseOwnImageGrip(t *testing.T) {
 		}
 	}
 	tourShot(t, dt, "fuse-own-image-grip")
-	clear := func(label string) {
+	clear := func(label string) { // 把手在标题左边，暂存、✕ 在最右边
 		t.Helper()
-		g, _ := dt.Find("暂存")
+		g, _ := dt.Find("拖动换位置")
+		h, _ := dt.Find("暂存")
+		x, _ := dt.Find("关闭（⌘W）")
 		r, ok := dt.Find(label)
-		if !ok || g.X+g.W > r.X {
-			t.Fatalf("%s 不该被左上角那一排压住：收纳 %v 标题 %v", label, g, r)
+		if !ok || g.X+g.W > r.X || r.X+r.W > h.X || h.X+h.W > x.X {
+			t.Fatalf("%s 和标题栏上的按钮叠在一起：把手 %v 标题 %v 暂存 %v 关闭 %v", label, g, r, h, x)
 		}
 	}
 	clear("图片")

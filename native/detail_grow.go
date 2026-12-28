@@ -132,7 +132,7 @@ func (a *app) shrinkDetail(p *detailPane, win *mygo.Window) bool {
 	}
 	from := win.Bounds()
 	diag.Push("详情: 缩回卡片 %v → %v", from, to)
-	a.detail.leavingAt = time.Now()
+	a.detail.leavingAt, a.detail.left = time.Now(), a.detail.readPos()
 	run := &shrinkRun{from: from}
 	if a.detailShrink == nil {
 		a.detailShrink = map[*mygo.Window]*shrinkRun{}

@@ -115,4 +115,4 @@
 
 ## 致谢与许可
 
-灵感来自 [shadcn](https://github.com/shadcn) 的 Copper。感谢早期用户 cyberBetty 提出的宝贵建议。[Apache License 2.0](LICENSE)
+灵感来自 [shadcn](https://github.com/shadcn) 的 Copper。感谢早期用户 cyberBetty 提出的宝贵建议。拼音搜索的读音取自 [go-pinyin](https://github.com/mozillazg/go-pinyin)，匹配规则改写自 [Quiet](https://github.com/s1dashu/quiet-md)，两者都是 MIT 许可。[Apache License 2.0](LICENSE)

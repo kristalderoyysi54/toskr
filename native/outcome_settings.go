@@ -34,6 +34,7 @@ var outcomeReasonLabel = map[string]string{
 	"profile-needs-confirmation": "换应用后没选方案",
 	"draft-target-changed":       "目标已变化",
 	"source-changed":             "预检期间原卡被改",
+	"agent-asking":               "AI 在等确认",
 	"target_exited":              "目标已退出",
 	"privacy_incomplete":         "超出隐私扫描上限",
 	"paste_failed":               "粘贴失败",

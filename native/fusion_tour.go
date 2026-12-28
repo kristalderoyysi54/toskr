@@ -287,8 +287,8 @@ func (a *app) fuseTourView(c *ui.Context, k tokens, f *fusion, keys ui.Rect) {
 		})
 		cw := min(float32(268), max(220, float32(stage.Width)-20))
 		// 同一张卡片滑到下一处，里面的内容交叉淡化（fuseSwapTr）
-		card := ui.Column(c).Absolute().Width(cw).Padding(12).Radius(rr(13)).
-			Background(k.card).Border(1, k.floatBorder).Shadow(0, 8, 24, -4, k.floatShadowB).Shadow(0, 2, 6, 0, k.floatShadowA).
+		card := shade(ui.Column(c).Absolute().Width(cw).Padding(12).Radius(rr(13)).
+			Background(k.card).Border(1, k.floatBorder), k, shadePop).
 			Key("fuse-tour-card").Transition(fuseMoveTr(c)).Label(tr(fuseTourTitles[t.step]))
 		switch t.step { // 挨着它圈的那一处
 		case tourRail, tourDrag:

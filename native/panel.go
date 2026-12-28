@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/toskr/native/internal/diag"
@@ -35,6 +34,7 @@ func (a *app) panelView(c *ui.Context) {
 		undo()
 	}
 	a.rowsSeen.next()
+	a.pushBegin(c)
 	clear(a.rowRects) // 本帧重新记（detail_grow.go）
 	if !a.menuOpen {
 		a.menuOpenAt = time.Time{} // 下次打开重新错开淡入（panelMenu）
@@ -263,6 +263,7 @@ func (a *app) pageBody(c *ui.Context, k tokens, p int) {
 		a.warm.at = map[int]time.Time{}
 	}
 	a.warm.at[p] = c.Now()
+	a.syncChosenOrder()           // 画卡片之前：序号照这一刻的勾选
 	a.thumbs.budget = thumbBudget // 剪贴页画完会按需要放宽
 	switch p {
 	case pageClip:
@@ -740,7 +741,7 @@ func (a *app) panelKeys(c *ui.Context) {
 			a.menuOpen, a.placementOpen = false, false
 			a.togglePinned()
 		}
-		c.OnShortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
+		c.OnShortcut(ui.Cmd, ui.KeyQ, func() { a.quitKey(c.ShortcutRepeated()) })
 		return
 	}
 	typing := a.titleEditID != "" || a.tagEditID != "" || a.taskOpen != "" || a.taskSecRename != ""
@@ -817,6 +818,8 @@ func (a *app) panelKeys(c *ui.Context) {
 			a.drawerOpen = false
 		case a.page == pageTasks && a.taskSub == 1 && a.taskFilterOn:
 			a.taskFilterEsc()
+		case a.picked.open: // 批量条的清单：先收清单，勾选还在
+			a.picked.open = false
 		case a.searchOpen:
 			a.searchOpen = false
 			a.query = ""
@@ -851,7 +854,7 @@ func (a *app) panelKeys(c *ui.Context) {
 		a.openSettings()
 	}
 	a.zoomKeys(c)
-	c.OnShortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
+	c.OnShortcut(ui.Cmd, ui.KeyQ, func() { a.quitKey(c.ShortcutRepeated()) })
 	if a.page == pageClip || (a.page == pageNotes && a.noteSub == 0) {
 		a.queueKeys(c)
 	}

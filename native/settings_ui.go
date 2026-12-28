@@ -16,7 +16,7 @@ type settingsTokens struct {
 	card, cardBorder, rowBorder                ui.Color
 	toggleOff, toggleOffBorder, toggleInset    ui.Color
 	knob, knobOn                               ui.Color // 开关滑块（关 / 开；shadcn：浅色均为 background，深色关为 foreground、开为 primary-foreground）
-	btn, btnFg, btnBorder, btnShadow           ui.Color
+	btn, btnFg, btnBorder                      ui.Color
 	btnHover                                   ui.Color   // --button-primary-hover
 	th                                         styleTheme // 当前主题（同 tokens.th）
 }
@@ -29,7 +29,7 @@ var (
 			primary: p, navSel: p.Alpha(0.1), navSelBorder: p.Alpha(0.5),
 			card: gray(1, 1), cardBorder: gray(0.922, 0.6), rowBorder: gray(0.922, 0.5),
 			toggleOff: gray(0.86, 1), toggleOffBorder: gray(0, 0.14), toggleInset: gray(0, 0.18), knob: gray(1, 1), knobOn: gray(1, 1),
-			btn: gray(1, 1), btnFg: gray(0.145, 1), btnBorder: gray(0, 0.1), btnShadow: gray(0, 0.12), btnHover: gray(0.955, 1),
+			btn: gray(1, 1), btnFg: gray(0.145, 1), btnBorder: gray(0, 0.1), btnHover: gray(0.955, 1),
 		}
 	}()
 	darkSet = func() settingsTokens {
@@ -39,7 +39,7 @@ var (
 			primary: p, navSel: p.Alpha(0.1), navSelBorder: p.Alpha(0.5),
 			card: gray(0.205, 1), cardBorder: gray(1, 0.06), rowBorder: gray(1, 0.05),
 			toggleOff: gray(1, 0.14), toggleOffBorder: gray(1, 0.12), toggleInset: gray(0, 0.45), knob: gray(0.985, 1), knobOn: gray(0.985, 1),
-			btn: gray(0.92, 1), btnFg: gray(0.205, 1), btnBorder: gray(1, 0.08), btnShadow: gray(0, 0.3), btnHover: gray(0.87, 1),
+			btn: gray(0.92, 1), btnFg: gray(0.205, 1), btnBorder: gray(1, 0.08), btnHover: gray(0.87, 1),
 		}
 	}()
 )
@@ -471,7 +471,7 @@ func segmented(c *ui.Context, k tokens, sel *int, labels ...string) bool {
 			b.Children(func() {
 				if on { // 共享选中滑块：换选项时从旧选项伸过来，前缘先走、后缘跟进（与面板页签同款，thumbEdgesIn）
 					l, r, dy := thumbEdgesIn(c, segThumbs, "seg-"+strings.Join(labels, "|"), i, b)
-					thumb := ui.Box(c).Absolute().Top(dy).Left(l).Right(r).Bottom(dy).Radius(rr(8)).Background(k.pill).Shadow(0, 1, 2, 0, k.pillShadow).PassThrough()
+					thumb := shade(ui.Box(c).Absolute().Top(dy).Left(l).Right(r).Bottom(dy).Radius(rr(8)).Background(k.pill), k, shadePick).PassThrough()
 					if !k.dark {
 						thumb.InsetShadow(0, 1, 0, 0, k.pillHighlight)
 					}
@@ -505,8 +505,7 @@ func toggle(c *ui.Context, s settingsTokens, on *bool) bool {
 				knob = s.knobOn
 			}
 			// 滑块 translate-x 180ms ease-pop（带一点过冲）
-			ui.Box(c).Absolute().Top(0).Left(0).Size(16, 16).Radius(8).Background(knob).
-				Shadow(0, 1, 2, 0, gray(0, 0.3)).Shadow(0, 1, 1, 0, gray(0, 0.1)).AnimatePose(ui.Pose{X: left}, tweenKnob)
+			shade(ui.Box(c).Absolute().Top(0).Left(0).Size(16, 16).Radius(8).Background(knob), tok(c), shadePick).AnimatePose(ui.Pose{X: left}, tweenKnob)
 		})
 		if sw.Clicked() {
 			*on, changed = !*on, true
@@ -520,15 +519,12 @@ func button(c *ui.Context, s settingsTokens, label string) bool {
 		return clicked
 	}
 	b := ui.Row(c).Height(28).Padding(0, 10).Radius(rr(10)).Border(1, s.btnBorder).AlignItems(ui.Center).Shrink(0)
-	bg, sh := s.btn, s.btnShadow
+	bg := s.btn
 	if b.Hovered() {
 		bg = s.btnHover
 	}
 	ctl := tw(100, easeStandard)
-	if b.Pressed() { // active:shadow-none + translate-y 0.5px
-		sh = ui.Transparent
-	}
-	fadeColor(b, "bg", bg, ctl).Shadow(0, 1, 2, 0, b.AnimateColor("sh", sh, ctl))
+	shadePress(fadeColor(b, "bg", bg, ctl), tok(c), ctl) // active:shadow-none + translate-y 0.5px
 	b.AnimatePose(ui.Pose{Y: pressY(b.Pressed())}, ctl)
 	b.Children(func() { text(c, tr(label), 12, 17, 500, s.btnFg).SingleLine() })
 	return b.Clicked()

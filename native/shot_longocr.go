@@ -117,8 +117,8 @@ func (a *app) longOCRPanel(c *ui.Context, le *longEditor, pal shotPalette) {
 				if partial {
 					label = trn("复制选中的 %d 字", utf8.RuneCountInString(take))
 				}
-				if pfButton(c, k, "long-ocr-copy", label, "", true, true) && !empty {
-					a.copyText(take)
+				if pfButton(c, k, "long-ocr-copy", copyLabel(c, "long-ocr", label), "", true, true) && !empty {
+					copyBy(c, "long-ocr", func() { a.copyText(take) })
 				}
 			})
 			ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
@@ -129,8 +129,8 @@ func (a *app) longOCRPanel(c *ui.Context, le *longEditor, pal shotPalette) {
 				}
 				if md, ok := tableFromLines(o.pickedLines()); ok && !partial { // 选中的行排得像表格：复制为 Markdown 表
 					linkSep(c, k)
-					if linkButton(c, k, "long-ocr-table", tr("复制为表格")) {
-						a.copyText(md)
+					if linkButton(c, k, "long-ocr-table", copyLabel(c, "long-ocr-table", tr("复制为表格"))) {
+						copyBy(c, "long-ocr-table", func() { a.copyText(md) })
 					}
 				}
 			})
